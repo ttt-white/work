@@ -1,0 +1,283 @@
+package plugins
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing/fstest"
+	"time"
+)
+
+var commitPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
+var repoPath = regexp.MustCompile(`^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$`)
+var refName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_/.-]{0,200}$`)
+var sshHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
+
+func repository(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" || !repoPath.MatchString(u.Path) || !safePath(strings.TrimPrefix(u.Path, "/")) {
+		return nil, errors.New("请输入不含查询参数或片段的 Git 仓库地址")
+	}
+	https := u.Scheme == "https" && u.User == nil
+	ssh := u.Scheme == "ssh" && u.User.String() == "git" && sshHost.MatchString(u.Hostname())
+	if !https && !ssh {
+		return nil, errors.New("仅支持 HTTPS 或 ssh://git@ 形式的 Git 仓库，不接受密码或令牌")
+	}
+	return u, nil
+}
+func (s Source) Owner() string {
+	if s.Kind == "folder" || s.Kind == "development" {
+		return ""
+	}
+	u, err := repository(s.URL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.Split(u.Path, "/")[1])
+}
+func validRef(ref string) bool {
+	return refName.MatchString(ref) && !strings.Contains(ref, "..") && !strings.Contains(ref, "//") && !strings.HasSuffix(ref, "/")
+}
+func (s Source) validateGit() error {
+	u, err := repository(s.URL)
+	if err != nil {
+		return err
+	}
+	// Only an explicitly configured SSH origin can list SSH packages, and
+	// it cannot direct a local authentication attempt at any other host.
+	if u.Scheme == "ssh" && s.Catalog != "" {
+		catalog, err := repository(s.Catalog)
+		if err != nil || catalog.Scheme != "ssh" || catalog.Host != u.Host {
+			return errors.New("SSH 插件仓库必须与已配置的 SSH 目录同源")
+		}
+	}
+	if !validID(s.Owner()) || s.Path != "" && !safePath(s.Path) || s.Ref != "" && !validRef(s.Ref) || s.Commit != "" && !commitPattern.MatchString(s.Commit) {
+		return errors.New("Git 发布者、引用、提交或子目录无效")
+	}
+	return nil
+}
+
+// A bare temporary repository avoids hooks, smudge filters, submodules and
+// platform-dependent line ending conversions. Only regular blobs are copied.
+func gitOutput(ctx context.Context, dir string, limit int, stdin string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_ASKPASS=", "GIT_LFS_SKIP_SMUDGE=1",
+		"GIT_SSH_VARIANT=ssh", "GIT_SSH_COMMAND=ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ConnectTimeout=15")
+	cmd.WaitDelay = 3 * time.Second
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, fmt.Errorf("无法启动本机 Git %w", err)
+	}
+	b, err := io.ReadAll(io.LimitReader(out, int64(limit)+1))
+	if err != nil || len(b) > limit {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, errors.New("Git 数据超过限制")
+	}
+	if err = cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("Git %s 失败，请检查网络、仓库及版本", args[0])
+	}
+	return b, nil
+}
+func gitRepo(ctx context.Context, s Source) (dir, commit string, err error) {
+	if err = s.validateGit(); err != nil {
+		return "", "", err
+	}
+	dir, err = os.MkdirTemp("", "work-plugin-git-*")
+	if err != nil {
+		return "", "", err
+	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(dir)
+		}
+	}()
+	if _, err = gitOutput(ctx, dir, 4096, "", "init", "--quiet", "--bare", "--template="); err != nil {
+		return
+	}
+	rev := s.Commit
+	if rev == "" {
+		rev = s.Ref
+	}
+	if rev == "" {
+		rev = "HEAD"
+	}
+	if _, err = gitOutput(ctx, dir, 4096, "", "fetch", "--quiet", "--no-tags", "--depth=1", "--no-recurse-submodules", "--", s.URL, rev); err != nil {
+		return
+	}
+	var b []byte
+	b, err = gitOutput(ctx, dir, 512, "", "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	if err != nil {
+		return
+	}
+	commit = strings.TrimSpace(string(b))
+	if !commitPattern.MatchString(commit) || s.Commit != "" && commit != s.Commit {
+		err = errors.New("Git 提交与固定版本不符")
+	}
+	return
+}
+func gitTree(ctx context.Context, s Source) (*Tree, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if s.Kind == "git" && s.Commit == "" {
+		commit, err := resolvePluginRef(ctx, s)
+		if err != nil {
+			return nil, "", err
+		}
+		s.Commit = commit
+	}
+	dir, commit, err := gitRepo(ctx, s)
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(dir)
+	root := commit
+	if s.Path != "" {
+		root += ":" + s.Path
+	}
+	listing, err := gitOutput(ctx, dir, 3<<20, "", "ls-tree", "-r", "-z", "-l", root)
+	if err != nil {
+		return nil, "", err
+	}
+	var ids strings.Builder
+	var paths []string
+	total := 0
+	for item := range bytes.SplitSeq(listing, []byte{0}) {
+		if len(item) == 0 {
+			continue
+		}
+		header, name, ok := strings.Cut(string(item), "\t")
+		fields := strings.Fields(header)
+		if !ok || !safePath(name) || len(fields) != 4 || fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" || !commitPattern.MatchString(fields[2]) {
+			return nil, "", errors.New("插件含非法路径、链接或子模块")
+		}
+		n, e := strconv.Atoi(fields[3])
+		if e != nil || n < 0 || n > maxBytes-total || len(paths) >= maxEntries {
+			return nil, "", errors.New("插件超过 50 MiB 或 2000 项")
+		}
+		total += n
+		ids.WriteString(fields[2] + "\n")
+		paths = append(paths, name)
+	}
+	data, err := gitOutput(ctx, dir, total+len(paths)*100, ids.String(), "cat-file", "--batch")
+	if err != nil {
+		return nil, "", err
+	}
+	files := fstest.MapFS{}
+	for _, path := range paths {
+		header, body, ok := bytes.Cut(data, []byte{'\n'})
+		fields := strings.Fields(string(header))
+		if !ok || len(fields) != 3 || fields[1] != "blob" {
+			return nil, "", errors.New("Git 文件格式错误")
+		}
+		n, e := strconv.Atoi(fields[2])
+		if e != nil || n < 0 || n >= len(body) || body[n] != '\n' {
+			return nil, "", errors.New("Git 文件长度错误")
+		}
+		files[path] = &fstest.MapFile{Data: body[:n], Mode: 0600}
+		data = body[n+1:]
+	}
+	tr, err := readTree(files, false)
+	return tr, commit, err
+}
+
+func githubFile(ctx context.Context, s Source, file string, limit int64) ([]byte, error) {
+	u, err := repository(s.URL)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || !safePath(file) || strings.Count(u.Path, "/") != 2 {
+		return nil, errors.New("当前仓库不支持远程预览")
+	}
+	ref := s.Commit
+	if ref == "" {
+		ref = s.Ref
+	}
+	if !validRef(ref) {
+		return nil, errors.New("非法版本")
+	}
+	addr := url.URL{Scheme: "https", Host: "raw.githubusercontent.com", Path: strings.TrimSuffix(u.Path, ".git") + "/" + ref + "/" + file}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub 返回 %d", res.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil || int64(len(b)) > limit {
+		return nil, errors.New("下载的文件不完整或过大")
+	}
+	return b, nil
+}
+func Preview(ctx context.Context, s Source, img Image) (string, error) {
+	return CachedPreview(ctx, "", s, img)
+}
+func FetchCatalog(ctx context.Context, url, ref string) ([]Release, string, error) {
+	return FetchCatalogWithPreviews(ctx, url, ref, "")
+}
+func FetchCatalogWithPreviews(ctx context.Context, url, ref, previews string) ([]Release, string, error) {
+	if ref == "" {
+		ref = "main"
+	}
+	s := Source{Kind: "catalog", URL: url, Ref: ref}
+	if err := ValidateCatalog(url, ref); err != nil {
+		return nil, "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	const file = "work-catalog.json"
+	const limit = 8 << 20
+	// The catalog commit, rather than a listed release's commit, owns the
+	// catalog's assets/ tree. Pin it before either file can be requested.
+	commit, err := resolvePluginRef(ctx, s)
+	if err != nil {
+		return nil, "", err
+	}
+	s.Commit = commit
+	b, err := githubFile(ctx, s, file, limit)
+	var dir string
+	if err != nil {
+		var e error
+		dir, _, e = gitRepo(ctx, s)
+		if e != nil {
+			return nil, "", e
+		}
+		defer os.RemoveAll(dir)
+		b, err = gitOutput(ctx, filepath.Clean(dir), limit, "", "cat-file", "blob", commit+":"+file)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	rows, err := ParseCatalog(b, url, ref)
+	if err == nil && dir != "" && previews != "" {
+		cacheGitPreviews(ctx, dir, commit, previews, rows)
+	}
+	return rows, commit, err
+}

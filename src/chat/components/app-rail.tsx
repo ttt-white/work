@@ -1,0 +1,519 @@
+import { localPlugins, requestPlugin } from '../plugins/client';
+import { PluginsIcon, resolvePanelIcon } from '../plugins/icons';
+import { useRailPanels } from '../plugins/rail';
+import { preloadMarket, preloadMarketCards } from '../plugins/market-loader';
+import { railTarget } from '../plugins/model';
+import { Button } from '@/chat/ui/button';
+import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
+import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import {
+  Bell,
+  Keyboard,
+  PanelLeft,
+  Sun,
+  Moon,
+  CalendarClock,
+  Check,
+  ChevronLeft,
+  Crosshair,
+  Ellipsis,
+  Kanban,
+  Layers,
+  PanelLeftDashed,
+  Pin,
+  Settings,
+} from 'lucide-react';
+import { useComposedRefs } from 'radix-ui/internal';
+import { isMyGo } from 'mygo-runtime';
+import { useShell } from '@/chat/store';
+import { useGitHub } from '@/chat/lib/use-github';
+import { useRailPreferences } from '@/chat/lib/use-rail-preferences';
+import { useRailReorder } from '@/chat/lib/use-rail-reorder';
+import { useAppRailAutoHide } from '@/chat/lib/use-app-rail-auto-hide';
+import type { WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/chat/ui/dropdown-menu';
+import { cn } from '@/lib/class-names';
+
+import { moveRail, railDestinations, partitionRail, type RailDestination, type SidebarBody } from '@/chat/lib/rail-layout';
+const icons = { automations: CalendarClock, plugins: PluginsIcon };
+function destinationIcon(row: RailDestination) {
+  if (!('panel' in row)) return icons[row.id];
+  return resolvePanelIcon(row.panel.item.icon);
+}
+function ActivityDot() {
+  const { shell } = useShell();
+  const github = useGitHub();
+  const attention =
+    Array.from(shell.workspaceActivity.values()).some((row) => row.agents.some((agent) => agent.unread || agent.waiting)) ||
+    Array.from(github.projects.values()).some((project) => project.pulls.some((pull) => pull.unread));
+  return attention ? (
+    <span
+      aria-label="新活动"
+      className="ring-worktree-sidebar pointer-events-none absolute top-[5px] right-[5px] size-[7px] rounded-full bg-blue-500 ring-2"
+    />
+  ) : null;
+}
+export function useRailWidth() {
+  return useRailPreferences()[0].autoHide ? 0 : 40;
+}
+function RailButton({
+  item,
+  label,
+  tabStop,
+  active,
+  ref,
+  ...props
+}: ComponentProps<'button'> & { tooltip?: string; item: string; label: string; tabStop: string; active?: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const combinedRef = useComposedRefs(button, ref);
+  useLayoutEffect(() => {
+    const node = button.current;
+    return () => {
+      if (item !== 'account' && item !== 'workspaces' && node && node === document.activeElement)
+        node
+          .closest('[role=toolbar]')
+          ?.querySelector<HTMLElement>(
+            item === 'revealCurrent' || item === 'workspaceBoard' ? '[data-app-rail-item=account]' : '[data-app-rail-menu]',
+          )
+          ?.focus({ preventScroll: true });
+    };
+  }, [item]);
+  return (
+    <Button
+      variant="plain"
+      ref={combinedRef}
+      type="button"
+      tooltip
+      tooltipSide="right"
+      shortcut={item === 'account' ? 'open-settings' : item === 'plugins' ? 'open-plugins' : item === 'workspaceBoard' ? 'workspace-board' : undefined}
+      {...props}
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'app-rail-button relative touch-none select-none',
+        'data-dragging:bg-popover! data-dragging:text-foreground! data-dragging:ring-border data-dragging:z-10 data-dragging:cursor-grabbing! data-dragging:shadow-md data-dragging:ring-1',
+        'motion-safe:data-shifting:transition-transform! motion-safe:data-shifting:duration-150! motion-safe:data-shifting:ease-out!',
+      )}
+      data-app-rail-item={item}
+      tabIndex={tabStop === item ? 0 : -1}
+      data-active={active || props['aria-pressed'] === true}
+    />
+  );
+}
+export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
+  const { shell, actions } = useShell();
+  const [preferences, changeRail] = useRailPreferences();
+  const extensions = useRailPanels();
+  const { autoHide, showActivity } = preferences;
+  const rail = useRef<HTMLElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Radix returns focus after menu dismissal. A newly opened page owns focus instead.
+  const navigating = useRef(false);
+  const restoreMenuFocus = (event: Event) => {
+    if (navigating.current || !rail.current?.isConnected) event.preventDefault();
+    navigating.current = false;
+  };
+  const openSettings = (...args: Parameters<typeof actions.openSettings>) => {
+    navigating.current = true;
+    actions.openSettings(...args);
+  };
+  const [capacity, setCapacity] = useState(Infinity);
+  const [anchorTop, setAnchorTop] = useState<number | null>(null);
+  const [offset, setOffset] = useState(0);
+  const { peeking, lipHandlers, navHandlers } = useAppRailAutoHide(autoHide, rail);
+  const [lastFocus, setLastFocus] = useState('');
+  const selectedPage = shell.pluginPage;
+  const pluginMarket = shell.settingsOpen && shell.settingsSection === 'plugins' && shell.settingsTarget === railTarget;
+  const current = pluginMarket ? 'plugins' : shell.settingsOpen
+    ? 'account'
+    : shell.automationPage
+      ? 'automations'
+      : selectedPage
+        ? 'panel:' + selectedPage.scope.key + '/' + selectedPage.panel
+        : showActivity ? shell.sidebarBody : 'workspaces';
+  const activeList = current === 'workspaces' || current === 'activity';
+  const listVisible = activeList && shell.sidebarOpen;
+  const showReveal = current === 'workspaces' && listVisible && !!shell.workspace.path;
+  const showBoard =
+    preferences.showBoard && current === 'workspaces' && listVisible && isMyGo() && shell.workspace.recent.length > 0;
+  const pageOpen = shell.settingsOpen || !!shell.automationPage || !!selectedPage;
+  useLayoutEffect(() => {
+    const el = toolbar.current;
+    if (!el) return;
+    // The narrow workspace hides this toolbar. Read its actual content box
+    // when a page reveals it, before the first ResizeObserver notification.
+    if (pageOpen && el.clientHeight) {
+      const style = getComputedStyle(el);
+      setCapacity(el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      // Each button occupies 28px plus the 14px gap.
+      if (entry?.contentRect.height) setCapacity(entry.contentRect.height);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [pageOpen]);
+  const { primary, folded, items } = partitionRail(preferences, capacity, showReveal, showBoard, isMyGo(), localPlugins(), extensions.visible);
+  const sortable = useRailReorder((from, to) => changeRail((prev) => moveRail(prev, extensions.panels, from, to)));
+  const more = folded.length > 0;
+  const menuActive = folded.some((row) => row.id === current);
+  const openPage = (row: RailDestination) => {
+    const { id } = row;
+    if (current === id) return;
+    if ('panel' in row) return requestPlugin({ kind: 'page', ...row.panel });
+    if (id === 'plugins') actions.openSettings('plugins', null, railTarget);
+    else actions.openAutomations();
+  };
+  const chooseBody = (id: SidebarBody) => {
+    if (current === id) actions.toggleSidebar();
+    else actions.returnToWorkspaces(id);
+  };
+  const menuLabel = more ? '更多' : '自定义';
+  const rendered = items.join(',');
+  useLayoutEffect(() => {
+    setOffset(anchorTop !== null && trigger.current ? anchorTop - trigger.current.getBoundingClientRect().top : 0);
+  }, [anchorTop, rendered]);
+  const tabStop = items.includes(lastFocus) ? lastFocus : menuActive ? 'more' : items.includes(current) ? current : 'workspaces';
+  const toggleHide = () => changeRail((prev) => ({ ...prev, autoHide: !prev.autoHide }));
+  const hideLabel = autoHide ? '保持导航栏展开' : '隐藏导航栏';
+  const workspacePath = shell.workspace.path;
+  const repo = catalog.byPath.get(workspacePath)?.repository.path ?? workspacePath;
+  const unavailable = catalog.projectMeta[repo]?.hidden ? '显示“项目”以显示此工作区' : '';
+  const shortcut = useKeyboardBindings().labels['open-settings'];
+  const customize = (
+    <>
+      {isMyGo() &&
+        railDestinations.filter(row=>row.id!=='plugins'||localPlugins()).map(({ id, setting, label }) => {
+          const Icon = icons[id];
+          return (
+            <DropdownMenuItem
+              key={id}
+              role="menuitemcheckbox"
+              aria-checked={preferences[setting]}
+              onSelect={(e) => {
+                e.preventDefault();
+                changeRail((p) => ({ ...p, [setting]: !p[setting] }));
+              }}
+            >
+              <Icon className="size-3.5" />
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              <Check className={cn('text-muted-foreground size-3.5', !preferences[setting] && 'invisible')} />
+            </DropdownMenuItem>
+          );
+        })}
+      {extensions.panels.map((row) => {
+        const Icon = destinationIcon(row);
+        const checked = !extensions.hidden.includes(row.id);
+        return (
+          <DropdownMenuItem
+            key={row.id}
+            role="menuitemcheckbox"
+            aria-checked={checked}
+            onSelect={(event) => {
+              event.preventDefault();
+              if (current === row.id) actions.closePluginPage();
+              extensions.toggle(row.id);
+            }}
+          >
+            <Icon className="size-3.5" />
+            <span className="min-w-0 flex-1 truncate">{row.label}</span>
+            <Check className={cn('text-muted-foreground size-3.5', !checked && 'invisible')} />
+          </DropdownMenuItem>
+        );
+      })}
+      {isMyGo() && <DropdownMenuSeparator />}
+      {preferences.order.length > 0 && (
+        <DropdownMenuItem onSelect={() => changeRail((prev) => ({ ...prev, order: [] }))}>重置导航顺序</DropdownMenuItem>
+      )}
+      <DropdownMenuItem
+        role="menuitemcheckbox"
+        aria-checked={autoHide}
+        onSelect={(event) => {
+          event.preventDefault();
+          toggleHide();
+        }}
+      >
+        <PanelLeftDashed className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate">自动隐藏导航栏</span>
+        <Check className={cn('text-muted-foreground size-3.5', !autoHide && 'invisible')} />
+      </DropdownMenuItem>
+    </>
+  );
+  // Keep the edge target and the floating rail together above sticky tables, below dialogs.
+  return (
+    <div
+      data-app-rail-auto-hide={autoHide ? (peeking ? 'peeking' : 'hidden') : undefined}
+      className={cn('relative flex min-h-0 flex-1 shrink-0 flex-col', autoHide ? 'z-40 w-0' : 'w-10')}
+    >
+      {autoHide ? (
+        <div
+          aria-hidden
+          data-app-rail-edge-lip=""
+          className={cn('absolute inset-y-0 left-0 w-2', peeking && 'pointer-events-none')}
+          {...lipHandlers}
+        />
+      ) : null}
+      <nav
+        ref={rail}
+        aria-label="应用导航"
+        className={cn(
+          'group/rail bg-worktree-sidebar flex flex-col',
+          autoHide
+            ? 'border-worktree-sidebar-border shadow-floating absolute top-1.5 bottom-1.5 left-1.5 w-12 rounded-xl border transition-transform duration-[420ms] ease-[cubic-bezier(0.32,0.72,0,1)] before:absolute before:-inset-y-1.5 before:-left-2 before:w-2 before:content-[""] motion-reduce:transition-none'
+            : 'relative min-h-0 w-10 flex-1 shrink-0',
+          autoHide && !peeking && '-translate-x-[calc(100%+16px)]',
+          !autoHide &&
+            (listVisible || shell.settingsOpen) &&
+            'after:bg-worktree-sidebar-border after:pointer-events-none after:absolute after:top-2.5 after:right-0 after:bottom-2.5 after:w-px',
+        )}
+        {...navHandlers}
+      >
+        <div
+          ref={toolbar}
+          role="toolbar"
+          aria-orientation="vertical"
+          aria-label="应用工具"
+          className="app-rail-toolbar"
+          onFocus={(event) => {
+            if (!event.currentTarget.contains(event.target)) return;
+            const key = event.target.closest<HTMLElement>('[data-app-rail-item]')?.dataset['appRailItem'];
+            if (key) setLastFocus(key);
+          }}
+          onKeyDownCapture={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229 ||
+              event.altKey ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              !(event.target instanceof HTMLElement) ||
+              !event.currentTarget.contains(event.target)
+            )
+              return;
+            const index = items.indexOf(event.target.dataset['appRailItem'] ?? '');
+            if (index < 0 || (event.key === 'ArrowDown' && items[index] === 'account')) return;
+            const next =
+              event.key === 'ArrowDown'
+                ? (index + 1) % items.length
+                : event.key === 'ArrowUp'
+                  ? (index + items.length - 1) % items.length
+                  : event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? items.length - 1
+                      : null;
+            if (next === null) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget
+              .querySelector<HTMLElement>('[data-app-rail-item="' + items[next] + '"]')
+              ?.focus({ preventScroll: true });
+          }}
+        >
+          <div className="app-rail-group">
+            {primary.map((row, index) => {
+              if (typeof row === 'string') {
+                return (
+                  <RailButton
+                    key={row}
+                    item={row}
+                    label={row === 'workspaces' ? '工作区' : '活动'}
+                    active={current === row}
+                    tabStop={tabStop}
+                    aria-controls={activeList ? 'workspace-list-region' : undefined}
+                    aria-expanded={current === row && listVisible}
+                    {...sortable(row, index)}
+                    onClick={() => chooseBody(row)}
+                  >
+                    {row === 'workspaces' ? (
+                      <Layers />
+                    ) : (
+                      <>
+                        <Bell />
+                        <ActivityDot />
+                      </>
+                    )}
+                  </RailButton>
+                );
+              }
+              const { id, label } = row;
+              const Icon = destinationIcon(row);
+              return (
+                <RailButton
+                  item={id}
+                  key={id}
+                  label={label}
+                  active={current === id}
+                  tabStop={tabStop}
+                  {...sortable(id, index)}
+                  aria-controls={'panel' in row && current === id ? 'plugin-page' : undefined}
+                  onClick={() => openPage(row)}
+                  onPointerEnter={id === 'plugins' ? preloadMarket : undefined}
+                  onFocus={id === 'plugins' ? preloadMarket : undefined}
+                >
+                  <Icon />
+                </RailButton>
+              );
+            })}
+            <DropdownMenu
+              modal={false}
+              onOpenChange={(open) => {
+                if (open && folded.some(({ id }) => id === 'plugins')) preloadMarketCards();
+                setAnchorTop(open ? (trigger.current?.getBoundingClientRect().top ?? null) : null);
+              }}
+            >
+              <DropdownMenuTrigger asChild>
+                <RailButton
+                  ref={trigger}
+                  data-app-rail-menu=""
+                  item={more ? 'more' : 'customize'}
+                  label={menuLabel}
+                  active={menuActive}
+                  tabStop={tabStop}
+                >
+                  <Ellipsis />
+                </RailButton>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent
+                side="right"
+                align="start"
+                sideOffset={8}
+                alignOffset={offset}
+                sticky="always"
+                onCloseAutoFocus={restoreMenuFocus}
+              >
+                {more ? (
+                  <>
+                    {folded.map((row) => {
+                      const { id, label } = row;
+                      const Icon = destinationIcon(row);
+                      return (
+                        <DropdownMenuItem
+                          key={id}
+                          onPointerEnter={id === 'plugins' ? preloadMarket : undefined}
+                          onFocus={id === 'plugins' ? preloadMarket : undefined}
+                          onSelect={() => {
+                            navigating.current = !('panel' in row) && current !== id;
+                            openPage(row);
+                          }}
+                          aria-current={current === id ? 'page' : undefined}
+                        >
+                          <Icon className="size-3.5" />
+                          <span className="max-w-64 truncate">{label}</span>
+                        </DropdownMenuItem>
+                      );
+                    })}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>自定义</DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>{customize}</DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </>
+                ) : (
+                  customize
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <div className="app-rail-group">
+            {showReveal ? (
+              <RailButton
+                item="revealCurrent"
+                label="显示当前项"
+                tooltip={unavailable || '显示当前项'}
+                aria-description={unavailable || undefined}
+                aria-disabled={!!unavailable || undefined}
+                tabStop={tabStop}
+                onClick={() => {
+                  if (!unavailable) actions.revealActiveWorkspace();
+                }}
+              >
+                <Crosshair />
+              </RailButton>
+            ) : null}
+            {showBoard ? (
+              <RailButton
+                item="workspaceBoard"
+                label="工作区板"
+                data-workspace-board-trigger=""
+                aria-pressed={catalog.open}
+                tabStop={tabStop}
+                onClick={catalog.toggle}
+              >
+                <Kanban />
+              </RailButton>
+            ) : null}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <RailButton item="account" label="设置" active={current === 'account'} tabStop={tabStop}>
+                  <Settings />
+                </RailButton>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-52" onCloseAutoFocus={restoreMenuFocus}>
+                <DropdownMenuItem
+                  aria-current={current === 'account' ? 'page' : undefined}
+                  onSelect={() => {
+                    if (current !== 'account') openSettings();
+                  }}
+                >
+                  <Settings className="size-3.5" />
+                  设置<DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => openSettings('shortcuts')}>
+                  <Keyboard />
+                  键盘快捷键
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => openSettings('general', null, 'app-navigation')}>
+                  <PanelLeft />
+                  应用导航
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={actions.toggleTheme}>
+                  {shell.theme === 'dark' ? <Sun /> : <Moon />}
+                  {shell.theme === 'dark' ? '使用浅色外观' : '使用深色外观'}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+
+        <Button
+          variant="plain"
+          type="button"
+          tabIndex={-1}
+          aria-label={hideLabel}
+          tooltip tooltipSide="right"
+          data-app-rail-hide-handle=""
+          onClick={toggleHide}
+          className="group/grab pointer-events-none absolute top-1/2 right-0 z-50 flex h-24 w-[14px] -translate-y-1/2 items-center justify-center outline-none group-hover/rail:pointer-events-auto"
+        >
+          <span
+            aria-hidden
+            className="bg-muted-foreground/25 text-muted-foreground group-hover/grab:bg-worktree-sidebar group-hover/grab:text-foreground group-hover/grab:ring-worktree-sidebar-border pointer-events-none absolute left-full flex h-10 w-[5px] -translate-x-1/2 items-center justify-center overflow-hidden rounded-full opacity-0 transition-all duration-200 group-hover/grab:w-[18px] group-hover/grab:opacity-100 group-hover/grab:shadow-sm group-hover/grab:ring-1 group-hover/rail:opacity-100 motion-reduce:transition-none"
+          >
+            {autoHide ? (
+              <Pin className="size-3 shrink-0 opacity-0 group-hover/grab:opacity-100" />
+            ) : (
+              <ChevronLeft className="size-3 shrink-0 opacity-0 group-hover/grab:opacity-100" />
+            )}
+          </span>
+        </Button>
+      </nav>
+    </div>
+  );
+}

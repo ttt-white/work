@@ -1,0 +1,226 @@
+import { CheckCheck, ExternalLink, GitPullRequest, LoaderCircle, Mail, MailOpen, Search, Settings2 } from 'lucide-react';
+import { useState } from 'react';
+import { filterPulls, pullBranch, pullSource, pullStatus, pullTarget, repositoryName } from '@/chat/lib/github-pulls';
+import { formatCompactTime } from '@/chat/lib/sidebar-projects';
+import { useGitHub } from '@/chat/lib/use-github';
+import { Button } from '@/chat/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/chat/ui/dialog';
+import { Input } from '@/chat/ui/input';
+import { SelectField } from '@/chat/ui/select';
+import { cn } from '@/lib/class-names';
+import type { GitHubProject } from '@/mygo';
+import { GitHubSyncButton, PullIcon } from './github-pulls';
+import { GitHubMergeButton, GitHubMergeDialog, type MergeSelection } from './github-merge';
+
+export default function GitHubDialog({ project }: { project: GitHubProject }) {
+  const github = useGitHub();
+  const [selection, setFilter] = useState('all');
+  const filter = selection === 'review' && !project.viewer ? 'all' : selection;
+  const [query, search] = useState('');
+  const [merge, selectMerge] = useState<MergeSelection>();
+  const filtered = filterPulls(project, filter, query);
+  const unread = filtered.filter((pull) => pull.unread);
+  const name = repositoryName(project.repository);
+  const last = project.syncedAt
+    ? new Date(project.syncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  return (
+    <Dialog
+      open
+      onOpenChange={(opened) => {
+        if (!opened) github.close();
+      }}
+    >
+      <DialogContent className="@container h-[min(640px,85dvh)] max-w-3xl gap-0 overflow-hidden p-0">
+        <DialogHeader className="gap-1 border-b border-(--work-divider) px-4 py-3 pr-12">
+          <div className="flex min-w-0 items-center gap-2">
+            <GitPullRequest className="size-4 shrink-0" />
+            <DialogTitle className="min-w-0 truncate text-[15px] font-semibold" title={name}>
+              {name}
+            </DialogTitle>
+            <span className="text-muted-foreground mr-auto shrink-0 text-xs">拉取请求</span>
+            <GitHubSyncButton project={project} />
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label="GitHub 项目设置"
+              tooltip
+              onClick={() => github.settings(project.path)}
+            >
+              <Settings2 />
+            </Button>
+          </div>
+          <DialogDescription className="text-muted-foreground text-xs">
+            {[
+              project.viewer ? '@' + project.viewer : project.syncedAt ? '公开访问' : 'GitHub',
+              project.syncing ? '正在同步…' : last ? '上次同步 ' + last : '尚未同步',
+              project.more ? '最近更新及进行中的 PR' : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap items-center gap-2 border-b border-(--work-divider) px-4 py-2">
+          <div className="relative min-w-36 flex-1">
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+            <Input
+              aria-label="搜索 GitHub PR"
+              placeholder="搜索编号、标题、作者或分支"
+              inset="leadingIcon"
+              density="compact"
+              autoComplete="off"
+              value={query}
+              onChange={(event) => search(event.target.value)}
+            />
+          </div>
+          <SelectField
+            label="筛选 GitHub PR"
+            size="xs"
+            className="w-28"
+            value={filter}
+            change={setFilter}
+            options={[
+              { value: 'all', label: '全部 PR' },
+              { value: 'open', label: '进行中' },
+              { value: 'unread', label: '未读' },
+              ...(project.viewer ? [{ value: 'review', label: '待我审查' }] : []),
+              { value: 'merged', label: '已合并' },
+              { value: 'closed', label: '已关闭' },
+            ]}
+          />
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            disabled={!unread.length}
+            onClick={() =>
+              github.mark(
+                unread.map((pull) => pullTarget(project, pull)),
+                true,
+              )
+            }
+          >
+            <CheckCheck data-icon="inline-start" />
+            标为已读{unread.length ? ' (' + unread.length + ')' : ''}
+          </Button>
+        </div>
+        {project.problem && (
+          <div className="bg-destructive/5 text-destructive flex items-center gap-1.5 px-4 py-2 text-xs" role="alert">
+            <span className="min-w-0 flex-1">
+              {project.problem}
+              {last ? '。当前显示上次同步的结果。' : ''}
+            </span>
+            <Button variant="link" size="xs" onClick={() => github.settings(project.path)}>
+              检查设置
+            </Button>
+          </div>
+        )}
+        <div
+          key={filter + '\n' + query}
+          className="scrollbar-sleek divide-border/40 flex min-h-0 flex-1 flex-col divide-y overflow-y-auto"
+          aria-busy={project.syncing}
+        >
+          {filtered.map((pull) => (
+            <div key={pull.number} data-github-pull={pull.number} className="hover:bg-(--work-hover) flex items-center gap-2 px-4 py-2">
+              <Button
+                variant="plain"
+                className="group flex min-w-0 flex-1 items-start gap-2 rounded-sm text-left"
+                aria-description={'在 GitHub 打开 #' + pull.number}
+                onClick={() => github.visit(project, pull)}
+              >
+                <span className="text-muted-foreground bg-(--work-field) relative mt-px inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-mono text-[11px]">
+                  <PullIcon pull={pull} className="size-3" />#{pull.number}
+                  {pull.unread && (
+                    <span
+                      aria-label="未读"
+                      className="app-project-unread-dot ring-background absolute -top-0.5 -right-0.5 ring-2"
+                    />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span
+                    title={pull.title}
+                    className={cn(
+                      'line-clamp-2 text-[13px] leading-5 wrap-anywhere group-hover:underline',
+                      pull.unread ? 'font-semibold' : 'font-medium',
+                    )}
+                  >
+                    {pull.title}
+                  </span>
+                  <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                    {pull.author && (
+                      <span className="max-w-1/3 shrink-0 truncate" title={'@' + pull.author}>
+                        @{pull.author}
+                      </span>
+                    )}
+                    <span className="flex min-w-0 gap-1 font-mono text-[11px]" title={pullBranch(pull, project.repository)}>
+                      <span className="truncate">{pullSource(pull, project.repository)}</span>
+                      <span className="max-w-1/2 shrink-0 truncate"> → {pull.base}</span>
+                    </span>
+                  </span>
+                  <span className="text-muted-foreground text-[11px] @min-[42rem]:hidden">{pullStatus(pull)}</span>
+                </span>
+                <span className="text-muted-foreground mt-0.5 hidden max-w-44 shrink-0 text-right text-xs @min-[42rem]:block">
+                  {pullStatus(pull)}
+                </span>
+                <time
+                  className="text-muted-foreground mt-0.5 shrink-0 text-[11px] tabular-nums"
+                  title={new Date(pull.updatedAt).toLocaleString('zh-CN')}
+                >
+                  {formatCompactTime(pull.updatedAt)}
+                </time>
+              </Button>
+              {pull.state === 'open' && <GitHubMergeButton project={project} pull={pull} select={selectMerge} />}
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label={'将 #' + pull.number + (pull.unread ? ' 标为已读' : ' 标为未读')}
+                tooltip={pull.unread ? '标为已读' : '标为未读'}
+                onClick={() => github.mark([pullTarget(project, pull)], pull.unread)}
+              >
+                {pull.unread ? <MailOpen /> : <Mail />}
+              </Button>
+            </div>
+          ))}
+          {!filtered.length && (
+            <div role="status" className="text-muted-foreground m-auto flex flex-col items-center gap-2 p-5 text-center text-sm">
+              {project.syncing ? (
+                <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" />
+              ) : (
+                <GitPullRequest className="size-5" />
+              )}
+              {project.syncing
+                ? '正在同步…'
+                : project.problem && !last
+                  ? '暂时无法读取 PR'
+                  : query || filter !== 'all'
+                    ? '没有匹配的 PR'
+                    : '这个仓库还没有 PR'}
+              {(query || filter !== 'all') && (
+                <Button
+                  variant="link"
+                  size="xs"
+                  onClick={() => {
+                    search('');
+                    setFilter('all');
+                  }}
+                >
+                  清除筛选
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2 text-xs">
+          <span role="status">{filtered.length} 个 PR</span>
+          <Button asChild variant="ghost-muted" size="xs">
+            <a href={'https://' + project.repository + '/pulls'} target="_blank" rel="noreferrer">
+              在 GitHub 查看全部
+              <ExternalLink data-icon="inline-end" />
+            </a>
+          </Button>
+        </div>
+      </DialogContent>
+      {merge && <GitHubMergeDialog project={project} selection={merge} close={() => selectMerge(undefined)} />}
+    </Dialog>
+  );
+}

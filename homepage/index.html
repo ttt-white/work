@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#05060a" />
+    <title>Work · 多智能体开发工作台</title>
+    <meta
+      name="description"
+      content="在一个桌面工作区里同时使用 Codex、Claude、Pi 和 Antigravity。用独立的 Git 工作树并行开发，查看差异、审查代码、合并 PR。支持 macOS、Windows 和 Linux。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Work · 多智能体开发工作台" />
+    <meta property="og:description" content="一个工作台，多个 AI 智能体。从任务拆分到代码合并，都在 Work。" />
+    <meta property="og:image" content="https://ttt-white.github.io/work/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:url" content="https://ttt-white.github.io/work/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://ttt-white.github.io/work/" />
+    <link rel="icon" href="/icon.png" />
+    <link rel="preload" as="image" href="/orbit.webp" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body id="top">
+    <svg aria-hidden="true" class="absolute size-0 overflow-hidden" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11" /></symbol>
+      <symbol id="download" viewBox="0 0 24 24">
+        <path d="M12 3v12m-4.8-4.8L12 15l4.8-4.8M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M8 3H4v5M16 3h4v5M8 21H4v-5m12 5h4v-5" /></symbol>
+      <symbol id="mac" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M16.7 1.2c.2 1.5-.5 3-1.4 4-1 1.1-2.4 1.8-3.8 1.7-.2-1.4.5-2.9 1.4-3.9 1-1 2.5-1.8 3.8-1.8Zm3.9 15.9c-.5 1.5-1.1 2.6-2 3.8-.9 1.3-1.8 2.1-3.1 2.1-1.2 0-1.9-.8-3.6-.8s-2.5.8-3.6.8c-1.2 0-2.3-1-3.2-2.3C2.6 17.1 1.6 12 3.5 9.3c1-1.6 2.6-2.5 4.3-2.5 1.5 0 2.9 1 3.8 1 .8 0 2.6-1.1 4.3-1.1 1.9 0 3.5.8 4.5 2.3-3.8 2.2-3.3 6.6.2 8.1Z"
+        />
+      </symbol>
+      <symbol id="win" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M2 3.8 10.8 2.6v8.7H2zm10.2-1.4L22 1v10.3h-9.8zM2 12.7h8.8v8.7L2 20.2zm10.2 0H22V23l-9.8-1.4z"
+        />
+      </symbol>
+      <symbol id="terminal" viewBox="0 0 24 24">
+        <rect x="2" y="4" width="20" height="16" rx="3" />
+        <path d="m6 9 3 3-3 3m6 0h5" />
+      </symbol>
+      <symbol id="plugin" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+        <rect x="13" y="14" width="7" height="7" rx="1" />
+        <path d="m17 2 5 5-5 5-5-5z" />
+      </symbol>
+      <symbol id="relay" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="2" />
+        <path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" />
+      </symbol>
+      <symbol id="github" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M12 .7A11.6 11.6 0 0 0 8.33 23.3c.58.1.79-.25.79-.56v-2.17c-3.24.71-3.92-1.37-3.92-1.37-.53-1.35-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.26 3.4.96.11-.75.41-1.26.74-1.55-2.59-.3-5.31-1.3-5.31-5.76 0-1.27.46-2.31 1.2-3.13-.12-.29-.52-1.48.12-3.08 0 0 .98-.31 3.2 1.19a11.12 11.12 0 0 1 5.83 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.79.12 3.08.75.82 1.2 1.86 1.2 3.13 0 4.47-2.73 5.45-5.33 5.74.42.37.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"
+        />
+      </symbol>
+    </svg>
+    <a class="skip" href="#main">跳到主要内容</a>
+    <header class="shell relative z-20 flex h-18 items-center justify-between sm:h-20">
+      <a class="identity" href="#top"><img src="/icon.png" alt="" width="44" height="44" />Work</a>
+      <nav id="nav" aria-label="主导航">
+        <a href="#workspace">工作台</a>
+        <a href="#workflow">协作流程</a>
+        <a href="#downloads">下载中心</a>
+        <a href="{{releases}}"
+          >更新日志<svg><use href="#out" /></svg
+        ></a>
+      </nav>
+      <div class="flex items-center gap-4 sm:gap-6">
+        <a class="github-link" href="https://github.com/ttt-white/work" aria-label="GitHub 仓库"
+          ><svg><use href="#github" /></svg><span>GitHub</span></a
+        >
+        <a href="#downloads" class="header-download">下载 Work</a>
+        <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="打开导航"><span></span><span></span></button>
+      </div>
+    </header>
+    <main id="main">
+      <div class="hero relative isolate">
+        <div class="orbit" aria-hidden="true">
+          <img src="/orbit.webp" alt="" width="3200" height="1776" fetchpriority="high" />
+          <div class="constellation"></div>
+        </div>
+        <div class="hero-text shell text-center">
+          <a class="version" href="{{release}}"
+            ><span></span>{{label}}<svg><use href="#arrow" /></svg
+          ></a>
+          <h1>多智能体<span class="punct">，</span><wbr /><span class="shine">一个工作台</span></h1>
+          <p>在 Work 中调度 Codex、Claude、Pi 和 Antigravity，<wbr />从并行开发到代码合并。</p>
+          <div class="hero-actions flex flex-wrap justify-center gap-3 sm:gap-4">
+            <a id="quick" href="#downloads" class="primary"
+              ><svg><use href="#download" /></svg><span>下载 Work</span></a
+            >
+            <a class="secondary" href="#workflow"
+              >了解工作流 <svg><use href="#arrow" /></svg
+            ></a>
+          </div>
+        </div>
+      </div>
+      <section id="workspace" class="shell preview relative" aria-label="Work 桌面应用预览">
+        <div class="frame">
+          <button
+            id="zoom"
+            class="relative block w-full cursor-zoom-in overflow-hidden"
+            aria-label="放大工作台截图"
+            aria-haspopup="dialog"
+          >
+            <img
+              src="/workspace.webp"
+              width="2592"
+              height="1540"
+              alt="在项目中向 Codex 提问，同时查看工作树和文件"
+              data-shot="0"
+              fetchpriority="high"
+            />
+            <img
+              src="/board.webp"
+              width="2592"
+              height="1540"
+              alt="在工作区看板查看待办、进行中和待审查的分支"
+              data-shot="1"
+              loading="lazy"
+              hidden
+            />
+            <img
+              src="/review.webp"
+              width="2592"
+              height="1540"
+              alt="检查 Search.tsx 的 Git 变更和待暂存文件"
+              data-shot="2"
+              loading="lazy"
+              hidden
+            />
+            <span class="expand"
+              ><svg><use href="#expand" /></svg
+            ></span>
+          </button>
+        </div>
+        <div class="shot-tabs flex items-center justify-center" role="group" aria-label="预览场景">
+          <button aria-pressed="true" data-scene="0">智能体对话</button>
+          <button aria-pressed="false" data-scene="1">工作区看板</button>
+          <button aria-pressed="false" data-scene="2">代码审查</button>
+        </div>
+      </section>
+      <section id="workflow" class="shell section" aria-labelledby="workflow-title">
+        <div class="eyebrow"><span></span>协作流程</div>
+        <h2 id="workflow-title">让任务并行，让改动可控。</h2>
+        <div class="flow grid gap-10 lg:grid-cols-[.85fr_1.35fr] lg:gap-18">
+          <div class="steps" role="group" aria-label="选择协作阶段">
+            <button aria-pressed="true" data-step="0">
+              <span>01</span><strong>分派任务</strong>
+              <p>把一项需求拆成几个可独立验收的任务。选好智能体，确认计划和权限，再开始执行。</p>
+            </button>
+            <button aria-pressed="false" data-step="1">
+              <span>02</span><strong>并行开发</strong>
+              <p>让每个智能体在独立的 Git 工作树中修改代码。切换项目时，对话和终端仍能继续运行。</p>
+            </button>
+            <button aria-pressed="false" data-step="2">
+              <span>03</span><strong>审查与合并</strong>
+              <p>逐文件查看差异，留下评审笔记。在工作区跟进 GitHub 拉取请求，确认检查结果后合并。</p>
+            </button>
+          </div>
+          <div class="diagram" data-phase="0" aria-label="全局搜索开发示例">
+            <div class="diagram-top"><span>示例项目</span><span>Orbit / 全局搜索</span></div>
+            <div class="map">
+              <svg class="routes" viewBox="0 0 600 252" fill="none" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M60 126H120Q146 126 146 100V66Q146 40 172 40H428Q454 40 454 66V100Q454 126 480 126H540" />
+                <path d="M60 126H540" />
+                <path d="M60 126H120Q146 126 146 152V186Q146 212 172 212H428Q454 212 454 186V152Q454 126 480 126H540" />
+              </svg>
+              <div class="source"><img src="/icon.png" width="68" height="68" alt="Work" /></div>
+              <div class="workers">
+                <div><i></i><b>Codex</b><span>搜索逻辑</span></div>
+                <div><i></i><b>Claude</b><span>快捷键</span></div>
+                <div><i></i><b>Pi</b><span>回归测试</span></div>
+              </div>
+              <div class="destination">
+                <svg><use href="#github" /></svg>
+              </div>
+            </div>
+            <div class="phase" aria-live="polite"><span></span><output>已拆分为 3 个任务，等待确认</output></div>
+          </div>
+        </div>
+        <div class="extras grid gap-8 md:grid-cols-3 md:gap-12">
+          <div>
+            <svg><use href="#terminal" /></svg>
+            <h3>自动化和工作日志</h3>
+            <p>定时运行重复任务，把执行结果整理进当天的工作日志。</p>
+          </div>
+          <div>
+            <svg><use href="#relay" /></svg>
+            <h3>离开电脑也能跟进</h3>
+            <p>配对手机或另一台电脑，查看任务进度、代码变更并处理待审批操作。</p>
+          </div>
+          <div>
+            <svg><use href="#plugin" /></svg>
+            <h3>扩展自己的工作台</h3>
+            <p>用插件开发包添加面板、聊天命令或自动化动作，按需授予访问权限。</p>
+          </div>
+        </div>
+      </section>
+      <section id="downloads" class="shell section" aria-labelledby="download-title">
+        <div class="eyebrow"><span></span>下载中心</div>
+        <div class="download-top flex flex-wrap items-center justify-between gap-5">
+          <h2 id="download-title">
+            下载 Work
+            <a href="{{release}}"
+              >{{version}} <svg><use href="#out" /></svg
+            ></a>
+          </h2>
+          <div class="segmented" role="group" aria-label="选择下载类型">
+            <button data-type="desktop" aria-pressed="true">桌面应用</button>
+            <button data-type="cli" aria-pressed="false">命令行工具</button>
+          </div>
+        </div>
+        <div id="packages" class="grid gap-3 md:grid-cols-3 md:gap-4">{{platforms}}</div>
+        <p class="install-tip" data-guide="desktop">
+          macOS 版尚未经过 Apple 公证，Windows 安装包未签名。Linux 用户可将
+          <a href="{{installer}}">install.sh</a> 与压缩包放在同一目录，运行 <code>sh install.sh</code>。
+        </p>
+        <p class="install-tip" data-guide="cli" hidden>
+          先启动 Work 桌面应用，再将解压后的可执行文件加入 PATH。在终端运行 <code>work orchestration --help</code> 查看命令。
+        </p>
+        <div class="kits grid gap-3 md:grid-cols-2 md:gap-4">
+          <a href="{{plugin}}"
+            ><svg><use href="#plugin" /></svg
+            ><span><b>插件开发包</b><small>SDK {{sdkVersion}} · React 示例与开发指南</small></span
+            ><em>ZIP</em><svg><use href="#download" /></svg
+          ></a>
+          <a href="{{relay}}"
+            ><svg><use href="#relay" /></svg><span><b>中继工具包</b><small>自建 Linux 中继 · x64 和 ARM64</small></span
+            ><em>TAR.GZ</em><svg><use href="#download" /></svg
+          ></a>
+        </div>
+        <div class="links flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
+          <a href="{{sums}}"
+            >SHA-256 校验值 <svg><use href="#download" /></svg
+          ></a>
+          <a href="{{release}}"
+            >全部文件与更新日志 <svg><use href="#out" /></svg
+          ></a>
+        </div>
+      </section>
+      <section class="shell help grid gap-6 md:grid-cols-[.62fr_1fr]" aria-labelledby="help-title">
+        <h2 id="help-title">常见问题</h2>
+        <div>
+          <details>
+            <summary>怎样选择适合我的版本？</summary>
+            <p>
+              Mac 的「关于本机」显示 Apple 芯片时选 Apple 芯片版，显示 Intel 时选 Intel 版。Windows 在「设置 → 系统 →
+              系统信息」查看系统类型。Linux 运行 <code>uname -m</code>，x86_64 对应 x64，aarch64 对应 ARM64。
+            </p>
+          </details>
+          <details>
+            <summary>安装后怎样使用智能体？</summary>
+            <p>
+              在本机安装并登录要使用的智能体命令行工具，打开一个项目，在「设置 →
+              智能体」检查可用状态并选择默认智能体。模型服务和账号由各自的提供方管理。
+            </p>
+          </details>
+          <details>
+            <summary>如何获取新版本？</summary>
+            <p>
+              进入「设置 → 通用 → Work 更新」手动检查，或开启自动下载并安装。Work
+              会验证更新签名，新版本在下次启动时生效。使用系统包管理器安装时，请通过原渠道更新。
+            </p>
+          </details>
+          <details>
+            <summary>可以从手机访问工作区吗？</summary>
+            <p>
+              可以。在桌面端的「设置 → 远程主机」开启共享，按引导配对可信设备。支持局域网连接或<a
+                href="https://github.com/ttt-white/work/tree/main/deploy/work-relay"
+                >自建中继</a
+              >。远程终端具有主机用户的权限，请只授权自己的设备。
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="shell flex flex-wrap items-center justify-between gap-6">
+      <a class="identity" href="#top"><img src="/icon.png" width="38" height="38" alt="" />Work</a>
+      <div class="flex flex-wrap gap-x-6 gap-y-3">
+        <a href="https://github.com/ttt-white/work#readme">使用说明</a
+        ><a href="https://github.com/ttt-white/work/issues">反馈问题</a><a href="{{releases}}">更新日志</a
+        ><a href="#top">返回顶部 ↑</a>
+      </div>
+    </footer>
+    <dialog id="lightbox" aria-label="工作台大图">
+      <div class="lightbar">
+        <span></span
+        ><button aria-label="上一张" data-delta="-1">
+          <svg class="rotate-180"><use href="#arrow" /></svg></button
+        ><button aria-label="下一张" data-delta="1">
+          <svg><use href="#arrow" /></svg></button
+        ><button aria-label="关闭预览" data-close>
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <img alt="" width="2592" height="1540" />
+    </dialog>
+    <dialog id="chooser" aria-labelledby="chooser-title">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="chooser-title">下载 Work</h2>
+        <button aria-label="关闭下载选择" data-close>
+          <svg><use href="#close" /></svg>
+        </button>
+      </div>
+      <div class="options"></div>
+      <a href="#downloads" data-close
+        >查看所有平台和工具包 <svg><use href="#arrow" /></svg
+      ></a>
+    </dialog>
+  </body>
+</html>

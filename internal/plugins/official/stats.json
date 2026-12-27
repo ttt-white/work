@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-26T22:17:36.261Z",
+  "plugins": {
+    "stablyai.orca-midnight-theme": {
+      "installs": 15272
+    },
+    "stablyai.orca-nord-theme": {
+      "installs": 4665
+    },
+    "stablyai.orca-oled-theme": {
+      "installs": 11570
+    },
+    "stablyai.orca-minimal-icons": {
+      "installs": 4623
+    },
+    "stablyai.orca-solarized-terminal": {
+      "installs": 1007
+    },
+    "stablyai.orca-multipass-recipes": {
+      "installs": 599
+    },
+    "stablyai.orca-excalidraw": {
+      "installs": 22599
+    },
+    "stablyai.orca-spreadsheet": {
+      "installs": 13797
+    },
+    "stablyai.orca-gleam": {
+      "installs": 371
+    },
+    "stablyai.orca-prisma": {
+      "installs": 650
+    },
+    "stablyai.orca-matlab": {
+      "installs": 312
+    },
+    "stablyai.orca-ocaml": {
+      "installs": 136
+    },
+    "stablyai.orca-julia": {
+      "installs": 163
+    },
+    "stablyai.orca-haskell": {
+      "installs": 153
+    },
+    "stablyai.orca-erlang": {
+      "installs": 525
+    },
+    "stablyai.orca-jsp": {
+      "installs": 330
+    },
+    "stablyai.orca-dusk-ember": {
+      "installs": 7452
+    },
+    "stablyai.orca-github-light-theme": {
+      "installs": 4490
+    },
+    "stablyai.orca-solarized-light-theme": {
+      "installs": 2971
+    },
+    "stablyai.orca-dracula-theme": {
+      "installs": 10471
+    },
+    "stablyai.orca-gruvbox-theme": {
+      "installs": 7854
+    },
+    "stablyai.orca-nix": {
+      "installs": 500
+    },
+    "stablyai.orca-godot": {
+      "installs": 1921
+    },
+    "stablyai.orca-latex": {
+      "installs": 2001
+    },
+    "stablyai.orca-vhdl": {
+      "installs": 168
+    },
+    "stablyai.orca-vcl": {
+      "installs": 134
+    },
+    "stablyai.orca-qml": {
+      "installs": 232
+    },
+    "stablyai.orca-taxi": {
+      "installs": 114
+    },
+    "stablyai.orca-http": {
+      "installs": 1797
+    },
+    "stablyai.orca-systemd": {
+      "installs": 572
+    },
+    "stablyai.orca-docx": {
+      "installs": 16149
+    },
+    "stablyai.orca-image-markup": {
+      "installs": 5565
+    },
+    "stablyai.orca-runner": {
+      "installs": 903
+    },
+    "stablyai.orca-catppuccin-theme": {
+      "installs": 15301
+    },
+    "stablyai.orca-material-icons": {
+      "installs": 13494
+    },
+    "stablyai.orca-sqlite-browser": {
+      "installs": 5031
+    },
+    "stablyai.orca-tokyo-night-theme": {
+      "installs": 9821
+    },
+    "stablyai.orca-one-dark-pro-theme": {
+      "installs": 9177
+    },
+    "stablyai.orca-rose-pine-theme": {
+      "installs": 3939
+    },
+    "stablyai.orca-github-vscode-theme": {
+      "installs": 236
+    },
+    "stablyai.orca-ayu-theme": {
+      "installs": 31340
+    },
+    "stablyai.orca-night-owl-theme": {
+      "installs": 5577
+    },
+    "stablyai.orca-vscode-default-themes": {
+      "installs": 113
+    },
+    "stablyai.orca-odin": {
+      "installs": 38
+    },
+    "stablyai.orca-jinja": {
+      "installs": 130
+    },
+    "stablyai.orca-arkts": {
+      "installs": 121
+    },
+    "stablyai.orca-vietnamese": {
+      "installs": 57
+    },
+    "stablyai.italian": {
+      "installs": 18
+    }
+  }
+}

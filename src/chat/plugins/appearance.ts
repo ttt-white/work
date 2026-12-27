@@ -1,0 +1,129 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useCallback, useState } from 'react';
+import { PluginService, type PluginSnapshot } from '../../mygo';
+import { pluginError, usePlugins } from './client';
+import { contributionKey, contributions } from './model';
+import type { Theme } from '../store';
+import type { IconTheme } from './file-icons';
+import type { ITheme } from '@xterm/xterm';
+
+export type Palette = {
+  base: Theme;
+  tokens: Record<string, string>;
+  tokenColors?: Array<{ scope: string[] | string; settings?: { foreground?: string; fontStyle?: string } }>;
+};
+type Appearance = {
+  theme?: Palette | undefined;
+  icons?: IconTheme | undefined;
+  font?: string | undefined;
+  terminal?: { colors: ITheme; mode: 'dark' | 'light'; name: string; clear: () => void } | undefined;
+};
+export const AppearanceContext = createContext<Appearance>({});
+export const usePluginAppearance = () => useContext(AppearanceContext);
+
+function useAsset<T>(snapshot: PluginSnapshot | null, kind: string, notify: (text: string) => void) {
+  const selected = contributions(snapshot, kind).find(
+    ({ item, manifest }) => contributionKey(manifest, item) === snapshot?.selected[kind],
+  );
+  const key = selected?.manifest.key,
+    hash = selected?.manifest.hash,
+    id = selected?.item.id;
+  const [loaded, load] = useState<{ hash: string; id: string; value: T }>();
+  useEffect(() => {
+    if (!key || !hash || !id) return;
+    const ctrl = new AbortController();
+    void PluginService.asset
+      .with({ signal: ctrl.signal })(key, hash, kind, id)
+      .then((raw) => {
+        if (!ctrl.signal.aborted) load({ hash, id, value: JSON.parse(raw) as T });
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) notify('插件资源读取失败 · ' + pluginError(e));
+      });
+    return () => ctrl.abort();
+  }, [key, hash, kind, id, notify]);
+  return { selected, asset: loaded && hash === loaded.hash && id === loaded.id ? loaded.value : undefined };
+}
+function useFont(snapshot: PluginSnapshot | null, notify: (text: string) => void) {
+  const { asset, selected } = useAsset<string[]>(snapshot, 'fonts', notify);
+  const [ready, mark] = useState('');
+  const family = selected
+    ? 'WorkPlugin-' + selected.manifest.hash.slice(-14) + '-' + selected.item.faces.length + '-' + selected.item.family
+    : '';
+  const faces = JSON.stringify(selected?.item.faces ?? []);
+  useEffect(() => {
+    if (!asset || !family) return;
+    let disposed = false;
+    const styles = JSON.parse(faces) as { weight: string; style: string }[];
+    const fonts: FontFace[] = [];
+    async function register() {
+      for (const [index, data] of asset!.entries()) {
+        const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
+        const face = new FontFace(family, bytes, {
+          weight: styles[index]?.weight || 'normal',
+          style: styles[index]?.style || 'normal',
+        });
+        await face.load();
+        if (disposed) return;
+        fonts.push(face);
+      }
+      for (const font of fonts) document.fonts.add(font);
+      mark(family);
+    }
+    void register().catch((e) => {
+      if (!disposed) notify('字体加载失败 · ' + pluginError(e));
+    });
+    return () => {
+      disposed = true;
+      for (const font of fonts) document.fonts.delete(font);
+    };
+  }, [asset, family, faces, notify]);
+  return family && family === ready ? '"' + family + '", monospace' : undefined;
+}
+export function usePluginResources(theme: Theme, base: (t: Theme | null) => void, notify: (text: string) => void): Appearance {
+  const { snapshot } = usePlugins();
+  const { asset: palette } = useAsset<Palette>(snapshot, 'themes', notify);
+  const { asset: icons } = useAsset<IconTheme>(snapshot, 'iconThemes', notify);
+  const { asset: terminal, selected } = useAsset<{ terminal: ITheme; mode: 'dark' | 'light' }>(snapshot, 'terminalThemes', notify);
+  const font = useFont(snapshot, notify);
+  useLayoutEffect(() => {
+    base(palette?.base ?? null);
+  }, [palette, base]);
+  const active = palette?.base === theme ? palette : undefined;
+  useLayoutEffect(() => {
+    if (!active && !font) return;
+    const tokens = { ...active?.tokens };
+    if (active) {
+      tokens['--panel-surface'] = tokens['--card'] ?? tokens['--background'] ?? 'var(--background)';
+      tokens['--floating-surface'] = tokens['--popover'] ?? 'var(--popover)';
+      tokens['--card-foreground'] ??= tokens['--foreground'] ?? 'var(--foreground)';
+    }
+    if (font) tokens['--font-mono'] = font;
+    const undo: Array<() => void> = [];
+    for (const node of [document.documentElement, ...document.querySelectorAll<HTMLElement>('.app-layout')]) {
+      for (const [name, value] of Object.entries(tokens)) {
+        const prev = node.style.getPropertyValue(name);
+        node.style.setProperty(name, value);
+        undo.push(() => {
+          if (prev) node.style.setProperty(name, prev);
+          else node.style.removeProperty(name);
+        });
+      }
+    }
+    return () => undo.forEach((fn) => fn());
+  }, [active, font]);
+  const clear = useCallback(() => {
+    if (selected)
+      void PluginService.select(selected.manifest.key, selected.manifest.hash, 'terminalThemes', '').catch((e) =>
+        notify(pluginError(e)),
+      );
+  }, [selected, notify]);
+  return useMemo(
+    () => ({
+      theme: active,
+      icons,
+      font,
+      terminal: terminal && selected ? { colors: terminal.terminal, mode: terminal.mode, name: selected.item.title, clear } : undefined,
+    }),
+    [active, icons, font, terminal, selected, clear],
+  );
+}

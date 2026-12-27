@@ -1,0 +1,6 @@
+**
+!bin/
+!bin/amd64/
+!bin/arm64/
+!bin/amd64/work-relay
+!bin/arm64/work-relay

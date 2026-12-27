@@ -1,0 +1,48 @@
+# Replace MOBILE_HOST with the public IP or DNS name. The original pinned
+# work-relay remains the sole listener on TCP 443.
+map $uri $work_mobile_cache {
+    default "no-store";
+    ~^/mobile/assets/ "private, max-age=31536000, immutable";
+}
+server {
+    listen 9443 ssl;
+    server_name MOBILE_HOST;
+    ssl_certificate /etc/letsencrypt/live/work-mobile/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/work-mobile/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    error_log /var/log/nginx/work-mobile-error.log crit;
+    root /srv/work-mobile/current;
+    server_tokens off;
+    client_max_body_size 1k;
+    # Enable on hosts with ngx_http_brotli_static_module installed.
+    # brotli_static on;
+    gzip_static on;
+    gzip_vary on;
+    add_header Cache-Control $work_mobile_cache always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Permissions-Policy 'camera=(self), microphone=(), geolocation=()' always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://MOBILE_HOST:9443; worker-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" always;
+    location = / { return 302 /mobile/; }
+    location = /mobile { return 302 /mobile/; }
+    location = /mobile/ { try_files /mobile/index.html =404; }
+    location = /mobile/healthz { return 204; }
+    location = /mobile/v1/join {
+        proxy_pass http://127.0.0.1:8788;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_read_timeout 75s;
+        proxy_send_timeout 75s;
+    }
+    location /mobile/assets/ {
+        try_files $uri =404;
+    }
+    location / { return 404; }
+}

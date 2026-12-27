@@ -1,0 +1,81 @@
+import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { cachedModule } from '../lib/page-loader';
+import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+
+type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
+type RecoveryProps = { onLoadErrorClose?: () => void; loadingFallback?: ReactNode };
+
+// Suspense handles loading. Catch a rejection next to the optional view so
+// navigation, the composer and other panes stay mounted. React.lazy remembers
+// rejections, so both retrying and reopening must get a fresh lazy instance.
+export function retryableLazy<P extends object>(
+  label: string,
+  load: Loader<P>,
+  options: {
+    preloaded?: () => ComponentType<P> | undefined;
+    wrapError?: (alert: ReactNode, props: Readonly<P & RecoveryProps>) => ReactNode;
+  } = {},
+) {
+  const source = cachedModule(load);
+  const view = () => options.preloaded?.() ?? source.cached?.default ?? lazy(source.load);
+  return class LazyRegion extends Component<P & RecoveryProps> {
+    override state = { failed: false, View: view() };
+
+    static getDerivedStateFromError() {
+      return { failed: true };
+    }
+
+    override render() {
+      const { View, failed } = this.state;
+      const { loadingFallback, onLoadErrorClose, ...props } = this.props;
+      // Keep the boundary mounted while the first import suspends. Otherwise
+      // React can throw away its state and keep starting the failed request.
+      if (!failed)
+        return (
+          <Suspense fallback={loadingFallback ?? null}>
+            <View {...(props as P)} />
+          </Suspense>
+        );
+      const alert = (
+        <div
+          role="alert"
+          className="bg-muted text-muted-foreground m-auto flex flex-wrap items-center justify-center gap-2 rounded-xl p-3 text-sm"
+        >
+          <span>{label}加载失败</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => this.setState({ failed: false, View: view() })}>
+            重试
+          </Button>
+          {onLoadErrorClose && (
+            <Button type="button" variant="ghost" size="sm" onClick={onLoadErrorClose}>
+              关闭
+            </Button>
+          )}
+        </div>
+      );
+      return options.wrapError ? options.wrapError(alert, this.props) : alert;
+    }
+  };
+}
+
+// A dialog normally owns its portal. If importing it fails, show the recovery
+// controls in a separate portal so they cannot be clipped by the sidebar.
+export function retryableDialog<P extends object>(label: string, load: Loader<P>, dismiss?: (props: P) => void) {
+  return retryableLazy(label, load, {
+    wrapError: (alert, props) => (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (open) return;
+          if (props.onLoadErrorClose) props.onLoadErrorClose();
+          else dismiss?.(props);
+        }}
+      >
+        <DialogContent aria-describedby={undefined} showClose={!props.onLoadErrorClose} className="max-w-sm">
+          <DialogTitle className="sr-only">{label}加载失败</DialogTitle>
+          {alert}
+        </DialogContent>
+      </Dialog>
+    ),
+  });
+}

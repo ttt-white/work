@@ -1,0 +1,151 @@
+package backend
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ttjl/work/internal/plugins"
+	"ttjl/work/packages/plugin-sdk"
+)
+
+func TestPluginSDKCreateAndLoad(t *testing.T) {
+	s := pluginTestService(t)
+	snapshot := s.snapshotLocked(1)
+	if snapshot.SDKFile == "" || snapshot.SDKFile != pluginsdk.Filename() {
+		t.Fatal("market does not advertise the embedded SDK")
+	}
+	input := PluginScaffold{snapshot.Project, snapshot.Identity, snapshot.Epoch, "team-notes", `周报 "研发" & 笔记`}
+	ctx := t.Context()
+	if _, err := s.DownloadSDK(ctx); !errors.Is(err, errPluginDesktop) {
+		t.Fatal("non-workbench caller opened the save dialog", err)
+	}
+	if _, err := s.CreatePlugin(ctx, input); !errors.Is(err, errPluginDesktop) {
+		t.Fatal("non-workbench caller created a plugin", err)
+	}
+	p := s.app.Projects
+	dir, err := p.createPlugin(ctx, 1, input)
+	if err != nil || dir != filepath.Join(input.Project, "plugins", input.ID) {
+		t.Fatal(dir, err)
+	}
+	if len(s.staged) != 0 || len(s.db.Installed) != len(snapshot.Installed) {
+		t.Fatal("generating source changed the plugin registry")
+	}
+	for _, path := range []string{".agents/skills/work-plugin-ui/SKILL.md", "ui/components/ui/button.tsx", "ui/panel.tsx", "check-ui.mjs", "package.json"} {
+		if info, err := os.Stat(filepath.Join(dir, path)); err != nil || !info.Mode().IsRegular() {
+			t.Fatal("missing developer resource", path, err)
+		}
+	}
+	src := plugins.Source{Kind: "development", Path: filepath.Join(dir, "src")}
+	release := pluginInstallSource(t, s, src)
+	m := release.Manifest
+	if m.Key != "local."+input.ID || m.Name != input.Name || m.Execution != "sandboxed-ui" || m.Main != "" || len(m.Problems) != 0 {
+		t.Fatalf("unexpected generated plugin: %+v", m)
+	}
+	if len(m.Tasks) != 1 || m.Tasks[0].Slash != input.ID || !m.Tasks[0].MessageAction {
+		t.Fatalf("unexpected chat command: %+v", m.Tasks)
+	}
+	ref := pluginTestRef(s, 1, m.Key)
+	if _, err := s.draftLocked(ctx, 1, ref, m.Tasks[0].ID, "private", true); err == nil {
+		t.Fatal("generated plugin inherited a message grant")
+	}
+	draft, err := s.draftLocked(ctx, 1, ref, m.Tasks[0].ID, "今天完成联调", false)
+	if err != nil || !strings.Contains(draft, "简明笔记") || !strings.HasSuffix(draft, "今天完成联调") {
+		t.Fatal(draft, err)
+	}
+	_, tree, err := release.Verify(s.versions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel, err := m.Find("panels", "notes")
+	if err != nil || panel.Title != input.Name {
+		t.Fatal(panel, err)
+	}
+	page, err := tree.Asset(panel)
+	if err != nil || !strings.Contains(page, "storage.set") || !strings.Contains(page, "<style>") || !strings.Contains(page, "--work-foreground") || strings.Contains(page, `src="./panel.js"`) {
+		t.Fatal("could not load the offline React panel", err)
+	}
+	full, err := m.FindAsset("leftSidebar", "notes")
+	if err != nil || full.LeftSidebarTitle != input.Name || full.Entry != "page.html" || panel.Entry != "panel.html" {
+		t.Fatal("page and panel must have independent entries", full, err)
+	}
+	html, err := tree.Asset(full)
+	if err != nil || html == page || !strings.Contains(html, "storage.set") || !strings.Contains(html, "<style>") || strings.Contains(html, "./page.js") {
+		t.Fatal("could not load the offline React page", err)
+	}
+	// Refuse to overwrite real developer edits and leave no staging directory.
+	file := filepath.Join(dir, "ui", "panel.tsx")
+	if err := os.WriteFile(file, []byte("// developer changes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.createPlugin(ctx, 1, input); err == nil || !strings.Contains(err.Error(), "已存在") {
+		t.Fatal("existing directory was not protected", err)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "// developer changes" {
+		t.Fatal(string(data), err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(dir)); err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestPluginSDKProjectBoundary(t *testing.T) {
+	s := pluginTestService(t)
+	p := s.app.Projects
+	scope := s.scope(1)
+	input := PluginScaffold{scope.path, scope.identity, scope.epoch, "notes", "记事本"}
+	for _, id := range []string{"", "../other", "dir/sub", `dir\sub`, "Bad", "aux", "com1", "-start", "end-", "two--parts", "constructor", strings.Repeat("x", 65)} {
+		bad := input
+		bad.ID = id
+		if _, err := p.createPlugin(t.Context(), 1, bad); err == nil {
+			t.Errorf("invalid ID %q", id)
+		}
+	}
+	for _, name := range []string{" ", "test\nname", "\u202etest"} {
+		bad := input
+		bad.Name = name
+		if _, err := p.createPlugin(t.Context(), 1, bad); err == nil {
+			t.Errorf("invalid name %q", name)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := p.createPlugin(ctx, 1, input); !errors.Is(err, context.Canceled) {
+		t.Fatal("ignored canceled request", err)
+	}
+	for _, bad := range []PluginScaffold{
+		{p.Paths[1], input.Identity, input.Epoch, input.ID, input.Name},
+		{input.Project, "old", input.Epoch, input.ID, input.Name},
+		{input.Project, input.Identity, "old", input.ID, input.Name},
+	} {
+		if _, err := p.createPlugin(t.Context(), 1, bad); !errors.Is(err, errPluginChanged) {
+			t.Fatal("accepted stale scope", err)
+		}
+	}
+	p.remotePath = "remote"
+	if _, err := p.createPlugin(t.Context(), 1, input); !errors.Is(err, errPluginChanged) {
+		t.Fatal("accepted remote workspace", err)
+	}
+	p.remotePath = ""
+	p.Turns = map[string]int{scope.path: 1}
+	if _, err := p.createPlugin(t.Context(), 1, input); err == nil {
+		t.Fatal("wrote into an active workspace")
+	}
+	p.Turns = nil
+	if _, err := os.Lstat(filepath.Join(scope.path, "plugins")); !os.IsNotExist(err) {
+		t.Fatal("invalid input touched the project", err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(scope.path, "plugins")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := p.createPlugin(t.Context(), 1, input); err == nil {
+		t.Fatal("followed a linked plugins directory")
+	}
+	if rows, err := os.ReadDir(outside); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}

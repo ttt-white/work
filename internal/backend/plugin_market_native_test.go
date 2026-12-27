@@ -1,0 +1,200 @@
+//go:build plugin_native
+
+package backend
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"ttjl/work/internal/frontend"
+)
+
+// Render the production desktop build against a real plugin registry. Keep
+// unrelated services offline and never open a real project, provider or shell.
+type nativeMarketShell struct{}
+
+func (nativeMarketShell) Workspace(string) Workspace {
+	return Workspace{Files: []string{}, Changes: []FileChange{}, Recent: []Project{}, Branches: []Branch{}}
+}
+func (s nativeMarketShell) SelectWorkspace(p string) Workspace             { return s.Workspace(p) }
+func (s nativeMarketShell) WorkspaceDetails(p, _ string, _ bool) Workspace { return s.Workspace(p) }
+func (nativeMarketShell) Catalog() any {
+	return map[string]any{"models": []any{map[string]any{"agent": "codex", "value": "codex", "label": "Codex", "default": true, "efforts": []string{"high"}}}, "unavailable": []string{}}
+}
+func (nativeMarketShell) SessionHistoryDepth(int) []SessionRecord  { return []SessionRecord{} }
+func (nativeMarketShell) CachedSessionHistory(int) []SessionRecord { return []SessionRecord{} }
+func (nativeMarketShell) ListAutomations() any {
+	return map[string]any{"automations": []string{}, "runs": []string{}, "warning": ""}
+}
+func (nativeMarketShell) GetAwakeStatus() any {
+	return map[string]any{"mode": "off", "screen": false, "revision": 1}
+}
+func (nativeMarketShell) SetWindowCloseState(bool, bool)      {}
+func (nativeMarketShell) WorkspaceColumns() []WorkspaceColumn { return []WorkspaceColumn{} }
+func (nativeMarketShell) ClaimAutomationTerminal() any        { return map[string]string{"runId": ""} }
+func (nativeMarketShell) WorkspacePorts() []int               { return []int{} }
+
+// A default profile should never request catalog metadata, statistics or covers.
+// Refuse all outgoing Go HTTP requests, even if this test regresses.
+type offlineMarket struct{ requests atomic.Int32 }
+
+func (f *offlineMarket) RoundTrip(req *http.Request) (*http.Response, error) {
+	f.requests.Add(1)
+	return nil, fmt.Errorf("offline test: unexpected request to %s", req.URL.Host)
+}
+
+func TestPluginNativeMarket(t *testing.T) {
+	dist := os.Getenv("WORK_PLUGIN_DIST")
+	if dist == "" {
+		t.Skip("set WORK_PLUGIN_DIST for the desktop market")
+	}
+	// Also exercise the production archive reader and its on-demand inflation
+	// of the card and detail chunks, without unpacking or modifying the app.
+	if filepath.Ext(dist) == ".zip" {
+		digest := os.Getenv("WORK_PLUGIN_DIST_SHA256")
+		if digest == "" {
+			t.Fatal("set WORK_PLUGIN_DIST_SHA256 to the packaged build's frontendDigest")
+		}
+		ui, err := frontend.Open(dist, digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ui.Close()
+		mygo.SetFrontend(ui)
+	} else {
+		if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
+			t.Fatal(err)
+		}
+		mygo.SetFrontend(os.DirFS(dist))
+	}
+	offline := &offlineMarket{}
+	transport := http.DefaultTransport
+	http.DefaultTransport = offline
+	defer func() { http.DefaultTransport = transport }()
+	t.Setenv("PATH", t.TempDir())
+	nativePlugins.mu.Lock()
+	nativePlugins.db.AutoCheck = true
+	nativePlugins.mu.Unlock()
+	defer func() {
+		nativePlugins.mu.Lock()
+		nativePlugins.db.AutoCheck = false
+		nativePlugins.mu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	w := newAppWindow(mygo.WindowOptions{Title: "Work plugin market", Width: 527, Height: 429, Hidden: true,
+		Page: mygo.PageOptions{Session: mygo.NewEphemeralSession(), BackgroundThrottling: mygo.ThrottlingOff, PreloadScript: `
+    localStorage.setItem('work-shell-preferences', '{"theme":"light"}');
+    window.issues = [];
+    addEventListener('error', e => issues.push(String(e.message)));
+    addEventListener('unhandledrejection', e => issues.push(String(e.reason)));`}})
+	w.OnClosed(func() { nativePlugins.closeWindow(w.ID()) })
+	defer w.Destroy()
+	ready := make(chan struct{}, 1)
+	w.Page().OnDidFinishLoad(func() {
+		select {
+		case ready <- struct{}{}:
+		default:
+		}
+	})
+	if err := w.Page().LoadURL("/"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	run := func(script string) any {
+		t.Helper()
+		v, err := w.Page().EvalContext(ctx, `(async () => {
+   const $ = s => document.querySelector(s);
+   const until = async fn => {
+     for(let i = 0; i < 200; i++) {
+       if(fn()) return;
+       await new Promise(r => setTimeout(r, 35));
+     }
+     throw Error('Timed out: ' + fn + ' ' + JSON.stringify(issues) + ' ' + document.body.innerText.slice(0, 180));
+   };
+   // An offscreen WKWebView can suspend requestAnimationFrame indefinitely.
+   // Each step already waits for the actual DOM above.
+   const paint = () => new Promise(r => setTimeout(r, 180));
+   const boxes = () => JSON.stringify(['[aria-label="搜索插件"]', '[data-plugins-page] h4'].map(s => {
+     const {x, y, width, height} = $(s).getBoundingClientRect();
+     return [x, y, width, height];
+   }));
+   `+script+`})()`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	shot := func(name string) {
+		t.Helper()
+		dir := os.Getenv("WORK_PLUGIN_SHOTS")
+		if dir == "" {
+			return
+		}
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		data, err := w.CapturePage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "native-market-"+name+".png"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Log(run(`
+   const entry = () => $('.app-sidebar-mobile-header button[aria-label="插件"]');
+   const sidebar = () => $('[aria-label="打开项目列表"],[aria-label="显示工作区侧边栏"]');
+   await until(() => sidebar() || entry()?.offsetWidth);
+   if(!entry()?.offsetWidth) sidebar().click();
+   await until(() => entry()?.offsetWidth);
+   const start = performance.now();
+   let gaps = 0, firstSearch, firstRows, input;
+   const observer = new MutationObserver(() => {
+     if(!$('[data-app-rail-item="plugins"][aria-current="page"]')) return;
+     const now = performance.now() - start;
+     firstSearch ??= now;
+     input ??= $('[aria-label="搜索插件"]');
+     if(!input || $('[aria-label="搜索插件"]') !== input ||
+        !$('[data-plugins-page] [data-plugin-loading], [data-plugins-page] h4') ||
+        /正在加载插件|正在打开插件市场/.test(document.body.innerText)) gaps++;
+     if($('[data-plugins-page] h4')) {firstRows = now; observer.disconnect()}
+   });
+   observer.observe(document.body,{attributes:true,subtree:true,childList:true});
+   entry().click();
+   await until(() => $('[data-plugins-page] h4'));
+   await document.fonts.ready;
+   await paint();
+   if(gaps || !input || firstRows === undefined || issues.length) throw Error('First render: ' + JSON.stringify({gaps, issues}));
+   const state = await mygo.call('PluginService.List');
+   if(state.catalogs.length || state.bundles.length || state.installed.length || state.checking || state.checked ||
+      $('[data-plugin-cover-pending], [data-plugin-group="popular"], [aria-label="按目录筛选"]')) throw Error('Unexpected remote market');
+   window.initialLayout = boxes();
+   return {innerWidth, innerHeight, devicePixelRatio, firstSearch, firstRows, gaps, initialLayout};
+ `))
+	shot("ready")
+	run(`
+   await mygo.call('PluginService.CheckUpdates');
+   await paint();
+   const state = await mygo.call('PluginService.List');
+   if(!state.autoCheck || state.checked || state.checking || state.catalogs.length || initialLayout !== boxes() || issues.length)
+     throw Error('Refresh changed local profile: ' + boxes() + ' ' + JSON.stringify(issues));
+   if (!$('[data-plugins-page] h4').textContent.includes('暂无可浏览的插件')) throw Error('Missing empty state');
+ `)
+	shot("empty")
+	if calls := offline.requests.Load(); calls != 0 {
+		t.Fatalf("unexpected HTTP requests: %d", calls)
+	}
+	t.Log("no catalog, statistics, cover or update requests on launch and refresh")
+}

@@ -1,0 +1,204 @@
+import { useSyncExternalStore } from 'react';
+import { isMyGo } from 'mygo-runtime';
+import { PluginService, type Manifest, type PluginRef, type PluginSnapshot, type SlashCatalog } from '../../mygo';
+import type { TaskDestination } from './panel-task';
+import { isRemote } from '../lib/remote-window';
+import { sessionCommands, type SlashItem, type SlashTrigger } from '../lib/slash-picker';
+import type { AgentId } from '../types';
+import { contributionKey, contributions, readOnlyCatalog, slashExtensions, type ChatExtension, type Extension } from './model';
+
+export const localPlugins = () => isMyGo() && !isRemote && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+export const pluginError = (error: unknown) => (error instanceof Error ? error.message : String(error));
+type State = {
+  snapshot: PluginSnapshot | null;
+  error: string;
+  panel?: Extension | undefined;
+  lastCatalog?: PluginSnapshot | undefined;
+};
+export function selectPanel(key: string) {
+  const panel = contributions(state.snapshot, 'panels').find((p) => contributionKey(p.manifest, p.item) === key);
+  if (panel === state.panel) return false;
+  state = { ...state, panel };
+  listeners.forEach((fn) => fn());
+  return true;
+}
+// The explorer can temporarily occupy a plugin's slot. Only resume the same live installation.
+export function rememberPanel() {
+  const { panel, snapshot } = state;
+  if (!panel || !snapshot) return;
+  const { project, epoch, identity } = snapshot;
+  const key = contributionKey(panel.manifest, panel.item);
+  const hash = panel.manifest.hash;
+  return (activePath: string) => {
+    const current = state.snapshot;
+    if (!current || current.project !== activePath || current.project !== project || current.epoch !== epoch || current.identity !== identity)
+      return false;
+    const entry = contributions(current, 'panels').find(
+      (p) => p.manifest.hash === hash && contributionKey(p.manifest, p.item) === key,
+    );
+    if (!entry) return false;
+    if (entry.manifest.main && !current.installed.some((i) => i.current.manifest === entry.manifest && i.running)) return false;
+    return selectPanel(key);
+  };
+}
+export const hasSelectedPanel = () => !!state.panel;
+let state: State = { snapshot: null, error: '' },
+  generation = 0;
+const listeners = new Set<() => void>();
+export function subscribePlugins(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+const read = () => state;
+export const usePlugins = () => useSyncExternalStore(subscribePlugins, read);
+export function getPlugins() {
+  return state.snapshot;
+}
+export function clearPluginTheme(notify: (message: string) => void) {
+  const theme = contributions(state.snapshot, 'themes').find(
+    ({ item, manifest }) => contributionKey(manifest, item) === state.snapshot?.selected['themes'],
+  );
+  if (!theme || !localPlugins()) return;
+  void PluginService.select(theme.manifest.key, theme.manifest.hash, 'themes', '')
+    .then(refreshPlugins)
+    .catch((e) => notify(pluginError(e)));
+}
+// A plugins-changed event can overtake the refresh that follows StartWorker.
+// Wait for the snapshot that actually reached the store before opening a page.
+let latestRefresh: Promise<PluginSnapshot | null> = Promise.resolve(null);
+export function refreshPlugins() {
+  if (!localPlugins()) return Promise.resolve(null);
+  latestRefresh = loadPlugins(++generation);
+  return latestRefresh;
+}
+async function loadPlugins(current: number): Promise<PluginSnapshot | null> {
+  // List only reads local data. Catalog downloads run separately and can take
+  // as long as needed without blocking the first view or the retry control.
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 15000);
+  try {
+    const snapshot = await PluginService.list.with({ signal: request.signal })();
+    if (!Array.isArray(snapshot.installed) || !Array.isArray(snapshot.catalogs) || !Array.isArray(snapshot.bundles))
+      throw new Error('插件服务不可用');
+    if (current === generation) {
+      const old = state.panel;
+      const panel =
+        old &&
+        snapshot.epoch === state.snapshot?.epoch &&
+        snapshot.project === state.snapshot.project &&
+        snapshot.identity === state.snapshot.identity
+          ? contributions(snapshot, 'panels').find(
+              (p) => p.manifest.key === old.manifest.key && p.manifest.hash === old.manifest.hash && p.item.id === old.item.id,
+            )
+          : undefined;
+      state = { snapshot, error: '', panel };
+    }
+    return current === generation ? snapshot : latestRefresh;
+  } catch (cause) {
+    if (current === generation) {
+      const lastCatalog = state.snapshot ? readOnlyCatalog(state.snapshot) : state.lastCatalog;
+      const error = request.signal.aborted ? '读取本机插件超时，请重试。' : pluginError(cause) || '插件服务暂时不可用';
+      state = { snapshot: null, error, lastCatalog };
+    }
+    return current === generation ? null : latestRefresh;
+  } finally {
+    clearTimeout(timeout);
+    if (current === generation) listeners.forEach((fn) => fn());
+  }
+}
+export type TaskIntent = {
+  kind: 'task';
+  text: string;
+  message: boolean;
+  groupId: string;
+  project: string;
+  destination?: TaskDestination;
+  scope?: PluginRef;
+} & ChatExtension;
+export type DocumentIntent = { kind: 'open' | 'create'; path: string } & Extension;
+export type PluginIntent =
+  TaskIntent | ({ kind: 'command' | 'panel' | 'page' } & Extension) | DocumentIntent | { kind: 'worker'; manifest: Manifest };
+let receiver: ((intent: PluginIntent) => boolean) | null = null;
+export function onPluginIntent(fn: (intent: PluginIntent) => boolean) {
+  receiver = fn;
+  return () => {
+    if (receiver === fn) receiver = null;
+  };
+}
+export function requestPlugin(intent: PluginIntent) {
+  const accepted = localPlugins() && receiver?.(intent);
+  if (!accepted && intent.kind === 'task' && (intent.destination || intent.scope)) throw new Error('请先关闭当前任务窗口再试');
+}
+const catalogs = new Map<string, SlashCatalog>();
+export function rememberAgentCommands(agent: AgentId, path: string, catalog: SlashCatalog) {
+  if (catalog.agent !== agent) return;
+  if (catalogs.size > 32) catalogs.clear();
+  catalogs.set(agent + '\0' + path, catalog);
+}
+function pluginSlash(
+  agent: AgentId,
+  path: string,
+  snapshot: PluginSnapshot | null,
+  live?: SlashCatalog | null,
+  catalog?: SlashCatalog,
+) {
+  return slashExtensions(
+    snapshot,
+    sessionCommands(agent).flatMap((c) => [c.name, ...(c.aliases ?? [])]),
+    catalog ?? catalogs.get(agent + '\0' + path),
+    live?.agent === agent ? live : null,
+  );
+}
+export function pluginSlashRows(
+  agent: AgentId,
+  path: string,
+  snapshot: PluginSnapshot | null,
+  trigger: SlashTrigger,
+  live?: SlashCatalog | null,
+  catalog?: SlashCatalog,
+): SlashItem[] {
+  if (!trigger.dispatchable || !snapshot || snapshot.project !== path) return [];
+  const q = trigger.query.toLowerCase();
+  return pluginSlash(agent, path, snapshot, live, catalog).flatMap(({ manifest, task, qualified, aliases }) => {
+    const alias = aliases.find((name) => name.startsWith(q)) ?? aliases.find((name) => name.includes(q)) ?? aliases[0]!;
+    const rank =
+      alias === q
+        ? 0
+        : alias.startsWith(q)
+          ? 1
+          : alias.includes(q) || task.title.toLowerCase().includes(q) || qualified.includes(q)
+            ? 2
+            : Infinity;
+    if (!Number.isFinite(rank)) return [];
+    return [
+      {
+        kind: 'command' as const,
+        id: qualified,
+        name: qualified,
+        token: '/' + alias,
+        description: task.title,
+        argumentHint: '[任务内容]',
+        annotation: '插件 · ' + manifest.name,
+        rank,
+        aliases,
+        host: true,
+      },
+    ];
+  });
+}
+export function runPluginSlash(
+  agent: AgentId,
+  path: string,
+  groupId: string,
+  name: string,
+  text: string,
+  live: SlashCatalog | null,
+) {
+  if (!localPlugins() || !state.snapshot || state.snapshot.project !== path) return false;
+  const match = pluginSlash(agent, path, state.snapshot, live).find((c) => c.qualified === name || c.aliases.includes(name));
+  if (!match) return false;
+  requestPlugin({ kind: 'task', manifest: match.manifest, task: match.task, text, message: false, groupId, project: path });
+  return true;
+}

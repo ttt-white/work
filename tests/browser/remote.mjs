@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { previewPage } from './support/preview.mjs';
+
+function desktop() {
+  const self = { id: 'ab'.repeat(32), name: '家里 Mac', os: 'darwin' };
+  const peer = { id: 'cd'.repeat(32), name: '公司 Windows', os: 'windows' };
+  const host = { device: peer, connected: true, via: 'relay', latency: 38, error: '' };
+  const state = {
+    self,
+    settings: { name: self.name, enabled: false, mode: 'lan', relay: '', pin: '', port: 48438 },
+    hosts: [],
+    addresses: [],
+    authorized: [],
+    relayOnline: false,
+    hasToken: false,
+    inviteExpires: 0,
+    requestExpires: 0,
+  };
+  const project = { path: 'D:\\应用\\样例 项目', name: '样例 项目', branch: 'main' };
+  const workspace = { ...project, recent: [project], files: [], changes: [], branches: [], detached: false };
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  if (window.testRelay) {
+    Object.assign(state.settings, { mode: 'relay', relay: 'wss://relay.example.com:443', enabled: true });
+    state.relayOnline = true;
+    state.hasToken = true;
+  }
+  window.calls = [];
+  window.offline = false;
+  window.mygo = {
+    on: () => () => {},
+    channel: (listener) => ({ listener }),
+    async callWith(method, args) {
+      window.calls.push(method === 'RemoteService.Call' ? args[0] : method);
+      switch (method) {
+        case 'RemoteService.Status':
+          return structuredClone(state);
+        case 'RemoteService.Pending':
+          return state.pending ?? null;
+        case 'RemoteService.Request':
+          state.requestExpires = expires;
+          return 'work://pair/v1#request';
+        case 'RemoteService.Pair':
+          state.hosts = [host];
+          state.requestExpires = 0;
+          return peer.id;
+        case 'RemoteService.Configure':
+          state.settings = args[0];
+          state.addresses = ['192.168.0.10:48438'];
+          break;
+        case 'RemoteService.Invite':
+          state.inviteExpires = expires;
+          return 'work://pair/v1#invite';
+        case 'RemoteService.Inspect':
+          return { device: peer, expires };
+        case 'RemoteService.Grant':
+          state.authorized = [{ device: peer, expires }];
+          return 'work://pair/v1#grant';
+        case 'RemoteService.Revoke':
+          state.authorized = [];
+          break;
+        case 'RemoteService.WindowHost':
+          return { ...host, connected: !window.offline };
+        case 'RemoteService.Tasks':
+          return [
+            {
+              kind: 'chat',
+              id: 'test-turn',
+              startedAt: Date.now(),
+              workspace: project.path,
+              agent: 'claude',
+              model: 'example',
+              prompt: '来自公司主机的任务',
+              done: false,
+            },
+          ];
+        case 'RemoteService.ResumeTurn':
+          args[1].listener({ delta: '重新接收到的内容' });
+          return { usage: { tokens: 1, window: 200 } };
+        case 'RemoteService.Call': {
+          switch (args[0]) {
+            case 'workspace':
+            case 'workspaceDetails':
+            case 'selectWorkspace':
+              return JSON.stringify(workspace);
+            case 'catalog':
+              return JSON.stringify({ models: [], unavailable: [] });
+            case 'listWorktrees':
+              return JSON.stringify({ repositoryPath: project.path, rootPath: project.path, worktrees: [], branches: [] });
+            default:
+              return '[]';
+          }
+        }
+        case 'AppService.Workspace':
+        case 'AppService.WorkspaceDetails':
+          return { path: '', branch: '', recent: [], files: [], changes: [], branches: [] };
+        case 'AppService.Catalog':
+          return { models: [], unavailable: [] };
+        case 'AppService.GetAwakeStatus':
+          return { mode: 'off', screen: false, active: false, revision: 1 };
+        case 'AppService.ClaimAutomationTerminal':
+          return { runId: '' };
+        default:
+          return [];
+      }
+    },
+  };
+}
+
+test('本地窗口配置共享、异地授权、撤销和打开远程主机', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop);
+  await page.goto(url);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog');
+  await page.locator('[data-app-rail-item="account"]').click();
+  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
+  await page.locator('[data-settings-nav="remote"]').click();
+  await button('生成异地申请').click();
+  assert.equal(await dialog.locator('textarea').inputValue(), 'work://pair/v1#request');
+  await dialog.getByText('关闭', { exact: true }).first().click();
+  await button('添加主机').click();
+  await dialog.locator('textarea').fill('work://pair/v1#grant');
+  await dialog.getByText('添加主机', { exact: true }).click();
+  await button('打开').click();
+  await page.locator('[aria-label="允许远程连接"]').click();
+  await button('导入申请').click();
+  await dialog.locator('textarea').fill('work://pair/v1#request');
+  await button('查看申请').click();
+  await dialog.getByText(/CDCD CDCD/).waitFor();
+  await button('确认授权').click();
+  await dialog.locator('textarea[readonly]').waitFor();
+  assert.equal(await dialog.locator('textarea').inputValue(), 'work://pair/v1#grant');
+  await page.keyboard.press('Escape');
+  await button('撤销授权').click();
+  await dialog.getByRole('button', { name: '撤销设备授权' }).click();
+  await page.getByText('已授权设备').waitFor({ state: 'hidden' });
+  const calls = await page.evaluate(() => window.calls);
+  assert.ok(calls.includes('RemoteService.Open'));
+  assert.ok(calls.includes('RemoteService.Revoke'));
+});
+test('远程窗口只读取主机项目，断线恢复只订阅一次，不重发 AI 请求', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop);
+  await page.goto(url + '?remote=demo&hostOS=windows&hostName=Office');
+  await page
+    .getByText(/加密中继 · 38 ms/)
+    .first()
+    .waitFor();
+  await page.getByText('重新接收到的内容', { exact: true }).first().waitFor();
+  await page.evaluate(() => {
+    window.offline = true;
+  });
+  await page
+    .getByText(/主机离线/)
+    .first()
+    .waitFor();
+  await page.evaluate(() => {
+    window.offline = false;
+  });
+  await page
+    .getByText(/加密中继 · 38 ms/)
+    .first()
+    .waitFor();
+  await page.waitForFunction(() => window.calls.filter((m) => m === 'RemoteService.Tasks').length > 1);
+  const calls = await page.evaluate(() => window.calls);
+  assert.ok(calls.includes('workspace'));
+  assert.equal(calls.filter((m) => m === 'RemoteService.ResumeTurn').length, 1);
+  assert.ok(
+    !calls.some((m) => ['AppService.Workspace', 'AppService.Chat', 'RemoteService.Chat', 'AppService.Catalog'].includes(m)),
+  );
+});
+
+async function settingsPage(t, relay = false) {
+  const { page, url } = await previewPage(t);
+  // Playwright does not guarantee relative init script order.
+  await page.addInitScript({ content: `window.testRelay = ${relay}; (${desktop.toString()})();` });
+  await page.goto(url);
+  await page.locator('[data-app-rail-item="account"]').click();
+  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
+  await page.locator('[data-settings-nav="remote"]').click();
+  await page.locator('[data-remote-settings] input').first().waitFor();
+  return page;
+}
+
+test('连接教程分章节展示，跳转不会保存草稿或改变授权', async (t) => {
+  const page = await settingsPage(t, true);
+  const guide = page.locator('[data-remote-guide]');
+  const button = (label) => guide.getByRole('button', { name: label, exact: true });
+  const input = page.getByLabel('设备名称', { exact: true });
+  await input.fill('尚未保存的设备名');
+  assert.equal(await button('连接教程').getAttribute('aria-expanded'), 'false');
+  const start = await page.evaluate(() => window.calls.length);
+  await button('连接教程').click();
+  await guide.getByText(/TCP 48438/).waitFor();
+  for (const [chapter, text] of [
+    ['即时配对', '10 分钟'],
+    ['异地配对', '24 小时'],
+    ['手机连接', 'https://relay.example.com:9443/mobile/'],
+    ['使用与排查', 'git status --short'],
+  ]) {
+    await guide.getByText(chapter, { exact: true }).first().click();
+    await guide.getByRole('region', { name: chapter }).getByText(text, { exact: false }).first().waitFor();
+  }
+  await guide.getByText('手机网页无法打开、无法扫码或连接失败', { exact: true }).click();
+  await guide.getByText(/确认 9443 端口已放行/).waitFor();
+  await button('前往远程服务器').click();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'remote-servers');
+  await button('前往此电脑').click();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'remote-sharing');
+  await guide.getByText('手机连接', { exact: true }).first().click();
+  if (process.env.WORK_MOBILE_SCREENSHOTS)
+    await page.screenshot({ path: process.env.WORK_MOBILE_SCREENSHOTS + '/desktop-guide.png' });
+  await page.setViewportSize({ width: 650, height: 640 });
+  await guide.evaluate((el) => {
+    el.style.maxWidth = '300px';
+  });
+  assert.ok(
+    await guide.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth + 1 &&
+        [...el.querySelectorAll('button')].every((b) => b.scrollWidth <= b.clientWidth + 1),
+    ),
+  );
+  await button('连接教程').click();
+  assert.equal(await input.inputValue(), '尚未保存的设备名');
+  const writes = await page.evaluate(
+    (n) =>
+      window.calls
+        .slice(n)
+        .filter((m) => m.startsWith('RemoteService.') && !['RemoteService.Status', 'RemoteService.Pending'].includes(m)),
+    start,
+  );
+  assert.deepEqual(writes, []);
+});
+
+test('手机配对二维码本地生成，局域网模式只提供桌面链接', async (t) => {
+  const page = await settingsPage(t, true);
+  const outside = [];
+  page.on('request', (r) => {
+    if (r.url().includes('relay.example.com')) outside.push(r.url());
+  });
+  await page.getByRole('button', { name: '生成配对链接' }).click();
+  const dialog = page.getByRole('dialog');
+  const image = dialog.getByRole('img', { name: '手机配对二维码' });
+  await image.waitFor();
+  assert.match(await image.getAttribute('src'), /^data:image\/png;base64,/);
+  assert.equal(await dialog.locator('textarea').inputValue(), 'work://pair/v1#invite');
+  await dialog.getByText('https://relay.example.com:9443/mobile/', { exact: true }).waitFor();
+  if (process.env.WORK_MOBILE_SCREENSHOTS)
+    await page.screenshot({ path: process.env.WORK_MOBILE_SCREENSHOTS + '/desktop-qr.png' });
+  await dialog.getByRole('button', { name: '放大二维码' }).click();
+  const enlarged = page.getByRole('dialog', { name: '扫描配对二维码' });
+  await enlarged.getByText(/主机指纹 · ABAB/).waitFor();
+  await enlarged.getByRole('img').waitFor();
+  // Let the nested dialog take over the Escape handler after it mounts.
+  await enlarged.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.press('Escape');
+  await enlarged.waitFor({ state: 'hidden' });
+  await image.waitFor();
+  assert.deepEqual(outside, []);
+  const local = await settingsPage(t);
+  await local.locator('[aria-label="允许远程连接"]').click();
+  await local.getByRole('button', { name: '生成配对链接' }).click();
+  await local.getByRole('dialog').locator('textarea').waitFor();
+  assert.equal(await local.getByRole('img', { name: '手机配对二维码' }).count(), 0);
+});

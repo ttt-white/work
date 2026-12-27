@@ -1,0 +1,11 @@
+[Unit]
+Description=Renew the Work mobile HTTPS certificate when due
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/opt/work-mobile/acme/bin/certbot renew --non-interactive --quiet --no-random-sleep-on-renew --cert-name work-mobile --deploy-hook /opt/work-mobile/reload-nginx
+PrivateTmp=yes
+ProtectHome=yes

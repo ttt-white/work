@@ -1,0 +1,42 @@
+# 发布 Work 与部署官网
+
+## 发布正式版
+
+先把待发布的功能和修复提交到 `main`。检查工作区，确保没有准备留在本机的文件，因为 `pnpm commit` 会暂存当前目录内的所有改动。以下用下一个补丁版本举例。
+
+```sh
+pnpm release:prepare 0.1.1
+pnpm release:notes
+git diff -- package.json CHANGELOG.md
+pnpm commit
+git tag -a v0.1.1 -m "Work 0.1.1"
+git push --atomic origin main refs/tags/v0.1.1
+```
+
+- 准备命令更新根目录的 `package.json`，并在 `CHANGELOG.md` 顶部插入新版本。它从当前分支可达的上一个稳定版本标签开始，按功能、修复、性能等分类，合并重复的提交标题。日期采用北京时间。可在提交前编辑生成的条目。
+- 直接提高 `package.json` 版本号并通过 `pnpm commit` 提交时，Lefthook 也会补齐缺失的条目。提交时建议用 `chore(release): 0.1.1`。单独提交版本号，能让脚本收集此前的全部功能提交。
+- 正式版使用递增的 `X.Y.Z` 版本。插件 SDK 采用自己的版本号。标签必须为匹配的 `vX.Y.Z` 且提交已进入 `main`。CI 会拒绝版本不一致的标签，也不会覆盖已公开的版本。
+
+[Release 工作流](../.github/workflows/release.yml)运行测试，生成六个桌面目标、CLI、SDK、中继包、安装脚本、签名更新清单和校验值。发布脚本先上传到草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
+
+若上传中断，检查 Actions 和同名草稿，确认没有不明资产，再重新运行失败的工作流。已正式发布的版本需要通过新版本修正，避免替换既有安装包或移动标签。
+
+## 签名、构建与校验
+
+- [公开更新配置](../scripts/release/updates.json)指定仓库、更新公钥和更新日志。应用标识为 `com.ttjl.work`。移动仓库、修改应用标识或更换公钥前需要规划旧版迁移，否则已安装的客户端可能收不到更新。
+- GitHub 的 `work-release` 环境只允许 `v*` 标签，环境 Secret `MYGO_UPDATER_PRIVATE_KEY` 仅传入签名构建步骤。请妥善保管离线备份，避免把私钥写进代码、日志和产物。更新签名独立于 Apple 公证和 Windows Authenticode 签名。
+- 完整本机构建需要 macOS、完整 Xcode、Go（版本见 `go.mod`）、Node.js、pnpm、NSIS、zip 和 unzip。执行 `pnpm install --frozen-lockfile` 后，使用安全的环境变量注入更新私钥并运行 `pnpm release:build`。产物写入 `build/releases/vX.Y.Z/`。运行 `pnpm release:verify` 可独立核对文件、版本、URL、双签名、日志及摘要，无需私钥。
+- 安装包用户可核对发布页的 `SHA256SUMS`。macOS 使用 `shasum -a 256 文件名`，Linux 使用 `sha256sum 文件名`，Windows PowerShell 使用 `Get-FileHash 文件名 -Algorithm SHA256`。
+
+## 官网
+
+[Homepage 工作流](../.github/workflows/homepage.yml)在推送到 `main` 或 Release 工作流成功后部署到 [GitHub Pages](https://ttt-white.github.io/work/)。构建时读取最新非草稿正式版，并核对全部下载文件名。这样即使源码已经升级版本，官网仍指向可下载的发行版。可在 Actions 中手动运行 Homepage 刷新页面。
+
+```sh
+pnpm dev:homepage
+pnpm build:homepage
+pnpm exec playwright install chromium webkit
+pnpm test:homepage
+```
+
+本地预览采用当前检出的版本。若要复现 Pages 构建，将 GitHub 最新正式版接口的响应保存为 JSON，并把文件路径设为环境变量 `WORK_SITE_RELEASE`。构建目录为 `build/homepage/`。用 `WORK_HOMEPAGE_URL=https://ttt-white.github.io/work/ pnpm test:homepage` 验证与当前版本对应的线上页面。

@@ -1,0 +1,14 @@
+/dist/*
+/node_modules/**
+**/*.svg
+**/*.sh
+/public/*
+/src/assets/*
+/src/mygo.ts
+/packages/plugin-sdk/src/panel.js
+/packages/plugin-sdk/src/panel.css
+/packages/plugin-sdk/src/page.js
+/packages/plugin-sdk/src/page.css
+/packages/plugin-sdk/src/*-LICENSE.*
+/packages/plugin-sdk/src/THIRD-PARTY.md
+/packages/plugin-sdk/pnpm-lock.yaml

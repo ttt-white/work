@@ -1,0 +1,359 @@
+// WebKit exercises the production bundle against an in-memory desktop bridge.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { previewPage } from './support/preview.mjs';
+
+function desktop({ staged, forcePush }) {
+  localStorage.setItem('work-shell-preferences', JSON.stringify({ rightSidebarTab: 'changes' }));
+  localStorage.setItem('work.editor.preferences.v1', JSON.stringify({ inlineBlame: true }));
+  const source = 'const first = 1;\nconst second = 2;';
+  const project = { path: '/example/project', branch: 'main', name: 'project' };
+  const changes = forcePush
+    ? []
+    : [{ path: 'main.ts', status: 'modified', staged, added: 2, removed: 1, reviewVersion: 'file-1' }];
+  const workspace = {
+    ...project,
+    recent: [project],
+    files: ['main.ts', 'table.csv'],
+    changes,
+    branches: [],
+    detached: false,
+    indexVersion: '1',
+  };
+  window.commits = [];
+  window.mygo = {
+    on: () => () => {},
+    channel: (listener) => ({ listener }),
+    async callWith(method, args) {
+      switch (method.replace('AppService.', '')) {
+        case 'SelectWorkspace':
+        case 'Workspace':
+        case 'WorkspaceDetails':
+          return workspace;
+        case 'Catalog':
+          return { models: [], unavailable: [] };
+        case 'GetAwakeStatus':
+          return { mode: 'off', screen: false, active: false, revision: 1 };
+        case 'SourceControlComparison':
+          return {
+            head: 'a',
+            base: 'main',
+            defaultBase: 'main',
+            mergeBase: 'a',
+            ahead: 0,
+            behind: 0,
+            entries: [],
+            tracked: changes,
+          };
+        case 'GitRemoteStatus':
+          return { version: '1', branch: 'main', upstream: 'origin/main', ahead: 1, behind: 1, rebasedTwins: forcePush };
+        case 'ListWorktrees':
+          return { repositoryPath: project.path, rootPath: project.path, worktrees: [], branches: [] };
+        case 'ListWorkspaceDirectory':
+          return workspace.files.map((path) => ({
+            path,
+            identity: path,
+            directory: false,
+            symlink: false,
+            ignored: false,
+            version: '1',
+          }));
+        case 'ReadEditorDocument':
+          if (args.includes('main.ts')) return { kind: 'text', version: '1', content: source };
+          return {
+            kind: 'text',
+            version: '1',
+            content: 'key,description\nshort,This description should overflow a single table cell\n',
+          };
+        case 'ReadEditorBlame':
+          return {
+            text: source,
+            lines: [0, 1],
+            commits: ['A', 'B'].map((author) => ({
+              author,
+              email: author + '@example.test',
+              hash: author.repeat(40),
+              time: 1760000000,
+              subject: 'Update **' + author + '**',
+            })),
+          };
+        case 'TerminalStart':
+          return { id: 'test-terminal', title: 'Terminal', command: 'shell' };
+        case 'TerminalAttach':
+          args[1].listener(btoa('main.ts:1\r\n\x1b]8;;https://example.test/doc\x07Docs\x1b]8;;\x07'));
+          return new Promise(() => {});
+        case 'ResolveTerminalFiles':
+          return args[2].flatMap(({ path }, index) =>
+            path === 'main.ts' ? [{ index, target: { root: project.path, path, directory: false } }] : [],
+          );
+        case 'StageAllChanges':
+          window.stagedRequest = args;
+          return { ...workspace, indexVersion: '2', changes: changes.map((change) => ({ ...change, staged: true })) };
+        case 'CommitChanges':
+          window.commits.push(args);
+          return { ...workspace, changes: [] };
+        case 'ClaimAutomationTerminal':
+          return { runId: '' };
+        default:
+          return [];
+      }
+    },
+  };
+}
+
+async function openWorkspace(t, options = {}) {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop, { staged: true, forcePush: false, ...options });
+  await page.goto(url);
+  const tab = page.locator('[data-activity-item-id="changes"]');
+  await tab.waitFor();
+  const primary = page.locator('[data-source-control-primary]');
+  if (!(await page.locator('[data-source-control-panel]').isVisible())) await tab.click();
+  await primary.waitFor();
+  return { page, primary, tab };
+}
+
+async function expectTitle(locator, expected = null) {
+  await locator.hover();
+  // A disabled control may inherit its native title from the enclosing span.
+  const title = await locator.evaluate((element) => element.closest('[title]')?.title ?? null);
+  if (expected instanceof RegExp) assert.match(title, expected);
+  else assert.equal(title, expected);
+  assert.equal(await locator.page().getByRole('tooltip').count(), 0);
+}
+
+async function expectTooltip(locator, expected) {
+  const page = locator.page();
+  await page.mouse.move(1, 1);
+  await page.locator('[data-slot=tooltip-content]').waitFor({ state: 'detached' });
+  await locator.hover();
+  assert.equal(await locator.evaluate((element) => element.closest('[title]')?.title || null), null);
+  const tooltip = page.getByRole('tooltip');
+  await tooltip.waitFor({state:'attached'});
+  assert.equal(await page.locator('[data-slot=tooltip-content]').count(), 1);
+  const text = await tooltip.textContent();
+  if (expected instanceof RegExp) assert.match(text, expected);
+  else assert.equal(text, expected);
+  return text;
+}
+
+test('staging stays quiet, commit explains missing input and shows the working shortcut', async (t) => {
+  const { page, primary } = await openWorkspace(t, { staged: false });
+  assert.equal(await primary.textContent(), '全部暂存');
+  await expectTitle(primary);
+  await primary.click();
+  const input = page.getByRole('textbox', { name: '提交信息', exact: true });
+  await page.locator('[data-source-control-primary]:disabled').filter({ hasText: '提交' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.stagedRequest), [
+    '/example/project',
+    true,
+    [{ path: 'main.ts', reviewVersion: 'file-1' }],
+  ]);
+  const wrapper = primary.locator('..');
+  const explanation = await expectTooltip(wrapper, /输入提交信息.*(Enter|↵)/);
+  assert.equal(await primary.getAttribute('aria-description'), explanation);
+  await input.fill('first');
+  assert.equal(await primary.isEnabled(), true);
+  assert.equal(await primary.getAttribute('aria-description'), await expectTooltip(primary, /提交已暂存.*(Enter|↵)/));
+  const more = page.getByRole('button', { name: '更多提交和远程操作' });
+  await expectTooltip(more, '更多提交和远程操作');
+  await more.click();
+  await page.getByRole('menuitem', { name: '获取' }).waitFor();
+  await page.keyboard.press('Escape');
+  const shortcut = await primary.getAttribute('aria-keyshortcuts');
+  assert.equal(
+    shortcut,
+    (await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform))) ? 'Meta+Enter' : 'Control+Enter',
+  );
+  await input.press(shortcut);
+  await page.waitForFunction(() => window.commits.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.commits), [['/example/project', 'first', '2']]);
+});
+
+test('force push risk and navigation shortcuts remain discoverable', async (t) => {
+  const { page, primary, tab } = await openWorkspace(t, { forcePush: true });
+  await expectTooltip(primary.filter({ hasText: '强制推送' }), /替换仅存在于远程的提交/);
+  const toggle = page.getByRole('button', { name: '切换侧边栏', exact: true });
+  await expectTooltip(toggle, /切换侧边栏.*B/);
+  await expectTooltip(tab, /源代码控制.*G/);
+  const back = page.getByRole('button', { name: '后退', exact: true });
+  assert.equal(await back.isDisabled(), true);
+  await expectTooltip(back, /后退.*(←|-)/);
+  assert.deepEqual(await page.evaluate(() => window.commits), []);
+});
+
+test('the explorer only reveals a title when clipped and keeps search shortcuts', async (t) => {
+  const { page } = await openWorkspace(t);
+  await page.locator('[data-activity-item-id="explorer"]').click();
+  const toolbar = page.locator('[data-explorer-toolbar]');
+  const title = toolbar.getByText('project', { exact: true });
+  await expectTitle(title);
+  await expectTooltip(toolbar.getByRole('button', { name: '刷新文件管理器' }), '刷新文件管理器');
+  await expectTooltip(toolbar.getByRole('button', { name: '搜索文件' }), /搜索文件.*F/);
+  await title.evaluate((element) => {
+    element.style.maxWidth = '16px';
+    element.setAttribute('aria-describedby', 'existing');
+  });
+  const clipped = title.and(page.getByTitle('project', { exact: true }));
+  await clipped.waitFor();
+  await expectTitle(title, 'project');
+  assert.equal(await title.getAttribute('aria-describedby'), 'existing');
+  await title.evaluate((element) => element.style.removeProperty('max-width'));
+  await clipped.waitFor({ state: 'detached' });
+  await expectTitle(title);
+  assert.equal(await title.getAttribute('aria-describedby'), 'existing');
+});
+
+test('source control and status controls keep multiline details and interactive menus', async (t) => {
+  const { page } = await openWorkspace(t);
+  await expectTitle(page.getByTestId('source-control-branch-line-total'), /^代码构成\n源码新增 2 行，删除 1 行\n测试.*\n已生成/);
+  const awake = page.locator('[data-awake-trigger]');
+  await expectTooltip(awake, /保持电脑唤醒/);
+  await awake.click();
+  await page.locator('[data-awake-menu]').waitFor();
+  await page.keyboard.press('Escape');
+  await expectTooltip(page.locator('[data-ports-trigger]'), /工作区端口/);
+  await expectTooltip(page.locator('[data-resource-manager-trigger]'), /终端.*智能体对话/);
+});
+
+test('clipped grid values can still be selected and edited with the keyboard', async (t) => {
+  const { page } = await openWorkspace(t);
+  await page.locator('[data-activity-item-id="explorer"]').click();
+  await page.locator('[data-tree-file="table.csv"]').click();
+  const grid = page.getByRole('grid', { name: '数据表格' });
+  await expectTitle(grid.getByText('short'));
+  const cell = grid.getByRole('gridcell', { name: /This description/ });
+  const text = 'This description should overflow a single table cell';
+  await expectTitle(cell.getByTitle(text), text);
+  await cell.click();
+  assert.equal(await cell.getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('F2');
+  const editor = grid.getByRole('textbox', { name: '编辑单元格' });
+  assert.match(await editor.inputValue(), /^This description/);
+  await editor.press('Escape');
+  await editor.waitFor({ state: 'hidden' });
+});
+
+test('keyboard focus keeps the disabled explanation accessible and the enabled action has no title', async (t) => {
+  const { page, primary } = await openWorkspace(t);
+  const input = page.getByRole('textbox', { name: '提交信息', exact: true });
+  const wrapper = primary.locator('..');
+  await input.focus();
+  await page.keyboard.press('Tab');
+  if (!(await wrapper.evaluate((el) => el === document.activeElement))) await page.keyboard.press('Tab');
+  assert.equal(await wrapper.evaluate((el) => el === document.activeElement), true);
+  await page.getByRole('tooltip').waitFor({ state: 'attached' });
+  assert.match(await page.getByRole('tooltip').textContent(), /输入提交信息/);
+  assert.equal(await wrapper.getAttribute('aria-describedby'), await page.getByRole('tooltip').getAttribute('id'));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('tooltip').count(), 0);
+  await input.fill('keyboard');
+  assert.equal(await wrapper.getAttribute('tabindex'), null);
+  await primary.focus();
+  assert.equal(await wrapper.getAttribute('title'), null);
+  await primary.click();
+  await page.waitForFunction(() => window.commits.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.commits), [['/example/project', 'keyboard', '1']]);
+});
+
+test('chat header tooltips explain actions and keep the settings menu and send states accessible', async (t) => {
+  const { page } = await openWorkspace(t);
+  const header = page.locator('[data-native-chat-pane-header]');
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform));
+  const newChat = header.getByRole('button', { name: '新建聊天' });
+  await expectTooltip(newChat, mac ? '新建聊天 (⌘⌥T)' : '新建聊天');
+  assert.equal(await newChat.getAttribute('aria-keyshortcuts'), mac ? 'Meta+Alt+T' : null);
+  await expectTooltip(header.getByRole('button', { name: '在终端中继续' }), '在终端中启动当前智能体');
+  const settings = header.getByRole('button', { name: '聊天设置' });
+  await expectTooltip(settings, /聊天设置.*文字大小.*宽度/);
+  await settings.click();
+  await page.locator('[data-native-chat-settings-menu]').waitFor();
+  await page.keyboard.press('Escape');
+  const split = header.getByRole('button', { name: '向右拆分' });
+  await expectTooltip(split, mac ? '向右拆分 (⌘D)' : '向右拆分 (Ctrl+Shift+D)');
+  assert.equal(await split.getAttribute('aria-keyshortcuts'), mac ? 'Meta+D' : 'Control+Shift+D');
+  const send = page.getByRole('button', { name: '发送', exact: true });
+  assert.equal(await send.isDisabled(), true);
+  await expectTooltip(send, /未发现可用模型/);
+});
+
+test('chat header distinguishes handoff and new chat, including keyboard hints', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop, { staged: false, forcePush: false });
+  await page.addInitScript(() => {
+    const messages = [{ id: 'm1', role: 'user', markdown: '检查工作区', timestamp: Date.now() }];
+    localStorage.setItem('work:conversations:v1', JSON.stringify({
+      workspacePath: '/example/project', activeTabId: 'tab0',
+      tabs: [{ id: 'tab0', activeAgent: 'codex', sourceSessionId: 'codex:thread', messages }],
+    }));
+  });
+  await page.goto(url);
+  const header = page.locator('[data-native-chat-pane-header]');
+  const handoff = header.getByRole('button', { name: '交接给智能体' });
+  await expectTooltip(handoff, '将当前对话交接给智能体');
+  await expectTooltip(header.getByRole('button', { name: '在终端中继续' }), '在终端中继续当前对话');
+  const newChat = header.getByRole('button', { name: '新建聊天' });
+  assert.notEqual(await handoff.locator('svg').innerHTML(), await newChat.locator('svg').innerHTML());
+  await page.mouse.move(0, 0);
+  // WebKit on macOS uses Option+Tab to include buttons in keyboard navigation.
+  const next = (await page.evaluate(() => navigator.platform.includes('Mac'))) ? 'Alt+Tab' : 'Tab';
+  await handoff.focus();
+  await page.keyboard.press(next);
+  await page.keyboard.press(next);
+  assert.equal(await newChat.evaluate((el) => el === document.activeElement), true);
+  await page.getByRole('tooltip').waitFor({ state: 'attached' });
+  assert.match(await page.getByRole('tooltip').textContent(), /新建聊天/);
+});
+
+test('context usage hides the hover hint when opening details and recovers on the next hover', async (t) => {
+  const { page } = await openWorkspace(t);
+  const usage = page.locator('[data-native-chat-context-usage]:visible');
+  await expectTooltip(usage, /上下文.*已用.*%/);
+  assert.equal(await usage.getAttribute('aria-expanded'), 'false');
+  const details = page.getByRole('dialog', { name: /^上下文/ });
+  assert.equal(await details.count(), 0);
+  await usage.click();
+  await details.waitFor();
+  assert.equal(await page.getByRole('tooltip').count(), 0);
+  assert.equal(await usage.getAttribute('aria-expanded'), 'true');
+  assert.equal(await usage.getAttribute('title'), null);
+  await page.keyboard.press('Escape');
+  await details.waitFor({ state: 'hidden' });
+  assert.equal(await usage.getAttribute('aria-expanded'), 'false');
+  await expectTooltip(usage, await usage.getAttribute('aria-label'));
+});
+
+test('inline and status bar blame show plain text for the active line', async (t) => {
+  const { page } = await openWorkspace(t);
+  await page.locator('[data-activity-item-id="explorer"]').click();
+  await page.locator('[data-tree-file="main.ts"]').click();
+  const inline = page.locator('.work-inline-blame');
+  const status = page.locator('[data-line-attribution]');
+  await expectTitle(inline, /^A <A@example\.test>\n.*AAAAAAAA\nUpdate \*\*A\*\*$/);
+  await expectTitle(status, /Update \*\*A\*\*\n点击打开该提交$/);
+  await page.locator('.monaco-editor textarea').first().press('ArrowDown');
+  await expectTitle(inline.filter({ hasText: 'B' }), /^B <B@example\.test>\n.*BBBBBBBB\nUpdate \*\*B\*\*$/);
+  await expectTitle(status, /Update \*\*B\*\*\n点击打开该提交$/);
+});
+
+test('terminal titles follow file links and explicit links and clear on leave', async (t) => {
+  const { page } = await openWorkspace(t);
+  await page.getByRole('button', { name: '新标签页', exact: true }).click();
+  await page.getByRole('button', { name: '新建终端', exact: true }).click();
+  const terminal = page.locator('.xterm');
+  // xterm handles the mouse on its screen, above the rendered text spans.
+  const hoverLink = async (label) => {
+    const text = terminal.locator('.xterm-rows').getByText(label).first();
+    await text.waitFor();
+    const { x, y, width, height } = await text.boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+  };
+  await hoverLink('main.ts:1');
+  await page.locator('.xterm[data-terminal-file-link="main.ts"]').waitFor();
+  assert.match(await terminal.getAttribute('title'), /单击查看操作.*Shift.*默认应用打开/);
+  await hoverLink('Docs');
+  await page.locator('.xterm[data-terminal-osc-link]').waitFor();
+  assert.equal(await terminal.getAttribute('title'), 'https://example.test/doc');
+  await page.locator('[data-activity-item-id="explorer"]').hover();
+  assert.equal(await terminal.getAttribute('title'), null);
+});

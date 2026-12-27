@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { assets, platforms, releases, sdk, version } from '../scripts/release/catalog.mjs';
+import { changes, compareVersions, releaseNotes, releaseSection } from '../scripts/release/changelog.mjs';
+
+test('比较正式版本，拒绝预览标签、非法版本和前导零', () => {
+  assert.equal(compareVersions('0.10.0', '0.9.12'), 1);
+  assert.equal(compareVersions('1.1.0', '1.1.0'), 0);
+  assert.equal(compareVersions('2.0.0', '11.0.0'), -1);
+  for (const bad of ['1.1', 'v1.1.1', '1.1.1-beta', '01.1.0', 'a.b.c', '1.0.1\n'])
+    assert.throws(() => compareVersions(bad, '0.0.0'));
+});
+
+test('分类、转义和去重，忽略合并、版本提交及内部检查点', () => {
+  const body = changes([
+    'feat(ui): 工具包',
+    'fix: <标题> & 内容',
+    'feat: 工具包',
+    'chore(release): 0.9.2',
+    'Merge pull request #1',
+    'orca checkpoint 1',
+    'perf: 缩短启动时间',
+    'feat(api)!: 新协议',
+    '未分类提交',
+  ]);
+  assert.equal(
+    body,
+    '### 不兼容变更\n\n- 新协议\n\n### 新增功能\n\n- 工具包\n\n### 问题修复\n\n- &lt;标题&gt; &amp; 内容\n\n### 性能优化\n\n- 缩短启动时间\n\n### 其他改进\n\n- 未分类提交',
+  );
+});
+
+test('只提取选定版本，拒绝空白与重复日志', () => {
+  const markdown = '## [0.1.2] - 2026-12-28\r\n\r\n### 新增功能\r\n\r\n- 工具包\r\n\r\n## 0.1.0\r\n初版';
+  assert.deepEqual(releaseSection(markdown, '0.1.2'), { date: '2026-12-28', notes: '### 新增功能\r\n\r\n- 工具包' });
+  assert.equal(releaseSection(markdown, '0.1.1'), undefined);
+  assert.throws(() => releaseSection(markdown + '\n## [0.1.2]\n重复', '0.1.2'), /重复版本/);
+  assert.throws(() => releaseSection('## 0.1.2\n\n## 0.1.1\n- 初版', '0.1.2'), /不可留空/);
+});
+
+test('六种桌面下载、六种 CLI 及单独版本的 SDK 与发布说明一致', () => {
+  const names = assets();
+  assert.equal(platforms.length, 6);
+  assert.equal(new Set([...Object.values(names.desktop), ...Object.values(names.cli)]).size, 12);
+  assert.equal(names.plugin, 'work-plugin-' + sdk.version + '.zip');
+  assert.equal(assets('0.1.2', '1.5.0').plugin, 'work-plugin-1.5.0.zip');
+  assert.throws(() => assets('v0.1.0'));
+  const notes = releaseNotes(version);
+  for (const file of [...Object.values(names.desktop), names.plugin, names.relay, names.sums, 'install.sh']) {
+    assert(notes.includes(releases + '/download/v' + version + '/' + file + ')'), file);
+  }
+});
+
+function project(t: TestContext) {
+  const cwd = mkdtempSync(join(tmpdir(), 'work-changelog-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  // A hook can set Git variables for the real repository. Isolate the fixture.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const git = (...args: string[]) => run('git', args);
+  const release = (...args: string[]) => run(process.execPath, [resolve('scripts/release/changelog.mjs'), ...args]);
+  const save = (file: string, value: string) => writeFileSync(join(cwd, file), value);
+  const read = () => readFileSync(join(cwd, 'CHANGELOG.md'), 'utf8');
+  const metadata = (version: string) => {
+    save('package.json', JSON.stringify({ version }));
+    git('add', 'package.json');
+  };
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'Work test');
+  git('config', 'user.email', 'work@example.invalid');
+  let head = '';
+  const change = (title: string) => {
+    head = git('commit-tree', git('write-tree'), ...(head ? ['-p', head] : []), '-m', title);
+    git('update-ref', 'HEAD', head);
+  };
+  return { git, release, save, read, metadata, change };
+}
+
+test('首次提交无 HEAD 也可生成日志，版本重复或回退不会覆盖日志', (t) => {
+  const { metadata, release, git, read, change } = project(t);
+  metadata('0.1.0');
+  release('staged');
+  assert.match(git('show', ':CHANGELOG.md'), /首次发布 Work 0.1.0/);
+  change('feat: 初版');
+  const first = read();
+  release('ensure', 'v0.1.0');
+  assert.equal(read(), first);
+  assert.throws(() => release('ensure', 'v0.2.0'), /不匹配/);
+  assert.throws(() => release('prepare', '0.1.0'), /新版本必须高于/);
+  metadata('0.0.1');
+  assert.throws(() => release('staged'), /必须递增/);
+  assert.equal(read(), first);
+});
+
+test('仅收集上次可达的稳定版之后的改动，支持准备版本和直接暂存版本号', (t) => {
+  const { metadata, release, git, read, change, save } = project(t);
+  metadata('0.1.0');
+  release('staged');
+  change('feat: 旧功能');
+  git('tag', 'v0.1.0');
+  change('feat: 导出工作区');
+  git('tag', 'v0.1.1-beta.1');
+  change('fix: 选择目录');
+  release('prepare', 'v0.1.1');
+  const entry = releaseSection(read(), '0.1.1');
+  assert.equal(entry.notes, '### 新增功能\n\n- 导出工作区\n\n### 问题修复\n\n- 选择目录');
+  git('add', 'package.json', 'CHANGELOG.md');
+  release('staged');
+  change('chore(release): 0.1.1');
+  git('tag', 'v0.1.1');
+  change('perf: 资源加载');
+  metadata('0.2.0');
+  save('CHANGELOG.md', read() + '\n未暂存的修改');
+  assert.throws(() => release('staged'), /请先暂存/);
+  git('restore', 'CHANGELOG.md');
+  release('staged');
+  assert.equal(releaseSection(git('show', ':CHANGELOG.md'), '0.2.0').notes, '### 性能优化\n\n- 资源加载');
+});

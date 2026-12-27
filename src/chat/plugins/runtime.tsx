@@ -1,0 +1,488 @@
+import { retryableDialog } from '../components/retryable-lazy';
+import type { PluginFile } from './document';
+import { useEffect, useRef, useState } from 'react';
+import {
+  events,
+  PluginService,
+  type PluginRequest,
+  type PluginRef,
+  type PluginSignal,
+  type PluginStatus as Status,
+} from '@/mygo';
+import { useShell } from '../store';
+import { Button } from '../ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
+import type { WorktreeCatalog } from '../lib/use-worktree-catalog';
+import { useRailPreferences } from '../lib/use-rail-preferences';
+import { settingsPage } from '../lib/page-loader';
+import { IS_MAC, pluginMarketShortcut, shortcutCovered, workbenchShortcutTargetAllows } from '../lib/workbench-shortcuts';
+import { shortcutAction } from '../lib/keyboard-bindings';
+import { preloadMarket } from './market-loader';
+import {
+  getPlugins,
+  selectPanel,
+  onPluginIntent,
+  pluginError,
+  refreshPlugins,
+  requestPlugin,
+  usePlugins,
+  type PluginIntent,
+  type TaskIntent,
+} from './client';
+import { activePlugins, contributionKey, contributions, pluginRef, railTarget, shortcutMatches, versionKey } from './model';
+import { useApproval } from './review';
+import { AGENT_ORDER } from '../data';
+import { useEditorPreferences } from '../lib/editor-preferences';
+import { usePluginAppearance } from './appearance';
+import { cn } from '@/lib/class-names';
+import { pluginIcons } from './icons';
+import type { Extension } from './model';
+
+const DocumentSurface = retryableDialog('插件文档', () => import('./document'), ({ close }) => close());
+const PluginTask = retryableDialog('插件任务', () => import('./task'), ({ close }) => close());
+function StatusItem({
+  extension: { manifest, item },
+  initial,
+  running,
+}: {
+  extension: Extension;
+  initial: Status | undefined;
+  running: boolean;
+}) {
+  const [patch, update] = useState<Partial<Status>>({});
+  useEffect(() => {
+    if (!running) return;
+    return events.pluginSignaled.on((signal) => {
+      if (signal.type !== 'statusBar.update' || signal.key !== manifest.key || signal.hash !== manifest.hash) return;
+      const data = JSON.parse(signal.data) as Status;
+      if (data.id === item.id) update((prev) => ({ ...prev, ...data }));
+    });
+  }, [running, manifest.key, manifest.hash, item.id]);
+  const value = { ...item, ...initial, ...patch };
+  const Icon = Object.hasOwn(pluginIcons, value.icon) ? pluginIcons[value.icon] : undefined;
+  if (value.visible === false || (!value.text && !Icon)) return null;
+  const command = manifest.items.find((c) => c.kind === 'commands' && c.id === item.command);
+  const tone = cn(
+    value.tone === 'success' && 'text-emerald-600 dark:text-emerald-400',
+    value.tone === 'warning' && 'text-amber-700 dark:text-amber-300',
+    value.tone === 'danger' && 'text-destructive',
+    value.tone === 'accent' && 'text-primary',
+  );
+  const content = (
+    <span className={cn('flex max-w-44 items-center gap-1', tone)}>
+      {Icon && <Icon className="size-3.5 shrink-0" />}
+      <span className="truncate">{value.text}</span>
+    </span>
+  );
+  return command ? (
+    <Button
+      variant="plain"
+      aria-label={value.text || value.tooltip || command.title}
+      tooltip={value.tooltip || command.title}
+      className="app-status-btn"
+      onClick={() => requestPlugin({ kind: 'command', manifest, item: command })}
+    >
+      {content}
+    </Button>
+  ) : (
+    value.tooltip ? (
+      <Tooltip>
+        <TooltipTrigger asChild><span className="app-status-item" tabIndex={0}>{content}</span></TooltipTrigger>
+        <TooltipContent sideOffset={6}>{value.tooltip}</TooltipContent>
+      </Tooltip>
+    ) : <span className="app-status-item">{content}</span>
+  );
+}
+export function PluginStatus({ side }: { side: 'left' | 'right' }) {
+  const { snapshot } = usePlugins();
+  return (
+    <>
+      {contributions(snapshot, 'statusBarItems').map((ext) => {
+        const { manifest, item } = ext;
+        if ((item.alignment === 'left' ? 'left' : 'right') !== side) return null;
+        const i = snapshot?.installed.find((i) => i.current.manifest.key === manifest.key);
+        return (
+          <StatusItem
+            key={[versionKey(manifest), item.id, i?.running, snapshot?.epoch].join('/')}
+            extension={ext}
+            running={!!i?.running}
+            initial={i?.status?.find((v) => v.id === item.id)}
+          />
+        );
+      })}
+    </>
+  );
+}
+function useEnvironment(branch: string) {
+  const { snapshot } = usePlugins();
+  const { font } = usePluginAppearance();
+  const prefs = useEditorPreferences();
+  const identity = snapshot?.identity,
+    epoch = snapshot?.epoch;
+  const family = font || prefs.family.trim() || 'ui-monospace, "SF Mono", Menlo, Monaco, "Cascadia Mono", Consolas, monospace';
+  const fontSize = prefs.fontSize ?? 14;
+  const typography = JSON.stringify({
+    fontFamily: family,
+    cssFontFamily: family,
+    fontSize,
+    fontWeight: 'normal',
+    lineHeight: Math.round(fontSize * 1.5),
+    fontLigatures: false,
+    wordWrap: prefs.wordWrap ? 'on' : 'off',
+    minimap: prefs.minimap,
+  });
+  useEffect(() => {
+    if (epoch !== undefined && identity !== undefined)
+      void PluginService.event(identity, epoch, 'editor.typography.changed', typography).catch(() => {});
+  }, [identity, epoch, typography]);
+  useEffect(() => {
+    if (epoch !== undefined && identity !== undefined)
+      void PluginService.event(identity, epoch, 'workspace.changed', '{}').catch(() => {});
+  }, [identity, epoch, branch]);
+}
+export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
+  const { shell, actions } = useShell();
+  const [{ showPlugins }] = useRailPreferences();
+  const { snapshot } = usePlugins();
+  const { approve, dialog, dismiss } = useApproval();
+  useEnvironment(shell.workspace.branch);
+  const [file, setFile] = useState<PluginFile>();
+  const [task, showTask] = useState<{ intent: TaskIntent; key: number }>();
+  const serial = useRef(0);
+  const busy = useRef(false);
+  const path = shell.workspace.path;
+  useEffect(() => {
+    return events.pluginsChanged.on(() => void refreshPlugins());
+  }, []);
+  const starting = shell.workspaceView === 'starting';
+  useEffect(() => {
+    // A pending selection still has the previous project identity. Wait for
+    // the accepted selection before requesting its plugin permissions.
+    if (!starting && !shell.workspaceBusy) void refreshPlugins();
+  }, [starting, path, shell.workspace.branch, shell.workspaceBusy]);
+  useEffect(() => {
+    function builtin(action: string) {
+      switch (action) {
+        case 'worktree.history.back':
+          return actions.goBack();
+        case 'worktree.history.forward':
+          return actions.goForward();
+        case 'sidebar.left.toggle':
+          return actions.toggleSidebar();
+        case 'workspace.openBoard':
+          actions.returnToWorkspaces();
+          if (!catalog.open) catalog.toggle();
+          return;
+        case 'view.tasks':
+          return actions.openAutomations();
+        case 'sidebar.right.toggle':
+          return actions.toggleRightSidebar();
+        case 'sidebar.explorer.toggle':
+          return actions.toggleExplorer();
+        case 'sidebar.search.toggle':
+          return actions.toggleRightSidebarTab('search');
+        case 'sidebar.sourceControl.toggle':
+          return actions.toggleRightSidebarTab('changes');
+        case '':
+          return;
+        default:
+          throw new Error('不支持此命令');
+      }
+    }
+    async function handle(intent: PluginIntent) {
+      const state = getPlugins(),
+        m = intent.manifest;
+      const install = activePlugins(state).find((i) => versionKey(i.current.manifest) === versionKey(m));
+      if (!state || state.project !== path || !install) throw new Error('插件或项目已变化，请重试');
+      const ref = pluginRef(state, m);
+      const needsWorker =
+        intent.kind === 'worker' ||
+        ((intent.kind === 'panel' || intent.kind === 'page') && !!m.main) ||
+        (intent.kind === 'command' && !intent.item.action);
+      if (needsWorker && !install.running) {
+        const request = install.trusted ? null : await approve(m, ref, { kind: 'worker' });
+        if (!request && !install.trusted) return;
+        await PluginService.startWorker(ref, request?.id ?? '');
+        await refreshPlugins();
+      }
+      function openPanel(id: string, page = false) {
+        const current = getPlugins();
+        const live = activePlugins(current).find((i) => versionKey(i.current.manifest) === versionKey(m));
+        const panel = m.items.find((item) => item.kind === 'panels' && item.id === id);
+        if (
+          !panel ||
+          !live ||
+          !current ||
+          current.project !== ref.project ||
+          current.epoch !== ref.epoch ||
+          current.identity !== ref.identity ||
+          (m.main && !live.running)
+        )
+          throw new Error('插件或项目已变化，请重新打开面板');
+        if (page) {
+          if (!panel.leftSidebarTitle) throw new Error('此面板未声明左侧菜单');
+          if (catalog.open) catalog.close();
+          actions.openPluginPage({ panel: id, scope: ref });
+          return;
+        }
+        if (shell.settingsOpen || shell.automationPage || shell.pluginPage) actions.returnToWorkspaces();
+        selectPanel(contributionKey(m, panel));
+        actions.setRightSidebarOpen(true);
+      }
+      switch (intent.kind) {
+        case 'task':
+          if (intent.project !== path) throw new Error('项目已切换');
+          showTask({ intent, key: ++serial.current });
+          return;
+        case 'page':
+        case 'panel':
+          openPanel(intent.item.id, intent.kind === 'page');
+          return;
+        case 'create':
+          setFile({ intent, scope: ref, branch: shell.workspace.branch });
+          return;
+        case 'open': {
+          const branch = shell.workspace.branch;
+          const request = await approve(m, ref, { kind: 'open', path: intent.path, command: intent.item.id, branch });
+          if (!request) return;
+          if (intent.item.frame === 'isolated') {
+            await PluginService.openIsolated(request.id);
+            return;
+          }
+          const doc = await PluginService.document(request.id, 'open');
+          setFile({ intent, scope: ref, branch, doc });
+          return;
+        }
+        case 'worker':
+          return;
+        case 'command': {
+          const request = await approve(m, ref, { kind: 'command', command: intent.item.id });
+          if (!request) return;
+          const action = await PluginService.command(request.id);
+          if (action.startsWith('panel:')) openPanel(action.slice(6));
+          else builtin(action);
+          return;
+        }
+      }
+    }
+    async function proposal(signal: PluginSignal) {
+      if (signal.type === 'approval.closed') {
+        dismiss(signal.data);
+        return;
+      }
+      if (signal.type !== 'approval.requested') return;
+      const { Scope: scope, Request: request } = JSON.parse(signal.data) as { Scope: PluginRef; Request: PluginRequest };
+      const current = getPlugins();
+      const install = activePlugins(current).find(
+        (i) => i.running && i.current.manifest.key === signal.key && i.current.manifest.hash === signal.hash,
+      );
+      if (
+        !current ||
+        !install ||
+        scope.key !== signal.key ||
+        scope.hash !== signal.hash ||
+        scope.project !== path ||
+        scope.epoch !== current.epoch ||
+        scope.identity !== current.identity
+      ) {
+        await PluginService.cancel(request.id);
+        return;
+      }
+      const op = request.operation;
+      if (!(await approve(install.current.manifest, scope, op, request))) return;
+      try {
+        switch (op.kind) {
+          case 'terminal':
+          case 'agentTerminal': {
+            const agent = AGENT_ORDER.find((a) => a === op.agent);
+            if (op.kind === 'agentTerminal' && !agent) throw new Error('智能体不可用');
+            actions.openTerminalTab({
+              workspacePath: scope.project,
+              pluginRequest: request.id,
+              title: install.current.manifest.name,
+              ...(agent && {
+                agent,
+                model: op.model ?? '',
+                handoff: { prompt: op.prompt ?? '', effort: op.effort ?? '', fast: !!op.fast },
+              }),
+            });
+            return;
+          }
+          case 'action':
+            builtin(await PluginService.command(request.id));
+            return;
+          case 'showFile': {
+            const file = await PluginService.command(request.id);
+            if (getPlugins()?.epoch !== scope.epoch || getPlugins()?.identity !== scope.identity) throw new Error('工作区已变更');
+            actions.returnToWorkspaces();
+            actions.openFile(file, undefined, undefined, 'permanent');
+            return;
+          }
+          case 'automation': {
+            const saved = await PluginService.saveTask(request.id);
+            actions.openAutomations(saved.id);
+            return;
+          }
+          case 'deleteAutomation':
+            await PluginService.deleteTask(request.id);
+            actions.notifyToast('自动化已删除');
+            return;
+          default:
+            throw new Error('此插件操作不可用');
+        }
+      } catch (e) {
+        void PluginService.cancel(request.id).catch(() => {});
+        throw e;
+      }
+    }
+    const off = events.pluginSignaled.on((signal) => void proposal(signal).catch((e) => actions.notifyToast(pluginError(e))));
+    const remove = onPluginIntent((intent) => {
+      if (
+        busy.current ||
+        (intent.kind === 'task' && (intent.destination || intent.scope) && (task || shell.orchestration || shell.workspaceBusy || !path))
+      )
+        return false;
+      busy.current = true;
+      void handle(intent)
+        .catch((e) => actions.notifyToast(pluginError(e)))
+        .finally(() => {
+          busy.current = false;
+        });
+      return true;
+    });
+    return () => {
+      off();
+      remove();
+    };
+  }, [
+    actions,
+    approve,
+    dismiss,
+    catalog,
+    path,
+    shell.workspace.branch,
+    shell.settingsOpen,
+    shell.automationPage,
+    shell.pluginPage,
+    shell.orchestration,
+    shell.workspaceBusy,
+    task,
+  ]);
+  // A hidden rail entry routes through Settings. Keep the workspace mounted
+  // until that module is ready. Further interaction cancels the navigation,
+  // while the in-flight import can still be reused on the next shortcut.
+  const [openingSettings, setOpeningSettings] = useState<{
+    path: string;
+    page: typeof shell.automationPage | typeof shell.pluginPage;
+    settings: boolean;
+  }>();
+  if (
+    openingSettings &&
+    (showPlugins ||
+      path !== openingSettings.path ||
+      (shell.automationPage ?? shell.pluginPage) !== openingSettings.page ||
+      shell.settingsOpen !== openingSettings.settings)
+  ) {
+    setOpeningSettings(undefined);
+  }
+  useEffect(() => {
+    if (!openingSettings) return;
+    let active = true;
+    const cancel = () => {
+      active = false;
+      setOpeningSettings(undefined);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (!event.repeat && !pluginMarketShortcut(event) && !['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)) cancel();
+    };
+    window.addEventListener('pointerdown', cancel, true);
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('blur', cancel);
+    void settingsPage.load().then(
+      () => {
+        if (!active) return;
+        cancel();
+        actions.openSettings('plugins', null);
+      },
+      () => {
+        if (!active) return;
+        cancel();
+        actions.notifyToast('无法打开插件设置，请重试。');
+      },
+    );
+    return () => {
+      active = false;
+      window.removeEventListener('pointerdown', cancel, true);
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [actions, openingSettings]);
+  useEffect(() => {
+    const bindings = contributions(snapshot, 'keybindings');
+    function keydown(event: KeyboardEvent) {
+      const market = pluginMarketShortcut(event);
+      if (
+        (!market && (!bindings.length || shell.settingsOpen || shell.automationPage || shell.pluginPage)) ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        !workbenchShortcutTargetAllows(event) ||
+        (event.target instanceof Element && event.target.closest('.xterm,.monaco-editor')) ||
+        shortcutCovered() || document.querySelector('[role=listbox]:not([aria-hidden=true]):not([data-state=closed])')
+      )
+        return;
+      if (market) {
+        event.preventDefault();
+        preloadMarket();
+        if (showPlugins || settingsPage.cached) actions.openSettings('plugins', null, showPlugins ? railTarget : undefined);
+        else setOpeningSettings({ path, page: shell.automationPage ?? shell.pluginPage, settings: shell.settingsOpen });
+        return;
+      }
+      // Work owns its configured bindings even when the plugin listener was registered first.
+      if (shortcutAction(event)) return;
+      const matches = bindings.filter(({ item }) => shortcutMatches(item.key, event, IS_MAC));
+      if (matches.length !== 1) return;
+      const { manifest, item } = matches[0]!;
+      const command = manifest.items.find((c) => c.kind === 'commands' && c.id === item.command);
+      if (!command || (!path && (command.when === 'workspace' || item.when === 'workspace'))) return;
+      event.preventDefault();
+      requestPlugin({ kind: 'command', manifest, item: command });
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, [actions, showPlugins, snapshot, path, shell.settingsOpen, shell.automationPage, shell.pluginPage]);
+  const validFile =
+    file &&
+    file.scope.project === path &&
+    snapshot?.epoch === file.scope.epoch &&
+    snapshot.identity === file.scope.identity &&
+    activePlugins(snapshot).some((i) => i.current.manifest.hash === file.scope.hash && i.current.manifest.key === file.scope.key);
+  if (file && !validFile && !file.detached) setFile({ ...file, detached: true });
+  return (
+    <>
+      {dialog}
+      {openingSettings && (
+        <div
+          role="status"
+          aria-label="正在打开插件设置"
+          className="motion-safe:animate-in motion-safe:fade-in pointer-events-none fixed inset-x-0 top-(--app-header-height) z-50 motion-safe:[animation-delay:180ms] motion-safe:[animation-fill-mode:backwards]"
+        >
+          <div className="plugin-skeleton-bar h-0.5" />
+        </div>
+      )}
+      {file && (
+        <DocumentSurface file={file} close={() => setFile(undefined)} />
+      )}
+      {task && snapshot && (
+        <PluginTask
+          key={task.key}
+          catalog={catalog}
+          intent={task.intent}
+          snapshot={snapshot}
+          close={() => showTask(undefined)}
+        />
+      )}
+    </>
+  );
+}

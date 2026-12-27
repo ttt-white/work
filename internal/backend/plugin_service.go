@@ -1,0 +1,811 @@
+package backend
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"ttjl/work/internal/plugins"
+	"ttjl/work/packages/plugin-sdk"
+)
+
+var PluginsChanged = mygo.NewEvent[bool]("plugins-changed")
+var errPluginDesktop = errors.New("插件仅支持本机桌面工作台")
+var errPluginChanged = errors.New("插件、项目或窗口已更改，请重新操作")
+var errPluginExpired = errors.New("插件请求已过期或已处理")
+
+type PluginGrant struct {
+	Project    string `json:"project"`
+	Identity   string `json:"identity"`
+	Capability string `json:"capability"`
+}
+type PluginLog struct {
+	Time    int64  `json:"time"`
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+type PluginInstall struct {
+	WorklogSince int64             `json:"worklogSince,omitempty"`
+	Current      plugins.Release   `json:"current"`
+	Previous     *plugins.Release  `json:"previous,omitempty"`
+	Update       *plugins.Release  `json:"update,omitempty"`
+	Enabled      bool              `json:"enabled"`
+	Trusted      bool              `json:"trusted"`
+	Running      bool              `json:"running"`
+	Grants       []PluginGrant     `json:"grants"`
+	Settings     map[string]string `json:"settings"`
+	Status       []PluginStatus    `json:"status,omitempty"`
+}
+type PluginCatalog struct {
+	revision uint64            // Distinguishes a removed catalog from a newly added one at the same URL.
+	Commit   string            `json:"commit,omitempty"`
+	Counts   map[string]int64  `json:"counts,omitempty"`
+	URL      string            `json:"url"`
+	Ref      string            `json:"ref"`
+	Checked  int64             `json:"checked"`
+	Warning  string            `json:"warning"`
+	Releases []plugins.Release `json:"releases"`
+}
+type PluginSnapshot struct {
+	SDKFile           string            `json:"sdkFile,omitempty"`
+	CheckingCatalog   string            `json:"checkingCatalog,omitempty"`
+	IsolationReady    bool              `json:"isolationReady"`
+	CheckingIsolation bool              `json:"checkingIsolation"`
+	IsolationProblem  string            `json:"isolationProblem"`
+	Installed         []PluginInstall   `json:"installed"`
+	Bundles           []plugins.Release `json:"bundles"`
+	Catalogs          []PluginCatalog   `json:"catalogs"`
+	Logs              []PluginLog       `json:"logs"`
+	Selected          map[string]string `json:"selected"`
+	Project           string            `json:"project"`
+	Identity          string            `json:"identity"`
+	Epoch             string            `json:"epoch"`
+	Checking          bool              `json:"checking"`
+	Checked           int64             `json:"checked"`
+	AutoCheck         bool              `json:"autoCheck"`
+}
+type pluginState struct {
+	IconChoiceInitialized bool
+	Version               int
+	Installed             map[string]PluginInstall
+	Catalogs              []PluginCatalog
+	Logs                  []PluginLog
+	Selected              map[string]string
+	AutoCheck             bool
+	Checked               int64
+	Private               map[string]map[string]string
+}
+
+const pluginRegistryVersion = 3
+
+// Versions 1 and 2 used a different catalog and plugin format. Keep custom
+// subscriptions, but never offer a cached release from the previous format.
+func (db *pluginState) migrateCatalogs() bool {
+	if db.Version == pluginRegistryVersion {
+		return false
+	}
+	db.Version = pluginRegistryVersion
+	db.Catalogs = slices.DeleteFunc(db.Catalogs, func(c PluginCatalog) bool {
+		return plugins.IsOrcaCatalog(c.URL)
+	})
+	for i := range db.Catalogs {
+		c := &db.Catalogs[i]
+		c.Releases, c.Counts, c.Commit, c.Checked = []plugins.Release{}, nil, "", 0
+	}
+	for key, item := range db.Installed {
+		item.Update = nil
+		db.Installed[key] = item
+	}
+	return true
+}
+
+type PluginReview struct {
+	ID       string          `json:"id"`
+	Release  plugins.Release `json:"release"`
+	Replaces string          `json:"replaces"`
+}
+type pluginStaging struct {
+	review   PluginReview
+	tree     *plugins.Tree
+	prevHash string
+	scope    pluginScope
+	revision uint64
+	expires  time.Time
+}
+type PluginService struct {
+	journal                  workJournal
+	app                      *AppService
+	mu                       sync.Mutex
+	root                     string
+	versions                 string
+	db                       pluginState
+	lock                     *os.File
+	loaded, checking, closed bool
+	checkingCatalog          string
+	catalogSerial            uint64
+	queuedCatalogs           []string
+	changed                  func()
+	staged                   map[int]pluginStaging
+	pending                  map[string]pluginPending
+	workers                  map[string]*pluginWorker
+	revisions                map[string]uint64
+	windows                  map[int]*mygo.Window
+	typography               map[int]json.RawMessage
+	frames                   map[string]pluginFrame
+	logsChanged              bool
+	isolation                pluginIsolation
+	ctx                      context.Context
+	cancel                   context.CancelFunc
+	wg                       sync.WaitGroup
+}
+
+func NewPluginService(app *AppService) *PluginService {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &PluginService{app: app, ctx: ctx, cancel: cancel, staged: map[int]pluginStaging{}, pending: map[string]pluginPending{}, workers: map[string]*pluginWorker{}, revisions: map[string]uint64{}, windows: map[int]*mygo.Window{}, typography: map[int]json.RawMessage{}, frames: map[string]pluginFrame{}}
+	if app.Projects.File != "" {
+		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins")
+		s.versions = filepath.Join(s.root, "versions")
+	}
+	app.plugins = s
+	s.journal.init(filepath.Dir(app.Projects.File))
+	return s
+}
+func (s *PluginService) caller(ctx context.Context) (int, error) {
+	w := mygo.CallerWindow(ctx)
+	if w == nil || w.IsDestroyed() || mygo.CallerPage(ctx) != w.Page() || workspaceWindowID(ctx) != w.ID() || s.app.remote != nil && s.app.remote.window(ctx) != "" {
+		return 0, errPluginDesktop
+	}
+	switch runtime.GOOS {
+	case "darwin", "windows", "linux":
+		return w.ID(), ctx.Err()
+	}
+	return 0, errPluginDesktop
+}
+func (s *PluginService) start() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initIsolationLocked()
+	s.changed = func() { _ = PluginsChanged.Broadcast(true) }
+	// Restore opted-in collectors before the first scheduled job. A new
+	// profile still creates no plugin data until its first local visit.
+	if _, err := os.Stat(filepath.Join(s.root, "registry.json")); s.root != "" && err == nil {
+		_ = s.openLocked()
+	}
+	s.wg.Go(s.watchJournal)
+	s.wg.Go(s.watch)
+}
+func (s *PluginService) closeWindow(id int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.staged, id)
+	delete(s.windows, id)
+	s.stopEditorsLocked(func(r pluginPending) bool { return r.scope.window == id })
+	delete(s.typography, id)
+	s.invalidateFramesLocked(func(f pluginFrame) bool { return f.scope.window == id })
+	for k, r := range s.pending {
+		if r.scope.window == id {
+			s.retireLocked(k)
+		}
+	}
+	for k, w := range s.workers {
+		if w.scope.window == id {
+			s.stopLocked(k)
+		}
+	}
+}
+func (s *PluginService) shutdown() {
+	s.mu.Lock()
+	s.closed = true
+	s.journal.configure(nil)
+	s.stopEditorsLocked(func(pluginPending) bool { return true })
+	s.cancel()
+	for k := range s.workers {
+		s.stopLocked(k)
+	}
+	for id := range s.pending {
+		s.retireLocked(id)
+	}
+	clear(s.windows)
+	clear(s.frames)
+	s.flushLogsLocked()
+	clear(s.staged)
+	s.mu.Unlock()
+	s.wg.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lock != nil {
+		s.lock.Close()
+		s.lock = nil
+	}
+}
+
+// openLocked is lazy. No local data, background checks or Worker starts on a
+// renderer-only, mobile or remote visit.
+func (s *PluginService) openLocked() error {
+	if s.closed || s.root == "" {
+		return errPluginDesktop
+	}
+	if s.loaded {
+		return nil
+	}
+	if err := os.MkdirAll(s.versions, 0700); err != nil {
+		return err
+	}
+	if s.lock == nil {
+		lock, err := os.OpenFile(filepath.Join(s.root, "owner.lock"), os.O_RDWR|os.O_CREATE, 0600)
+		if err != nil {
+			return err
+		}
+		if lockAutomationOwner(lock) != nil {
+			lock.Close()
+			return errors.New("其他 Work 实例正在管理插件")
+		}
+		s.lock = lock
+	}
+	data, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
+	var db pluginState
+	if errors.Is(err, os.ErrNotExist) {
+		db = pluginState{
+			Version: pluginRegistryVersion, IconChoiceInitialized: true, AutoCheck: true,
+			Installed: map[string]PluginInstall{}, Private: map[string]map[string]string{},
+			Selected: map[string]string{}, Catalogs: []PluginCatalog{}, Logs: []PluginLog{},
+		}
+		if err = s.persistLocked(db); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else if json.Unmarshal(data, &db) != nil || (db.Version < 1 || db.Version > pluginRegistryVersion) || db.Installed == nil || db.Selected == nil || db.Private == nil {
+		return errors.New("插件配置已损坏或版本不兼容，已保留原文件")
+	}
+	if db.Catalogs == nil {
+		db.Catalogs = []PluginCatalog{}
+	}
+	migrated := db.migrateCatalogs()
+	// Saved automations live independently of the retired built-in command.
+	var retired []string
+	for _, key := range []string{"chat.task", "work.task"} {
+		item, ok := db.Installed[key]
+		if !ok || item.Current.Source.Kind != "builtin" {
+			continue
+		}
+		delete(db.Installed, key)
+		delete(db.Private, key)
+		retired = append(retired, item.Current.Manifest.Hash)
+		if item.Previous != nil {
+			retired = append(retired, item.Previous.Manifest.Hash)
+		}
+	}
+	for key, item := range db.Installed {
+		item.Running = false
+		r, _, e := item.Current.Verify(s.versions)
+		if e != nil || r.Manifest.Key != key {
+			item.Enabled = false
+			item.Trusted = false
+			item.Current.Manifest.Problems = []string{"已安装文件损坏，请卸载后重新安装或回滚"}
+			if errors.Is(e, plugins.ErrUnsupportedManifest) {
+				item.Current.Manifest.Problems = []string{e.Error()}
+			}
+		} else {
+			item.Current = r
+			if len(adaptIsolation(r, true).Manifest.Problems) > 0 {
+				item.Enabled = false
+			}
+		}
+		db.Installed[key] = item
+	}
+	if db.migrateIconChoice() || migrated || len(retired) > 0 {
+		if err := s.persistLocked(db); err != nil {
+			return err
+		}
+	}
+	s.db = db
+	for _, hash := range retired {
+		s.releaseLocked(hash)
+	}
+	s.loaded = true
+	s.journal.configure(db.Installed)
+	return nil
+}
+
+func freshInstall(r plugins.Release) PluginInstall {
+	return PluginInstall{Current: r, Enabled: true, Grants: []PluginGrant{}, Settings: map[string]string{}}
+}
+func (s *PluginService) persistLocked(db pluginState) error {
+	data, err := json.Marshal(db)
+	if err != nil {
+		return err
+	}
+	if err = writeAppSettings(filepath.Join(s.root, "registry.json"), data); err != nil {
+		return err
+	}
+	s.db = db
+	s.journal.configure(db.Installed)
+	return nil
+}
+func (s *PluginService) notifyLocked() {
+	if s.changed != nil && !s.closed {
+		s.changed()
+	}
+}
+func (s *PluginService) logLocked(key, message string) {
+	s.db.log(key, message)
+	s.logsChanged = true
+}
+func (s *PluginService) flushLogsLocked() {
+	if !s.logsChanged || !s.loaded {
+		return
+	}
+	if err := s.persistLocked(s.db); err == nil {
+		s.logsChanged = false
+	}
+	s.notifyLocked()
+}
+func (db *pluginState) log(key, message string) {
+	if len(message) > 2048 {
+		message = message[:2048] + "…"
+	}
+	db.Logs = append([]PluginLog{{time.Now().UnixMilli(), key, message}}, db.Logs[:min(299, len(db.Logs))]...)
+}
+
+// All nested values are immutable once published. Clone only the containers
+// being changed so readers in other windows see an atomic snapshot.
+func (s *PluginService) nextLocked() pluginState {
+	db := s.db
+	db.Installed = maps.Clone(db.Installed)
+	db.Selected = maps.Clone(db.Selected)
+	db.Catalogs = slices.Clone(db.Catalogs)
+	db.Private = maps.Clone(db.Private)
+	return db
+}
+func (s *PluginService) commitLocked(db pluginState, key, message string, invalidate bool) error {
+	if message != "" {
+		db.log(key, message)
+	}
+	if invalidate {
+		for kind, v := range db.Selected {
+			if strings.HasPrefix(v, key+"/") {
+				item, ok := db.Installed[key]
+				_, err := item.Current.Manifest.Find(kind, strings.TrimPrefix(v, key+"/"))
+				if !ok || !item.Enabled || err != nil {
+					delete(db.Selected, kind)
+				}
+			}
+		}
+	}
+	if err := s.persistLocked(db); err != nil {
+		return err
+	}
+	if invalidate {
+		s.revisions[key]++
+		s.stopEditorsLocked(func(r pluginPending) bool { return r.key == key })
+		s.invalidateFramesLocked(func(f pluginFrame) bool {
+			return f.key == key && (!db.Installed[key].Enabled || db.Installed[key].Current.Manifest.Hash != f.hash)
+		})
+		for id, r := range s.pending {
+			if r.key == key {
+				s.retireLocked(id)
+			}
+		}
+		s.stopLocked(key)
+	}
+	s.notifyLocked()
+	return nil
+}
+func (s *PluginService) releaseLocked(hash string) {
+	if hash == "" {
+		return
+	}
+	for _, i := range s.db.Installed {
+		if i.Current.Manifest.Hash == hash || i.Previous != nil && i.Previous.Manifest.Hash == hash {
+			return
+		}
+	}
+	_ = plugins.RemoveVersion(s.versions, hash)
+}
+func (s *PluginService) currentLocked(key, hash string, active bool) (PluginInstall, error) {
+	if err := s.openLocked(); err != nil {
+		return PluginInstall{}, err
+	}
+	i, ok := s.db.Installed[key]
+	if !ok || hash != i.Current.Manifest.Hash || active && (!i.Enabled || len(i.Current.Manifest.Problems) > 0) {
+		return PluginInstall{}, errPluginChanged
+	}
+	return i, nil
+}
+func (s *PluginService) List(ctx context.Context) (PluginSnapshot, error) {
+	id, err := s.caller(ctx)
+	if err != nil {
+		return PluginSnapshot{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err = s.openLocked(); err != nil {
+		return PluginSnapshot{}, err
+	}
+	if s.db.AutoCheck && time.Since(time.UnixMilli(s.db.Checked)) >= 24*time.Hour && !s.checking {
+		s.beginCheckLocked("")
+	}
+	s.windows[id] = mygo.CallerWindow(ctx)
+	s.resumeEditorsLocked()
+	s.pruneScopeLocked(s.scope(id))
+	return s.snapshotLocked(id), nil
+}
+func (s *PluginService) snapshotLocked(id int) PluginSnapshot {
+	scope := s.scope(id)
+	out := PluginSnapshot{CheckingCatalog: s.checkingCatalog, IsolationReady: s.isolation.ready, CheckingIsolation: s.isolation.checking, IsolationProblem: s.isolation.problem, Installed: []PluginInstall{}, Bundles: []plugins.Release{}, Catalogs: slices.Clone(s.db.Catalogs), Selected: s.db.Selected, Logs: s.db.Logs, Project: scope.path, Identity: scope.identity, Epoch: scope.epoch, Checking: s.checking, Checked: s.db.Checked, AutoCheck: s.db.AutoCheck}
+	out.SDKFile = pluginsdk.Filename()
+	for n, cat := range out.Catalogs {
+		cat.Releases = slices.Clone(cat.Releases)
+		for j, r := range cat.Releases {
+			cat.Releases[j] = adaptIsolation(r, s.isolation.ready)
+		}
+		out.Catalogs[n] = cat
+	}
+	for _, k := range slices.Sorted(maps.Keys(s.db.Installed)) {
+		i := s.db.Installed[k]
+		w := s.workers[k]
+		i.Running = w != nil && w.scope == scope && w.ctx.Err() == nil
+		if i.Running {
+			i.Status = slices.Clone(w.status)
+		}
+		out.Installed = append(out.Installed, i)
+	}
+	return out
+}
+func (s *PluginService) ChooseFolder(ctx context.Context) (string, error) {
+	if _, err := s.caller(ctx); err != nil {
+		return "", err
+	}
+	dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: "选择插件目录", Directory: true, ButtonLabel: "检查插件"})
+	if err != nil || len(dirs) == 0 {
+		return "", err
+	}
+	return dirs[0], nil
+}
+func (s *PluginService) findLocked(key, hash string, source plugins.Source) (plugins.Release, bool) {
+	for _, catalog := range s.db.Catalogs {
+		for _, r := range catalog.Releases {
+			if r.Source.Kind == "catalog" && r.Source.Catalog == catalog.URL && r.Manifest.Key == key && r.Manifest.Hash == hash && r.Source == source {
+				return r, true
+			}
+		}
+	}
+	return plugins.Release{}, false
+}
+func (s *PluginService) Inspect(ctx context.Context, source plugins.Source, key, hash string) (PluginReview, error) {
+	id, err := s.caller(ctx)
+	if err != nil {
+		return PluginReview{}, err
+	}
+	s.mu.Lock()
+	if err = s.openLocked(); err != nil {
+		s.mu.Unlock()
+		return PluginReview{}, err
+	}
+	scope := s.scope(id)
+	var pin *plugins.Release
+	if source.Kind == "catalog" {
+		r, ok := s.findLocked(key, hash, source)
+		if !ok {
+			s.mu.Unlock()
+			return PluginReview{}, errPluginChanged
+		}
+		pin = &r
+	}
+	s.mu.Unlock()
+	r, t, err := plugins.Inspect(ctx, source, pin)
+	if err != nil {
+		return PluginReview{}, err
+	}
+	if _, err = s.caller(ctx); err != nil {
+		return PluginReview{}, err
+	}
+	if needsIsolation(r.Manifest) {
+		if err = s.checkIsolation(ctx); err != nil {
+			return PluginReview{}, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if scope != s.scope(id) || key != "" && r.Manifest.Key != key || hash != "" && r.Manifest.Hash != hash {
+		return PluginReview{}, errPluginChanged
+	}
+	return s.stageLocked(id, r, t)
+}
+func (s *PluginService) stageLocked(id int, r plugins.Release, t *plugins.Tree) (PluginReview, error) {
+	if s.closed {
+		return PluginReview{}, errPluginDesktop
+	}
+	r = adaptIsolation(r, s.isolation.ready)
+	prev := s.db.Installed[r.Manifest.Key].Current
+	if prev.Manifest.Hash != "" && !prev.Source.Same(r.Source) {
+		return PluginReview{}, errors.New("同名插件已从不同来源安装，请先检查来源并卸载旧插件")
+	}
+	if prev.Manifest.Hash == r.Manifest.Hash {
+		return PluginReview{}, errors.New("已安装相同内容")
+	}
+	review := PluginReview{rand.Text(), r, prev.Manifest.Version}
+	s.staged[id] = pluginStaging{review: review, tree: t, prevHash: prev.Manifest.Hash, scope: s.scope(id), revision: s.revisions[r.Manifest.Key], expires: time.Now().Add(5 * time.Minute)}
+	return review, nil
+}
+func (s *PluginService) Install(ctx context.Context, request string, confirm bool) error {
+	id, err := s.caller(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.installLocked(id, request, confirm)
+}
+func (s *PluginService) installLocked(id int, request string, confirm bool) error {
+	stage, ok := s.staged[id]
+	if !ok || stage.review.ID != request {
+		return errPluginExpired
+	}
+	delete(s.staged, id)
+	if !confirm {
+		return nil
+	}
+	if time.Now().After(stage.expires) {
+		return errPluginExpired
+	}
+	r := stage.review.Release
+	key := r.Manifest.Key
+	old, exists := s.db.Installed[key]
+	if stage.prevHash != old.Current.Manifest.Hash || stage.revision != s.revisions[key] || stage.scope != s.scope(id) || s.closed {
+		return errPluginChanged
+	}
+	if r.Source.Kind == "catalog" {
+		if _, ok := s.findLocked(key, r.Manifest.Hash, r.Source); !ok {
+			return errPluginChanged
+		}
+	}
+	if len(r.Manifest.Problems) > 0 {
+		return errors.New(strings.Join(r.Manifest.Problems, "；"))
+	}
+	if err := stage.tree.Publish(s.versions); err != nil {
+		return err
+	}
+	next := freshInstall(r)
+	verb := "已安装 "
+	if exists {
+		next.Previous = &old.Current
+		next.Enabled = old.Enabled
+		next.Settings = retainSettings(r.Manifest, old.Settings)
+		verb = "已更新至 "
+	}
+	db := s.nextLocked()
+	db.Installed[key] = next
+	if err := s.commitLocked(db, key, verb+r.Manifest.Version, true); err != nil {
+		s.releaseLocked(r.Manifest.Hash)
+		return err
+	}
+	if old.Previous != nil {
+		s.releaseLocked(old.Previous.Manifest.Hash)
+	}
+	return nil
+}
+func retainSettings(m plugins.Manifest, old map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range old {
+		if _, err := m.Setting(k, v); err == nil {
+			out[k] = v
+		}
+	}
+	return out
+}
+func (s *PluginService) Manage(ctx context.Context, key, hash, action string) error {
+	if _, err := s.caller(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.manageLocked(key, hash, action)
+}
+func (s *PluginService) manageLocked(key, hash, action string) error {
+	item, err := s.currentLocked(key, hash, false)
+	if err != nil {
+		return err
+	}
+	db := s.nextLocked()
+	var message string
+	switch action {
+	case "enable":
+		r, _, err := item.Current.Verify(s.versions)
+		if err != nil {
+			return err
+		}
+		r = adaptIsolation(r, s.isolation.ready)
+		if len(r.Manifest.Problems) > 0 {
+			return errors.New(strings.Join(r.Manifest.Problems, "；"))
+		}
+		item.Current = r
+		if !item.Enabled && item.WorklogSince > 0 {
+			// Re-enabling resumes the existing grant without importing work
+			// performed while the plugin was disabled.
+			item.WorklogSince = time.Now().UnixMilli()
+		}
+		item.Enabled = true
+		message = "已启用"
+	case "disable":
+		item.Enabled = false
+		message = "已停用"
+	case "untrust":
+		item.Trusted = false
+		message = "已撤销原生 Worker 信任"
+	case "uninstall":
+		delete(db.Installed, key)
+		delete(db.Private, key)
+		message = "已卸载并清除授权与私有存储"
+	case "rollback":
+		if item.Previous == nil {
+			return errors.New("没有可回滚版本")
+		}
+		prev, _, e := item.Previous.Verify(s.versions)
+		if e != nil {
+			return e
+		}
+		prev = adaptIsolation(prev, s.isolation.ready)
+		if len(prev.Manifest.Problems) > 0 {
+			return errors.New("上一版本不兼容")
+		}
+		old := item.Current
+		item.Current = prev
+		item.Previous = &old
+		item.Update = nil
+		item.Trusted = false
+		item.Grants = []PluginGrant{}
+		item.WorklogSince = 0
+		item.Settings = retainSettings(prev.Manifest, item.Settings)
+		message = "已回滚至 " + prev.Manifest.Version
+	default:
+		return errors.New("未知的插件操作")
+	}
+	if action != "uninstall" {
+		db.Installed[key] = item
+	}
+	if err = s.commitLocked(db, key, message, true); err != nil {
+		return err
+	}
+	if action == "uninstall" {
+		s.releaseLocked(hash)
+		if item.Previous != nil {
+			s.releaseLocked(item.Previous.Manifest.Hash)
+		}
+	}
+	return nil
+}
+func (s *PluginService) Select(ctx context.Context, key, hash, kind, id string) error {
+	if _, err := s.caller(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, err := s.currentLocked(key, hash, true)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains([]string{"themes", "terminalThemes", "iconThemes", "fonts"}, kind) {
+		return errors.New("外观类型无效")
+	}
+	db := s.nextLocked()
+	if id == "" {
+		delete(db.Selected, kind)
+	} else {
+		if _, err = item.Current.Manifest.Find(kind, id); err != nil {
+			return err
+		}
+		if _, _, err = item.Current.Verify(s.versions); err != nil {
+			return err
+		}
+		db.Selected[kind] = key + "/" + id
+	}
+	return s.commitLocked(db, key, fmt.Sprintf("已调整外观 %s %s", kind, id), false)
+}
+func (s *PluginService) Asset(ctx context.Context, key, hash, kind, id string) (string, error) {
+	if _, err := s.caller(ctx); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	item, err := s.currentLocked(key, hash, true)
+	s.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	r, t, err := item.Current.Verify(s.versions)
+	if err != nil {
+		return "", err
+	}
+	c, err := r.Manifest.FindAsset(kind, id)
+	if err != nil {
+		return "", err
+	}
+	result, err := t.Asset(c)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err = s.currentLocked(key, hash, true); err != nil {
+		return "", err
+	}
+	return result, nil
+}
+func (s *PluginService) Screenshot(ctx context.Context, key, hash string, source plugins.Source, index int) (string, error) {
+	if _, err := s.caller(ctx); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	if err := s.openLocked(); err != nil {
+		s.mu.Unlock()
+		return "", err
+	}
+	item := s.db.Installed[key]
+	r, ok := s.findLocked(key, hash, source)
+	var media plugins.Source
+	if ok {
+		for _, catalog := range s.db.Catalogs {
+			if catalog.URL == r.Source.Catalog {
+				media = plugins.Source{Kind: "catalog", URL: catalog.URL, Ref: catalog.Ref, Commit: catalog.Commit}
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	if item.Current.Manifest.Hash == hash && item.Current.Source == source {
+		r, t, err := item.Current.Verify(s.versions)
+		if err != nil {
+			return "", err
+		}
+		if index >= 0 && index < len(r.Manifest.Images) {
+			return t.Image(r.Manifest.Images[index])
+		}
+	}
+	if !ok || index < 0 || index >= len(r.Manifest.Images) {
+		return "", errPluginChanged
+	}
+	// Older caches did not store the catalog pin. Reuse their verified images
+	// only when the release is from that same repository.
+	if media.Commit == "" && media.URL == r.Source.URL {
+		media.Commit = r.Source.Commit
+	}
+	return plugins.CachedPreview(ctx, filepath.Join(s.root, "previews"), media, r.Manifest.Images[index])
+}
+func (s *PluginService) SetSetting(ctx context.Context, key, hash, name, raw string) error {
+	if _, err := s.caller(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, err := s.currentLocked(key, hash, false)
+	if err != nil {
+		return err
+	}
+	if _, err = item.Current.Manifest.Setting(name, raw); err != nil {
+		return err
+	}
+	item.Settings = maps.Clone(item.Settings)
+	if raw == "" {
+		delete(item.Settings, name)
+	} else {
+		item.Settings[name] = raw
+	}
+	db := s.nextLocked()
+	db.Installed[key] = item
+	if err = s.commitLocked(db, key, "已保存设置 "+name, false); err == nil {
+		s.dataChangedLocked(key, "settings", name)
+	}
+	return err
+}

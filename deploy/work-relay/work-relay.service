@@ -1,0 +1,20 @@
+[Unit]
+Description=Work encrypted relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=work-relay
+Group=work-relay
+Environment=WORK_RELAY_TOKEN_FILE=/etc/work-relay/token
+ExecStart=/usr/local/bin/work-relay -listen 127.0.0.1:8787
+Restart=on-failure
+RestartSec=5
+ProtectHome=true
+ProtectSystem=strict
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=160M
+
+[Install]
+WantedBy=multi-user.target

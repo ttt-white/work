@@ -1,0 +1,267 @@
+import type {
+  Contribution,
+  Manifest,
+  PluginInstall,
+  PluginRef,
+  PluginSnapshot,
+  Release,
+  SlashCatalog,
+  Source,
+  TaskCommand,
+} from '../../mygo.ts';
+
+export const railTarget = 'plugins-rail';
+export const pluginKinds: Record<string, string> = {
+  automationActions: '自动化完成动作',
+  chat: '聊天任务',
+  themes: '应用主题',
+  terminalThemes: '终端主题',
+  iconThemes: '文件图标',
+  syntaxes: '语法高亮',
+  panels: '侧栏面板',
+  customEditors: '自定义编辑器',
+  newFiles: '新建文件',
+  fonts: '字体',
+  commands: '命令',
+  keybindings: '快捷键',
+  settings: '设置',
+  statusBarItems: '状态栏',
+  events: '事件',
+  hooks: 'Hooks',
+  worker: '原生 Worker',
+  languagePacks: '语言包',
+  vmRecipes: '虚拟机配方',
+};
+export const permissions: Record<string, string> = {
+  'worklog:manage': '记录本机所有现有和新增项目的工作，读写该插件的工作日志',
+  'chat:read': '读取你选中的消息或文字',
+  'workspace:read': '读取当前项目、分支与工作区信息',
+  'agent:read': '读取当前工作区的智能体状态',
+  'agent:launch': '发送审阅后的消息并启动智能体',
+  'automation:write': '创建或更改自动化',
+  'terminal:send': '在当前工作区运行终端命令',
+  'settings:own': '读取和修改自己的设置',
+  'storage:own': '使用独立的插件存储',
+  'notifications:show': '显示本机通知',
+  'workspace:write': '操作工作区',
+};
+export const isRead = (name: string) => ['chat:read', 'workspace:read', 'agent:read'].includes(name);
+export const sourceName = (s: Source) => {
+  if (s.kind === 'builtin') return '内置';
+  if (s.kind === 'folder') return '本地目录';
+  if (s.kind === 'development') return '开发目录';
+  if (s.kind === 'git') return 'Git';
+  return s.catalog.replace(/^https:\/\//, '').replace(/\.git$/, '');
+};
+export const source = (kind: string, url = '', ref = '', path = ''): Source => ({
+  kind,
+  url,
+  ref,
+  path,
+  commit: '',
+  catalog: '',
+});
+export const versionKey = (m: Manifest) => m.key + '@' + m.hash;
+export const contributionKey = (m: Manifest, c: Contribution) => m.key + '/' + c.id;
+// A digest identifies the bytes, not the publisher or the update channel.
+export function releaseKey({ manifest, source: s }: Release) {
+  return JSON.stringify([versionKey(manifest), s.kind, s.catalog, s.url, s.ref, s.path, s.commit]);
+}
+export type PluginRow = { release: Release; install?: PluginInstall; alternatives: Release[]; otherInstall?: PluginInstall };
+// Preserve the catalog, never a project identity, grant, live Worker, setting
+// or log entry. This copy is only used to draw the market if List fails.
+export function readOnlyCatalog(snapshot: PluginSnapshot): PluginSnapshot {
+  return {
+    ...snapshot,
+    project: '',
+    identity: '',
+    epoch: '',
+    logs: [],
+    checking: false,
+    checkingIsolation: false,
+    isolationReady: false,
+    isolationProblem: '',
+    installed: snapshot.installed.map(({ current, enabled, update }) => ({
+      current,
+      enabled,
+      ...(update && { update }),
+      trusted: false,
+      running: false,
+      grants: [],
+      settings: {},
+    })),
+  };
+}
+export function pluginRows(snapshot: PluginSnapshot) {
+  const rows = new Map<string, PluginRow>();
+  const seen = new Set<string>();
+  for (const install of snapshot.installed) {
+    rows.set(install.current.manifest.key, { release: install.current, install, alternatives: [] });
+    seen.add(releaseKey(install.current));
+  }
+  for (const release of [...snapshot.bundles, ...snapshot.catalogs.flatMap((c) => c.releases)]) {
+    const id = releaseKey(release);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const key = release.manifest.key,
+      existing = rows.get(key);
+    if (!existing) rows.set(key, { release, alternatives: [] });
+    else existing.alternatives.push(release);
+  }
+  return [...rows.values()];
+}
+export function rowForSource(row: PluginRow, origin: string): PluginRow | undefined {
+  if (!origin || sourceName(row.release.source) === origin) return row;
+  const release = row.alternatives.find((r) => sourceName(r.source) === origin);
+  if (!release) return;
+  return {
+    release,
+    alternatives: [row.release, ...row.alternatives.filter((r) => r !== release)],
+    ...(row.install && { otherInstall: row.install }),
+  };
+}
+export type PluginFilter = 'all' | 'available' | 'installed' | 'updates';
+export function filterPlugins(rows: PluginRow[], view: PluginFilter, search = '', kind = '', origin = '') {
+  const query = search.trim().normalize('NFC').toLowerCase();
+  const result: PluginRow[] = [];
+  for (const base of rows) {
+    const row = rowForSource(base, origin);
+    if (!row) continue;
+    const {
+      release: { manifest: m },
+      install,
+    } = row;
+    if (
+      (view === 'available' && (install || row.otherInstall || m.problems.length)) ||
+      (view === 'installed' && !install) ||
+      (view === 'updates' && !install?.update)
+    )
+      continue;
+    if (kind && !m.kinds.includes(kind)) continue;
+    if (
+      !query ||
+      [m.name, m.key, m.description, ...m.kinds.map((k) => pluginKinds[k] ?? k), ...m.tasks.map((t) => t.slash)].some((v) =>
+        v.toLowerCase().normalize('NFC').includes(query),
+      )
+    )
+      result.push(row);
+  }
+  return result;
+}
+export function pluginRef(snapshot: PluginSnapshot, m: Manifest): PluginRef {
+  return { key: m.key, hash: m.hash, project: snapshot.project, identity: snapshot.identity, epoch: snapshot.epoch };
+}
+export function hasGrant(i: PluginInstall, ref: PluginRef, capability: string) {
+  return (
+    !!ref.identity &&
+    i.current.manifest.key === ref.key &&
+    i.current.manifest.hash === ref.hash &&
+    i.grants.some((g) => g.project === ref.project && g.identity === ref.identity && g.capability === capability)
+  );
+}
+export function activePlugins(snapshot: PluginSnapshot | null) {
+  return snapshot?.installed.filter((i) => i.enabled && !i.current.manifest.problems.length) ?? [];
+}
+export type Extension = { manifest: Manifest; item: Contribution };
+export function contributions(snapshot: PluginSnapshot | null, kind: string): Extension[] {
+  return activePlugins(snapshot).flatMap(({ current: { manifest } }) =>
+    manifest.items.filter((c) => c.kind === kind).map((item) => ({ manifest, item })),
+  );
+}
+export type RailPanel = { id: `panel:${string}`; label: string; panel: Extension };
+// All enabled panels are available on the right, including those without a full-page view.
+export function rightSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[] {
+  const panels = contributions(snapshot, 'panels');
+  const counts = new Map<string, number>();
+  const normalize = (label: string) => label.trim().normalize('NFKC').toLowerCase();
+  for (const { item } of panels) {
+    const name = normalize(item.title);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return panels.map((panel) => {
+    const { item, manifest } = panel;
+    const key = contributionKey(manifest, item);
+    const label = counts.get(normalize(item.title)) === 1 ? item.title : item.title + ' · ' + key;
+    return { id: `panel:${key}`, label, panel };
+  });
+}
+
+export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[] {
+  return contributions(snapshot, 'panels').flatMap((panel) => {
+    const label = panel.item.leftSidebarTitle;
+    return label ? [{ id: `panel:${contributionKey(panel.manifest, panel.item)}`, label, panel }] : [];
+  });
+}
+export type PluginPageTarget = { panel: string; scope: PluginRef };
+// A history entry never grants access. A project change, update or uninstall
+// invalidates it, including while waiting for a settings leave confirmation.
+export function resolvePluginPage(snapshot: PluginSnapshot | null, { scope, panel }: PluginPageTarget) {
+  if (!snapshot || scope.epoch !== snapshot.epoch || scope.project !== snapshot.project || scope.identity !== snapshot.identity)
+    return;
+  const live = snapshot.installed.find(({ current: { manifest } }) => manifest.key === scope.key && manifest.hash === scope.hash);
+  if (!live?.enabled || live.current.manifest.problems.length) return;
+  const manifest = live.current.manifest;
+  const item = manifest.items.find((entry) => entry.kind === 'panels' && entry.id === panel && entry.leftSidebarTitle);
+  return item && { manifest, item };
+}
+export function fileEditors(snapshot: PluginSnapshot | null, path: string) {
+  return contributions(snapshot, 'customEditors')
+    .filter(({ item }) => item.extensions.some((ext) => path.toLowerCase().endsWith(ext.toLowerCase())))
+    .sort((a, b) => Number(b.item.priority === 'default') - Number(a.item.priority === 'default'));
+}
+export type ChatExtension = { manifest: Manifest; task: TaskCommand };
+export function chatCommands(snapshot: PluginSnapshot | null): ChatExtension[] {
+  return activePlugins(snapshot).flatMap(({ current: { manifest } }) => manifest.tasks.map((task) => ({ manifest, task })));
+}
+export function slashExtensions(
+  snapshot: PluginSnapshot | null,
+  reserved: string[],
+  catalog?: SlashCatalog | null,
+  live?: SlashCatalog | null,
+) {
+  const used = new Set(reserved.map((s) => s.toLowerCase()));
+  for (const report of [catalog, live]) {
+    for (const c of report?.commands ?? []) for (const name of [c.name, ...(c.aliases ?? [])]) used.add(name.toLowerCase());
+    for (const skill of report?.skills ?? []) used.add(skill.name.toLowerCase().replace(/^skill:/, ''));
+  }
+  const all = chatCommands(snapshot).filter((c) => c.task.slash);
+  return all.map(({ manifest, task }) => {
+    const base = 'plugin:' + manifest.key + ':' + task.id;
+    let qualified = base;
+    for (let n = 2; used.has(qualified); n++) qualified = base + ':' + n;
+    used.add(qualified);
+    const alias = !used.has(task.slash) && all.filter((c) => c.task.slash === task.slash).length === 1 ? task.slash : qualified;
+    return { manifest, task, qualified, alias, aliases: [alias] };
+  });
+}
+export function shortcutMatches(
+  chord: string,
+  e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>,
+  mac: boolean,
+) {
+  const parts = chord
+    .toLowerCase()
+    .split('+')
+    .map((s) =>
+      s
+        .trim()
+        .replace(/^mod$/, mac ? 'meta' : 'ctrl')
+        .replace(/^(cmd|command)$/, 'meta')
+        .replace(/^control$/, 'ctrl')
+        .replace(/^option$/, 'alt'),
+    );
+  const key = parts.pop();
+  if (
+    !key ||
+    !parts.some((m) => ['ctrl', 'alt', 'meta'].includes(m)) ||
+    parts.some((m) => !['ctrl', 'alt', 'meta', 'shift'].includes(m))
+  )
+    return false;
+  return (
+    e.shiftKey === parts.includes('shift') &&
+    e.altKey === parts.includes('alt') &&
+    e.metaKey === parts.includes('meta') &&
+    e.ctrlKey === parts.includes('ctrl') &&
+    e.key.toLowerCase() === (key === 'plus' ? '+' : key === 'space' ? ' ' : key)
+  );
+}

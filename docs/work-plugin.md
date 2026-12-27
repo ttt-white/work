@@ -1,0 +1,155 @@
+# Work 插件使用与开发
+
+## 从一条消息开始
+
+在本机桌面端点侧栏的拼图图标，或进入「设置 → 插件」。市场初始为空。先通过「添加插件 → 插件开发公共包」生成并审核加载「随手记」，再输入 `/quick-note` 和笔记内容，或在消息右键菜单选择「整理为笔记」。有选区时只传入选中的文字，没有选区时使用当前消息。
+
+1. 第一次处理消息时，确认是否允许插件读取这个项目的选定消息。直接输入斜杠命令时，插件用的是你输入的参数。
+2. 在任务草稿中改写提示词，选择本机可用的 Pi、Claude、Codex 或 Antigravity、模型和目标工作区。切换工作区只带走你能看到的草稿，原项目的读取授权不会跟过去。聊天输入框原有文字和附件会保留。
+3. 选择「审阅任务」。核对提示词、工作区、模型和实际权限后确认发送。结果在新聊天中显示。Pi 使用完全访问权限。
+4. 对于声明了 `automation:write` 的插件，在草稿中或任务提交后的提示里选择「保存为自动化」。在现有编辑器里核对计划、时区、工作区、执行方式和启用状态。确认后，Work 保存独立任务。卸载插件不会停掉它，请在「自动化」中暂停或删除。
+
+## 插件市场
+
+- 「全部」「已安装」「未安装」共用搜索、类别和来源筛选。有新版时出现「更新」。侧栏入口可隐藏，也可随侧栏自动收起。设置页和侧栏共用同一份安装记录。
+- 窄窗口先打开工作区侧边栏，再点顶部的拼图。窗口高度不足时，导航栏的插件入口会收进「更多」。隐藏入口后仍可通过「设置 → 插件」打开市场。
+- 按 `⌘⌥X`（macOS）或 `Ctrl+Shift+Y`（Windows、Linux）打开市场。隐藏插件入口时，同一快捷键打开「设置 → 插件」。首次加载设置期间可按 `Esc` 取消，也可直接继续操作工作区。输入框、终端、编辑器、菜单和弹窗保留原有键盘行为。
+- 在插件详情中按 `Alt+←` 或 macOS 上的 `⌘[` 可以逐层返回，回到列表时恢复滚动位置和键盘焦点。在设置输入框中使用这些按键仍可编辑文字。
+- 打开市场即可搜索和切换标签。读取本机数据时只预留一个插件的位置，读到名称、说明和图标就会显示。刷新时保留原列表。若插件服务暂时中断，可以继续浏览上次的目录和详情。点「重试」恢复后，搜索与筛选仍保留，未确认的安装需要重新审核。
+- 新配置没有预装插件和目录。首次打开市场或手动刷新时，如果没有可检查的来源，Work 不会发起网络请求。可在「全部」和「未安装」页选择「安装插件…」或「添加目录…」。
+- 升级会移除内置「转为任务」、旧版 Orca 目录和过期的目录缓存。已保存的独立自动化和用户添加的其他目录会保留。旧格式插件会停用并保留数据，卸载前请先备份。
+- 点「添加插件」可从本地文件夹、HTTPS 或 SSH Git 仓库安装。仓库可以指定 `#tag` 或 `#commit`。在「插件设置 → 目录来源」中手动添加目录后，Work 会读取对应仓库。Work 插件根目录使用 `work-plugin.json` v2。目录仓库根目录使用 `work-catalog.json` v2，发布记录用 `minimumWork` 声明最低插件接口版本。不要在地址中加入密码、令牌或查询参数。
+- 已添加的目录优先显示本机缓存。慢连接下先显示主题色板或类别图标，图片通过摘要校验和解码后才替换。断网可浏览已保存的列表和图片，首次下载远端包仍需联网。
+- 安装前校验固定提交、发布者、包标识、版本、路径边界和内容哈希。包最多 2,000 个条目、50 MiB。只接受普通文件。通过检查后写入独立版本目录，再切换本机登记记录。目录标识、作者声明和下载次数不能代替代码审查。
+- 默认每天检查一次已添加的目录、本地文件夹及可更新的 Git 安装，实际安装由你决定。固定提交的 Git 插件和旧版推荐不会重复下载。点顶部「刷新目录」可立即检查，没有可检查的来源时直接返回。目录插件的「更多操作 → 检查更新」只刷新安装时的目录，移除目录后停止检查。批量更新需逐个核对。更新失败保留原版本和队列，重试需要新的检查结果。详情页的更多操作可回滚一版。更新、回滚和开发目录重载都会清除该插件的项目授权和原生 Worker 信任。
+- 安装纯外观包会按当前明暗模式选择相应主题。可用提示里的撤销按钮恢复，也可在详情中分别选择应用主题、终端主题、图标或字体。
+- 详情提供参数、权限、来源、版本和日志。停用后仍可撤销授权。移除插件时会一起移除它的参数、私有存储和项目授权。数据存放在用户配置目录的 `plugins/` 下。新用户使用 `com.ttjl.work`。如果只有旧版 `com.ttjl.chat`，Work 会沿用它。两个目录同时存在时优先使用 Work。私有存储按插件分区，不适合存放密钥。
+
+## 编写 Work 扩展
+
+从「添加插件 → 插件开发公共包」进入，也可以在「插件设置 → 开发文件夹」打开。点「下载公共包」保存离线 ZIP。解压后可直接将 `src/` 添加为开发文件夹，或运行 `node build.mjs --project "/path/to/project"` 生成到目标项目。完整用法见[公共包开发指南](../packages/plugin-sdk/README.md)。
+
+公共包 `work-plugin` 1.4 随源码分发 [work-plugin-ui](../packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)。生成的 `plugins/<id>/` 中也包含这个 Skill。面板业务代码从 `ui/panel.tsx` 开始，使用随包的 shadcn/ui 组件、Work 主题和 Lucide 图标。运行 `pnpm check:ui` 检查原生控件和硬编码配色，`pnpm build` 生成离线资源。审核时加载 `plugins/<id>/src/`，安装交付使用 `dist/<id>/`。
+
+已有本机项目时，填好名称和 ID 后点「生成到当前项目」，即可在 `plugins/<id>/` 获得相同的可编辑源码。现有同名目录会保留。生成后可复制路径、显示文件夹或点「审核并加载」。安装和项目授权仍需分别确认。若只需要分发成品，请交付含清单的插件目录。
+
+新插件只需一份 [`work-plugin.json` v2](../packages/plugin-sdk/src/work-plugin.json)。`engines.work` 指定最低插件接口版本，`capabilities` 中填写权限名称。自建插件应使用自己的发布者和 ID。以下示例会在消息菜单和斜杠命令中都提供入口。
+
+```json
+{
+  "manifestVersion": 2,
+  "id": "follow-up",
+  "publisher": "local",
+  "name": "整理待办",
+  "version": "1.0.0",
+  "execution": "declarative",
+  "engines": { "work": ">=1.4.0" },
+  "commands": [
+    {
+      "id": "follow-up",
+      "title": "整理待办",
+      "slash": "follow-up",
+      "messageAction": true,
+      "template": "{{setting.instruction}}\n\n{{input}}"
+    }
+  ],
+  "capabilities": ["chat:read", "agent:launch", "automation:write"],
+  "settings": [{ "key": "instruction", "type": "string", "title": "说明", "default": "提取待办事项，逐项列出负责人和验收条件。" }]
+}
+```
+
+`{{input}}` 表示本次参数或选中文字，`{{setting.名称}}` 取本插件设置，`{{workspace}}` 和 `{{branch}}` 需要额外声明并获准 `workspace:read`。输入和设置值不会再次作为模板执行。输入和最终草稿各限 256 KiB。重名时使用完整的 `/plugin:发布者.插件ID:命令ID`，内置命令、技能和智能体命令保留原入口。
+
+顶层 `commands` 用于任务草稿，`contributes.commands` 中的声明式命令仅能调用[宿主支持的工作台动作](../internal/plugins/manifest.go)。快捷键不接管输入框、终端、编辑器和已打开的对话框。`getPanelAPI().host.has(method)` 查询当前面板可用的接口，调用时 Go 还会校验当前项目和权限。可在「插件设置 → 开发文件夹」中加载本机目录。宿主每 3 秒检查一次启用中的开发目录，改动无效时保留上次可用版本并记录原因。
+
+## 权限和运行环境
+
+插件仅供本机 macOS、Windows 和 Linux 桌面端使用。Go 由 MyGo 取得调用窗口，拒绝来自远程工作区、浏览器和手机的本机插件操作。插件不能订阅全部聊天，也没有后台派发任务或自动发送消息的宿主接口。
+
+| 能力 | 允许的范围 |
+| --- | --- |
+| `chat:read` | 仅在用户选择消息操作后读取指定内容。每个项目单独授权 |
+| `workspace:read` | 授权项目的当前工作区和分支。`workspace.readContext` 可读取名称、工作区标识与分支。Worker 的 `workspace.list` 和 `project.list` 也只返回当前项目 |
+| `agent:read` | 通过 `agents.list` 读取当前窗口和项目内的运行状态，不含聊天内容 |
+| `settings:own`、`storage:own` | `settings.get/set` 访问已声明的参数。`storage.get/set/delete/keys` 操作本插件的数据，最多 1,024 个键，单值 256 KiB，合计 5 MiB |
+| `workspace:write`、`terminal:send` | 审阅指定动作、文件或终端命令后逐次确认 |
+| `agent:launch`、`automation:write` | 发送任务、启动智能体、创建、修改和删除自动化都需逐次确认 |
+
+项目读取授权可以在详情中撤销。操作确认绑定发起窗口、项目身份、项目切换次数、插件版本及内容、插件状态和审阅过的操作。每个确认凭据仅可使用一次，通常 5 分钟过期。切换项目后再切回来也要重新确认。关闭窗口、撤销权限、停用插件或替换版本会让旧请求失效。
+
+### 面板与文档
+
+在 `work-plugin.json` 里通过 `leftSidebar` 为已有面板增加左侧应用导航入口。每个 `panel` 只能引用本插件 `contributes.panels` 中的一个 ID，同一面板只能声明一次。`title` 是导航菜单和页面的名称。点击后打开独立整页，收起工作区列表、聊天和右栏。页面支持后退、前进和关闭。右侧「插件面板」入口仍可用。可选的 `entry` 指向包内独立 HTML，省略时沿用面板入口。两处仍共用面板 ID、Worker、权限和存储。右侧使用 `ui/panel.tsx`，下例的整页使用 `ui/page.tsx`。共用入口也能通过 `getPanelAPI().surface` 区分 `panel` 和 `page`。用户点击时右侧面板可通过 `work.openPage` 打开自己的整页。
+
+```json
+{
+  "leftSidebar": [{ "panel": "notes", "title": "便签", "entry": "page.html" }]
+}
+```
+
+普通面板和编辑器使用受限 iframe，通过 `window.work` 访问宿主，主题变量使用 `--work-*` 前缀。插件与宿主之间只通过限定接口传递消息。用户确认打开指定文档后，插件收到该文档的内容。文本须为 2 MiB 以内的 UTF-8，二进制文件上限 8 MiB。新建文件须符合清单声明。保存前会检查磁盘版本，遇到冲突时保留草稿，可以另存副本后重新打开。停用后，未保存的内容仍可另存。
+
+声明 `frame: "isolated"` 的编辑器从工作台文件入口打开独立 MyGo 窗口，使用 `Untrusted` 页面和临时会话。只有本次应用运行期间通过本机隔离自检才会开放。自检失败时详情会展示原因，无法通过普通 iframe 打开该编辑器。相同工作台中重复打开同一版本的同一文档会复用窗口。最多同时打开 8 个独立编辑器，包含正在加载的窗口。
+
+### 原生 Worker
+
+**原生 Worker 拥有当前系统用户的权限，能直接读写文件和执行系统命令。Work 只能审核发给宿主的请求。** 安装不会自动启动 Worker。运行前请审查来源和代码，单独确认完全信任当前版本和内容。可以从插件详情停止 Worker 或撤销信任。缺少 Node.js 24 或以上版本时，其他功能仍可使用。
+
+Worker 入口导出 `activate(work)`。调用前可用 `work.host.has(method)` 检查当前环境是否实现了对应方法。`work.commands.register` 注册的命令在用户调用时可以提出一次需要审批的操作，审批等待时间为 2 分钟。面板可用 `plugin.request` 向本插件 Worker 发送请求。初始化、请求和 Hook 各有超时，退出后可查看日志并重新启动。
+
+- 事件支持 `workspace.changed`、`agent.status.changed` 和 `editor.typography.changed`。工作区和智能体事件分别需要对应项目的读取权限。
+- Hook 支持 `terminal.send`、`agent.launch.before`、`agent.prompt.before` 和 `editor.save.before`，仅处理该插件在当前工作区发起的操作。需要工作区读取授权，智能体相关 Hook 还需聊天读取授权。Hook 可拒绝操作，不能替换已审阅的内容。
+
+## 复现检查
+
+从项目根目录运行。浏览器套件需要本机 Playwright WebKit，真实包用例需要指定样本文件。未指定样本时，相应的可选测试会跳过。
+
+```sh
+pnpm plugin:typecheck
+pnpm plugin:test
+pnpm plugin:pack
+pnpm typecheck
+pnpm build:web
+node --test tests/plugins.test.mts tests/plugin-*.test.mts
+go test -count=1 -timeout=5m ./...
+go test -race -count=1 ./internal/plugins ./internal/backend ./internal/pluginwindow
+```
+
+运行 `node --test tests/browser/plugins.mjs` 可检查空市场、下载与生成、面板、消息操作、权限和文档保存。设置 `WORK_PREVIEW_BROWSER=chromium` 可用 Chromium 复测。
+
+在有图形桌面的目标机器上继续运行原生自检和宿主测试。测试窗口使用临时会话，智能体采用本地模拟程序。交叉编译只验证构建，不能代替目标平台的 WebView 隔离自检。
+
+```sh
+go run ./scripts/verify-plugin-window
+go test -race -tags=plugin_native -count=1 -run '^TestPluginNativeHost$' -v ./internal/backend
+```
+
+### 与 Orca 对照插件市场
+
+在 Orca 源码目录（本次参考版本 `2590e400bb6`）运行组件示例服务，保持这个终端打开。
+
+```sh
+pnpm run dev:fixtures --host 127.0.0.1 --port 19331 --strictPort
+```
+
+在 Work 根目录运行以下命令。测试只访问本机示例服务，在 WebKit 和 Chromium 中用相同的模拟目录、安装记录和可用尺寸对照两个市场。目录管理分别对照无来源和可移除的来源。小窗场景使用 Work 在 527 × 429 窗口里的实际内容区。Work 专属的「插件开发公共包」菜单项由浏览器功能测试单独验证。
+
+```sh
+pnpm build:web
+node --test --test-reporter=spec tests/visual/orca-market.mjs
+WORK_PREVIEW_BROWSER=chromium WORK_PLUGIN_SHOTS=build/plugin-validation/parity-chromium \
+  node --test --test-reporter=spec tests/visual/orca-market.mjs
+```
+
+可用 `WORK_ORCA_FIXTURE_PORT` 指定本机示例服务的端口，用 `WORK_PLUGIN_SHOTS` 指定截图目录，默认保存到 `build/plugin-validation/parity/`。测试保存每组双方的原图，`different` 是原始像素差异数。设置页和 Git 安装提示中的产品名、更新菜单的手动安装说明不同。测试会核对双方文案，再仅将参考页中对应的文字替换为 Work 文案并重新截图。所有场景都逐像素比较，不遮挡区域，`unexpected` 必须为零。
+
+冷启动、慢连接、加载失败和取消操作由 `tests/browser/plugins.mjs` 单独验证。运行时设置 `WORK_PLUGIN_SHOTS` 可保留等待目录、封面到达前后的小窗及宽窗截图。
+
+在有图形桌面的机器上，用本地生产构建验证原生小窗，无需准备 Orca 样本。测试启动临时 MyGo 会话，使用真实插件服务和模拟工作区，禁止启动 Git 并拦截 Go HTTP 请求。测试记录搜索框和首条结果出现的时间，检查加载、刷新和详情页均无远程请求，核对刷新前后的布局，并保存 `native-market-ready.png` 和 `native-market-detail.png`。
+
+```sh
+WORK_PLUGIN_DIST="$PWD/dist" WORK_PLUGIN_SHOTS="$PWD/build/plugin-validation" \
+  go test -race -tags=plugin_native -count=1 -run '^TestPluginNativeMarket$' -v ./internal/backend
+```
+
+也可以把 `WORK_PLUGIN_DIST` 指向桌面包内的 `frontend.zip`，并把同次构建生成的 `work_frontend_gen.go` 中的 `frontendDigest` 设为 `WORK_PLUGIN_DIST_SHA256`。这样可以通过应用自己的资源读取器验证摘要、按需解压和首次打开时的布局，无需解包。

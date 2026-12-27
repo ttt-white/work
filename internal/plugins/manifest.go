@@ -1,0 +1,472 @@
+package plugins
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"golang.org/x/mod/semver"
+)
+
+const supportedWorkVersion = "v1.4.0" // Plugin interface, independent of the desktop app version.
+
+var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
+
+// Only normalized, inert contribution descriptors reach the trusted renderer.
+// Assets (including HTML) are read separately, only for the active digest.
+type Manifest struct {
+	Listing           *CatalogListing `json:"listing,omitempty"`
+	HasCover          bool            `json:"hasCover"`
+	RequiresIsolation bool            `json:"requiresIsolation"`
+	Key               string          `json:"key"`
+	Name              string          `json:"name"`
+	Version           string          `json:"version"`
+	Description       string          `json:"description"`
+	Execution         string          `json:"execution"`
+	License           string          `json:"license"`
+	Engine            string          `json:"engine"`
+	Main              string          `json:"main"`
+	Hash              string          `json:"hash"`
+	Problems          []string        `json:"problems"`
+	Kinds             []string        `json:"kinds"`
+	Capabilities      []string        `json:"capabilities"`
+	Items             []Contribution  `json:"items"`
+	Tasks             []TaskCommand   `json:"tasks"`
+	Images            []Image         `json:"images"`
+}
+type Image struct {
+	Caption string `json:"caption,omitempty"`
+	Path    string `json:"path"`
+	Alt     string `json:"alt"`
+	SHA256  string `json:"sha256"`
+}
+type Contribution struct {
+	Kind          string     `json:"kind"`
+	ID            string     `json:"id"`
+	Title         string     `json:"title"`
+	Path          string     `json:"path"`
+	ThemeMode     string     `json:"themeMode,omitempty"`
+	Extensions    []string   `json:"extensions"`
+	Filenames     []string   `json:"filenames"`
+	ScopeName     string     `json:"scopeName"`
+	Configuration string     `json:"configuration"`
+	Entry         string     `json:"entry"`
+	Priority      string     `json:"priority"`
+	ContentKind   string     `json:"contentKind"`
+	Frame         string     `json:"frame"`
+	UI            string     `json:"ui"`
+	Template      string     `json:"template"`
+	Extension     string     `json:"extension"`
+	Action        string     `json:"action"`
+	Replaces      string     `json:"replaces"`
+	When          string     `json:"when"`
+	Command       string     `json:"command"`
+	Key           string     `json:"key"`
+	Text          string     `json:"text"`
+	Tooltip       string     `json:"tooltip"`
+	Alignment     string     `json:"alignment"`
+	Tone          string     `json:"tone"`
+	Icon          string     `json:"icon"`
+	On            string     `json:"on"`
+	Event         string     `json:"event"`
+	OnError       string     `json:"onError"`
+	Family        string     `json:"family"`
+	Faces         []FontFace `json:"faces"`
+	// Setting is a JSON schema fragment. Store scalar values as JSON, preserving types.
+	Setting string `json:"setting"`
+	// A second, opt-in entry for a panel, supplied only by work-plugin.json.
+	LeftSidebarTitle string `json:"leftSidebarTitle,omitempty"`
+	LeftSidebarEntry string `json:"leftSidebarEntry,omitempty"`
+}
+type FontFace struct {
+	Path   string `json:"path"`
+	Weight string `json:"weight"`
+	Style  string `json:"style"`
+}
+type TaskCommand struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Slash         string `json:"slash"`
+	MessageAction bool   `json:"messageAction"`
+	Template      string `json:"template"`
+}
+type workManifest struct {
+	ManifestVersion                                                     int
+	ID, Publisher, Name, Version, Description, Execution, License, Main string
+	PluginAPI                                                           *int `json:"pluginApi"`
+	Contributes                                                         map[string][]json.RawMessage
+	Cover                                                               *Image
+	Screenshots                                                         []Image
+	Engines                                                             struct{ Work string }
+	Commands                                                            []TaskCommand
+	Capabilities                                                        []string
+	Settings                                                            []json.RawMessage
+	LeftSidebar                                                         []struct {
+		Panel, Title string
+		Entry        json.RawMessage
+	}
+	AutomationActions []struct{ ID, Title, Handler string }
+}
+
+var (
+	idPattern        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	commandPattern   = regexp.MustCompile(`^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$`)
+	enginePattern    = regexp.MustCompile(`^>=\d+\.\d+\.\d+$`)
+	extensionPattern = regexp.MustCompile(`^\.[A-Za-z0-9+_-][A-Za-z0-9+_.-]*$`)
+	profiles         = []string{"data", "declarative", "sandboxed-ui", "trusted-worker"}
+	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "settings": 2, "events": 3, "hooks": 3}
+	SupportedActions = []string{"worktree.history.back", "worktree.history.forward", "sidebar.left.toggle", "workspace.openBoard", "view.tasks", "sidebar.right.toggle", "sidebar.explorer.toggle", "sidebar.search.toggle", "sidebar.sourceControl.toggle"}
+)
+
+func validID(id string) bool {
+	return len(id) <= 64 && idPattern.MatchString(id) && id != "constructor" && id != "prototype"
+}
+func validKey(key string) bool {
+	a, b, ok := strings.Cut(key, ".")
+	return ok && validID(a) && validID(b)
+}
+func validVersion(v string) bool {
+	return semver.IsValid("v"+v) && strings.Count(strings.FieldsFunc(v, func(c rune) bool { return c == '-' || c == '+' })[0], ".") == 2
+}
+func validTitle(s string) bool {
+	return len(s) <= 1024 && strings.TrimSpace(s) != "" && !strings.ContainsFunc(s, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) })
+}
+func add(list *[]string, s string) {
+	if !slices.Contains(*list, s) {
+		*list = append(*list, s)
+	}
+}
+func kindProblem(kind string) string {
+	switch kind {
+	case "languagePacks":
+		return "Work 尚未提供界面语言包接口"
+	case "vmRecipes":
+		return "Work 尚未提供虚拟机服务"
+	case "mcpServers":
+		return "请通过技能与 MCP 管理服务器"
+	case "chat", "worker":
+		return ""
+	}
+	if _, ok := levels[kind]; !ok {
+		return "未支持的扩展点 " + kind
+	}
+	return ""
+}
+func (m *Manifest) addKind(k string) {
+	add(&m.Kinds, k)
+	if problem := kindProblem(k); problem != "" {
+		add(&m.Problems, problem)
+	}
+}
+
+func Parse(t *Tree, owner string) (Manifest, error) {
+	m := Manifest{Hash: t.Hash, Kinds: []string{}, Items: []Contribution{}, Problems: []string{}, Capabilities: []string{}, Tasks: []TaskCommand{}, Images: []Image{}}
+	for _, name := range []string{"orca-plugin.json", "chat-plugin.json"} {
+		if _, exists := t.Files[name]; exists {
+			return m, ErrUnsupportedManifest
+		}
+	}
+	raw, err := t.text("work-plugin.json", maxManifest)
+	if err != nil {
+		return m, err
+	}
+	if !json.Valid([]byte(raw)) {
+		return m, errors.New("work-plugin.json 不是有效的 JSON")
+	}
+	var src workManifest
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&src); err != nil {
+		return m, fmt.Errorf("work-plugin.json 无效 %w", err)
+	}
+	if src.ManifestVersion != 2 {
+		return m, ErrUnsupportedManifest
+	}
+	if owner == "" {
+		owner = src.Publisher
+		if owner == "" {
+			owner = "local"
+		}
+	}
+	if !validID(owner) || !validID(src.ID) || !validTitle(src.Name) || !validVersion(src.Version) {
+		return m, errors.New("插件标识、名称或版本无效")
+	}
+	m.Engine = src.Engines.Work
+	if !enginePattern.MatchString(m.Engine) || !semver.IsValid("v"+strings.TrimPrefix(m.Engine, ">=")) {
+		return m, errors.New("engines.work 无效")
+	}
+	m.Key = owner + "." + src.ID
+	m.Name = src.Name
+	m.Version = src.Version
+	m.Description = src.Description
+	m.Execution = src.Execution
+	m.License = src.License
+	m.Main = normalize(src.Main)
+	if src.PluginAPI != nil && *src.PluginAPI != 1 {
+		return m, errors.New("仅支持 Work 插件 API 1")
+	}
+	if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), supportedWorkVersion) > 0 {
+		add(&m.Problems, "需要更新的 Work 接口 "+m.Engine)
+	}
+	if slices.Index(profiles, m.Execution) < 0 || (m.Execution == "trusted-worker") != (m.Main != "") {
+		return m, errors.New("执行类型和 Worker 入口不匹配")
+	}
+	if m.Main != "" {
+		if !regexp.MustCompile(`\.(m?[jt]s)$`).MatchString(m.Main) || !safePath(m.Main) || t.Files[m.Main] == nil {
+			return m, errors.New("Worker 入口文件无效")
+		}
+		m.addKind("worker")
+	}
+	if src.Cover != nil {
+		m.HasCover = true
+		m.Images = append(m.Images, *src.Cover)
+	}
+	m.Images = append(m.Images, src.Screenshots...)
+	for i, img := range m.Images {
+		p := normalize(img.Path)
+		if !safePath(p) || t.Files[p] == nil {
+			return m, errors.New("无效的插件截图路径")
+		}
+		m.Images[i].Path = p
+	}
+	if len(src.Commands) > 64 {
+		return m, errors.New("Work 插件命令过多")
+	}
+	for _, k := range src.Capabilities {
+		add(&m.Capabilities, k)
+	}
+	if len(m.Capabilities) > 32 {
+		return m, errors.New("权限过多")
+	}
+	for _, capability := range m.Capabilities {
+		switch capability {
+		case "worklog:manage":
+			if m.Execution != "sandboxed-ui" {
+				return m, errors.New("工作日志仅可由沙箱面板使用")
+			}
+		case "chat:read", "workspace:read", "agent:read", "agent:launch", "terminal:send", "automation:write", "settings:own", "storage:own", "notifications:show", "workspace:write":
+		default:
+			add(&m.Problems, "暂不支持权限 "+capability)
+		}
+	}
+	commands := map[string]bool{}
+	settings := map[string]bool{}
+	for _, kind := range slices.Sorted(maps.Keys(src.Contributes)) {
+		rows := src.Contributes[kind]
+		if len(rows) == 0 {
+			continue
+		}
+		m.addKind(kind)
+		if kindProblem(kind) != "" {
+			continue
+		}
+		if len(rows) > 256 {
+			return m, fmt.Errorf("%s 数量过多", kind)
+		}
+		if levels[kind] > slices.Index(profiles, m.Execution) {
+			return m, fmt.Errorf("%s 超出执行类型 %s", kind, m.Execution)
+		}
+		seen := map[string]bool{}
+		for _, row := range rows {
+			c, err := m.contribution(t, kind, row)
+			if err != nil {
+				return m, fmt.Errorf("%s: %w", kind, err)
+			}
+			if seen[c.ID] {
+				return m, fmt.Errorf("重复的 %s 标识 %s", kind, c.ID)
+			}
+			seen[c.ID] = true
+			if kind == "commands" {
+				commands[c.ID] = true
+			}
+			if kind == "settings" {
+				settings[c.Key] = true
+			}
+			m.Items = append(m.Items, c)
+		}
+	}
+	// Only Work declarations can add post-success actions. No script, URL or
+	// worker from a plugin is executed in the scheduler.
+	if len(src.AutomationActions) > 32 {
+		return m, errors.New("自动化动作过多")
+	}
+	for _, action := range src.AutomationActions {
+		if !validID(action.ID) || !validTitle(action.Title) || slices.ContainsFunc(m.Items, func(c Contribution) bool { return c.Kind == "automationActions" && c.ID == action.ID }) {
+			return m, errors.New("自动化动作名称无效或标识重复")
+		}
+		capability := map[string]string{"worklog.summarize": "worklog:manage", "storage.receive": "storage:own"}[action.Handler]
+		if capability == "" || !slices.Contains(m.Capabilities, capability) {
+			return m, errors.New("不支持的自动化动作或未声明所需权限")
+		}
+		add(&m.Kinds, "automationActions")
+		m.Items = append(m.Items, Contribution{Kind: "automationActions", ID: action.ID, Title: strings.TrimSpace(action.Title), Action: action.Handler})
+	}
+	// Only existing panels may gain a second entry on Work's application rail.
+	// An optional HTML entry changes only the asset, never the panel's ID,
+	// sandbox, handlers, storage or permissions.
+	for _, link := range src.LeftSidebar {
+		i := slices.IndexFunc(m.Items, func(c Contribution) bool { return c.Kind == "panels" && c.ID == link.Panel })
+		if i < 0 || m.Items[i].LeftSidebarTitle != "" || !validTitle(link.Title) {
+			return m, errors.New("左侧菜单需提供有效的标题，并指向本插件中未重复指定的面板")
+		}
+		if link.Entry != nil {
+			var entry string
+			if err := json.Unmarshal(link.Entry, &entry); err != nil {
+				return m, errors.New("左侧菜单入口必须是插件包内的 HTML 文件")
+			}
+			entry = normalize(entry)
+			if !safePath(entry) || !strings.HasSuffix(entry, ".html") {
+				return m, errors.New("左侧菜单入口必须是插件包内的 HTML 文件")
+			}
+			if _, err := t.text(entry, maxPanelBytes); err != nil {
+				return m, fmt.Errorf("左侧菜单入口无效: %w", err)
+			}
+			m.Items[i].LeftSidebarEntry = entry
+		}
+		m.Items[i].LeftSidebarTitle = strings.TrimSpace(link.Title)
+	}
+	for _, c := range m.Items {
+		if c.Command != "" && !commands[c.Command] {
+			return m, fmt.Errorf("找不到命令 %s", c.Command)
+		}
+	}
+	for _, raw := range src.Settings {
+		c, err := m.contribution(t, "settings", raw)
+		if err != nil || settings[c.Key] {
+			return m, errors.New("Work 插件设置重复或无效")
+		}
+		settings[c.Key] = true
+		m.Items = append(m.Items, c)
+		m.addKind("settings")
+	}
+	slashes := map[string]bool{}
+	for _, c := range src.Commands {
+		if !validID(c.ID) || commands[c.ID] || !validTitle(c.Title) || len(c.Template) > 65536 || c.Template == "" || (c.Slash == "" && !c.MessageAction) || c.Slash != "" && (!validID(c.Slash) || slashes[c.Slash]) {
+			return m, errors.New("Work 插件命令无效或重复")
+		}
+		if c.MessageAction && !slices.Contains(m.Capabilities, "chat:read") {
+			return m, errors.New("消息操作需声明 chat:read")
+		}
+		if (strings.Contains(c.Template, "{{branch}}") || strings.Contains(c.Template, "{{workspace}}")) && !slices.Contains(m.Capabilities, "workspace:read") {
+			return m, errors.New("使用工作区变量需声明 workspace:read")
+		}
+		commands[c.ID] = true
+		slashes[c.Slash] = true
+		m.Tasks = append(m.Tasks, c)
+		m.addKind("chat")
+	}
+	if len(m.Kinds) == 0 {
+		add(&m.Problems, "插件没有可用的扩展")
+	}
+	return m, nil
+}
+func normalize(path string) string { return strings.ReplaceAll(path, `\`, "/") }
+func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Contribution, error) {
+	var c Contribution
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, err
+	}
+	c.Kind = kind
+	c.LeftSidebarTitle = ""
+	c.LeftSidebarEntry = ""
+	c.ThemeMode = ""
+	c.Setting = ""
+	for _, p := range []*string{&c.Entry, &c.Path, &c.Configuration, &c.Template} {
+		*p = normalize(*p)
+		if *p != "" && (!safePath(*p) || t.Files[*p] == nil) {
+			return c, fmt.Errorf("插件文件不存在 %s", *p)
+		}
+	}
+	c.Extensions = append([]string{}, c.Extensions...)
+	c.Filenames = append([]string{}, c.Filenames...)
+	c.Faces = append([]FontFace{}, c.Faces...)
+	for _, ext := range c.Extensions {
+		if !extensionPattern.MatchString(ext) {
+			return c, fmt.Errorf("文件扩展名无效 %q", ext)
+		}
+	}
+	if c.When != "" && c.When != "workspace" && c.When != "global" {
+		return c, errors.New("命令上下文无效")
+	}
+	switch kind {
+	case "commands":
+		if !commandPattern.MatchString(c.ID) || len(c.ID) > 256 || !validTitle(c.Title) || c.Action == "" && m.Main == "" {
+			return c, errors.New("命令名称或动作无效")
+		}
+		if c.Replaces != "" || c.Action != "" && !slices.Contains(SupportedActions, c.Action) {
+			add(&m.Problems, "不支持替换命令或该内置动作 "+c.Action+c.Replaces)
+		}
+	case "keybindings":
+		c.ID = strings.ToLower(c.Key)
+		if !validTitle(c.Key) || len(c.Key) > 128 || c.Command == "" {
+			return c, errors.New("快捷键无效")
+		}
+	case "events":
+		c.ID = c.On
+		if !slices.Contains([]string{"workspace.changed", "agent.status.changed", "editor.typography.changed"}, c.On) {
+			add(&m.Problems, "不支持事件 "+c.On)
+		}
+	case "hooks":
+		c.ID = c.Event
+		if !slices.Contains([]string{"terminal.send", "agent.launch.before", "agent.prompt.before", "editor.save.before"}, c.Event) {
+			add(&m.Problems, "不支持 Hook "+c.Event)
+		}
+	case "settings":
+		c.ID = c.Key
+		c.Setting = string(raw)
+		if err := validateSetting(raw); err != nil {
+			return c, err
+		}
+	case "fonts":
+		c.ID = c.Family
+		if err := validateFont(t, c); err != nil {
+			return c, err
+		}
+	case "statusBarItems":
+		if !validID(c.ID) || len(c.Text) > 256 {
+			return c, errors.New("状态栏条目无效")
+		}
+	default:
+		if !validID(c.ID) || !validTitle(c.Title) {
+			return c, fmt.Errorf("条目名称或标识无效 %s", c.ID)
+		}
+		switch kind {
+		case "panels", "customEditors":
+			if c.Frame == "isolated" {
+				if kind == "customEditors" {
+					m.RequiresIsolation = true
+					add(&m.Problems, IsolationRequired)
+				} else {
+					add(&m.Problems, "暂不支持独立窗口侧栏面板")
+				}
+			} else if c.Frame != "" && c.Frame != "iframe" {
+				return c, errors.New("隔离模式无效")
+			}
+			if c.UI == "components" {
+				add(&m.Problems, "仅支持 HTML 面板")
+			} else if !strings.HasSuffix(c.Entry, ".html") {
+				return c, errors.New("仅支持 HTML 页面")
+			}
+			if kind == "customEditors" && (len(c.Extensions) == 0 || c.ContentKind != "" && c.ContentKind != "text" && c.ContentKind != "bytes") {
+				return c, errors.New("编辑器文件类型无效")
+			}
+			if _, err := t.text(c.Entry, 16<<20); err != nil {
+				return c, err
+			}
+		case "newFiles":
+			if !extensionPattern.MatchString(c.Extension) || c.Template == "" || len(t.Files[c.Template]) > 8<<20 {
+				return c, errors.New("新建文件模板无效")
+			}
+		default:
+			if err := validateData(t, &c); err != nil {
+				return c, err
+			}
+		}
+	}
+	return c, nil
+}

@@ -1,0 +1,27 @@
+pre-commit:
+  piped: true
+  jobs:
+    - name: release-changelog
+      glob: 'package.json'
+      run: node scripts/release/changelog.mjs staged
+
+    - name: format-prettier
+      run: pnpm exec prettier --cache --write --ignore-unknown -- {staged_files}
+      glob:
+        - '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,scss,less,styl,html,vue,css,md,mdx,json,jsonc,json5,yml,yaml,code-snippets}'
+        - '.*rc'
+      stage_fixed: true
+
+    - name: lint-oxlint
+      run: pnpm exec oxlint -- {staged_files}
+      glob: '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'
+
+post-merge:
+  commands:
+    install:
+      run: pnpm install
+
+commit-msg:
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit $1

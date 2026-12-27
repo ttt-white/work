@@ -1,0 +1,47 @@
+(() => {
+ const timeline=[];
+ const mark=name=>timeline.push([name,performance.now()]);
+ mark('preload');
+ document.addEventListener('readystatechange',()=>mark(document.readyState));
+ window.addEventListener('load',()=>mark('load'));
+ const runtime=window.mygo;
+ if(runtime && Object.getOwnPropertyDescriptor(runtime,'callWith')?.writable){
+  const call=runtime.callWith;
+  runtime.callWith=function(method,args,...rest){
+   mark(method);
+   const result=call.apply(this,[method,args,...rest]);
+   void result.then(()=>mark(method+':done'),()=>mark(method+':failed'));
+   return result;
+  };
+ }
+ const report = data => window.mygo.callWith('AppService.PerformanceSample',[JSON.stringify(data)]);
+ let observer,finished=false,stage='waiting for composer';
+ const fail = e => report({error:String(e)});
+ async function check() {
+  const editor = document.querySelector('[data-native-chat-prompt-editor]');
+  if (!observer || !editor?.isContentEditable || !editor.getClientRects().length) return;
+  observer.disconnect(); observer=null;
+  stage='waiting for two frames';const editorAt=performance.now();
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  finished=true;const project=await report({editorAt,readyAt:performance.now(),timeline,marks:performance.getEntriesByType('mark').map(e=>[e.name,e.startTime]),resources:performance.getEntriesByType('resource').map(r=>[new URL(r.name).pathname.split('/').at(-1),r.startTime,r.duration]),origin:location.origin,visibility:document.visibilityState});
+  if (!project) return;
+  if (project==='invalid project') throw Error(project);
+  const tested=[];
+  for(let i=0;i<3;i++)for(const name of ['probe.png','probe.pdf']){
+   const file=await window.mygo.callWith('AppService.ReadEditorPreview',[project,name,'']);
+   if(!file.content.startsWith('/_work-preview/')) throw Error('Missing binary preview '+name);
+   const response=await fetch(file.content,{cache:'no-store',credentials:'omit',redirect:'error'});
+   const blob=await response.blob();
+   if(!response.ok||blob.size!==file.size)throw Error('Incomplete preview '+name+' '+response.status);
+   if((await fetch(file.content)).ok) throw Error('Ticket was reusable');
+   const url=URL.createObjectURL(blob);
+   try{if(name.endsWith('png')){const img=new Image();img.src=url;await img.decode();}}
+   finally{URL.revokeObjectURL(url);}
+   tested.push({kind:file.kind,size:blob.size,type:blob.type});
+  }
+  await report({tested});
+ }
+ observer=new MutationObserver(()=>check().catch(fail));
+ observer.observe(document,{childList:true,subtree:true,attributes:true});
+ setTimeout(()=>{if(!finished)void fail(stage+' '+document.visibilityState)},8000);
+})();

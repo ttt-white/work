@@ -1,0 +1,31 @@
+[Unit]
+Description=Work mobile browser join gateway
+After=network-online.target work-relay.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/work-mobile/gateway.env
+ExecStart=/opt/work-mobile/work-mobile -origin ${WORK_MOBILE_ORIGIN} -pin ${WORK_RELAY_PIN}
+Restart=on-failure
+RestartSec=4s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/etc/work-relay -/etc/letsencrypt
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+MemoryMax=128M
+TasksMax=64
+LimitNOFILE=256
+
+[Install]
+WantedBy=multi-user.target

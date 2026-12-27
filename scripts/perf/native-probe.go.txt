@@ -1,0 +1,51 @@
+// Copied into the temporary benchmark build only.
+package backend
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+//go:embed native-probe.js.txt
+var perfPreload string
+var perfLoads atomic.Int32
+var perfReload atomic.Int64
+
+func perfMark(stage string) { fmt.Println("WORK_STAGE", stage, time.Now().UnixMilli()) }
+func init()                 { perfMark("init") }
+func (s *AppService) PerformanceSample(ctx context.Context, raw string) string {
+	at := time.Now().UnixNano()
+	w := mygo.CallerWindow(ctx)
+	s.Projects.Mu.Lock()
+	project := s.Projects.Current
+	s.Projects.Mu.Unlock()
+	if w == nil || os.Getenv("WORK_PROBE_PROJECT") == "" || project != os.Getenv("WORK_PROBE_PROJECT") {
+		return "invalid project"
+	}
+	n := perfLoads.Add(1)
+	data, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "web": w.Page().ProcessID(), "gpu": w.Page().GPUProcessID(), "at": at / 1e6, "reload": perfReload.Load() / 1e6, "n": n, "page": json.RawMessage(raw)})
+	fmt.Println("WORK_SAMPLE " + string(data))
+	if !json.Valid([]byte(raw)) || len(raw) > 8 && raw[:8] == "{\"error\"" {
+		time.AfterFunc(50*time.Millisecond, func() { mygo.App.Quit() })
+		return ""
+	}
+	if n == 1 {
+		time.AfterFunc(250*time.Millisecond, func() { perfReload.Store(time.Now().UnixNano()); w.Page().Reload() })
+	} else if n == 2 && os.Getenv("WORK_PROBE_PREVIEW") == "1" {
+		return os.Getenv("WORK_PROBE_PROJECT")
+	} else {
+		idle, _ := time.ParseDuration(os.Getenv("WORK_PROBE_IDLE"))
+		if idle > 0 {
+			time.AfterFunc(idle/2, func() { w.Hide(); fmt.Println("WORK_HIDDEN") })
+		}
+		time.AfterFunc(idle+100*time.Millisecond, func() { mygo.App.Quit() })
+	}
+	return ""
+}

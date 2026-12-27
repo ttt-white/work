@@ -1,0 +1,63 @@
+(() => {
+  'use strict';
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'open']) {
+    try { Object.defineProperty(window, name, {value: undefined, writable: false, configurable: false}); } catch {}
+  }
+  const C = {surface: 'editor', viewStateMaxChars: 16384, editor: {applyEdit: 'editor.applyEdit', flush: 'editor.flush'}};
+  const E = {editorDocument:'editor.document', editorMerges:'editor.merges', editorSubscribed:'editor.subscribed', editorViewState:'editor.viewState'};
+  const listeners = new Map(), waiting = [], starting = [];
+  let helloSeen = false, latest = null, viewState = null;
+  function on(name, fn) {
+    const handlers = listeners.get(name) || new Set();
+    handlers.add(fn); listeners.set(name, handlers);
+    return Object.freeze({dispose: () => handlers.delete(fn)});
+  }
+  async function emit(name, value) {
+    for (const fn of listeners.get(name) || []) await fn(value);
+  }
+  function post() {} // View state stays in this ephemeral page.
+  async function request(endpoint, body) {
+    const response = await fetch('/__work/'+endpoint, body === undefined ? {} : {method: 'POST', body});
+    if (!response.ok) throw Error((await response.text()).slice(0, 1024) || '操作未完成');
+    return response;
+  }
+  async function call(method, edit) {
+    if (method !== 'editor.applyEdit' || !latest || latest.readOnly || edit?.baseVersion !== latest.version || edit?.content?.kind !== latest.content.kind) throw Error('编辑请求无效');
+    const {kind, bytes, text} = edit.content;
+    if (kind === 'bytes' ? !(bytes instanceof ArrayBuffer) : typeof text !== 'string') throw Error('无效的文件内容');
+    await request('edit', kind === 'bytes' ? bytes : new TextEncoder().encode(text));
+    return {ok: true};
+  }
+  const work = {api: Object.freeze({major: 1, minor: 0}), locale: 'zh-CN', surface: C.surface, on, host: Object.freeze({has: key => key === 'editor.applyEdit', call})};
+  /*__DOCUMENT__*/
+  Object.defineProperty(window, 'work', {value: Object.freeze(work)});
+  const flush = async () => { await emit('editor.flush'); return true; };
+  Object.defineProperty(window, '__workFlush', {value: flush});
+  const init = async () => {
+    const response = await request('document');
+    const meta = await response.json();
+    const bytes = await (await request('content')).arrayBuffer();
+    const content = meta.bytes ? {kind: 'bytes', bytes} : {kind: 'text', text: new TextDecoder().decode(bytes)};
+    const colorScheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.classList.add(colorScheme); document.documentElement.style.colorScheme = colorScheme;
+    latest = Object.freeze({version: 1, readOnly: meta.readOnly, fileType: meta.fileType, content: Object.freeze(content)});
+    helloSeen = true;
+    waiting.splice(0).forEach(resolve => resolve(latest)); start();
+    await emit(E.editorDocument, latest); await emit('theme', {colorScheme});
+    return true;
+  };
+  Object.defineProperty(window, '__workReady', {value: init()});
+  let saving = false;
+  const save = async () => {
+    if (saving || latest?.readOnly) return;
+    saving = true;
+    try { await flush(); await request('save', ''); }
+    catch (e) { console.warn(e); }
+    finally { saving = false; }
+  };
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.repeat && e.key.toLowerCase() === 's') {
+      e.preventDefault(); e.stopImmediatePropagation(); void save();
+    }
+  }, true);
+})();

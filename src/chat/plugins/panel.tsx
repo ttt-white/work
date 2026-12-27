@@ -1,0 +1,107 @@
+import { retryableLazy } from '../components/retryable-lazy';
+import { Check, PanelRight, Play, SlidersHorizontal } from 'lucide-react';
+import { Button } from '../ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/dropdown-menu';
+import { usePlugins, requestPlugin, selectPanel } from './client';
+import { PanelIcon, PluginsIcon } from './icons';
+import { WorklogConsent } from './worklog-consent';
+import { contributionKey, pluginRef, versionKey, type Extension } from './model';
+import type { useRailPanels } from './rail';
+import { cn } from '@/lib/class-names';
+const Frame = retryableLazy('插件面板', () => import('./frame'));
+export function PanelButton({ panel, extensions }: { panel: Extension | undefined; extensions: ReturnType<typeof useRailPanels> }) {
+  const { panels, hidden, toggle } = extensions;
+  if (!panels.length) return null;
+  const active = panel && 'panel:' + contributionKey(panel.manifest, panel.item);
+  const selected = panels.find((entry) => entry.id === active);
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          id="activity-plugins"
+          type="button"
+          variant="plain"
+          className="app-rail-button"
+          aria-label="插件面板"
+          tooltip={selected ? '插件面板 · ' + selected.label : '插件面板'}
+          aria-description={selected?.label}
+          tooltipSide="bottom"
+        >
+          {panel ? <PanelIcon name={panel.item.icon} /> : <PluginsIcon />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-w-[min(22rem,90vw)]" data-activity-panel-menu="">
+        {panels.map(({ id, panel: ext, label }) => (
+          <DropdownMenuItem
+            key={id}
+            aria-current={id === active ? 'page' : undefined}
+            className="aria-current:bg-accent"
+            onSelect={() => {
+              if (hidden.includes(id)) toggle(id);
+              if (id !== active) requestPlugin({ kind: 'panel', ...ext });
+            }}
+          >
+            <PanelIcon name={ext.item.icon} />
+            <span className="min-w-0 truncate">{label}</span>
+            {label !== ext.manifest.name && (
+              <span className="text-muted-foreground ml-auto max-w-32 truncate text-xs">{ext.manifest.name}</span>
+            )}
+          </DropdownMenuItem>
+        ))}
+        {panel && (
+          <DropdownMenuItem onSelect={() => selectPanel('')}>
+            <PanelRight />
+            返回内置面板
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger><SlidersHorizontal />自定义活动栏</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-w-[min(22rem,80vw)]">
+            {panels.map(({id, panel: ext, label}) => {
+              const checked = !hidden.includes(id);
+              return (
+                <DropdownMenuItem key={id} role="menuitemcheckbox" aria-checked={checked}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    if (checked && active === id) selectPanel('');
+                    toggle(id);
+                  }}>
+                  <PanelIcon name={ext.item.icon} />
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                  <Check className={cn('text-muted-foreground size-3.5', !checked && 'invisible')} />
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+export function PluginPanel({ panel, page = false }: { panel: Extension; page?: boolean }) {
+  const { snapshot } = usePlugins();
+  if (!snapshot) return null;
+  const install = snapshot.installed.find((i) => versionKey(i.current.manifest) === versionKey(panel.manifest));
+  if (panel.manifest.main && !install?.running)
+    return (
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[13px]">
+        <p className="text-muted-foreground wrap-anywhere" role="status">{panel.item.title} 已停止</p>
+        <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: page ? 'page' : 'panel', ...panel })}>
+          <Play />
+          {install?.trusted ? '重新启动' : '审查并启动'}
+        </Button>
+      </div>
+    );
+  const ref = pluginRef(snapshot, panel.manifest);
+  if (panel.manifest.capabilities.includes('worklog:manage') && !install?.worklogSince)
+    return <WorklogConsent scope={ref} name={panel.manifest.name} />;
+  return (
+    <Frame
+      key={versionKey(panel.manifest) + panel.item.id + ref.epoch + (page ? '/page' : '/panel')}
+      scope={ref}
+      extension={panel}
+      page={page}
+    />
+  );
+}

@@ -1,0 +1,16 @@
+# 放入已有 HTTPS server 块。保持 work-relay 仅监听回环地址。
+location = /v1/relay {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 90s;
+    proxy_send_timeout 90s;
+    proxy_buffering off;
+    access_log off;
+}
+location = /healthz {
+    proxy_pass http://127.0.0.1:8787;
+    access_log off;
+}

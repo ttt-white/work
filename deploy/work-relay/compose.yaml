@@ -1,0 +1,28 @@
+name: work-relay
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 160m
+    environment:
+      WORK_RELAY_TOKEN: ${WORK_RELAY_TOKEN:?请先在 .env 设置中继密钥}
+    command: ["-listen", ":8787", "-connections", "64", "-bytes-per-second", "${RELAY_BYTES_PER_SECOND:-1250000}"]
+  caddy:
+    image: caddy:2-alpine
+    depends_on: [relay]
+    restart: unless-stopped
+    environment:
+      WORK_RELAY_DOMAIN: ${WORK_RELAY_DOMAIN:?请先在 .env 设置域名}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

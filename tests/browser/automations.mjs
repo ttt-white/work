@@ -1,0 +1,399 @@
+// WebKit preview with a per-page, in-memory scheduler. Never call a real project or agent.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { previewPage } from './support/preview.mjs';
+
+function desktop({ theme, empty }) {
+  localStorage.setItem('work-shell-preferences', JSON.stringify({ theme }));
+  const project = { path: '/example/chat', branch: 'main', name: 'chat' };
+  const workspace = { ...project, recent: [project], files: [], branches: [], changes: [], detached: false };
+  const now = Date.now();
+  const makeTask = (id, name, enabled = true) => ({
+    id,
+    revision: 1,
+    updatedAt: now,
+    createdAt: now,
+    lastRunAt: 0,
+    nextRunAt: now + 3600000,
+    runCount: 0,
+    config: {
+      name,
+      prompt: '核对最近的更改',
+      projectPath: project.path,
+      workspaceMode: 'existing',
+      workspacePath: project.path,
+      enabled,
+      baseBranch: '',
+      setupHash: '',
+      agent: 'pi',
+      surface: 'chat',
+      model: '',
+      effort: '',
+      fast: false,
+      allowEdits: false,
+      extraAgentArgs: '',
+      reuseSession: false,
+      rule: 'FREQ=DAILY;BYHOUR=16;BYMINUTE=30',
+      timezone: 'Asia/Shanghai',
+      missedRunGraceMinutes: 180,
+      precheck: '',
+      precheckTimeoutSeconds: 60,
+    },
+  });
+  const tasks = empty
+    ? []
+    : [makeTask('alpha', 'Alpha 每日审查'), makeTask('beta', 'Beta 每日审查'), makeTask('gamma', 'Gamma', false)];
+  const makeRun = (task, number, status, createdAt, rerunOf = '') => ({
+    ...task.config,
+    id: task.id + number,
+    automationId: task.id,
+    number,
+    trigger: 'manual',
+    status,
+    scheduledFor: createdAt,
+    createdAt,
+    startedAt: createdAt,
+    completedAt: status === 'pending' ? 0 : createdAt + 10,
+    error: status === 'dispatch_failed' ? '测试失败' : '',
+    branch: 'main',
+    worktreeId: '',
+    tokens: 42,
+    rerunOf,
+    reusedFrom: '',
+  });
+  const runs = empty
+    ? []
+    : [makeRun(tasks[0], 2, 'dispatch_failed', now - 3600000), makeRun(tasks[0], 1, 'completed', now - 86400000)];
+  window.writes = [];
+  window.mygo = {
+    on: () => () => {},
+    channel: () => () => {},
+    async callWith(method, args) {
+      if (method === 'RemoteService.WindowHost') return { connected: true, via: 'lan', latency: 5, generation: 1 };
+      if (method === 'RemoteService.Call') {
+        const [name, params] = args;
+        const result = await window.mygo.callWith('AppService.' + name[0].toUpperCase() + name.slice(1), JSON.parse(params));
+        return JSON.stringify(result);
+      }
+      const task = tasks.find((t) => t.id === args?.[0]);
+      const run = runs.find((r) => r.id === args?.[0]);
+      const action = method.replace('AppService.', '');
+      if (
+        ['SaveAutomation', 'DeleteAutomation', 'SetAutomationEnabled', 'RunAutomation', 'CancelAutomationRun'].includes(action)
+      ) {
+        window.writes.push([action, ...structuredClone(args)]);
+        if (task && args[1] !== task.revision) throw new Error('过期的任务版本');
+      }
+      switch (action) {
+        case 'SelectWorkspace':
+        case 'Workspace':
+        case 'WorkspaceDetails':
+          return workspace;
+        case 'Catalog':
+          return {
+            models: [
+              {
+                agent: 'pi',
+                value: 'sample',
+                label: 'Sample',
+                default: true,
+                efforts: [],
+                defaultEffort: '',
+                fast: false,
+                contextWindow: 10000,
+              },
+            ],
+            unavailable: [],
+          };
+        case 'GetAwakeStatus':
+          return { mode: 'off', screen: false, active: false, revision: 1 };
+        case 'ListWorktrees':
+          return {
+            repositoryPath: project.path,
+            rootPath: project.path,
+            worktrees: [],
+            defaultBase: 'refs/heads/main',
+            branches: [{ name: 'main', remote: false }],
+          };
+        case 'PreviewAutomationSetup':
+          return { hash: 'sample-hash', command: 'echo init' };
+        case 'ClaimAutomationTerminal':
+          return { runId: '' };
+        case 'ListAutomations':
+          return structuredClone({ automations: tasks, runs, warning: '' });
+        case 'ReadAutomationRun':
+          if (window.failRead) throw new Error('读取失败');
+          return structuredClone({
+            run,
+            config: tasks.find((t) => t.id === run.automationId).config,
+            output: '输出 ' + run.number,
+            truncated: false,
+            warning: '',
+          });
+        case 'PreviewAutomationSchedule':
+          if (args[0] === 'bad') throw new Error('无效的时间表达式');
+          return [now + 3600000];
+        case 'SaveAutomation': {
+          const next = task || makeTask('new', args[2].name);
+          next.config = args[2];
+          if (!task) tasks.push(next);
+          else next.revision++;
+          return structuredClone(next);
+        }
+        case 'DeleteAutomation':
+          tasks.splice(tasks.indexOf(task), 1);
+          return;
+        case 'SetAutomationEnabled':
+          task.config.enabled = args[2];
+          task.revision++;
+          return structuredClone(task);
+        case 'RunAutomation': {
+          const next = makeRun(task, runs.length + 1, 'pending', Date.now(), args[2]);
+          runs.unshift(next);
+          return structuredClone(next);
+        }
+        case 'CancelAutomationRun':
+          run.status = 'cancelled';
+          run.completedAt = Date.now();
+          return;
+        default:
+          return [];
+      }
+    },
+  };
+}
+
+async function openPage(t, { theme = 'light', empty = false, remote = false } = {}) {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop, { theme, empty });
+  await page.goto(remote ? url + '?remote=sample&hostName=Office&hostOS=linux' : url);
+  await page.locator('[data-app-rail-item="automations"]').click();
+  await page.locator('[data-rail-page-count]').waitFor();
+  return page;
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const title = (page, text) => page.getByRole('heading', { name: text, exact: true, level: 1 }).waitFor();
+const row = (page, id) => page.locator('[data-automation-row="' + id + '"]');
+
+test('automation list, keyboard navigation, history, rerun and cancel', async (t) => {
+  const page = await openPage(t);
+  assert.equal((await page.locator('[data-rail-page-header]').boundingBox()).height, 44);
+  assert.equal((await page.locator('[data-rail-page-toolbar]:visible').boundingBox()).height, 40);
+  assert.equal(await page.locator('[data-rail-page-count]').textContent(), '3');
+  await button(page, '名称').click();
+  await button(page, '名称，升序').click();
+  await button(page, '名称，降序').waitFor();
+  await page.keyboard.press('Meta+f');
+  const search = page.getByRole('textbox', { name: '搜索自动化' });
+  assert.ok(await search.evaluate((el) => el === document.activeElement));
+  await search.fill('不存在');
+  await page.locator('[data-empty-state=search-no-match]').waitFor();
+  await search.fill('每日');
+  await row(page, 'alpha').waitFor();
+  await search.press('ArrowDown');
+  await search.press('ArrowUp');
+  await search.press('Enter');
+  await title(page, 'Alpha 每日审查');
+  await button(page, '暂停').click();
+  await button(page, '恢复').click();
+  await button(page, '暂停').waitFor();
+  await page.locator('[data-automation-all-runs]').click();
+  await title(page, '执行');
+  await page.keyboard.press('ArrowDown');
+  await page.locator('[data-run-row="alpha1"]:focus').waitFor();
+  await page.keyboard.press('ArrowUp');
+  await page.locator('[data-run-row="alpha2"]:focus').waitFor();
+  await page.keyboard.press('Enter');
+  await title(page, '运行 #2');
+  await page.keyboard.press('j');
+  await title(page, '运行 #1');
+  await page.keyboard.press('k');
+  await title(page, '运行 #2');
+  assert.equal(await button(page, '重新运行').getAttribute('title'), null);
+  await button(page, '重新运行').click();
+  await title(page, '运行 #3');
+  await button(page, '取消运行').click();
+  await button(page, '重新运行').waitFor();
+  await page.keyboard.press('Escape');
+  await title(page, '执行');
+  await page.keyboard.press('Escape');
+  await title(page, 'Alpha 每日审查');
+  await page.keyboard.press('Escape');
+  await row(page, 'alpha').waitFor();
+  assert.ok(await row(page, 'alpha').evaluate((el) => el === document.activeElement));
+  assert.equal(await search.inputValue(), '每日');
+  await button(page, '运行').click();
+  await page.locator('[data-run-row="alpha3"]:visible').waitFor();
+  await page.getByRole('textbox', { name: '搜索运行记录' }).fill('#2');
+  await page.locator('[data-run-row="alpha3"]:visible').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.writes), [
+    ['SetAutomationEnabled', 'alpha', 1, false],
+    ['SetAutomationEnabled', 'alpha', 2, true],
+    ['RunAutomation', 'alpha', 3, 'alpha2'],
+    ['CancelAutomationRun', 'alpha3'],
+  ]);
+});
+
+test('automation editor validates the prompt, preserves the draft and saves settings', async (t) => {
+  const page = await openPage(t, { empty: true });
+  await button(page, '新建自动化').click();
+  const name = page.getByRole('textbox', { name: '自动化名称' });
+  await name.fill('自动化草稿');
+  for (const label of ['项目', '目标工作区']) {
+    assert.equal(await page.getByRole('combobox', { name: label, exact: true }).getAttribute('title'), null);
+  }
+  await page.locator('[data-automation-prompt] textarea').waitFor({ state: 'attached' });
+  await button(page, '创建').click();
+  await page.locator('[data-slot=automation-prompt-editor][aria-invalid=true]').waitFor();
+  await button(page, '使用模板').click();
+  await page.getByRole('button', { name: /每日变更回顾/ }).click();
+  await button(page, '继续编辑').click();
+  await page.locator('button:focus').filter({ hasText: '使用模板' }).waitFor();
+  assert.equal(await name.inputValue(), '自动化草稿');
+  await button(page, '使用模板').click();
+  await page.getByRole('button', { name: /每日变更回顾/ }).click();
+  await button(page, '使用模板').click();
+  assert.equal(await name.inputValue(), '每日变更回顾');
+  await page.getByRole('radio', { name: '终端', exact: true }).click();
+  await page.getByRole('textbox', { name: '参数', exact: true }).waitFor();
+  await page.getByRole('radio', { name: '聊天', exact: true }).click();
+  await page.getByRole('radio', { name: '复用' }).click();
+  await button(page, '创建').click();
+  await row(page, 'new').click();
+  await button(page, '编辑').click();
+  assert.equal(await button(page, '保存更改').isDisabled(), true);
+  await name.fill('已改名');
+  await name.press('Meta+s');
+  await title(page, '已改名');
+  const writes = await page.evaluate(() => window.writes);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0][3].rule, 'FREQ=DAILY;BYHOUR=16;BYMINUTE=30');
+  assert.equal(writes[0][3].reuseSession, true);
+  assert.equal(writes[1][3].name, '已改名');
+});
+
+test('dark narrow layout, filter, sticky first column and delete confirmation', async (t) => {
+  const page = await openPage(t, { theme: 'dark' });
+  await page.setViewportSize({ width: 570, height: 720 });
+  const field = page.getByRole('textbox', { name: '搜索自动化' });
+  await button(page, '搜索自动化').click();
+  await field.fill('Beta');
+  await row(page, 'alpha').waitFor({ state: 'hidden' });
+  await field.press('Escape');
+  await field.press('Escape');
+  await field.waitFor({ state: 'hidden' });
+  const bounds = await row(page, 'alpha').evaluate((el) => {
+    const list = el.closest('.overflow-auto');
+    const before = el.firstElementChild.getBoundingClientRect().left;
+    list.scrollLeft = list.scrollWidth;
+    return [list.scrollLeft, before, el.firstElementChild.getBoundingClientRect().left];
+  });
+  assert.ok(bounds[0] > 0);
+  assert.equal(bounds[1], bounds[2]);
+  await button(page, '筛选条件').click();
+  await page.getByRole('menuitem', { name: '状态', exact: true }).hover();
+  await page.getByRole('menuitemradio', { name: '已暂停' }).click();
+  await row(page, 'alpha').waitFor({ state: 'hidden' });
+  await button(page, '移除 状态 筛选器').click();
+  await button(page, 'Gamma 的更多操作').click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await page.getByRole('dialog', { name: /删除.*Gamma/ }).waitFor();
+  await page.getByRole('checkbox', { name: '不再询问' }).click();
+  await button(page, '取消').click();
+  await row(page, 'gamma').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await page.getByRole('checkbox', { name: '不再询问' }).click();
+  await button(page, '删除').click();
+  await row(page, 'gamma').waitFor({ state: 'hidden' });
+  await row(page, 'beta').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await row(page, 'beta').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.writes), [
+    ['DeleteAutomation', 'gamma', 1],
+    ['DeleteAutomation', 'beta', 1],
+  ]);
+});
+
+test('native titles add context, and unavailable output leaves run navigation and retry accessible', async (t) => {
+  const page = await openPage(t);
+  const heading = page.locator('[data-automations-page-title]');
+  const refresh = button(page, '刷新自动化');
+  assert.equal(await heading.getAttribute('title'), null);
+  assert.equal(await refresh.getAttribute('aria-label'), '刷新自动化');
+  assert.equal(await refresh.getAttribute('title'), null);
+  const project = row(page, 'alpha').getByText('chat', { exact: true });
+  await project.hover();
+  assert.equal(await project.getAttribute('title'), '/example/chat');
+  assert.equal(await page.getByRole('tooltip').count(), 0);
+  await button(page, '运行').click();
+  const run = page.locator('[data-run-row="alpha1"]:visible');
+  assert.equal(await run.getByText('Alpha 每日审查').getAttribute('title'), null);
+  assert.deepEqual(
+    await run
+      .locator('[title]')
+      .evaluateAll((elements) => elements.filter((el) => el.title === el.textContent).map((el) => el.textContent)),
+    [],
+  );
+  await page.evaluate(() => {
+    window.failRead = true;
+  });
+  await run.click();
+  await page.getByRole('alert').filter({ hasText: '读取失败' }).waitFor();
+  await button(page, '返回运行').waitFor();
+  assert.equal(await button(page, '更新的运行').getAttribute('aria-keyshortcuts'), 'K');
+  await page.evaluate(() => {
+    window.failRead = false;
+  });
+  await button(page, '重试').click();
+  await page.getByText('输出 1', { exact: true }).waitFor();
+  await button(page, '返回运行').click();
+  await run.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+});
+
+test('narrow task actions, workspace setup consent, schedule validation and discarding changes', async (t) => {
+  const page = await openPage(t);
+  await page.setViewportSize({ width: 570, height: 720 });
+  await row(page, 'beta').click();
+  await button(page, '自动化操作').click();
+  await page.getByRole('menuitem', { name: '编辑' }).click();
+  await page.getByRole('radio', { name: '新运行', exact: true }).click();
+  const allow = page.getByRole('checkbox', { name: '为每个新工作区运行初始化脚本' });
+  await button(page, '高级').click();
+  assert.equal(await allow.isChecked(), false);
+  await allow.click();
+  await page.getByRole('radio', { name: '工作树', exact: true }).click();
+  assert.ok(await button(page, '保存更改').isDisabled());
+  await page.getByRole('combobox', { name: '节奏' }).click();
+  await page.getByRole('option', { name: '自定义 cron' }).click();
+  const rule = page.getByRole('textbox', { name: 'Cron 或 RRULE 表达式' });
+  await rule.fill('bad');
+  await page.getByRole('alert').filter({ hasText: '无效的时间表达式' }).waitFor();
+  await button(page, '保存更改').click();
+  await page.locator('input[aria-invalid=true]:focus').waitFor();
+  await button(page, '取消').click();
+  await button(page, '放弃').click();
+  await title(page, 'Beta 每日审查');
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+  await button(page, '立即运行').click();
+  await title(page, '运行 #3');
+  assert.deepEqual(await page.evaluate(() => window.writes), [['RunAutomation', 'beta', 1, '']]);
+});
+
+test('a read-only remote window labels its scheduler and keeps run output accessible', async (t) => {
+  const page = await openPage(t, { remote: true });
+  const main = page.getByRole('main', { name: '自动化' });
+  await main.getByText('Office · 只读').waitFor();
+  assert.equal(await button(main, '新建自动化').count(), 0);
+  assert.equal(await button(main, 'Alpha 每日审查 的更多操作').count(), 0);
+  await page.getByRole('textbox', { name: '搜索自动化' }).fill('office');
+  await row(page, 'alpha').click();
+  await title(page, 'Alpha 每日审查');
+  assert.equal(await button(main, '立即运行').count(), 0);
+  assert.equal(await button(main, '编辑').count(), 0);
+  assert.ok((await main.getByText('Office', { exact: true }).count()) > 0);
+  await page.locator('[data-recent-run="alpha1"]').click();
+  await main.getByText('输出 1', { exact: true }).waitFor();
+  assert.equal(await button(main, '重新运行').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+});
