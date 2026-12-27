@@ -981,13 +981,6 @@
     animation: none !important;
   }
 }
-.new-tab-menu-separator {
-  background-color: var(--menu-separator, rgb(0 0 0 / 0.07));
-}
-.dark .new-tab-menu-separator {
-  background-color: var(--menu-separator, rgb(255 255 255 / 0.1));
-}
-
 /* Chromeless chat pane header (Orca terminal.css .pane-title-bar[data-chromeless]). */
 .pane-title-bar[data-chromeless] .pane-title-trigger {
   position: relative;

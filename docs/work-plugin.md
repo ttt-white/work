@@ -23,6 +23,7 @@
 - 安装前校验固定提交、发布者、包标识、版本、路径边界和内容哈希。包最多 2,000 个条目、50 MiB。只接受普通文件。通过检查后写入独立版本目录，再切换本机登记记录。目录标识、作者声明和下载次数不能代替代码审查。
 - 默认每天检查一次已添加的目录、本地文件夹及可更新的 Git 安装，实际安装由你决定。固定提交的 Git 插件和旧版推荐不会重复下载。点顶部「刷新目录」可立即检查，没有可检查的来源时直接返回。目录插件的「更多操作 → 检查更新」只刷新安装时的目录，移除目录后停止检查。批量更新需逐个核对。更新失败保留原版本和队列，重试需要新的检查结果。详情页的更多操作可回滚一版。更新、回滚和开发目录重载都会清除该插件的项目授权和原生 Worker 信任。
 - 安装纯外观包会按当前明暗模式选择相应主题。可用提示里的撤销按钮恢复，也可在详情中分别选择应用主题、终端主题、图标或字体。
+- 在详情中编辑文本或数字参数后点「保存」。开关和下拉选项在选择后立即保存。点参数旁的「重置」可单独移除已保存的值，恢复插件声明的默认值。旧值无法读取时，Work 会提示重新填写或重置，其他参数仍可使用。
 - 详情提供参数、权限、来源、版本和日志。停用后仍可撤销授权。移除插件时会一起移除它的参数、私有存储和项目授权。数据存放在用户配置目录的 `plugins/` 下。新用户使用 `com.ttjl.work`。如果只有旧版 `com.ttjl.chat`，Work 会沿用它。两个目录同时存在时优先使用 Work。私有存储按插件分区，不适合存放密钥。
 
 ## 编写 Work 扩展
@@ -124,28 +125,27 @@ go run ./scripts/verify-plugin-window
 go test -race -tags=plugin_native -count=1 -run '^TestPluginNativeHost$' -v ./internal/backend
 ```
 
-### 与 Orca 对照插件市场
+### 检查 Work 插件市场的布局和交互
 
-在 Orca 源码目录（本次参考版本 `2590e400bb6`）运行组件示例服务，保持这个终端打开。
-
-```sh
-pnpm run dev:fixtures --host 127.0.0.1 --port 19331 --strictPort
-```
-
-在 Work 根目录运行以下命令。测试只访问本机示例服务，在 WebKit 和 Chromium 中用相同的模拟目录、安装记录和可用尺寸对照两个市场。目录管理分别对照无来源和可移除的来源。小窗场景使用 Work 在 527 × 429 窗口里的实际内容区。Work 专属的「插件开发公共包」菜单项由浏览器功能测试单独验证。
+从 Work 根目录运行以下命令。视觉测试使用本机生产构建和模拟目录，无需启动其他服务。两种主题都会检查 360 至 1600 像素宽的窗口、设置页、空列表、菜单和安装弹窗，并验证内容没有横向溢出，返回列表后搜索词和焦点保持不变。
 
 ```sh
 pnpm build:web
-node --test --test-reporter=spec tests/visual/orca-market.mjs
-WORK_PREVIEW_BROWSER=chromium WORK_PLUGIN_SHOTS=build/plugin-validation/parity-chromium \
-  node --test --test-reporter=spec tests/visual/orca-market.mjs
+node --test --test-reporter=spec tests/visual/work-market.mjs
+WORK_PREVIEW_BROWSER=chromium node --test --test-reporter=spec tests/visual/work-market.mjs
 ```
 
-可用 `WORK_ORCA_FIXTURE_PORT` 指定本机示例服务的端口，用 `WORK_PLUGIN_SHOTS` 指定截图目录，默认保存到 `build/plugin-validation/parity/`。测试保存每组双方的原图，`different` 是原始像素差异数。设置页和 Git 安装提示中的产品名、更新菜单的手动安装说明不同。测试会核对双方文案，再仅将参考页中对应的文字替换为 Work 文案并重新截图。所有场景都逐像素比较，不遮挡区域，`unexpected` 必须为零。
+默认截图目录为 `build/plugin-validation/market-webkit/` 和 `build/plugin-validation/market-chromium/`。要逐像素检查变化，请先确认基准截图，再用相同的浏览器、字体和系统环境复测。`WORK_PLUGIN_BASELINE` 指向基准目录，`WORK_PLUGIN_SHOTS` 指向另一个输出目录。以下命令会与上次生成的 WebKit 截图逐张比较。
+
+```sh
+WORK_PLUGIN_BASELINE=build/plugin-validation/market-webkit \
+  WORK_PLUGIN_SHOTS=build/plugin-validation/check-webkit \
+  node --test --test-reporter=spec tests/visual/work-market.mjs
+```
 
 冷启动、慢连接、加载失败和取消操作由 `tests/browser/plugins.mjs` 单独验证。运行时设置 `WORK_PLUGIN_SHOTS` 可保留等待目录、封面到达前后的小窗及宽窗截图。
 
-在有图形桌面的机器上，用本地生产构建验证原生小窗，无需准备 Orca 样本。测试启动临时 MyGo 会话，使用真实插件服务和模拟工作区，禁止启动 Git 并拦截 Go HTTP 请求。测试记录搜索框和首条结果出现的时间，检查加载、刷新和详情页均无远程请求，核对刷新前后的布局，并保存 `native-market-ready.png` 和 `native-market-detail.png`。
+在有图形桌面的机器上，用本地生产构建验证原生小窗。测试启动临时 MyGo 会话，使用真实插件服务和模拟工作区，禁止启动 Git 并拦截 Go HTTP 请求。测试核对空市场刷新前后的布局，安装本地样例后从详情页保存和重置参数，并通过 Go 服务核对实际存储值。截图包括 `native-market-ready.png`、`native-market-empty.png` 和 `native-market-detail.png`。
 
 ```sh
 WORK_PLUGIN_DIST="$PWD/dist" WORK_PLUGIN_SHOTS="$PWD/build/plugin-validation" \

@@ -643,6 +643,17 @@ test('空目标技能在原聊天追问，允许文字调整，确认后显示�
 
 test('重复技能可以根据仓库提出建议，取消后回到普通聊天，不视为确认', async (t) => {
   const { page, editor } = await chat(t);
+  // A delayed first line can move an enabled button between pointerdown and pointerup.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const table = document.querySelector('[data-work-orchestration-plan] table');
+      if (!table) return;
+      const row = table.closest('[data-native-chat-message-author]');
+      window.planIntroAtOpen = row.querySelector('[data-native-chat-quote-source]')?.textContent;
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
   for (const command of ['/skill:orchestration', '/orchestration']) {
     await editor.fill(command);
     await editor.press('Enter');
@@ -654,6 +665,7 @@ test('重复技能可以根据仓库提出建议，取消后回到普通聊天�
   }
   const plan = page.locator('[data-work-orchestration-plan]');
   await plan.getByText('核对仓库待办', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.planIntroAtOpen), '先检查接口，再验证结果。');
   await editor.fill('保留下一条草稿');
   await plan.getByRole('button', { name: '退出编排' }).click();
   await plan.waitFor({ state: 'hidden' });

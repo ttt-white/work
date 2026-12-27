@@ -210,7 +210,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
   return (
     <div
       ref={menuRef}
-      className="new-tab-menu flex w-72 max-w-[calc(100vw-1rem)] flex-col"
+      className="new-tab-menu flex w-full min-w-0 flex-col"
       role="dialog"
       aria-label="新建标签页"
       onKeyDownCapture={(event) => {
@@ -350,7 +350,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
           </div>
         ) : (
           <>
-            <div className="new-tab-menu-separator -mx-[6px] my-0 mb-1.5 h-px" role="separator" />
+            <div className="work-menu-separator mt-0" role="separator" />
             <div className="flex min-w-0 items-center gap-0.5" data-create-row="">
               {createOptions.map((option) => (
                 <Button
@@ -372,7 +372,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
                 </Button>
               ))}
             </div>
-            <div className="new-tab-menu-separator -mx-[6px] my-[6px] h-px" role="separator" />
+            <div className="work-menu-separator" role="separator" />
             <div className="flex flex-col gap-0">
               {agentOptions.map((option) => {
                 const agent = option.id.slice('agent:'.length) as AgentId;

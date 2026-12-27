@@ -179,7 +179,7 @@ function DropdownMenuSeparator({ className, ...props }: React.ComponentProps<typ
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      className={cn('bg-menu-separator -mx-[6px] my-[6px] h-px', className)}
+      className={cn('work-menu-separator', className)}
       {...props}
     />
   );

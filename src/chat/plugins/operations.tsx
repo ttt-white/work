@@ -7,7 +7,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
 import { source } from './model';
-import { catalogName, marketEntries } from './market';
+import { catalogName, catalogSourceLabel, marketEntries } from './market';
 import { gitInstallSource, repositoryInput } from './install-source';
 
 import { Permissions, Origin } from './details';
@@ -33,7 +33,9 @@ function InstallFrom({ ops }: { ops: Props['ops'] }) {
     <>
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">安装插件</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">启用前不会运行任何内容</DialogDescription>
+        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+          启用前不会运行任何内容
+        </DialogDescription>
       </DialogHeader>
       <form
         className="contents"
@@ -51,8 +53,12 @@ function InstallFrom({ ops }: { ops: Props['ops'] }) {
       >
         <Tabs value={tab} onValueChange={choose} className="flex min-w-0 flex-col gap-4">
           <TabsList aria-label="安装来源" className="grid grid-cols-2">
-            <TabsTrigger disabled={busy} className="h-7" value="local-path">本地文件夹</TabsTrigger>
-            <TabsTrigger disabled={busy} className="h-7" value="git">Git URL</TabsTrigger>
+            <TabsTrigger disabled={busy} className="h-7" value="local-path">
+              本地文件夹
+            </TabsTrigger>
+            <TabsTrigger disabled={busy} className="h-7" value="git">
+              Git URL
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="local-path" className="flex min-w-0 flex-col gap-2">
             <label className={labelClass} htmlFor="plugin-local-path">
@@ -155,7 +161,9 @@ function Sources({ ops, snapshot }: Props) {
     <>
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">目录来源</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">列出插件的 Git 仓库</DialogDescription>
+        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+          列出插件的 Git 仓库
+        </DialogDescription>
       </DialogHeader>
       <form
         className="space-y-3 rounded-lg bg-(--work-field) p-3"
@@ -195,20 +203,17 @@ function Sources({ ops, snapshot }: Props) {
       <div className="space-y-2">
         <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.05em] uppercase">来源</p>
         {snapshot.catalogs.length === 0 ? (
-          <p className="text-muted-foreground px-4 py-4 text-center text-[13px]">
-            暂无来源
-          </p>
+          <p className="text-muted-foreground px-4 py-4 text-center text-[13px]">暂无来源</p>
         ) : (
           <div className="bg-background overflow-hidden rounded-md">
             {snapshot.catalogs.map((c) => {
               const name = catalogName(c);
-              const owner = c.url.split('/')[3];
+              const label = name === c.url ? name : name + ' · ' + c.url;
               return (
                 <div key={c.url} className="[&+&]:border-border/60 flex items-start gap-3 px-3.5 py-3 [&+&]:border-t">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium wrap-anywhere">{name}</p>
-                    <p className="text-muted-foreground text-xs">所有者：{owner}</p>
-                    <p className="text-muted-foreground mt-1 truncate font-mono text-xs" title={c.url + '#' + c.ref}>
+                    <p className="text-sm font-medium wrap-anywhere">{catalogSourceLabel(name, c.url)}</p>
+                    <p className="text-muted-foreground mt-1 font-mono text-xs wrap-anywhere select-text">
                       {c.url}#{c.ref}
                     </p>
                     {c.commit && (
@@ -221,7 +226,7 @@ function Sources({ ops, snapshot }: Props) {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={'刷新 ' + name}
+                    aria-label={'刷新 ' + label}
                     disabled={busy || snapshot.checking}
                     onClick={() => run(() => PluginService.refreshCatalog(c.url))}
                   >
@@ -237,7 +242,7 @@ function Sources({ ops, snapshot }: Props) {
                     size="icon-xs"
                     variant="ghost"
                     disabled={busy}
-                    aria-label={'移除 ' + name}
+                    aria-label={'移除 ' + label}
                     onClick={() => run(() => PluginService.catalog(c.url, c.ref, false))}
                   >
                     <Trash2 className="text-destructive" />
@@ -270,12 +275,14 @@ function Development({ ops, snapshot }: Props) {
     <>
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">开发文件夹</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">直接从本地文件夹加载插件。更改文件后会自动重载，同时清除项目授权和 Worker 信任。</DialogDescription>
+        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+          直接从本地文件夹加载插件。更改文件后会自动重载，同时清除项目授权和 Worker 信任。
+        </DialogDescription>
       </DialogHeader>
       <div className="space-y-3">
         {sources.map((entry) => (
           <div key={entry.pluginKey} className="flex min-w-0 items-center gap-2">
-            <code className="bg-(--work-field) min-w-0 flex-1 truncate rounded-md px-2 py-1.5 font-mono text-xs">
+            <code className="min-w-0 flex-1 truncate rounded-md bg-(--work-field) px-2 py-1.5 font-mono text-xs">
               {entry.row.release.source.path}
             </code>
             <Button
@@ -351,7 +358,10 @@ export function MarketDialogs({ ops, snapshot }: Props) {
       }}
     >
       <DialogContent
-        className={cn('plugin-market plugin-security-chrome text-foreground max-w-xl gap-4 wrap-anywhere [&>*]:min-w-0 [&>*]:shrink-0', decision && 'max-w-[420px]')}
+        className={cn(
+          'plugin-security-chrome text-foreground max-w-xl gap-4 wrap-anywhere [&>*]:min-w-0 [&>*]:shrink-0',
+          decision && 'max-w-[420px]',
+        )}
         showClose={!busy}
       >
         {mode === 'sources' ? (
@@ -366,7 +376,9 @@ export function MarketDialogs({ ops, snapshot }: Props) {
           <>
             <DialogHeader>
               <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">更新插件</DialogTitle>
-              <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">逐个审核新版本、来源和所需权限。更新后需重新授权。</DialogDescription>
+              <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+                逐个审核新版本、来源和所需权限。更新后需重新授权。
+              </DialogDescription>
             </DialogHeader>
             <ul className="divide-border divide-y">
               {queue.map((r) => (

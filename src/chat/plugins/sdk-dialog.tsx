@@ -45,7 +45,9 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
     <>
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">插件开发公共包</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">下载完整开发包与他人分享，也可以直接在当前项目创建插件。</DialogDescription>
+        <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
+          下载完整开发包与他人分享，也可以直接在当前项目创建插件。
+        </DialogDescription>
       </DialogHeader>
       <div className="border-border flex flex-col gap-2 rounded-lg border p-3.5">
         <div className="flex flex-wrap items-center gap-3">

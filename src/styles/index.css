@@ -128,6 +128,11 @@
     @apply bg-popover text-popover-foreground border-menu-border rounded-lg border p-1 shadow-floating;
   }
 
+  .work-menu-separator,
+  .tab-context-separator {
+    @apply bg-menu-separator -mx-1 my-1.5 h-px;
+  }
+
   .work-dialog {
     @apply border-floating-border bg-popover text-popover-foreground rounded-lg border shadow-floating;
   }

@@ -59,8 +59,9 @@ export function useNativeChatPacedText(
   text: string,
   streaming: boolean,
   root: RefObject<HTMLElement | null>,
+  immediate = false,
 ): NativeChatPacedText {
-  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotion = usePrefersReducedMotion() || immediate;
   const reveals = useContext(NativeChatReplyRevealsContext);
   const revealMs = reducedMotion ? PLAIN_REVEAL_MS : undefined;
   const [initial] = useState<NativeChatTextReveal>(() =>
@@ -193,7 +194,7 @@ export function useNativeChatPacedText(
   const fading = !reducedMotion && (revealing || lingering);
   useEffect(() => (fading ? watchDocumentRange() : undefined), [fading]);
   return {
-    text: source.slice(0, Math.min(shown, source.length)),
+    text: reducedMotion ? source : source.slice(0, Math.min(shown, source.length)),
     revealing,
     fading,
     fadeFrom: fading ? fadeFrom : undefined,

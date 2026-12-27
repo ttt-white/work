@@ -561,6 +561,10 @@ func TestOrcaInstallDisabled(t *testing.T) {
 	if got.Enabled || got.Trusted || len(got.Current.Manifest.Problems) != 1 || got.Current.Manifest.Problems[0] != plugins.ErrUnsupportedManifest.Error() || s.db.Private[key]["note"] != "keep" {
 		t.Fatal(got)
 	}
+	m := s.snapshotLocked(1).Installed[0].Current.Manifest
+	if m.Name == "" || m.Images == nil || m.Items == nil || m.Tasks == nil || m.Kinds == nil || m.Capabilities == nil {
+		t.Fatal("an old plugin must still render in the market so it can be removed")
+	}
 }
 
 func TestPluginUpgradeWithCachedCatalog(t *testing.T) {
@@ -633,6 +637,69 @@ func TestPluginUpgradeWithCachedCatalog(t *testing.T) {
 	saved, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
 	if err != nil || strings.Contains(string(saved), plugins.Official) || strings.Contains(string(saved), plugins.Community) {
 		t.Fatal("removed subscription was not persisted", err)
+	}
+}
+
+func TestPluginReopenMissingCollections(t *testing.T) {
+	s := pluginTestService(t)
+	ref := installTaskFixture(t, s, 1)
+	db := s.nextLocked()
+	item := db.Installed[ref.Key]
+	item.Settings, item.Grants, db.Logs = nil, nil, nil
+	db.Installed[ref.Key] = item
+	db.Private[ref.Key] = map[string]string{"note": `"保留数据"`}
+	db.Catalogs = []PluginCatalog{{URL: "https://example.org/demo/plugins.git", Ref: "main"}}
+	if err := s.persistLocked(db); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 2 {
+		s.loaded = false
+		if err := s.openLocked(); err != nil {
+			t.Fatal(err)
+		}
+		view := s.snapshotLocked(1)
+		if view.Logs == nil || len(view.Catalogs) != 1 || view.Catalogs[0].Releases == nil || len(view.Installed) != 1 {
+			t.Fatal("missing collections in plugin snapshot")
+		}
+		current := view.Installed[0]
+		if current.Settings == nil || current.Grants == nil || !current.Enabled || s.db.Private[ref.Key]["note"] != `"保留数据"` {
+			t.Fatal("incomplete installation or lost private data")
+		}
+		if round == 0 {
+			if _, err := s.dataLocked(current, "settings.set", "instruction", json.RawMessage(`"新说明"`)); err != nil {
+				t.Fatal(err)
+			}
+		} else if current.Settings["instruction"] != `"新说明"` {
+			t.Fatal("first setting write did not survive reload")
+		}
+	}
+}
+
+func TestPluginReopenPartialCatalog(t *testing.T) {
+	s := pluginTestService(t)
+	db := s.nextLocked()
+	const url = "https://example.org/demo/plugins.git"
+	db.Catalogs = []PluginCatalog{{URL: url, Ref: "main", Releases: []plugins.Release{{
+		Source: plugins.Source{Kind: "catalog", Catalog: url},
+		Manifest: plugins.Manifest{
+			Key:     "demo.example",
+			Items:   []plugins.Contribution{{Kind: "commands", ID: "hello"}},
+			Listing: &plugins.CatalogListing{Name: "本地缓存", Categories: []string{"commands"}},
+		},
+	}}}}
+	if err := s.persistLocked(db); err != nil {
+		t.Fatal(err)
+	}
+	s.loaded = false
+	if err := s.openLocked(); err != nil {
+		t.Fatal(err)
+	}
+	m := s.snapshotLocked(1).Catalogs[0].Releases[0].Manifest
+	if m.Name != m.Key || m.Problems == nil || m.Items[0].Extensions == nil || m.Items[0].ID != "hello" {
+		t.Fatal("missing or overwritten cached contribution")
+	}
+	if l := m.Listing; l.Name != "本地缓存" || l.Categories[0] != "commands" || l.Contributes == nil || l.FileTypes == nil || l.ThemePreview == nil {
+		t.Fatal("missing or overwritten cached listing")
 	}
 }
 

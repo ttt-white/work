@@ -30,7 +30,7 @@ export function MarketFrame({
     return (
       <section
         data-settings-section="plugins"
-        className="plugin-market @container/settings-section flex min-w-0 scroll-mt-8 flex-col gap-4"
+        className="@container/settings-section flex min-w-0 scroll-mt-8 flex-col gap-4"
         aria-label="插件"
       >
         {!detail && (
@@ -41,14 +41,16 @@ export function MarketFrame({
               </h2>
               <p className="text-muted-foreground max-w-3xl text-[13px] leading-5 wrap-anywhere @max-lg/settings-section:col-span-2 @max-lg/settings-section:row-start-2 @max-xs/settings-section:text-[13px]">
                 主题、语言、命令等
-                {key && <span className="ml-2">
-                  打开方式（在 Work 文本字段中输入时除外）{' '}
-                  <ShortcutKeyCombo
-                    keys={pluginMarketKeys}
-                    className="[&>span]:text-muted-foreground align-middle whitespace-nowrap [&>span]:mx-0.5 [&>span]:text-xs [&>span]:opacity-100"
-                    keyCapClassName="min-w-6 font-[family-name:inherit]"
-                  />
-                </span>}
+                {key && (
+                  <span className="ml-2">
+                    打开方式（在 Work 文本字段中输入时除外）{' '}
+                    <ShortcutKeyCombo
+                      keys={pluginMarketKeys}
+                      className="[&>span]:text-muted-foreground align-middle whitespace-nowrap [&>span]:mx-0.5 [&>span]:text-xs [&>span]:opacity-100"
+                      keyCapClassName="min-w-6 font-[family-name:inherit]"
+                    />
+                  </span>
+                )}
               </p>
             </div>
             <div className="max-w-full shrink-0 @max-lg/settings-section:col-start-2 @max-lg/settings-section:row-start-1">
@@ -62,13 +64,8 @@ export function MarketFrame({
       </section>
     );
   return (
-    <div className="plugin-market @container/rail-page flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <main
-        data-plugins-page=""
-        data-rail-page=""
-        aria-label="插件"
-        className={cn(pageSurface, 'relative')}
-      >
+    <div className="@container/rail-page flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <main data-plugins-page="" data-rail-page="" aria-label="插件" className={cn(pageSurface, 'relative')}>
         {!detail && (
           <PageHeader data-rail-page-header="" className="px-(--rail-page-gutter)">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">

@@ -71,6 +71,25 @@ const ConversationFileDialog = retryableDialog('会话文件', async () => ({
 const RightSearchPanel = retryableLazy('搜索', async () => ({
   default: (await import('./right-sidebar-search')).RightSearchPanel,
 }));
+
+// A slow import can finish after the user has resumed typing in another pane.
+function SearchLoading({ cancelFocus }: { cancelFocus: () => void }) {
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    for (const event of ['pointerdown', 'keydown', 'input', 'focusin']) {
+      document.addEventListener(event, cancelFocus, { capture: true, signal: controller.signal });
+    }
+    return () => controller.abort();
+  }, [cancelFocus]);
+  return <PanelLoading label="搜索" />;
+}
+
+function SearchPanel() {
+  const [autoFocus, setAutoFocus] = useState(true);
+  const cancelFocus = useCallback(() => setAutoFocus(false), []);
+  return <RightSearchPanel autoFocus={autoFocus} loadingFallback={<SearchLoading cancelFocus={cancelFocus} />} />;
+}
+
 const RightSourceControlPanel = retryableLazy('源代码管理', async () => ({
   default: (await import('./right-sidebar-source-control')).RightSourceControlPanel,
 }));
@@ -359,7 +378,7 @@ function RightSidebar({ repository }: { repository: string }) {
               {/* Suspend the displaced tool's listeners but retain its search, filters and draft. */}
               <Activity mode={tab === 'files' ? 'hidden' : 'visible'}>
                 <Suspense fallback={null}>
-                  {shell.previousRightTab === 'search' && <RightSearchPanel loadingFallback={<PanelLoading label="搜索" />} />}
+                  {shell.previousRightTab === 'search' && <SearchPanel />}
                   {shell.previousRightTab === 'changes' && (
                     <RightSourceControlPanel
                       loadingFallback={<PanelLoading label="源代码管理" />}

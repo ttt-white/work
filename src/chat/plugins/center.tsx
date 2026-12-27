@@ -11,7 +11,14 @@ import { scrollingAncestor, usePluginBrowseList } from './browse';
 import { useMarketCards, useMarketContent } from './market-loader';
 import { useMarketOperations } from './use-market-operations';
 import { clearSuggestion, suggestedPluginSearch } from './suggestion-preferences';
-import { matchesPluginFilter, NO_PLUGIN_LIST_FILTER, pluginFilterSize, reconcilePluginFilter, type CatalogTab } from './catalog-filter';
+import {
+  catalogCategories,
+  matchesPluginFilter,
+  NO_PLUGIN_LIST_FILTER,
+  pluginFilterSize,
+  reconcilePluginFilter,
+  type CatalogTab,
+} from './catalog-filter';
 import { MarketActions } from './market-actions';
 import { CatalogNotice, EmptyMarket } from './market-feedback';
 import { MarketToolbar } from './market-toolbar';
@@ -34,12 +41,18 @@ export default function PluginCenter({ embedded = false }: { embedded?: boolean 
   const body = useRef<HTMLDivElement>(null);
   const positions = useRef<{ scroll: number; key: string; group: string }[]>([]);
   const all = useMemo(() => (snapshot ? marketEntries(snapshot) : []), [snapshot]);
-  const validFilter = snapshot ? reconcilePluginFilter(filter, all, snapshot.catalogs) : filter;
-  if (validFilter !== filter) setFilter(validFilter);
   const entries = useMemo(
     () => (snapshot && filter.sourceIds.size ? marketEntries(snapshot, filter.sourceIds) : all),
     [snapshot, filter.sourceIds, all],
   );
+  // A different catalog may describe the same key with its own categories.
+  // Keep the original choices available until the selected source is cleared.
+  const categories = useMemo(() => catalogCategories(entries === all ? all : [...all, ...entries]), [all, entries]);
+  const validFilter = useMemo(
+    () => (snapshot ? reconcilePluginFilter(filter, categories, snapshot.catalogs) : filter),
+    [filter, categories, snapshot],
+  );
+  if (validFilter !== filter) setFilter(validFilter);
   const installed = all.filter((e) => e.installed);
   const updates = installed.filter((e) => e.installed?.update);
   const tab = chosen === 'updates' && !updates.length ? 'installed' : chosen;
@@ -63,12 +76,12 @@ export default function PluginCenter({ embedded = false }: { embedded?: boolean 
   const grid = !browsing ? visible : tab === 'all' && !browse.highlight ? local : [];
   const count = browsing ? browse.rows.length + grid.length : visible.length;
   const loading = !snapshot;
-  const failedCatalog = !!snapshot?.catalogs.some(source => source.warning);
+  const failedCatalog = !!snapshot?.catalogs.some((source) => source.warning);
   const resetFilters = () => {
     leavePending();
     search('');
     setFilter(NO_PLUGIN_LIST_FILTER);
-    input.current?.focus({preventScroll: true});
+    input.current?.focus({ preventScroll: true });
   };
   const openEntry = useCallback(
     (key: string, logs = false, trigger?: HTMLElement) => {
@@ -163,7 +176,7 @@ export default function PluginCenter({ embedded = false }: { embedded?: boolean 
   }, [requested, content, mode, menu, embedded, actions, back, show, live]);
   const refresh = () => (live ? handlers.run(() => PluginService.checkUpdates()) : void refreshPlugins());
   const sources = snapshot ? catalogSources(snapshot) : [];
-  const notices = live?.catalogs.map((c) =>
+  const notices = snapshot?.catalogs.map((c) =>
     c.warning ? (
       <CatalogNotice
         key={c.url}
@@ -171,19 +184,21 @@ export default function PluginCenter({ embedded = false }: { embedded?: boolean 
         title={(c.checked ? '无法刷新 ' : '无法加载 ') + catalogName(c) + '。'}
         body={c.warning + (c.checked ? ' 显示的是 ' + new Date(c.checked).toLocaleString() + ' 的副本' : '')}
         actions={
-          <>
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => handlers.run(() => PluginService.refreshCatalog(c.url))}
-              disabled={handlers.checking}
-            >
-              重试
-            </Button>
-            <Button variant="ghost" size="xs" onClick={() => show('sources')}>
-              来源…
-            </Button>
-          </>
+          !stale && (
+            <>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => handlers.run(() => PluginService.refreshCatalog(c.url))}
+                disabled={handlers.checking}
+              >
+                重试
+              </Button>
+              <Button variant="ghost" size="xs" onClick={() => show('sources')}>
+                来源…
+              </Button>
+            </>
+          )
         }
       />
     ) : null,
@@ -199,144 +214,165 @@ export default function PluginCenter({ embedded = false }: { embedded?: boolean 
     <MarketActions snapshot={live} ops={ops} open={menu} onOpenChange={setMenu} />
   );
   return (
-      <MarketFrame
-        embedded={embedded}
-        detail={!!opened && !!snapshot}
-        body={body}
-        header={header}
-        count={snapshot ? installed.length : null}
-      >
-        {stale && opened && (
-          <CatalogNotice
-            title="插件服务暂时不可用，当前只读。"
-            body={loadError}
-            tone="warning"
-            actions={
-              <Button size="xs" variant="ghost" onClick={refresh}>
-                重试
-              </Button>
-            }
+    <MarketFrame
+      embedded={embedded}
+      detail={!!opened && !!snapshot}
+      body={body}
+      header={header}
+      count={snapshot ? installed.length : null}
+    >
+      {stale && opened && (
+        <CatalogNotice
+          title="插件服务暂时不可用，当前只读。"
+          body={loadError}
+          tone="warning"
+          actions={
+            <Button size="xs" variant="ghost" onClick={refresh}>
+              重试
+            </Button>
+          }
+        />
+      )}
+      {!mode && error && (
+        <CatalogNotice
+          title={error}
+          body=""
+          tone="error"
+          actions={
+            <Button size="xs" variant="ghost" onClick={() => show(null)}>
+              关闭
+            </Button>
+          }
+        />
+      )}
+      {content && opened && snapshot ? (
+        detail ? (
+          <content.Details
+            key={releaseKey(detail.row.release)}
+            entry={detail}
+            entries={entries}
+            snapshot={snapshot}
+            handlers={handlers}
+            back={back}
+            previous={pages.length > 1}
+            showInstalled={() => setFilter(NO_PLUGIN_LIST_FILTER)}
           />
-        )}
-        {!mode && error && (
-          <CatalogNotice
-            title={error}
-            body=""
-            tone="error"
-            actions={
-              <Button size="xs" variant="ghost" onClick={() => show(null)}>
-                关闭
-              </Button>
-            }
-          />
-        )}
-        {content && opened && snapshot ? (
-          detail ? (
-            <content.Details
-              key={releaseKey(detail.row.release)}
-              entry={detail}
-              entries={entries}
-              snapshot={snapshot}
-              handlers={handlers}
-              back={back}
-              previous={pages.length > 1}
-              showInstalled={() => setFilter(NO_PLUGIN_LIST_FILTER)}
-            />
-          ) : (
-            <div className="flex flex-col items-start gap-4">
-              <Button size="sm" variant="outline" onClick={back}>
-                返回
-              </Button>
-              <p className="text-muted-foreground text-sm">此插件已移除或下架。</p>
-            </div>
-          )
         ) : (
-          <MarketToolbar
-            tab={tab}
-            onTab={value => {leavePending(); setTab(value);}}
-            onReselect={() => {leavePending(); browse.showEverything();}}
-            query={query}
-            input={input}
-            onQuery={value => {leavePending(); search(value);}}
-            entries={all}
-            loading={loading && !loadError}
-            installed={installed.length}
-            updates={updates.length}
-            updateAll={live && tab === 'updates' && !handlers.busy ? () => ops.updateAll(updates) : undefined}
-            filter={filter}
-            sources={sources}
-            onFilter={value => {leavePending(); setFilter(value);}}
-            refresh={refresh}
-            refreshing={handlers.checking || (loading && !loadError)}
-            status={
-              pendingContent &&
-              (contentFailed ? (
-                <CatalogNotice
-                  title="无法打开插件详情或操作窗口"
-                  body="插件列表仍可使用。"
-                  tone="warning"
-                  actions={
-                    <>
-                      <Button variant="ghost" size="xs" onClick={retry}>
-                        重试
-                      </Button>
-                      <Button variant="ghost" size="xs" onClick={leavePending}>
-                        取消
-                      </Button>
-                    </>
-                  }
-                />
-              ) : (
-                <div role="status" aria-label="正在打开插件" className="plugin-skeleton-bar pointer-events-none h-0.5 rounded" />
-              ))
-            }
-          >
-            {loadError && !snapshot ? (
+          <div className="flex flex-col items-start gap-4">
+            <Button size="sm" variant="outline" onClick={back}>
+              返回
+            </Button>
+            <p className="text-muted-foreground text-sm">此插件已移除或下架。</p>
+          </div>
+        )
+      ) : (
+        <MarketToolbar
+          tab={tab}
+          onTab={(value) => {
+            leavePending();
+            setTab(value);
+          }}
+          onReselect={() => {
+            leavePending();
+            browse.showEverything();
+          }}
+          query={query}
+          input={input}
+          onQuery={(value) => {
+            leavePending();
+            search(value);
+          }}
+          categories={categories}
+          total={all.length}
+          loading={loading && !loadError}
+          installed={installed.length}
+          updates={updates.length}
+          updateAll={live && tab === 'updates' && !handlers.busy ? () => ops.updateAll(updates) : undefined}
+          filter={filter}
+          sources={sources}
+          onFilter={(value) => {
+            leavePending();
+            setFilter(value);
+          }}
+          refresh={refresh}
+          refreshing={handlers.checking || (loading && !loadError)}
+          status={
+            pendingContent &&
+            (contentFailed ? (
               <CatalogNotice
-                tone="error"
-                title="无法读取已安装的插件"
-                body={loadError}
-                actions={
-                  <Button variant="ghost" size="xs" onClick={() => void refreshPlugins()}>
-                    重试
-                  </Button>
-                }
-              />
-            ) : !loading && !count && !browse.highlight && (narrowed || !browsing || !failedCatalog) ? (
-              <>
-                {browsing && notices}
-                <EmptyMarket tab={tab} query={query.trim()} filtered={!!pluginFilterSize(filter)} hasCatalogEntries={all.some(e => e.catalogIds.length > 0)}
-                  readOnly={stale} reset={resetFilters} choose={setTab} show={show} />
-              </>
-            ) : cardsFailed ? (
-              <CatalogNotice
+                title="无法打开插件详情或操作窗口"
+                body="插件列表仍可使用。"
                 tone="warning"
-                title="无法显示插件列表"
-                body="重试会保留搜索和筛选条件。"
                 actions={
-                  <Button variant="ghost" size="xs" onClick={retryCards}>
-                    重试
-                  </Button>
+                  <>
+                    <Button variant="ghost" size="xs" onClick={retry}>
+                      重试
+                    </Button>
+                    <Button variant="ghost" size="xs" onClick={leavePending}>
+                      取消
+                    </Button>
+                  </>
                 }
               />
             ) : (
-              <MarketResults
-                cards={loading ? undefined : cards}
-                handlers={handlers}
-                gridOnly={!browsing}
-                grid={grid}
-                title={tab === 'updates' ? '更新' : '已安装'}
-                highlights={showHighlights ? all : []}
-                browse={browse}
-                notices={notices}
+              <div role="status" aria-label="正在打开插件" className="plugin-skeleton-bar pointer-events-none h-0.5 rounded" />
+            ))
+          }
+        >
+          {loadError && !snapshot ? (
+            <CatalogNotice
+              tone="error"
+              title="无法读取已安装的插件"
+              body={loadError}
+              actions={
+                <Button variant="ghost" size="xs" onClick={() => void refreshPlugins()}>
+                  重试
+                </Button>
+              }
+            />
+          ) : !loading && !count && !browse.highlight && (narrowed || !browsing || !failedCatalog) ? (
+            <>
+              {browsing && notices}
+              <EmptyMarket
+                tab={tab}
+                query={query.trim()}
+                filtered={!!pluginFilterSize(filter)}
+                hasCatalogEntries={all.some((e) => e.catalogIds.length > 0)}
+                readOnly={stale}
+                reset={resetFilters}
+                choose={setTab}
+                show={show}
               />
-            )}
-            <p className="sr-only" aria-live="polite">
-              {narrowed && !loading && cards ? count + ' 个插件匹配' : ''}
-            </p>
-          </MarketToolbar>
-        )}
-        {content && live && mode && <content.MarketDialogs key={mode} ops={ops} snapshot={live} />}
-      </MarketFrame>
+            </>
+          ) : cardsFailed ? (
+            <CatalogNotice
+              tone="warning"
+              title="无法显示插件列表"
+              body="重试会保留搜索和筛选条件。"
+              actions={
+                <Button variant="ghost" size="xs" onClick={retryCards}>
+                  重试
+                </Button>
+              }
+            />
+          ) : (
+            <MarketResults
+              cards={loading ? undefined : cards}
+              handlers={handlers}
+              gridOnly={!browsing}
+              grid={grid}
+              title={tab === 'updates' ? '更新' : '已安装'}
+              highlights={showHighlights ? all : []}
+              browse={browse}
+              notices={notices}
+            />
+          )}
+          <p className="sr-only" aria-live="polite">
+            {narrowed && !loading && cards ? count + ' 个插件匹配' : ''}
+          </p>
+        </MarketToolbar>
+      )}
+      {content && live && mode && <content.MarketDialogs key={mode} ops={ops} snapshot={live} />}
+    </MarketFrame>
   );
 }

@@ -127,6 +127,12 @@ test('collapsed workspace tabs share the title bar without changing their appear
   await tabs.first().click();
   assert.equal(await tabs.first().getAttribute('data-active'), 'true');
   await page.getByRole('button', { name: '新标签页', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: '新建标签页' });
+  await menu.getByRole('separator').first().waitFor();
+  assert.ok(await menu.evaluate((el) => {
+    const surface = el.closest('[data-slot="popover-content"]');
+    return surface && surface.scrollWidth === surface.clientWidth;
+  }), '新标签菜单不应横向溢出');
   await page.keyboard.press('Escape');
   await toggle.click();
   assert.deepEqual(await body.boundingBox(), expanded);

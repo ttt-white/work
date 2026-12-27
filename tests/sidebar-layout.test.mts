@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fitSidebars, readSidebarLayout, selectLeftView, selectRightTool, type RightTool } from '../src/chat/lib/sidebar-layout.ts';
+import {
+  fitSidebars,
+  readSidebarLayout,
+  selectLeftView,
+  selectRightTool,
+  type RightTool,
+} from '../src/chat/lib/sidebar-layout.ts';
 
 test('default layout and legacy preferences have just one file tree', () => {
   assert.deepEqual(readSidebarLayout(), {

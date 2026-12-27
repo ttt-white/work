@@ -143,12 +143,12 @@ function Heading({ label, count }: { label: string; count: string | number }) {
   );
 }
 
-export function RightSearchPanel() {
+export function RightSearchPanel({ autoFocus }: { autoFocus: boolean }) {
   const {
     shell: { workspace },
   } = useShell();
   // Queries, menus and in-flight opens belong to exactly one project and ref.
-  return <WorkspaceSearch key={JSON.stringify([workspace.path, workspace.branch, workspace.detached])} />;
+  return <WorkspaceSearch key={JSON.stringify([workspace.path, workspace.branch, workspace.detached])} autoFocus={autoFocus} />;
 }
 
 export type ExplorerSearchOpen={seed?:string;folder?:string;text?:boolean;select?:boolean};
@@ -163,7 +163,17 @@ type ExplorerSearch={
 };
 type SearchDraft={query:string;options:WorkspaceTextOptions;text:boolean};
 const drafts=new Map<string,SearchDraft>();
-export function WorkspaceSearch({explorer,files,children}:{explorer?:ExplorerSearch;files?:string[];children?:React.ReactNode}) {
+export function WorkspaceSearch({
+  explorer,
+  files,
+  children,
+  autoFocus = true,
+}: {
+  explorer?: ExplorerSearch;
+  files?: string[];
+  children?: React.ReactNode;
+  autoFocus?: boolean;
+}) {
   const fileOnly = !!explorer;
   const resultsId = useId();
   const { shell, actions } = useShell();
@@ -476,6 +486,7 @@ export function WorkspaceSearch({explorer,files,children}:{explorer?:ExplorerSea
         </div>
       ) : null}
       {!explorer||explorer.open?<div id={explorer?.id}><SearchField resultsId={resultsId} key={disclosure} onClose={explorer?.close}
+        autoFocus={autoFocus}
         fileOnly={fileOnly}
         inputRef={inputRef}
         query={query}

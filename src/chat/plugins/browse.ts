@@ -17,7 +17,9 @@ const byKey = (a: Entry, b: Entry) => (a.pluginKey < b.pluginKey ? -1 : a.plugin
 const mostInstalled = (a: Entry, b: Entry) => (b.installCount ?? 0) - (a.installCount ?? 0);
 function age(entry: Entry, now: number) {
   const added = entry.addedAt;
-  return added && Number.isFinite(added) && added > 0 && added <= now + 3600000 ? Math.max(0, now - added) : Number.MAX_SAFE_INTEGER;
+  return added && Number.isFinite(added) && added > 0 && added <= now + 3600000
+    ? Math.max(0, now - added)
+    : Number.MAX_SAFE_INTEGER;
 }
 export function addedLabel(entry: Entry, now: number) {
   const hours = Math.floor(age(entry, now) / 3600000);

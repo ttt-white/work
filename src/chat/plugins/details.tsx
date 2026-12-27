@@ -19,20 +19,11 @@ import {
   Puzzle,
   MessagesSquare,
 } from 'lucide-react';
-import {
-  PluginService,
-  type Contribution,
-  type Manifest,
-  type PluginInstall,
-  type PluginSnapshot,
-  type Release,
-} from '../../mygo';
+import { PluginService, type Manifest, type PluginSnapshot, type Release } from '../../mygo';
 import { useShell } from '../store';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { SelectField } from '../ui/select';
-import { Switch } from '../ui/switch';
-import { Textarea } from '../ui/textarea';
+import { PluginSetting } from './plugin-setting';
 import { requestPlugin } from './client';
 import { InstalledActions, type CatalogCardHandlers } from './cards';
 import { PluginChips } from './card-chips';
@@ -51,7 +42,15 @@ export function Permissions({ manifest: m }: { manifest: Manifest }) {
         <p key={c} className="flex items-center justify-between gap-2">
           <span>{permissions[c] ?? c}</span>
           <span className="text-muted-foreground shrink-0">
-            {c === 'worklog:manage' ? '单独授权' : isRead(c) ? '按项目授权' : c.endsWith(':own') ? '仅限此插件' : c === 'notifications:show' ? '本机通知' : '逐次确认'}
+            {c === 'worklog:manage'
+              ? '单独授权'
+              : isRead(c)
+                ? '按项目授权'
+                : c.endsWith(':own')
+                  ? '仅限此插件'
+                  : c === 'notifications:show'
+                    ? '本机通知'
+                    : '逐次确认'}
           </span>
         </p>
       ))}
@@ -105,72 +104,6 @@ const glyphs: Record<string, typeof Puzzle> = {
   languagePacks: Languages,
   keybindings: Keyboard,
 };
-function Setting({ entry, install, run }: { entry: Contribution; install: PluginInstall; run: Run }) {
-  const spec = JSON.parse(entry.setting) as {
-    type: string;
-    title: string;
-    description?: string;
-    enum?: Array<number | string>;
-    enumLabels?: string[];
-    minimum?: number;
-    maximum?: number;
-    maxLength?: number;
-    multiline?: boolean;
-    default?: string | number | boolean;
-  };
-  const { key, hash } = install.current.manifest;
-  const raw = install.settings[entry.key];
-  const initial = raw ? (JSON.parse(raw) as string | boolean | number) : (spec.default ?? '');
-  const [value, setValue] = useState(String(initial));
-  const save = (v: unknown) =>
-    run(() => PluginService.setSetting(key, hash, entry.key, v === undefined ? '' : JSON.stringify(v)));
-  const numeric = spec.type === 'number' || spec.type === 'integer';
-  return (
-    <div className={rowClass}>
-      <div className="min-w-32 flex-1">
-        <div>{spec.title}</div>
-        {spec.description && <p className="text-muted-foreground text-xs">{spec.description}</p>}
-      </div>
-      {spec.type === 'boolean' ? (
-        <Switch checked={initial === true} aria-label={spec.title} onCheckedChange={save} />
-      ) : spec.enum ? (
-        <SelectField
-          className="w-auto max-w-full"
-          value={JSON.stringify(initial)}
-          label={spec.title}
-          options={spec.enum.map((v, i) => ({ value: JSON.stringify(v), label: spec.enumLabels?.[i] ?? String(v) }))}
-          change={(v) => save(JSON.parse(v))}
-        />
-      ) : (
-        <div className="flex min-w-0 flex-1 basis-72 items-center gap-2">
-          {spec.multiline ? (
-            <Textarea value={value} onChange={(e) => setValue(e.target.value)} aria-label={spec.title} />
-          ) : (
-            <Input
-              aria-label={spec.title}
-              value={value}
-              type={numeric ? 'number' : 'text'}
-              onChange={(e) => setValue(e.target.value)}
-            />
-          )}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={String(initial) === value || (numeric && value.trim() === '')}
-            onClick={() => save(numeric ? Number(value) : value)}
-          >
-            保存
-          </Button>
-        </div>
-      )}
-      {raw !== undefined && (
-        <Button size="sm" variant="ghost-muted" onClick={() => save(undefined)}>
-          重置
-        </Button>
-      )}
-    </div>
-  );
-}
 export function Details({
   entry,
   entries,
@@ -259,7 +192,7 @@ export function Details({
           </div>
           <div className="text-muted-foreground mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
             {author && <span className="min-w-0 wrap-anywhere">{author.publisher}</span>}
-            {['v' + m.version, installCount !== null ? pluginInstallCountLabel(installCount) : null, currentSource]
+            {[m.version && 'v' + m.version, installCount !== null ? pluginInstallCountLabel(installCount) : null, currentSource]
               .filter(Boolean)
               .map((fact, index) => (
                 <Fragment key={fact}>
@@ -344,7 +277,7 @@ export function Details({
         <p className="text-muted-foreground text-sm">此插件已从其他来源安装。更换来源前请检查发布者与权限，并卸载已有版本。</p>
       )}
       {m.requiresIsolation && (
-        <div className="bg-(--work-field) mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-[13px]">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--work-field) p-3 text-[13px]">
           <div className="flex min-w-32 flex-1 flex-col gap-1">
             <p className="font-medium">
               独立编辑器窗口 ·{' '}
@@ -383,18 +316,27 @@ export function Details({
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {i.running ? (
-                    <Button size="sm" variant="outline" onClick={() => run(() => PluginService.stopWorker(m.key, m.hash))}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => run(() => PluginService.stopWorker(m.key, m.hash))}
+                    >
                       <Square />
                       停止
                     </Button>
                   ) : (
-                    <Button size="sm" disabled={!i.enabled} onClick={() => requestPlugin({ kind: 'worker', manifest: m })}>
+                    <Button
+                      size="sm"
+                      disabled={!i.enabled || busy}
+                      onClick={() => requestPlugin({ kind: 'worker', manifest: m })}
+                    >
                       <Play />
                       {i.trusted ? '启动 Worker' : '审查并启动'}
                     </Button>
                   )}
                   {i.trusted && (
-                    <Button variant="ghost" size="sm" onClick={() => manage('untrust')}>
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => manage('untrust')}>
                       撤销信任
                     </Button>
                   )}
@@ -515,9 +457,10 @@ export function Details({
           )}
           {i && !readOnly && !!settings.length && (
             <Section title="插件设置">
-              {settings.map((c) => (
-                <Setting key={c.key + i.settings[c.key]} entry={c} install={i} run={run} />
-              ))}
+              {settings.map((c) => {
+                const raw = Object.hasOwn(i.settings, c.key) ? i.settings[c.key] : undefined;
+                return <PluginSetting key={JSON.stringify([c.key, raw])} entry={c} manifest={m} raw={raw} handlers={handlers} />;
+              })}
             </Section>
           )}
           {(i || m.capabilities.length > 0 || m.main) && (
@@ -530,9 +473,14 @@ export function Details({
                   <span className="text-muted-foreground min-w-40 flex-1 text-xs leading-5">
                     授权后从现在起记录本机所有现有和新增项目中工作台、编排和自动化的任务与结果摘录，允许读写本插件已保存的日志。撤销后停止记录，已存日志仍保留。
                   </span>
-                  <Button size="sm" variant="outline" disabled={busy || (!i.enabled && !i.worklogSince)}
-                    onClick={() => run(() => PluginService.grant(ref, 'worklog:manage', '', !i.worklogSince))}>
-                    <ShieldCheck />{i.worklogSince ? '撤销工作日志授权' : '允许本机所有项目'}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || (!i.enabled && !i.worklogSince)}
+                    onClick={() => run(() => PluginService.grant(ref, 'worklog:manage', '', !i.worklogSince))}
+                  >
+                    <ShieldCheck />
+                    {i.worklogSince ? '撤销工作日志授权' : '允许本机所有项目'}
                   </Button>
                 </div>
               )}

@@ -1040,7 +1040,10 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
   const message = live?.id === initialMessage.id ? live : initialMessage;
   const streaming = message.streaming === true;
   const rootRef = useRef<HTMLDivElement>(null);
-  const paced = useNativeChatPacedText(message.id, message.markdown, streaming, rootRef);
+  // Finish the introduction in the same render as the plan. A late line of
+  // text would move the action buttons while the user is clicking them.
+  const settledPlan = !streaming && message.id.startsWith('orchestration-plan:');
+  const paced = useNativeChatPacedText(message.id, message.markdown, streaming, rootRef, settledPlan);
   const hasMarkdown = message.markdown.length > 0;
   const hasBlocks = !!message.blocks?.some((block) => block.kind !== 'text');
   const hasReasoning = Boolean(message.reasoning?.trim());
@@ -1200,7 +1203,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
                   className="text-sm"
                 />
               ) : null}
-              {!streaming && message.id.startsWith('orchestration-plan:') && <ConversationPlan id={message.id} />}
+              {settledPlan && <ConversationPlan id={message.id} />}
               {message.id.startsWith('orchestration:') && message.id.endsWith(':workflow') && (
                 <ConversationWorkflow id={message.id.slice('orchestration:'.length, -':workflow'.length)} />
               )}

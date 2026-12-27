@@ -2108,7 +2108,8 @@ function createChatStore() {
       model.conversationPreview = null;
       model.handoffRequest = null;
     }
-    if (model.explorerRoute && !explorerVisible()) model.explorerRoute = null;
+    // A temporary width constraint should not discard the current folder.
+    if (model.explorerRoute && !explorerVisible(model)) model.explorerRoute = null;
     if (
       model.explorerRoute?.kind === 'linked' &&
       model.explorerRoute.folder.chatId &&
@@ -5883,10 +5884,10 @@ function createChatStore() {
       restorePanel = undefined;
     }
   }
-  function explorerVisible() {
-    return model.explorerSide === 'left'
-      ? model.sidebarOpen && model.sidebarBody === 'workspaces' && model.leftSidebarView === 'files'
-      : model.rightSidebarOpen && model.rightSidebarTab === 'files' && !hasSelectedPanel();
+  function explorerVisible(layout: SidebarLayout & Pick<ShellState, 'sidebarBody' | 'sidebarOpen' | 'rightSidebarOpen'>) {
+    return layout.explorerSide === 'left'
+      ? layout.sidebarOpen && layout.sidebarBody === 'workspaces' && layout.leftSidebarView === 'files'
+      : layout.rightSidebarOpen && layout.rightSidebarTab === 'files' && !hasSelectedPanel();
   }
   function showExplorer(route: ExplorerRoute | null = null) {
     fileRouteRequest++;
@@ -5909,7 +5910,7 @@ function createChatStore() {
   const shellActions: ShellActions = {
     showExplorer,
     toggleExplorer: () => {
-      if (!explorerVisible()) showExplorer();
+      if (!explorerVisible(shellSnapshot)) showExplorer(model.explorerRoute);
       else if (model.explorerSide === 'left') shellActions.setSidebarOpen(false);
       else shellActions.setRightSidebarOpen(false);
     },

@@ -94,12 +94,12 @@ test('目录与类别同时生效，移除来源时仅清除失效项', () => {
   assert.equal(matchesPluginFilter({ ...entry, catalogIds: ['third'] }, filter), false);
   assert.ok(matchesPluginFilter(local, NO_PLUGIN_LIST_FILTER));
   const sources = [{ url: catalogUrl }];
-  const next = reconcilePluginFilter(filter, [local, entry], sources);
+  const next = reconcilePluginFilter(filter, catalogCategories([local, entry]), sources);
   assert.equal(next.categories, filter.categories);
   assert.deepEqual([...next.sourceIds], [catalogUrl]);
   assert.equal(pluginFilterSize(filter), 4);
-  assert.equal(reconcilePluginFilter(next, [entry, local], sources), next);
-  assert.deepEqual(reconcilePluginFilter(next, [local], []), { categories: new Set(['commands']), sourceIds: new Set() });
+  assert.equal(reconcilePluginFilter(next, catalogCategories([entry, local]), sources), next);
+  assert.deepEqual(reconcilePluginFilter(next, catalogCategories([local]), []), { categories: new Set(['commands']), sourceIds: new Set() });
 });
 
 test('右侧活动栏包含无左侧入口的面板，同名项可区分，移除或停用后不显示', () => {

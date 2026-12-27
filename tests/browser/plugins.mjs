@@ -201,7 +201,7 @@ function fixture({ packages, bundles, assets, files, content, documents, catalog
       }
       case 'PluginService.Command':
         pending.delete(key);
-        return 'sidebar.left.toggle';
+        return window.commandAction ?? 'sidebar.left.toggle';
       case 'PluginService.Catalog': {
         if (args[2]) state.catalogs.push({ url: key, ref: op, checked: 1, warning: '', releases: [] });
         else state.catalogs = state.catalogs.filter((c) => c.url !== key);
@@ -260,6 +260,15 @@ function fixture({ packages, bundles, assets, files, content, documents, catalog
         if (args[3]) state.selected[args[2]] = key + '/' + args[3];
         else delete state.selected[args[2]];
         return;
+      case 'PluginService.SetSetting': {
+        const [, hash, name, raw] = args;
+        if (entry.current.manifest.hash !== hash) throw new Error('插件已更新');
+        if (window.pauseSetting) await new Promise((resolve) => (window.finishSetting = resolve));
+        if (window.settingError) throw new Error(window.settingError);
+        if (raw === '') delete entry.settings[name];
+        else entry.settings[name] = raw;
+        return;
+      }
       case 'PluginService.Manage':
         if (args[2] === 'rollback') {
           [entry.previous, entry.current] = [entry.current, entry.previous];
@@ -459,6 +468,37 @@ for (const scenario of ['restore', 'disabled', 'uninstalled', 'new-project', 'an
       await page.locator(scenario === 'another-tool' ? '[data-search-panel]' : '[data-ai-vault-panel]').waitFor();
       assert.equal(await frame.count(), 0);
     }
+  });
+}
+
+for (const side of ['left', 'right']) {
+  test('窄窗中插件命令一次就能打开因空间不足暂时隐藏的文件树 · ' + side, async (t) => {
+    const plugin = structuredClone(sample);
+    const command = plugin.manifest.items.find((item) => item.kind === 'commands');
+    command.action = 'sidebar.explorer.toggle';
+    command.title = '切换文件树';
+    const { page, byName } = await open(t, { packages: [plugin] });
+    await page.evaluate((action) => (window.commandAction = action), command.action);
+    const key = await page.evaluate(() => (/Mac/.test(navigator.platform) ? 'Meta+Shift+j' : 'Control+Shift+j'));
+    await page.locator(side === 'left' ? '[data-left-view="files"]' : '[data-activity-item-id="explorer"]').click();
+    const file = page.locator('[data-explorer-side="' + side + '"] [data-tree-file="main.ts"]');
+    await file.waitFor();
+    await page.setViewportSize({ width: 779, height: 720 });
+    const right = page.locator('[data-right-sidebar-open]');
+    await right.waitFor({ state: 'hidden' });
+    await byName('切换右侧边栏').first().click();
+    await right.waitFor();
+    if (side === 'right') await byName('切换侧边栏').click();
+    await file.waitFor({ state: 'hidden' });
+    const toggle = async () => {
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press(key);
+      await byName('确认运行').click();
+    };
+    await toggle();
+    await file.waitFor();
+    await toggle();
+    await file.waitFor({ state: 'hidden' });
   });
 }
 
@@ -847,6 +887,135 @@ test('详情页返回键恢复列表焦点，不打断设置输入框的文字�
     await row.waitFor();
     assert.equal(await row.evaluate((el) => el === document.activeElement), true);
   }
+});
+
+test('插件设置保存期间锁定写入，失败保留输入，重置只影响当前项', async (t) => {
+  const plugin = structuredClone(task);
+  const spec = { key: 'enabled', type: 'boolean', title: '附加说明', default: false };
+  plugin.manifest.items.push({ ...spec, id: spec.key, kind: 'settings', setting: JSON.stringify(spec) });
+  const { page, rail } = await open(t, { withTask: false, packages: [plugin] });
+  await rail.click();
+  await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
+  const details = page.locator('[data-plugin-details]');
+  const field = details.getByRole('textbox', { name: '任务说明' });
+  const toggle = details.getByRole('switch', { name: '附加说明' });
+  const save = details.getByRole('button', { name: '保存', exact: true });
+  const initial = await field.inputValue();
+  await field.fill('保留我的说明');
+  await page.evaluate(() => (window.pauseSetting = true));
+  await save.click();
+  await page.waitForFunction(() => !!window.finishSetting);
+  assert.ok(await toggle.isDisabled());
+  assert.ok(await save.isDisabled());
+  assert.equal(await field.isEditable(), false);
+  await page.evaluate(() => {
+    window.settingError = '模拟设置写入失败';
+    window.pauseSetting = false;
+    window.finishSetting();
+  });
+  await page.getByText('模拟设置写入失败').waitFor();
+  assert.equal(await field.inputValue(), '保留我的说明');
+  await page.evaluate(() => (window.settingError = ''));
+  await save.click();
+  const reset = details.getByRole('button', { name: '重置 任务说明' });
+  await reset.waitFor();
+  await toggle.click();
+  await details.getByRole('button', { name: '重置 附加说明' }).waitFor();
+  await reset.click();
+  await reset.waitFor({ state: 'detached' });
+  assert.equal(await field.inputValue(), initial);
+  assert.ok(await toggle.isChecked());
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].settings), { enabled: 'true' });
+});
+
+test('空枚举仍可输入，旧设置内容无效时可单独恢复，数字遵守插件声明', async (t) => {
+  const plugin = structuredClone(task);
+  plugin.manifest.items = [
+    { key: 'constructor', type: 'string', title: '别名', enum: [], default: '默认别名' },
+    { key: 'lines', type: 'integer', title: '行数', minimum: 1, maximum: 10, default: 3 },
+  ].map((spec) => ({ ...spec, id: spec.key, kind: 'settings', setting: JSON.stringify(spec) }));
+  const { page, rail } = await open(t, { withTask: false, packages: [plugin] });
+  await page.evaluate(() => {
+    window.pluginState.installed[0].settings.lines = '旧配置';
+    window.emitPlugin('plugins-changed', true);
+  });
+  await rail.click();
+  await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
+  const details = page.locator('[data-plugin-details]');
+  assert.equal(await details.getByRole('textbox', { name: '别名' }).inputValue(), '默认别名');
+  await details.getByText(/已保存的值无法读取/).waitFor();
+  const reset = details.getByRole('button', { name: '重置 行数' });
+  await reset.click();
+  await reset.waitFor({ state: 'detached' });
+  const field = details.getByRole('spinbutton', { name: '行数' });
+  const save = details.getByRole('button', { name: '保存', exact: true }).last();
+  assert.equal(await field.inputValue(), '3');
+  for (const value of ['0', '1.5', '11']) {
+    await field.fill(value);
+    assert.ok(await save.isDisabled());
+    assert.equal(await field.getAttribute('aria-invalid'), 'true');
+  }
+  await field.fill('10');
+  await save.click();
+  await reset.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].settings), { lines: '10' });
+});
+
+test('损坏的设置声明不影响其他项，枚举保留原始类型，字符上限与宿主一致', async (t) => {
+  const plugin = structuredClone(task);
+  plugin.manifest.items = [
+    { key: 'mode', type: 'integer', title: '模式', enum: [0, 1], enumLabels: ['关闭', '开启'] },
+    { key: 'note', type: 'string', title: '短说明', maxLength: 2, multiline: true },
+  ].map((spec) => ({ ...spec, id: spec.key, kind: 'settings', setting: JSON.stringify(spec) }));
+  plugin.manifest.items.push({ kind: 'settings', key: 'broken', id: 'broken', setting: '{' });
+  plugin.manifest.items.push({
+    kind: 'settings', key: 'badRange', id: 'badRange',
+    setting: JSON.stringify({ title: '错误范围', type: 'integer', minimum: '不限' }),
+  });
+  const { page, rail } = await open(t, { withTask: false, packages: [plugin] });
+  await page.evaluate(() => {
+    window.pluginState.installed[0].settings = { mode: '9', broken: 'true' };
+    window.emitPlugin('plugins-changed', true);
+  });
+  await rail.click();
+  await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
+  const details = page.locator('[data-plugin-details]');
+  await details.getByText(/无法读取设置“broken”/).waitFor();
+  assert.ok(await details.getByText(/无法读取设置“badRange”/).isVisible());
+  const choice = details.getByRole('combobox', { name: '模式' });
+  await choice.getByText('请选择').waitFor();
+  assert.equal(await page.evaluate(() => window.pluginState.installed[0].settings.mode), '9');
+  await choice.click();
+  await page.getByRole('option', { name: '关闭', exact: true }).click();
+  await choice.getByText('关闭').waitFor();
+  const field = details.getByRole('textbox', { name: '短说明' });
+  const save = details.getByRole('button', { name: '保存', exact: true });
+  await field.fill('好😀呀');
+  assert.ok(await save.isDisabled());
+  await field.fill('好😀');
+  await save.click();
+  await details.getByRole('button', { name: '重置 短说明' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].settings), {
+    mode: '0', broken: 'true', note: JSON.stringify('好😀'),
+  });
+});
+
+test('未声明字符数上限时也遵守宿主的 UTF-8 字节上限', async (t) => {
+  const { page, rail } = await open(t);
+  await rail.click();
+  await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
+  const details = page.locator('[data-plugin-details]');
+  const field = details.getByRole('textbox', { name: '任务说明' });
+  const save = details.getByRole('button', { name: '保存', exact: true });
+  const limit = '测'.repeat(13333) + 'a';
+  await field.fill(limit + 'b');
+  assert.ok(await save.isDisabled());
+  assert.equal(await field.getAttribute('aria-invalid'), 'true');
+  await field.fill(limit);
+  assert.ok(await save.isEnabled());
+  await save.click();
+  await details.getByRole('button', { name: '重置 任务说明' }).waitFor();
+  assert.equal(await field.inputValue(), limit);
 });
 
 test('详情资源不可用时可取消，搜索和列表继续工作', async (t) => {
@@ -1291,6 +1460,8 @@ test('多个本地安装在卡片加载期间保留相同分组、数量和位�
   gate.resolve();
   await page.locator('[data-plugin-key="local.test-task"]').waitFor();
   assert.deepEqual(await marketLayout(page, true), before);
+  assert.equal(await page.getByRole('combobox', { name: '插件排序' }).count(), 0);
+  assert.equal(await page.locator('[data-plugin-group="browse"]').count(), 0);
 });
 
 test('本机已知没有安装或没有搜索结果时无需等候卡片代码，清除搜索可以立即继续浏览', async (t) => {
@@ -1427,6 +1598,26 @@ test('空目录不会被误报为已全部安装', async (t) => {
   await rail.click();
   await page.getByRole('tab', { name: '未安装' }).click();
   assert.match(await page.locator('[data-plugins-page]').innerText(), /暂无可浏览的插件/);
+});
+
+test('空目录读取失败后服务中断仍显示原因，恢复前只重试本机服务', async (t) => {
+  const source = { ...demoSource('上次未能连接目录'), checked: 0, releases: [], counts: {} };
+  const { page, rail } = await open(t, { withTask: false, catalogs: [source] });
+  await rail.click();
+  const market = page.locator('[data-plugins-page]');
+  const reason = market.getByText('上次未能连接目录');
+  await reason.waitFor();
+  await page.evaluate(() => {
+    window.pluginListError = '服务暂时中断';
+    window.emitPlugin('plugins-changed', true);
+  });
+  await market.getByText('暂时只读').waitFor();
+  assert.ok(await reason.isVisible());
+  assert.equal(await market.getByRole('button', { name: '来源…' }).count(), 0);
+  await page.evaluate(() => (window.pluginListError = ''));
+  await market.getByRole('button', { name: '重试', exact: true }).click();
+  await market.getByRole('button', { name: '来源…' }).waitFor();
+  assert.equal(await page.evaluate(() => window.calls.some(([name]) => name === 'PluginService.RefreshCatalog')), false);
 });
 
 for (const theme of ['light', 'dark']) {
@@ -1655,6 +1846,71 @@ test('目录管理仅添加指定地址，单源刷新、移除和清除筛选�
   assert.equal(await byName('按目录筛选').count(), 0);
 });
 
+test('同一插件在不同目录中的类别按选中来源展示，清除来源后移除失效类别', async (t) => {
+  const first = 'https://example.org/team/first.git';
+  const second = 'https://example.org/team/second.git';
+  const catalog = (url, name, tag) => {
+    const release = structuredClone(report.catalog[0]);
+    release.source.catalog = url;
+    release.manifest.name = name;
+    release.manifest.listing.categories = [tag];
+    release.manifest.listing.name = name + '目录';
+    release.manifest.images = [];
+    release.manifest.hasCover = false;
+    return { url, ref: 'main', checked: 1, warning: '', releases: [release] };
+  };
+  const { page, rail, byName } = await open(t, {
+    catalogs: [catalog(first, '第一版', 'themes'), catalog(second, '第二版', 'integrations')],
+    withTask: false,
+  });
+  await rail.click();
+  const title = page.locator('[data-plugin-group="browse"] [data-plugin-row-name]');
+  await title.waitFor();
+  const total = page.getByRole('tab', { name: /全部/ }).locator('span');
+  assert.equal(await total.innerText(), '1');
+  assert.equal(await title.innerText(), '第一版');
+  await byName('按目录筛选').click();
+  await page.getByRole('checkbox', { name: /第二版目录/ }).click();
+  await page.keyboard.press('Escape');
+  assert.equal(await title.innerText(), '第二版');
+  assert.equal(await total.innerText(), '1');
+  await byName('集成').click();
+  assert.equal(await byName('集成').getAttribute('aria-pressed'), 'true');
+  assert.equal(await title.innerText(), '第二版');
+  await byName('按目录筛选').click();
+  await byName('清除筛选').click();
+  await page.keyboard.press('Escape');
+  assert.equal(await byName('集成').count(), 0);
+  assert.equal(await total.innerText(), '1');
+  assert.equal(await title.innerText(), '第一版');
+});
+
+test('同名目录可以按完整仓库地址区分并移除正确的来源', async (t) => {
+  const first = 'https://example.org/group/alpha/plugins.git';
+  const second = 'https://example.org/group/beta/plugins.git';
+  const catalogs = [first, second].map((url) => {
+    const release = structuredClone(report.catalog[0]);
+    release.source.catalog = url;
+    release.manifest.listing.name = '共享目录';
+    return { url, ref: 'main', checked: 1, warning: '', releases: [release] };
+  });
+  const { page, rail, byName } = await open(t, { catalogs });
+  await rail.click();
+  await page.setViewportSize({ width: 360, height: 620 });
+  await byName('插件设置').click();
+  await page.getByRole('menuitem', { name: '目录来源…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('共享目录 · example.org/group/beta').waitFor();
+  assert.ok(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth));
+  await byName('刷新 共享目录 · ' + first).click();
+  await byName('移除 共享目录 · ' + second).click();
+  await byName('移除 共享目录 · ' + second).waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => window.pluginState.catalogs.map((c) => c.url)), [first]);
+  assert.deepEqual(await page.evaluate(() => window.calls.filter(([n]) => n === 'PluginService.RefreshCatalog')), [
+    ['PluginService.RefreshCatalog', first],
+  ]);
+});
+
 test('插件行只检查自身的目录，来源移除后不误查其他同名插件，仍能从顶部检查全部', async (t) => {
   const origin = 'https://example.org/team/one.git';
   const other = 'https://example.org/team/two.git';
@@ -1702,6 +1958,10 @@ test('插件中心安装、外观还原、停用和命令确认', async (t) => {
   await page.locator('[data-plugin-details="local.sample"]').waitFor();
   await byName('应用').click();
   await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--background') === '#102030');
+  await page.waitForFunction(() => {
+    const toggle = document.querySelector('[data-plugin-details="local.sample"] [role="switch"][aria-checked="true"]');
+    return toggle && getComputedStyle(toggle).backgroundColor === 'rgb(255, 255, 255)';
+  });
   await shot(page, 'details');
   await byName('运行命令').click();
   await page.locator('[data-plugin-review="command"]').waitFor();
@@ -2522,6 +2782,7 @@ test('Work 目录显示全部插件及暂不兼容原因，离线仍可浏览', 
   assert.equal(await cards.count(), 20);
   await page.getByRole('combobox', { name: '插件排序' }).click();
   await page.getByRole('option', { name: '名称' }).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '插件排序');
   const labels = await cards.locator('[data-plugin-row-name]').allTextContents();
   assert.deepEqual(labels, [...labels].sort(new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' }).compare));
   await page.getByRole('textbox', { name: '搜索插件' }).fill('xx-no-plugin-xx');

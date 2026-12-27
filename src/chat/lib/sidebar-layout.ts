@@ -65,11 +65,7 @@ type SidebarPreferences = {
 };
 
 // Only constrain displayed sizes. A temporary squeeze must not become the next saved layout.
-export function fitSidebars(
-  saved: SidebarPreferences,
-  { width, rail, activity }: SidebarViewport,
-  priority: 'left' | 'right',
-) {
+export function fitSidebars(saved: SidebarPreferences, { width, rail, activity }: SidebarViewport, priority: 'left' | 'right') {
   const drawer = width <= 760;
   const available = width - rail - WORKBENCH_MIN;
   const exclusive = drawer || available < LEFT_MIN + RIGHT_MIN + activity;

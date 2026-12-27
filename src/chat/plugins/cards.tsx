@@ -70,7 +70,7 @@ export function InstalledActions({
         <Button
           variant="outline"
           size="xs"
-          className="min-w-0 max-w-full"
+          className="max-w-full min-w-0"
           disabled={busy}
           onClick={() => inspect(i.update!)}
           aria-label={'将 ' + name + ' 更新到 ' + i.update.manifest.version}
@@ -149,7 +149,13 @@ export function InstalledActions({
     </>
   );
 }
-export function CatalogCard({ entry, handlers, variant = 'cover', rank, metaDetail }: CardProps & { handlers: CatalogCardHandlers }) {
+export function CatalogCard({
+  entry,
+  handlers,
+  variant = 'cover',
+  rank,
+  metaDetail,
+}: CardProps & { handlers: CatalogCardHandlers }) {
   const {
     installed: i,
     row: { release, otherInstall },
@@ -158,7 +164,7 @@ export function CatalogCard({ entry, handlers, variant = 'cover', rank, metaDeta
   } = entry;
   const m = release.manifest;
   const compact = variant === 'compact';
-  const onOpen: MouseEventHandler<HTMLButtonElement> = event => handlers.openEntry(pluginKey, false, event.currentTarget);
+  const onOpen: MouseEventHandler<HTMLButtonElement> = (event) => handlers.openEntry(pluginKey, false, event.currentTarget);
   const failure = handlers.failedKey === pluginKey ? handlers.failure : '';
   const problems = m.problems.join('，');
   const review = m.execution !== 'data';
@@ -206,8 +212,13 @@ export function CatalogCard({ entry, handlers, variant = 'cover', rank, metaDeta
       failure={failure}
       action={action}
       artwork={
-        <PluginImage cover image={entry.images.cover} lazy className="absolute inset-0 size-full"
-          fallback={compact ? <PluginMark entry={entry} /> : <CoverPreview entry={entry} />} />
+        <PluginImage
+          cover
+          image={entry.images.cover}
+          lazy
+          className="absolute inset-0 size-full"
+          fallback={compact ? <PluginMark entry={entry} /> : <CoverPreview entry={entry} />}
+        />
       }
     />
   );

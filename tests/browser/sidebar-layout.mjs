@@ -196,6 +196,8 @@ test('moving the same expanded tree preserves multiselection, scroll, search and
   await tab(page, 'search').click();
   const global = page.getByRole('combobox', { name: '搜索工作区文件与会话' });
   const local = page.getByRole('combobox', { name: '搜索文件名称' });
+  await global.waitFor();
+  assert.ok(await global.evaluate((node) => node === document.activeElement));
   await global.fill('item-01');
   await tree.press('Meta+f');
   await local.fill('item-02');
@@ -523,11 +525,22 @@ test('delayed modules have a loading status without blocking the rest of the wor
       await trigger();
       await status.waitFor();
       assert.equal(await prompt.textContent(), '草稿');
+      if (load === '搜索') {
+        await prompt.click();
+        await prompt.press('End');
+        await page.keyboard.insertText('继续');
+      }
     } finally {
       release();
     }
     await page.locator(ready).waitFor();
     await status.waitFor({ state: 'detached' });
+    if (load === '搜索') {
+      assert.ok(await prompt.evaluate((node) => node.contains(document.activeElement)), '延迟打开搜索不应打断输入');
+      await page.keyboard.insertText('输入');
+      assert.equal(await prompt.textContent(), '草稿继续输入');
+      await prompt.fill('草稿');
+    }
     await page.unroute(matcher);
   }
 });

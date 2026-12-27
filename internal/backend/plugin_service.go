@@ -230,6 +230,37 @@ func (s *PluginService) shutdown() {
 	}
 }
 
+// The desktop client expects arrays. Older cached manifests may omit empty
+// fields, especially when an unsupported installation cannot be parsed again.
+func ensurePluginSlice[T any](items *[]T) {
+	if *items == nil {
+		*items = []T{}
+	}
+}
+
+func normalizeCachedManifest(m *plugins.Manifest) {
+	if m.Name == "" {
+		m.Name = m.Key
+	}
+	ensurePluginSlice(&m.Problems)
+	ensurePluginSlice(&m.Kinds)
+	ensurePluginSlice(&m.Capabilities)
+	ensurePluginSlice(&m.Items)
+	ensurePluginSlice(&m.Tasks)
+	ensurePluginSlice(&m.Images)
+	for i := range m.Items {
+		ensurePluginSlice(&m.Items[i].Extensions)
+		ensurePluginSlice(&m.Items[i].Filenames)
+		ensurePluginSlice(&m.Items[i].Faces)
+	}
+	if listing := m.Listing; listing != nil {
+		ensurePluginSlice(&listing.Categories)
+		ensurePluginSlice(&listing.Contributes)
+		ensurePluginSlice(&listing.FileTypes)
+		ensurePluginSlice(&listing.ThemePreview)
+	}
+}
+
 // openLocked is lazy. No local data, background checks or Worker starts on a
 // renderer-only, mobile or remote visit.
 func (s *PluginService) openLocked() error {
@@ -269,10 +300,16 @@ func (s *PluginService) openLocked() error {
 	} else if json.Unmarshal(data, &db) != nil || (db.Version < 1 || db.Version > pluginRegistryVersion) || db.Installed == nil || db.Selected == nil || db.Private == nil {
 		return errors.New("插件配置已损坏或版本不兼容，已保留原文件")
 	}
-	if db.Catalogs == nil {
-		db.Catalogs = []PluginCatalog{}
-	}
+	ensurePluginSlice(&db.Catalogs)
 	migrated := db.migrateCatalogs()
+	ensurePluginSlice(&db.Logs)
+	for i := range db.Catalogs {
+		catalog := &db.Catalogs[i]
+		ensurePluginSlice(&catalog.Releases)
+		for j := range catalog.Releases {
+			normalizeCachedManifest(&catalog.Releases[j].Manifest)
+		}
+	}
 	// Saved automations live independently of the retired built-in command.
 	var retired []string
 	for _, key := range []string{"chat.task", "work.task"} {
@@ -289,10 +326,21 @@ func (s *PluginService) openLocked() error {
 	}
 	for key, item := range db.Installed {
 		item.Running = false
+		ensurePluginSlice(&item.Grants)
+		if item.Settings == nil {
+			item.Settings = map[string]string{}
+		}
+		if item.Previous != nil {
+			normalizeCachedManifest(&item.Previous.Manifest)
+		}
+		if item.Update != nil {
+			normalizeCachedManifest(&item.Update.Manifest)
+		}
 		r, _, e := item.Current.Verify(s.versions)
 		if e != nil || r.Manifest.Key != key {
 			item.Enabled = false
 			item.Trusted = false
+			normalizeCachedManifest(&item.Current.Manifest)
 			item.Current.Manifest.Problems = []string{"已安装文件损坏，请卸载后重新安装或回滚"}
 			if errors.Is(e, plugins.ErrUnsupportedManifest) {
 				item.Current.Manifest.Problems = []string{e.Error()}

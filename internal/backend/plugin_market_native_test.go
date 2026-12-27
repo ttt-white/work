@@ -126,7 +126,8 @@ func TestPluginNativeMarket(t *testing.T) {
    // An offscreen WKWebView can suspend requestAnimationFrame indefinitely.
    // Each step already waits for the actual DOM above.
    const paint = () => new Promise(r => setTimeout(r, 180));
-   const boxes = () => JSON.stringify(['[aria-label="搜索插件"]', '[data-plugins-page] h4'].map(s => {
+   const empty = '[data-plugins-page] [data-plugin-empty]';
+   const boxes = () => JSON.stringify(['[aria-label="搜索插件"]', empty].map(s => {
      const {x, y, width, height} = $(s).getBoundingClientRect();
      return [x, y, width, height];
    }));
@@ -167,13 +168,13 @@ func TestPluginNativeMarket(t *testing.T) {
      firstSearch ??= now;
      input ??= $('[aria-label="搜索插件"]');
      if(!input || $('[aria-label="搜索插件"]') !== input ||
-        !$('[data-plugins-page] [data-plugin-loading], [data-plugins-page] h4') ||
+        !($('[data-plugins-page] [data-plugin-loading]') || $(empty)) ||
         /正在加载插件|正在打开插件市场/.test(document.body.innerText)) gaps++;
-     if($('[data-plugins-page] h4')) {firstRows = now; observer.disconnect()}
+     if($(empty)) {firstRows = now; observer.disconnect()}
    });
    observer.observe(document.body,{attributes:true,subtree:true,childList:true});
    entry().click();
-   await until(() => $('[data-plugins-page] h4'));
+   await until(() => $(empty));
    await document.fonts.ready;
    await paint();
    if(gaps || !input || firstRows === undefined || issues.length) throw Error('First render: ' + JSON.stringify({gaps, issues}));
@@ -190,9 +191,43 @@ func TestPluginNativeMarket(t *testing.T) {
    const state = await mygo.call('PluginService.List');
    if(!state.autoCheck || state.checked || state.checking || state.catalogs.length || initialLayout !== boxes() || issues.length)
      throw Error('Refresh changed local profile: ' + boxes() + ' ' + JSON.stringify(issues));
-   if (!$('[data-plugins-page] h4').textContent.includes('暂无可浏览的插件')) throw Error('Missing empty state');
+   if (!$(empty).textContent.includes('暂无可浏览的插件')) throw Error('Missing empty state');
  `)
 	shot("empty")
+	// Exercise the production card and detail chunks against a real, local
+	// installation. A changed input alone does not prove the host saved it.
+	ref := installTaskFixture(t, nativePlugins, w.ID())
+	defer func() {
+		nativePlugins.mu.Lock()
+		defer nativePlugins.mu.Unlock()
+		if err := nativePlugins.manageLocked(ref.Key, ref.Hash, "uninstall"); err != nil {
+			t.Error(err)
+		}
+	}()
+	run(`
+   const row = () => $('[data-plugin-key="local.test-task"] [data-plugin-row-name]');
+   await until(row);
+   row().click();
+   const field = () => $('[data-plugin-details] input[aria-label="任务说明"]');
+   await until(field);
+   const initial = field().value;
+   const value = '请保留这条说明。';
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field(), value);
+   field().dispatchEvent(new Event('input', {bubbles:true}));
+   const save = () => [...document.querySelectorAll('[data-plugin-details] button')].find(b => b.textContent === '保存');
+   await until(() => save() && !save().disabled);
+   save().click();
+   const reset = () => $('[data-plugin-details] button[aria-label="重置 任务说明"]');
+   await until(() => reset() && !reset().disabled);
+   const settings = async () => (await mygo.call('PluginService.List')).installed.find(i => i.current.manifest.key === 'local.test-task').settings;
+   if (!initial || (await settings()).instruction !== JSON.stringify(value)) throw Error('Setting did not reach the host');
+   reset().click();
+   await until(() => !reset() && field()?.value === initial && !field().disabled);
+   if ('instruction' in await settings() || issues.length) throw Error('Reset failed: ' + JSON.stringify(issues));
+   await paint();
+ `)
+	shot("detail")
+	t.Log("verified local plugin details, save and reset with the real desktop bindings")
 	if calls := offline.requests.Load(); calls != 0 {
 		t.Fatalf("unexpected HTTP requests: %d", calls)
 	}

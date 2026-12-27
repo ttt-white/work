@@ -17,7 +17,10 @@ const groups = [
   ['games', '游戏'],
 ] as const;
 const byTag = new Map<string, string>();
-const labels = new Map<string, string>([['agents', '智能体'], ['integrations', '集成']]);
+const labels = new Map<string, string>([
+  ['agents', '智能体'],
+  ['integrations', '集成'],
+]);
 const order = new Map<string, number>();
 for (const [index, [key, label, ...aliases]] of groups.entries()) {
   order.set(key, index);
@@ -25,13 +28,28 @@ for (const [index, [key, label, ...aliases]] of groups.entries()) {
   for (const tag of aliases) byTag.set(tag, key);
 }
 const byType: Record<PluginCatalogType, string> = {
-  'app-theme': 'themes', 'terminal-theme': 'themes', 'icon-theme': 'icons', syntax: 'languages',
-  'interface-language': 'translations', instructions: 'commands', panel: 'commands', worker: 'commands', editor: 'editors',
+  'app-theme': 'themes',
+  'terminal-theme': 'themes',
+  'icon-theme': 'icons',
+  syntax: 'languages',
+  'interface-language': 'translations',
+  instructions: 'commands',
+  panel: 'commands',
+  worker: 'commands',
+  editor: 'editors',
 };
 
 export function pluginCategoryLabel(tag: string) {
   const key = byTag.get(tag) ?? tag;
-  return labels.get(key) ?? key.split('.').at(-1)!.split(/[-_]+/).map(word => word.slice(0,1).toUpperCase() + word.slice(1)).join(' ');
+  return (
+    labels.get(key) ??
+    key
+      .split('.')
+      .at(-1)!
+      .split(/[-_]+/)
+      .map((word) => word.slice(0, 1).toUpperCase() + word.slice(1))
+      .join(' ')
+  );
 }
 
 export function pluginFilterKinds(entry: Pick<PluginListEntry, 'categories' | 'types'>) {
@@ -51,7 +69,7 @@ export function catalogCategories(entries: readonly PluginListEntry[]) {
 }
 
 export function matchesPluginFilter(entry: PluginListEntry, { categories, sourceIds }: PluginListFilter) {
-  if (sourceIds.size && !entry.catalogIds.some(id => sourceIds.has(id))) return false;
+  if (sourceIds.size && !entry.catalogIds.some((id) => sourceIds.has(id))) return false;
   if (!categories.size) return true;
   for (const key of pluginFilterKinds(entry)) if (categories.has(key)) return true;
   return false;
@@ -60,13 +78,21 @@ export function matchesPluginFilter(entry: PluginListEntry, { categories, source
 export const pluginFilterSize = (filter: PluginListFilter) => filter.categories.size + filter.sourceIds.size;
 
 // Preserve the identities of unchanged sets so a catalog refresh does not reset paging or focus.
-export function reconcilePluginFilter(filter: PluginListFilter, entries: readonly PluginListEntry[], sources: readonly { url: string }[]) {
+export function reconcilePluginFilter(
+  filter: PluginListFilter,
+  availableCategories: readonly string[],
+  sources: readonly { url: string }[],
+) {
   if (!pluginFilterSize(filter)) return filter;
-  const retain = (selected: ReadonlySet<string>, available: string[]) => {
-    const next = new Set(available.filter(key => selected.has(key)));
+  const retain = (selected: ReadonlySet<string>, available: readonly string[]) => {
+    if (!selected.size) return selected;
+    const next = new Set(available.filter((key) => selected.has(key)));
     return next.size === selected.size ? selected : next;
   };
-  const categories = filter.categories.size ? retain(filter.categories, catalogCategories(entries)) : filter.categories;
-  const sourceIds = retain(filter.sourceIds, sources.map(source => source.url));
+  const categories = retain(filter.categories, availableCategories);
+  const sourceIds = retain(
+    filter.sourceIds,
+    sources.map((source) => source.url),
+  );
   return categories === filter.categories && sourceIds === filter.sourceIds ? filter : { categories, sourceIds };
 }

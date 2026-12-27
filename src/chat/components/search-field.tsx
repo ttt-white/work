@@ -24,6 +24,7 @@ function SearchButton({ label, ...props }: ComponentProps<typeof Button> & { lab
 
 export function SearchField({
   resultsId,
+  autoFocus,
   fileOnly,
   onClose,
   inputRef,
@@ -36,6 +37,7 @@ export function SearchField({
   onKeyDown,
 }: {
   resultsId: string;
+  autoFocus: boolean;
   fileOnly?: boolean;
   onClose?: (() => void) | undefined;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -77,7 +79,7 @@ export function SearchField({
           data-explorer-query-input={fileOnly ? 'files' : undefined}
           className={cn(inputClass, '@max-[240px]:h-6')}
           type="text"
-          autoFocus
+          autoFocus={autoFocus}
           role="combobox"
           value={query}
           onChange={(event) => edit(event.currentTarget.value)}
