@@ -4,18 +4,7 @@ import { useReviewNotes } from '@/chat/lib/use-review-notes';
 import { MessageSquare } from 'lucide-react';
 import { ResolveConflicts } from './source-control-recovery';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import {
-  ChevronDown,
-  CircleAlert,
-  Copy,
-  ExternalLink,
-  Eye,
-  FileCheck,
-  FileText,
-  FileX,
-  FolderOpen,
-  Loader2,
-} from 'lucide-react';
+import { ChevronDown, CircleAlert, Copy, ExternalLink, Eye, FileCheck, FileText, FileX, FolderOpen, Loader2 } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
 import { AppService, type FileChange, type GitChangeAction } from '@/mygo';
 import { useShell, type WorkbenchNode } from '@/chat/store';
@@ -357,7 +346,7 @@ export function RightSourceControlPanel({
     );
   }
   if (!workspace.path) return <Empty heading="选择一个工作区以查看更改" />;
-  if (!git) return <Empty heading={workspace.branch ? workspace.gitWarning : '源代码管理仅适用于 Git 存储库'} />;
+  if (!git) return <Empty heading={workspace.gitWarning || '源代码管理仅适用于 Git 存储库'} />;
   const empty = scope === 'all' && !!comparison && !changes.length && !comparison.entries.length;
   const staged = changes.some((c) => c.staged);
   const canCommit =

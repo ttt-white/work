@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing/fstest"
 	"time"
+
+	"ttjl/work/internal/gitcmd"
 )
 
 var commitPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
@@ -70,7 +71,7 @@ func (s Source) validateGit() error {
 // A bare temporary repository avoids hooks, smudge filters, submodules and
 // platform-dependent line ending conversions. Only regular blobs are copied.
 func gitOutput(ctx context.Context, dir string, limit int, stdin string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitcmd.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {

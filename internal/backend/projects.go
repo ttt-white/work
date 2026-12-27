@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"ttjl/work/internal/appinfo"
+	"ttjl/work/internal/gitcmd"
 
 	"github.com/egoist/mygo"
 )
@@ -508,7 +509,7 @@ func GitWithInput(ctx context.Context, dir string, stdin io.Reader, args ...stri
 }
 
 func workspaceGitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, gitExecutable(), append([]string{"--no-optional-locks", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)...)
+	cmd := gitcmd.CommandContext(ctx, gitExecutable(), append([]string{"--no-optional-locks", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)...)
 	backgroundCommand(cmd)
 	cmd.Dir = dir
 	for _, pair := range os.Environ() {
