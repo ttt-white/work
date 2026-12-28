@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hasMacIdentity } from './macos-sign.mjs';
 
@@ -26,12 +26,30 @@ function security(command) {
   execFileSync('/usr/bin/security', ['-iq'], { input: command + '\n', stdio: ['pipe', 'ignore', 'ignore'] });
 }
 
+// codesign uses the user's search list to build the certificate chain even
+// when --keychain restricts the signing identity to one file.
+function withSearchList(keychain, build) {
+  const args = ['list-keychains', '-d', 'user'];
+  const previous = execFileSync('/usr/bin/security', args, { encoding: 'utf8' })
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const setList = (paths) => execFileSync('/usr/bin/security', [...args, '-s', ...paths]);
+  try {
+    setList([keychain, ...previous]);
+    return build(keychain);
+  } finally {
+    setList(previous);
+  }
+}
+
 export function withMacKeychain(credentials, build) {
   if (!credentials) {
     if (!hasMacIdentity()) throw Error('未安装 Work 固定签名证书，已停止发布。');
     return build();
   }
-  const dir = mkdtempSync('/tmp/work-sign-');
+  const dir = mkdtempSync(join(realpathSync('/tmp'), 'work-sign-'));
   const keychain = join(dir, 'signing.keychain-db');
   const file = join(dir, 'work.p12');
   const pass = randomBytes(32).toString('hex');
@@ -39,12 +57,13 @@ export function withMacKeychain(credentials, build) {
     writeFileSync(file, credentials.p12, { encoding: 'base64', mode: 0o600, flag: 'wx' });
     security('create-keychain -p ' + pass + ' ' + keychain);
     try {
+      security('set-keychain-settings -lut 3600 ' + keychain);
       security('unlock-keychain -p ' + pass + ' ' + keychain);
       security('import ' + file + ' -f pkcs12 -P ' + credentials.password + ' -x -T /usr/bin/codesign -k ' + keychain);
       rmSync(file);
       security('set-key-partition-list -S apple-tool:,apple: -s -k ' + pass + ' ' + keychain);
       if (!hasMacIdentity(keychain)) throw Error('导入的证书与 Work 固定签名身份不匹配。');
-      return build(keychain);
+      return withSearchList(keychain, build);
     } finally {
       security('delete-keychain ' + keychain);
     }
