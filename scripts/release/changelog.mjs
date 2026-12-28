@@ -44,31 +44,43 @@ export function changes(subjects) {
     .join('\n\n');
 }
 
+function releaseHeadings(markdown) {
+  const pattern = /^## (?:\[([\d.]+)\]|([\d.]+))(?:[ \t]+-[ \t]+(\d{4}-\d\d-\d\d))?(?:[ \t]*(（未发布）))?[ \t]*\r?$/gm;
+  return Array.from(markdown.matchAll(pattern), (match) => ({
+    version: match[1] ?? match[2],
+    date: match[3],
+    unpublished: Boolean(match[4]),
+    bodyStart: match.index + match[0].length,
+  }));
+}
+
 export function releaseSection(markdown, v) {
-  const headings = [...markdown.matchAll(/^## (?:\[([\d.]+)\]|([\d.]+))(?:[ \t]+-[ \t]+(\d{4}-\d\d-\d\d))?[ \t]*\r?$/gm)];
-  const found = headings.filter((match) => (match[1] || match[2]) === v);
+  const found = releaseHeadings(markdown).filter((heading) => heading.version === v);
   if (found.length > 1) throw Error('更新日志含有重复版本 ' + v);
   const match = found[0];
   if (!match) return;
+  if (match.unpublished) throw Error('版本 ' + v + ' 已标记为未发布');
   const notes = markdown
-    .slice(match.index + match[0].length)
+    .slice(match.bodyStart)
     .split(/^## /m)[0]
     .trim();
   if (!notes) throw Error('更新日志不可留空 ' + v);
-  return { notes, date: match[3] };
+  return { notes, date: match.date };
 }
 
 function ensure(v) {
   if (!stable.test(v)) throw Error('请输入正式版本号，例如 0.1.1');
   const current = load();
   if (releaseSection(current, v)) return;
+  // Tags are created before the build. A failed build must not hide its changes from the next release.
+  const unpublished = new Set(releaseHeadings(current).filter((h) => h.unpublished).map((h) => h.version));
   const initial = !hasHead();
   const previous = initial
     ? undefined
     : git('tag', '--merged', 'HEAD', '--list', 'v*')
         .split('\n')
         .map((s) => s.slice(1))
-        .filter((n) => stable.test(n) && compareVersions(n, v) < 0)
+        .filter((n) => stable.test(n) && !unpublished.has(n) && compareVersions(n, v) < 0)
         .sort(compareVersions)
         .at(-1);
   const range = previous ? 'v' + previous + '..HEAD' : 'HEAD';

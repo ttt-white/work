@@ -17,10 +17,15 @@ import (
 // All windows share one sleep assertion. Settings change on the main thread,
 // including acquisition and release, so overlapping turns cannot race it.
 type AwakeStatus struct {
-	Mode     string `json:"mode"`
-	Screen   bool   `json:"screen"`
-	Active   bool   `json:"active"`
-	Revision int    `json:"revision"`
+	Mode         string `json:"mode"`
+	Screen       bool   `json:"screen"`
+	Active       bool   `json:"active"`
+	LidSupported bool   `json:"lidSupported"`
+	LidEnabled   bool   `json:"lidEnabled"`
+	LidActive    bool   `json:"lidActive"`
+	LidPending   bool   `json:"lidPending"`
+	LidError     string `json:"lidError"`
+	Revision     int    `json:"revision"`
 }
 
 var AwakeChanged = mygo.NewEvent[AwakeStatus]("awake-changed")
@@ -34,6 +39,9 @@ type awakeController struct {
 	release    func()
 	heldScreen bool
 	stopped    bool
+	runLid     func(context.Context, <-chan bool, func(bool)) error
+	lid        *lidSession
+	lidError   string
 	Acquire    func(string, bool) func()
 }
 
@@ -51,7 +59,14 @@ func NewAwakeController(projectsFile string) *awakeController {
 	return a
 }
 func (a *awakeController) Status() AwakeStatus {
-	return AwakeStatus{Mode: a.Mode, Screen: a.Screen, Active: a.release != nil, Revision: a.revision}
+	status := AwakeStatus{Mode: a.Mode, Screen: a.Screen, Active: a.release != nil, Revision: a.revision,
+		LidSupported: a.runLid != nil, LidError: a.lidError}
+	if lid := a.lid; lid != nil {
+		status.LidEnabled = !lid.closing
+		status.LidActive = lid.active
+		status.LidPending = lid.pending || lid.closing
+	}
+	return status
 }
 func (a *awakeController) Stop() { a.stopped = true; a.Reconcile() }
 func (a *awakeController) Reconcile() {
@@ -67,6 +82,11 @@ func (a *awakeController) Reconcile() {
 	} else if !hold && a.release != nil {
 		a.release()
 		a.release = nil
+	}
+	if a.stopped || a.Mode == "off" {
+		a.closeLidSession()
+	} else if a.lid != nil {
+		a.lid.request(hold)
 	}
 }
 func (a *awakeController) Update(mode string, screen bool) error {
@@ -133,6 +153,7 @@ func (s *AppService) agentRunning(delta int) {
 
 type TurnProcessKey struct{}
 type ActiveTurn struct {
+	desktopChat                 *remoteTurn
 	approval                    *pendingApproval // protected by desktopActivity.mu
 	ID, tabID, workspace, agent string
 	windowID                    int
@@ -156,6 +177,7 @@ func TrackTurn(s *AppService, ctx context.Context, req TurnRequest, cancel conte
 	}
 	a.next++
 	t := &ActiveTurn{ID: fmt.Sprintf("turn-%d", a.next), tabID: req.TabID, workspace: req.Path, agent: req.Agent, windowID: workspaceWindowID(ctx), Since: time.Now().UnixMilli(), cancel: cancel}
+	t.desktopChat, _ = ctx.Value(desktopChatKey{}).(*remoteTurn)
 	a.turns[t.ID] = t
 	a.mu.Unlock()
 	s.agentRunning(1)

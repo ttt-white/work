@@ -1,5 +1,5 @@
 import { usePlugins, localPlugins } from '@/chat/plugins/client';
-import { activePlugins } from '@/chat/plugins/model';
+import { activePlugins, featureEnabled } from '@/chat/plugins/model';
 import { SelectField } from '@/chat/ui/select';
 import type { AutomationConfig } from '@/mygo';
 
@@ -12,9 +12,13 @@ export function PluginActionPicker({
 }) {
   const { snapshot } = usePlugins();
   if (!localPlugins()) return null;
-  const choices = activePlugins(snapshot).flatMap(({ current: { manifest }, worklogSince }) =>
-    manifest.items
-      .filter((c) => c.kind === 'automationActions')
+  const choices = activePlugins(snapshot).flatMap((install) => {
+    const {
+      current: { manifest },
+      worklogSince,
+    } = install;
+    return manifest.items
+      .filter((c) => c.kind === 'automationActions' && featureEnabled(install, c.kind, c.id))
       .map((c) => {
         const needsConsent = c.action === 'worklog.summarize' && !worklogSince;
         return {
@@ -24,8 +28,8 @@ export function PluginActionPicker({
           handler: c.action,
           disabled: needsConsent,
         };
-      }),
-  );
+      });
+  });
   if (!choices.length && !config.pluginAction) return null;
   const selected = choices.find((c) => c.value === config.pluginAction && c.hash === config.pluginHash && !c.disabled);
   const unavailable = !!config.pluginAction && !selected;

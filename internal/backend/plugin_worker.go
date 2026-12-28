@@ -399,7 +399,7 @@ func (s *PluginService) before(ctx context.Context, r pluginPending, event strin
 	w := s.workers[r.key]
 	i := s.db.Installed[r.key]
 	s.mu.Unlock()
-	if w == nil || w.manifest.Hash != r.hash || w.scope != r.scope || w.ctx.Err() != nil || !i.granted(w.scope, "workspace:read") || strings.HasPrefix(event, "agent.") && !i.granted(w.scope, "chat:read") {
+	if w == nil || w.manifest.Hash != r.hash || w.scope != r.scope || w.ctx.Err() != nil || !i.featureEnabled("hooks", event) || !i.granted(w.scope, "workspace:read") || strings.HasPrefix(event, "agent.") && !i.granted(w.scope, "chat:read") {
 		return ctx.Err()
 	}
 	c, err := w.manifest.Find("hooks", event)

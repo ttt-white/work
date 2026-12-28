@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { isMyGo } from 'mygo-runtime';
-import { PluginService, type Manifest, type PluginRef, type PluginSnapshot, type SlashCatalog } from '../../mygo';
+import {
+  PluginService,
+  type Manifest,
+  type PluginInstall,
+  type PluginRef,
+  type PluginRequest,
+  type PluginSnapshot,
+  type SlashCatalog,
+} from '../../mygo';
 import type { TaskDestination } from './panel-task';
 import { isRemote } from '../lib/remote-window';
 import { sessionCommands, type SlashItem, type SlashTrigger } from '../lib/slash-picker';
@@ -66,7 +74,7 @@ export function clearPluginTheme(notify: (message: string) => void) {
     .catch((e) => notify(pluginError(e)));
 }
 // A plugins-changed event can overtake the refresh that follows StartWorker.
-// Wait for the snapshot that actually reached the store before opening a page.
+// Wait for the snapshot that actually reached the store before using a Worker.
 let latestRefresh: Promise<PluginSnapshot | null> = Promise.resolve(null);
 export function refreshPlugins() {
   if (!localPlugins()) return Promise.resolve(null);
@@ -108,6 +116,60 @@ async function loadPlugins(current: number): Promise<PluginSnapshot | null> {
     if (current === generation) listeners.forEach((fn) => fn());
   }
 }
+// A page and a side panel can share a Worker, but a new installation or workspace cannot.
+type WorkerStart = { activation?: Promise<boolean> };
+const workerStarts = new Map<string, WorkerStart>();
+// Loading indicators don't change the registry. Keep editor and history subscribers idle.
+const workerStartListeners = new Set<() => void>();
+function subscribeWorkerStarts(listener: () => void) {
+  workerStartListeners.add(listener);
+  return () => workerStartListeners.delete(listener);
+}
+function workerKey({ key, hash, project, identity, epoch }: PluginRef) {
+  return JSON.stringify([key, hash, project, identity, epoch]);
+}
+export function useWorkerStarting(scope: PluginRef | null) {
+  const key = scope && workerKey(scope);
+  return useSyncExternalStore(subscribeWorkerStarts, () => !!key && workerStarts.has(key));
+}
+async function activateWorker(scope: PluginRef, token: string) {
+  try {
+    await PluginService.startWorker(scope, token);
+  } finally {
+    // Even a failed activation may have recorded trust or briefly appeared as running.
+    await refreshPlugins();
+  }
+  const current = getPlugins();
+  if (!current || current.project !== scope.project || current.identity !== scope.identity || current.epoch !== scope.epoch)
+    return false;
+  const live = current.installed.find((i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash);
+  if (!live?.enabled || live.current.manifest.problems.length) return false;
+  if (!live.running) throw new Error('插件未启动，请重试');
+  return true;
+}
+export async function ensureWorkerStarted(scope: PluginRef, install: PluginInstall, review: () => Promise<PluginRequest | null>) {
+  const key = workerKey(scope);
+  const activation = workerStarts.get(key)?.activation;
+  if (activation) return activation;
+  if (install.running) return true;
+
+  // Only activation is shared. A later approval may have retired an earlier review.
+  const start: WorkerStart = {};
+  workerStarts.set(key, start);
+  workerStartListeners.forEach((fn) => fn());
+  try {
+    const request = install.trusted ? null : await review();
+    if (!install.trusted && !request) return false;
+    start.activation = activateWorker(scope, request?.id ?? '');
+    return await start.activation;
+  } finally {
+    if (workerStarts.get(key) === start) {
+      workerStarts.delete(key);
+      workerStartListeners.forEach((fn) => fn());
+    }
+  }
+}
+
 export type TaskIntent = {
   kind: 'task';
   text: string;

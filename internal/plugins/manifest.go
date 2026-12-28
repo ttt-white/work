@@ -13,7 +13,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const supportedWorkVersion = "v1.4.0" // Plugin interface, independent of the desktop app version.
+const supportedWorkVersion = "v1.5.0" // Plugin interface, independent of the desktop app version.
 
 var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
 
@@ -46,42 +46,44 @@ type Image struct {
 	SHA256  string `json:"sha256"`
 }
 type Contribution struct {
-	Kind          string     `json:"kind"`
-	ID            string     `json:"id"`
-	Title         string     `json:"title"`
-	Path          string     `json:"path"`
-	ThemeMode     string     `json:"themeMode,omitempty"`
-	Extensions    []string   `json:"extensions"`
-	Filenames     []string   `json:"filenames"`
-	ScopeName     string     `json:"scopeName"`
-	Configuration string     `json:"configuration"`
-	Entry         string     `json:"entry"`
-	Priority      string     `json:"priority"`
-	ContentKind   string     `json:"contentKind"`
-	Frame         string     `json:"frame"`
-	UI            string     `json:"ui"`
-	Template      string     `json:"template"`
-	Extension     string     `json:"extension"`
-	Action        string     `json:"action"`
-	Replaces      string     `json:"replaces"`
-	When          string     `json:"when"`
-	Command       string     `json:"command"`
-	Key           string     `json:"key"`
-	Text          string     `json:"text"`
-	Tooltip       string     `json:"tooltip"`
-	Alignment     string     `json:"alignment"`
-	Tone          string     `json:"tone"`
-	Icon          string     `json:"icon"`
-	On            string     `json:"on"`
-	Event         string     `json:"event"`
-	OnError       string     `json:"onError"`
-	Family        string     `json:"family"`
-	Faces         []FontFace `json:"faces"`
+	DefaultEnabled *bool      `json:"defaultEnabled,omitempty"`
+	Kind           string     `json:"kind"`
+	ID             string     `json:"id"`
+	Title          string     `json:"title"`
+	Path           string     `json:"path"`
+	ThemeMode      string     `json:"themeMode,omitempty"`
+	Extensions     []string   `json:"extensions"`
+	Filenames      []string   `json:"filenames"`
+	ScopeName      string     `json:"scopeName"`
+	Configuration  string     `json:"configuration"`
+	Entry          string     `json:"entry"`
+	Priority       string     `json:"priority"`
+	ContentKind    string     `json:"contentKind"`
+	Frame          string     `json:"frame"`
+	UI             string     `json:"ui"`
+	Template       string     `json:"template"`
+	Extension      string     `json:"extension"`
+	Action         string     `json:"action"`
+	Replaces       string     `json:"replaces"`
+	When           string     `json:"when"`
+	Command        string     `json:"command"`
+	Key            string     `json:"key"`
+	Text           string     `json:"text"`
+	Tooltip        string     `json:"tooltip"`
+	Alignment      string     `json:"alignment"`
+	Tone           string     `json:"tone"`
+	Icon           string     `json:"icon"`
+	On             string     `json:"on"`
+	Event          string     `json:"event"`
+	OnError        string     `json:"onError"`
+	Family         string     `json:"family"`
+	Faces          []FontFace `json:"faces"`
 	// Setting is a JSON schema fragment. Store scalar values as JSON, preserving types.
 	Setting string `json:"setting"`
 	// A second, opt-in entry for a panel, supplied only by work-plugin.json.
-	LeftSidebarTitle string `json:"leftSidebarTitle,omitempty"`
-	LeftSidebarEntry string `json:"leftSidebarEntry,omitempty"`
+	LeftSidebarTitle          string `json:"leftSidebarTitle,omitempty"`
+	LeftSidebarEntry          string `json:"leftSidebarEntry,omitempty"`
+	LeftSidebarDefaultEnabled *bool  `json:"leftSidebarDefaultEnabled,omitempty"`
 }
 type FontFace struct {
 	Path   string `json:"path"`
@@ -89,12 +91,26 @@ type FontFace struct {
 	Style  string `json:"style"`
 }
 type TaskCommand struct {
-	ID            string `json:"id"`
-	Title         string `json:"title"`
-	Slash         string `json:"slash"`
-	MessageAction bool   `json:"messageAction"`
-	Template      string `json:"template"`
+	DefaultEnabled *bool  `json:"defaultEnabled,omitempty"`
+	ID             string `json:"id"`
+	Title          string `json:"title"`
+	Slash          string `json:"slash"`
+	MessageAction  bool   `json:"messageAction"`
+	Template       string `json:"template"`
 }
+
+// The manifest distinguishes an omitted preference from an explicit false.
+// A plain *bool would also silently accept JSON null.
+type featureDefault struct{ value *bool }
+
+func (d *featureDefault) UnmarshalJSON(data []byte) error {
+	if string(data) != "true" && string(data) != "false" {
+		return errors.New("defaultEnabled 必须为 true 或 false")
+	}
+	d.value = new(string(data) == "true")
+	return nil
+}
+
 type workManifest struct {
 	ManifestVersion                                                     int
 	ID, Publisher, Name, Version, Description, Execution, License, Main string
@@ -103,14 +119,21 @@ type workManifest struct {
 	Cover                                                               *Image
 	Screenshots                                                         []Image
 	Engines                                                             struct{ Work string }
-	Commands                                                            []TaskCommand
-	Capabilities                                                        []string
-	Settings                                                            []json.RawMessage
-	LeftSidebar                                                         []struct {
-		Panel, Title string
-		Entry        json.RawMessage
+	Commands                                                            []struct {
+		TaskCommand
+		DefaultEnabled featureDefault `json:"defaultEnabled"`
 	}
-	AutomationActions []struct{ ID, Title, Handler string }
+	Capabilities []string
+	Settings     []json.RawMessage
+	LeftSidebar  []struct {
+		Panel, Title   string
+		Entry          json.RawMessage
+		DefaultEnabled featureDefault
+	}
+	AutomationActions []struct {
+		ID, Title, Handler string
+		DefaultEnabled     featureDefault
+	}
 }
 
 var (
@@ -304,7 +327,10 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 			return m, errors.New("不支持的自动化动作或未声明所需权限")
 		}
 		add(&m.Kinds, "automationActions")
-		m.Items = append(m.Items, Contribution{Kind: "automationActions", ID: action.ID, Title: strings.TrimSpace(action.Title), Action: action.Handler})
+		m.Items = append(m.Items, Contribution{
+			Kind: "automationActions", ID: action.ID, Title: strings.TrimSpace(action.Title), Action: action.Handler,
+			DefaultEnabled: action.DefaultEnabled.value, Extensions: []string{}, Filenames: []string{}, Faces: []FontFace{},
+		})
 	}
 	// Only existing panels may gain a second entry on Work's application rail.
 	// An optional HTML entry changes only the asset, never the panel's ID,
@@ -329,6 +355,8 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 			m.Items[i].LeftSidebarEntry = entry
 		}
 		m.Items[i].LeftSidebarTitle = strings.TrimSpace(link.Title)
+		m.Items[i].LeftSidebarDefaultEnabled = link.DefaultEnabled.value
+		add(&m.Kinds, "leftSidebar")
 	}
 	for _, c := range m.Items {
 		if c.Command != "" && !commands[c.Command] {
@@ -345,7 +373,9 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		m.addKind("settings")
 	}
 	slashes := map[string]bool{}
-	for _, c := range src.Commands {
+	for _, declaration := range src.Commands {
+		c := declaration.TaskCommand
+		c.DefaultEnabled = declaration.DefaultEnabled.value
 		if !validID(c.ID) || commands[c.ID] || !validTitle(c.Title) || len(c.Template) > 65536 || c.Template == "" || (c.Slash == "" && !c.MessageAction) || c.Slash != "" && (!validID(c.Slash) || slashes[c.Slash]) {
 			return m, errors.New("Work 插件命令无效或重复")
 		}
@@ -367,13 +397,22 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 }
 func normalize(path string) string { return strings.ReplaceAll(path, `\`, "/") }
 func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Contribution, error) {
-	var c Contribution
-	if err := json.Unmarshal(raw, &c); err != nil {
-		return c, err
+	var declaration struct {
+		Contribution
+		DefaultEnabled featureDefault `json:"defaultEnabled"`
+	}
+	if err := json.Unmarshal(raw, &declaration); err != nil {
+		return Contribution{}, err
+	}
+	c := declaration.Contribution
+	c.DefaultEnabled = declaration.DefaultEnabled.value
+	if c.DefaultEnabled != nil && (kind == "settings" || kind == "keybindings") {
+		return c, errors.New("设置与快捷键不支持 defaultEnabled")
 	}
 	c.Kind = kind
 	c.LeftSidebarTitle = ""
 	c.LeftSidebarEntry = ""
+	c.LeftSidebarDefaultEnabled = nil
 	c.ThemeMode = ""
 	c.Setting = ""
 	for _, p := range []*string{&c.Entry, &c.Path, &c.Configuration, &c.Template} {

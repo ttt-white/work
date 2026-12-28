@@ -64,7 +64,7 @@ function safeConfig(config: SyntaxPayload['configuration']): Monaco.languages.La
   }
   return out;
 }
-function syntaxEngine(monaco: Code, language: string, ext: Extension) {
+function syntaxEngine(monaco: Code, language: string, ext: Extension, related: Extension[]) {
   const { manifest: m, item } = ext;
   const ctrl = new AbortController();
   const regs: Monaco.IDisposable[] = [];
@@ -91,7 +91,7 @@ function syntaxEngine(monaco: Code, language: string, ext: Extension) {
     stop();
   }
   async function load() {
-    const entries = [item, ...m.items.filter((c) => c.kind === 'syntaxes' && c !== item)];
+    const entries = [item, ...related.map((ext) => ext.item)];
     const payloads: SyntaxPayload[] = [];
     for (const entry of entries) {
       const raw = await PluginService.asset.with({ signal: ctrl.signal })(m.key, m.hash, 'syntaxes', entry.id);
@@ -185,11 +185,13 @@ export function bindPluginLanguages(monaco: Code) {
   function bind(model: Monaco.editor.ITextModel) {
     if (!['workspace', 'committed', 'commit-original', 'commit-modified'].includes(model.uri.scheme) || model.isDisposed())
       return;
-    const best = contributions(getPlugins(), 'syntaxes')
+    const syntaxes = contributions(getPlugins(), 'syntaxes');
+    const best = syntaxes
       .map((ext) => ({ ext, rank: matchSyntax(model.uri.path, ext.item) }))
       .filter((r) => r.rank)
       .sort((a, b) => b.rank - a.rank)[0]?.ext;
-    const key = best ? versionKey(best.manifest) + '/' + best.item.id : '';
+    const related = best ? syntaxes.filter((ext) => ext.manifest === best.manifest && ext !== best) : [];
+    const key = best ? [versionKey(best.manifest), best.item.id, ...related.map(({ item }) => item.id)].join('/') : '';
     if (assigned.get(model)?.key === key) return;
     release(model);
     if (!best) return;
@@ -204,7 +206,7 @@ export function bindPluginLanguages(monaco: Code) {
         monaco.languages.register({ id: language });
         registered++;
       }
-      slot = { language, count: 0, dispose: syntaxEngine(monaco, language, best) };
+      slot = { language, count: 0, dispose: syntaxEngine(monaco, language, best, related) };
       slots.set(key, slot);
     }
     const original = model.getLanguageId();

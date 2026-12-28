@@ -9,7 +9,9 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 
 ## 选择界面入口
 
-- 右侧面板在 `src/work-plugin.json` 的 `contributes.panels` 注册。左侧整页在同一清单的 `leftSidebar` 引用同一 `panel` ID。一个插件内保留原有权限和存储。
+- 在 `src/work-plugin.json` 的 `contributes.panels` 注册右侧「侧栏面板」（`panel`），在顶层 `leftSidebar` 引用同一面板 ID 注册左侧「菜单面板」（`page`）。两个入口共用权限和存储。宿主为侧栏、菜单和顶层 `commands` 中的每个任务分别提供开关。
+- 插件接口 1.5 支持 `defaultEnabled` 布尔值，省略时开启。要默认只显示菜单，保留对应面板并将它的 `defaultEnabled` 设为 `false`。更新时保留已有 ID，让用户的选择继续生效。不要在插件设置中重复实现宿主已有的开关。
+- 订阅 `host.methodsChanged` 后用 `host.has` 重新检查打开整页与草稿的方法，卸载时调用 `dispose()`。分别验证只开侧栏、只开菜单、关闭任务和重新启用，确保其他入口的未保存文字保留。
 - 需要不同界面时指定 `leftSidebar[].entry` 为独立的包内 HTML，例如 `page.html`。分别编辑 `ui/panel.tsx`、`ui/page.tsx`。每个 `src/<名称>.html` 对应 `ui/<名称>.tsx`，引用构建生成的同名 JS 和 CSS。两个入口分别导入主题，把可复用的业务逻辑放在共享模块中。
 - 需要共用页面时省略 `leftSidebar[].entry`。可用 `getPanelAPI().surface` 区分 `panel` 和 `page`。在用户点击右侧面板按钮时可以检查 `host.has('work.openPage')`，保存草稿后调用 `host.call('work.openPage')` 打开本面板的整页。
 - 工作台面板优先展示当天内容和高频操作。整页为编辑和回看留出空间，按实际任务选择布局。用 `pnpm dev` 监听源码，分别验证两个入口、共享数据、切换时保存和错误恢复。

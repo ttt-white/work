@@ -180,7 +180,7 @@ export function CommitSheet({ pane, selection, assistant, setAssistant, close }:
       <textarea
         className="field min-h-28 resize-none"
         aria-label="提交说明"
-        placeholder="简述这次更改"
+        placeholder="例如 fix(git): 修复分支切换失败"
         rows={4}
         value={summary}
         readOnly={busy}

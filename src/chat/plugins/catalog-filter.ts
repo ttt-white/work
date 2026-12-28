@@ -12,7 +12,7 @@ const groups = [
   ['translations', '翻译', 'language-packs', 'localization', 'i18n', 'interface-language'],
   ['icons', '图标', 'icon-themes'],
   ['editors', '编辑器', 'file-viewers'],
-  ['commands', '命令和面板', 'keybindings', 'panels'],
+  ['commands', '命令和面板', 'keybindings', 'panels', 'leftSidebar'],
   ['machines', '远程/虚拟机', 'vm-recipes', 'recipes'],
   ['games', '游戏'],
 ] as const;
@@ -35,6 +35,7 @@ const byType: Record<PluginCatalogType, string> = {
   'interface-language': 'translations',
   instructions: 'commands',
   panel: 'commands',
+  page: 'commands',
   worker: 'commands',
   editor: 'editors',
 };

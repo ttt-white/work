@@ -42,7 +42,7 @@ const descriptions: Record<Panel, string> = {
   revoke: '将断开该设备并停止它在主机上的终端及 AI 任务。下次连接需要重新配对。',
   forget: '从本机移除连接信息。若要停止远程任务并取消访问权，请在共享主机上撤销授权。',
   disable: '所有远程连接将断开，远程终端和 AI 任务将停止。已授权的设备会保留。',
-  approve: '核对申请设备上显示的指纹。授权后，对方可以使用当前系统账户的文件、终端、Git 和 AI。',
+  approve: '核对申请设备上显示的指纹。授权后，对方可以使用当前系统账户的文件、终端、Git 和 AI，查看项目对话并续聊。',
 };
 function LinkOutput({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -90,13 +90,15 @@ function DeviceCheck({ device }: { device: Device }) {
   );
 }
 
-function DeviceControl({ id }: { id: string }) {
+function DeviceControl({ id, chat = false }: { id: string; chat?: boolean }) {
+  const scope = chat ? 'chat-' : '';
+  const label = chat ? '对话控制' : '编排控制';
   const [enabled, set] = useState<boolean>();
   const [error, report] = useState('');
   const [waiting, lock] = useState(false);
   useEffect(() => {
     let alive = true;
-    void RemoteService.mobileControl(id, 'read').then(
+    void RemoteService.mobileControl(id, scope + 'read').then(
       (v) => {
         if (alive) set(v);
       },
@@ -107,28 +109,31 @@ function DeviceControl({ id }: { id: string }) {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, scope]);
+  const changeControl = async () => {
+    const warning = chat
+      ? '允许这台设备停止电脑上正在运行的对话，并允许或拒绝本轮操作请求？主机重启后失效。'
+      : '允许这台设备暂停、继续、停止工作者并答复和批准请求？主机重启后失效。';
+    if (enabled === false && !window.confirm(warning)) return;
+    lock(true);
+    report('');
+    try {
+      set(await RemoteService.mobileControl(id, scope + (enabled === undefined ? 'read' : enabled ? 'disable' : 'enable')));
+    } catch (e) {
+      report(message(e));
+    } finally {
+      lock(false);
+    }
+  };
   return (
     <>
       <Button
         size="xs"
         variant="outline"
         disabled={waiting || (enabled === undefined && !error)}
-        onClick={async () => {
-          if (enabled === false && !window.confirm('允许这台设备暂停、继续、停止工作者并答复和批准请求？主机重启后失效。'))
-            return;
-          lock(true);
-          report('');
-          try {
-            set(await RemoteService.mobileControl(id, enabled === undefined ? 'read' : enabled ? 'disable' : 'enable'));
-          } catch (e) {
-            report(message(e));
-          } finally {
-            lock(false);
-          }
-        }}
+        onClick={() => void changeControl()}
       >
-        {enabled ? '关闭编排控制' : error ? '重试' : '允许编排控制'}
+        {error ? '重试' : (enabled ? '关闭' : '允许') + label}
       </Button>
       {error && <span role="alert">{error}</span>}
     </>
@@ -172,22 +177,23 @@ export function RemoteSettings() {
     let stopped = false;
     let reading = false;
     let changed = false;
+    const paused = () => stopped || document.hidden;
     const wake = () => {
       window.clearTimeout(timer);
-      if (stopped || document.hidden) return;
+      if (paused()) return;
       if (reading) {
         changed = true;
         return;
       }
-      timer = window.setTimeout(read, 0);
+      timer = window.setTimeout(() => void read(), 0);
     };
     async function read() {
-      if (stopped || document.hidden) return;
+      if (paused()) return;
       reading = true;
       await refresh();
       reading = false;
-      if (stopped || document.hidden) return;
-      timer = window.setTimeout(read, changed ? 0 : 30000);
+      if (paused()) return;
+      timer = window.setTimeout(() => void read(), changed ? 0 : 30000);
       changed = false;
     }
     const invalidate = () => {
@@ -597,6 +603,7 @@ export function RemoteSettings() {
               description={`${platformLabel(d.os)} · ${fingerprint(d)}${expires ? ' · 待首次连接，' + until(expires) + ' 前有效' : ''}`}
               control={
                 <div className="flex flex-wrap gap-1">
+                  {!expires && <DeviceControl id={d.id} chat />}
                   {!expires && <DeviceControl id={d.id} />}
                   <Button size="xs" variant="outline" onClick={() => show('revoke', d)}>
                     撤销授权
@@ -657,7 +664,9 @@ export function RemoteSettings() {
                 <DeviceCheck device={approval.device} />
                 <p className="text-muted-foreground text-xs">
                   {until(approval.expires)} 前有效
-                  {current === 'grant' && !output && '。授权后可使用主机当前系统账户的文件、终端、Git 和 AI。'}
+                  {current === 'grant' &&
+                    !output &&
+                    '。授权后可使用主机当前系统账户的文件、终端、Git 和 AI，查看项目对话并续聊。'}
                 </p>
               </>
             )}

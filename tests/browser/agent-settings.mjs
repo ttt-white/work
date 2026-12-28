@@ -84,7 +84,6 @@ async function open(t, remote = false) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const settings = async () => {
     await page.locator('[data-app-rail-item="account"]').click();
-    await page.getByRole('menuitem', { name: /^设置/ }).first().click();
     await page.locator('[data-settings-nav="agents"]').click();
     await page.locator('[data-agent-settings="pi"]').waitFor();
   };

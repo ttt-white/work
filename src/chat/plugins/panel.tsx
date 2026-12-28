@@ -2,7 +2,8 @@ import { retryableLazy } from '../components/retryable-lazy';
 import { Check, PanelRight, Play, SlidersHorizontal } from 'lucide-react';
 import { Button } from '../ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/dropdown-menu';
-import { usePlugins, requestPlugin, selectPanel } from './client';
+import { PanelLoading } from '../ui/panel-loading';
+import { usePlugins, requestPlugin, selectPanel, useWorkerStarting } from './client';
 import { PanelIcon, PluginsIcon } from './icons';
 import { WorklogConsent } from './worklog-consent';
 import { contributionKey, pluginRef, versionKey, type Extension } from './model';
@@ -27,7 +28,7 @@ export function PanelButton({ panel, extensions }: { panel: Extension | undefine
           aria-description={selected?.label}
           tooltipSide="bottom"
         >
-          {panel ? <PanelIcon name={panel.item.icon} /> : <PluginsIcon />}
+          <PluginsIcon />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-[min(22rem,90vw)]" data-activity-panel-menu="">
@@ -81,19 +82,24 @@ export function PanelButton({ panel, extensions }: { panel: Extension | undefine
 }
 export function PluginPanel({ panel, page = false }: { panel: Extension; page?: boolean }) {
   const { snapshot } = usePlugins();
-  if (!snapshot) return null;
+  const ref = snapshot && pluginRef(snapshot, panel.manifest);
+  const starting = useWorkerStarting(ref);
+  if (!snapshot || !ref) return null;
+  const title = (page && panel.item.leftSidebarTitle) || panel.item.title;
+  const loading = <PanelLoading label={title} />;
+  // List can report a running process before its activation handshake has completed.
+  if (starting) return loading;
   const install = snapshot.installed.find((i) => versionKey(i.current.manifest) === versionKey(panel.manifest));
   if (panel.manifest.main && !install?.running)
     return (
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[13px]">
-        <p className="text-muted-foreground wrap-anywhere" role="status">{panel.item.title} 已停止</p>
+        <p className="text-muted-foreground wrap-anywhere" role="status">{title} 已停止</p>
         <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: page ? 'page' : 'panel', ...panel })}>
           <Play />
           {install?.trusted ? '重新启动' : '审查并启动'}
         </Button>
       </div>
     );
-  const ref = pluginRef(snapshot, panel.manifest);
   if (panel.manifest.capabilities.includes('worklog:manage') && !install?.worklogSince)
     return <WorklogConsent scope={ref} name={panel.manifest.name} />;
   return (
@@ -102,6 +108,7 @@ export function PluginPanel({ panel, page = false }: { panel: Extension; page?: 
       scope={ref}
       extension={panel}
       page={page}
+      loadingFallback={loading}
     />
   );
 }

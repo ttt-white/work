@@ -5,9 +5,9 @@ import type { PaneProps } from './workbench';
 // Scope the component using this hook to one task ID. A remount replays the
 // bounded host history. A transient disconnect resumes at the last cursor.
 export function useStream(
-  { client, host, connected, visible, reloadTasks, feed, tasks }: PaneProps,
+  { client, host, connected, visible, reloadTasks, feed, tasks, workspace: { path } }: PaneProps,
   id: string,
-  kind: 'chat' | 'terminal',
+  kind: 'chat' | 'terminal' | 'desktop',
   append: (batch: Batch) => void,
 ) {
   const cursor = useRef(0);
@@ -18,7 +18,7 @@ export function useStream(
   const finish = useEffectEvent(() => {
     // The current subscription supplies chat completion. Opening a retained
     // result must not refetch the entire task catalogue.
-    if (kind === 'chat' && feed.ready && !feed.legacy) return;
+    if (kind === 'desktop' || (kind === 'chat' && feed.ready && !feed.legacy)) return;
     if (!tasks.some((task) => task.id === id && task.done)) void reloadTasks(true).catch(() => {});
   });
   const hostID = host.device.id;
@@ -40,12 +40,21 @@ export function useStream(
     async function read() {
       try {
         while (!signal.aborted && !document.hidden) {
-          const batch = await call(kind === 'chat' ? 'readTurn' : 'terminalOutput', id, cursor.current);
-          if (signal.aborted) return;
-          if (kind === 'chat') {
+          const batch =
+            kind === 'desktop'
+              ? await call('readDesktopTurn', path, id, cursor.current)
+              : await call(kind === 'chat' ? 'readTurn' : 'terminalOutput', id, cursor.current);
+          signal.throwIfAborted();
+          if (kind !== 'terminal') {
             const updates = pending?.Updates ?? [];
             if (batch.Updates) updates.push(...batch.Updates);
-            pending = { ...batch, Gap: batch.Gap || !!pending?.Gap, Updates: updates };
+            pending = {
+              ...batch,
+              ...(pending?.Prompt ? { Prompt: pending.Prompt } : {}),
+              ...(pending?.History ? { History: pending.History } : {}),
+              Gap: batch.Gap || !!pending?.Gap,
+              Updates: updates,
+            };
             if (batch.Done || updates.length >= 512) flush();
             else if (!frame) frame = requestAnimationFrame(flush);
           } else receive(batch);
@@ -75,6 +84,6 @@ export function useStream(
       // suspends animation frames. Commit it once before the next read.
       flush();
     };
-  }, [id, kind, client, hostID, host.generation, connected, visible, attempt, done, reloadTasks]);
+  }, [id, kind, client, hostID, host.generation, connected, visible, attempt, done, reloadTasks, path]);
   return { done, error, retry: () => setAttempt((n) => n + 1) };
 }

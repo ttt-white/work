@@ -34,6 +34,12 @@ type RemoteTask struct {
 }
 type remoteTurn struct {
 	owner            *remoteWorkspace
+	desktopTab       chatOwner
+	messageID        string
+	conversation     string
+	longPrompt       string
+	prior            []SessionMessagePreview
+	effort           string
 	pending          *TurnApproval
 	pendingSeq       uint64
 	stopped          bool
@@ -53,6 +59,8 @@ type remoteTurn struct {
 	failure          string
 }
 type remoteBatch struct {
+	Prompt  string                  `json:"Prompt,omitempty"`
+	History []SessionMessagePreview `json:"History,omitempty"`
 	Next    uint64
 	Gap     bool
 	Data    string
@@ -64,9 +72,32 @@ type remoteBatch struct {
 
 var errRemoteTaskGone = errors.New("远程任务已结束或历史已过期")
 
+func newChatTurn(owner *remoteWorkspace, id string, req TurnRequest) *remoteTurn {
+	prompt := req.DisplayPrompt
+	if prompt == "" {
+		prompt = req.Prompt
+	}
+	task := RemoteTask{
+		ID: id, Kind: "chat", Workspace: req.Path, Branch: req.Branch, Agent: req.Agent, Model: req.Model,
+		Resume: req.Resume, StartedAt: time.Now().UnixMilli(), Prompt: strings.Clone(workerText(prompt, 8192)),
+		PermissionMode: req.PermissionMode, Plan: req.Plan,
+	}
+	prior := req.DisplayHistory
+	if len(prior) == 0 {
+		prior = req.History
+	}
+	t := &remoteTurn{owner: owner, task: task, effort: req.Effort, prior: chatHistoryTail(prior), changed: make(chan struct{})}
+	// The catalogue contains only a label. When opening a long question,
+	// include its visible body once, never the expanded provider prompt.
+	if len(req.DisplayPrompt) > 8192 {
+		t.longPrompt = strings.Clone(workerText(req.DisplayPrompt, 192000))
+	}
+	return t
+}
+
 // Only the hosting app owns these contexts. Losing a socket, closing the
 // client window or detaching a reader cannot interrupt an active turn.
-func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest) error {
+func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest, takeover bool) error {
 	if len(id) < 16 || len(id) > 96 || strings.ContainsAny(id, "/\r\n") {
 		return errors.New("无效的任务标识")
 	}
@@ -85,6 +116,9 @@ func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest)
 		t := turn.task
 		turn.mu.Unlock()
 		if !t.Done {
+			if takeover && req.Resume != nil && t.Resume != nil && t.Resume.ThreadID == req.Resume.ThreadID {
+				return errChatChanged
+			}
 			active++
 			continue
 		}
@@ -95,45 +129,60 @@ func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest)
 	if active >= 4 || len(w.turns) >= maxRemoteTurns && oldest == nil {
 		return errors.New("请先等待正在运行的任务结束")
 	}
+	// A phone is sending against a specific preview. Never queue it behind
+	// another writer and silently run it later with different context.
+	var release func()
+	if takeover && req.Agent == "codex" && req.Resume != nil {
+		release, _ = app.orchestration.tryAcquireThread(req.Resume.ThreadID)
+		if release == nil {
+			return errChatChanged
+		}
+	}
 	if len(w.turns) >= maxRemoteTurns {
 		delete(w.turns, oldest.task.ID)
 	}
-	prompt := req.DisplayPrompt
-	if prompt == "" {
-		prompt = req.Prompt
-	}
-	task := RemoteTask{ID: id, Kind: "chat", Workspace: req.Path, Branch: req.Branch, Agent: req.Agent, Model: req.Model, Resume: req.Resume, StartedAt: time.Now().UnixMilli(), Prompt: strings.ToValidUTF8(prompt[:min(len(prompt), 8192)], "…")}
-	task.PermissionMode, task.Plan = req.PermissionMode, req.Plan
 	ctx, cancel := context.WithCancel(w.ctx)
-	t := &remoteTurn{owner: w, task: task, cancel: cancel, changed: make(chan struct{})}
+	if release != nil {
+		ctx = context.WithValue(ctx, reservedThreadKey{}, req.Resume.ThreadID)
+	}
+	t := newChatTurn(w, id, req)
+	t.cancel = cancel
 	w.turns[id] = t
 	w.signalTasksLocked()
 	ctx = context.WithValue(ctx, remoteChangeKey{}, t)
 	go func() {
 		defer cancel()
 		result, err := StreamTurn(app, ctx, req, t.append)
-		defer t.signalTasks()
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		t.task.Done = true
-		t.pending = nil
-		t.result = result
-		if t.stopped && ctx.Err() != nil {
-			t.result.Interrupted = true
-		} else if err != nil {
-			t.failure = err.Error()
-			t.task.Failure = workerText(t.failure, 1024)
+		if release != nil {
+			release()
 		}
-		close(t.changed)
+		t.finish(result, err, ctx.Err() != nil)
 	}()
 	return nil
 }
+
+func (t *remoteTurn) finish(result TurnResult, err error, cancelled bool) {
+	defer t.signalTasks()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.task.Done = true
+	t.pending = nil
+	t.result = result
+	if t.stopped && cancelled {
+		t.result.Interrupted = true
+	} else if err != nil {
+		t.failure = err.Error()
+		t.task.Failure = workerText(t.failure, 1024)
+	}
+	close(t.changed)
+}
+
 func (t *remoteTurn) append(update TurnUpdate) error {
 	data, err := json.Marshal(update)
 	if err != nil {
 		return err
 	}
-	if update.Approval != nil || update.ApprovalResolved != "" {
+	if update.Approval != nil || update.ApprovalResolved != "" || update.Resume != nil && t.desktopTab.tab != "" {
 		defer t.signalTasks()
 	}
 	t.mu.Lock()
@@ -193,6 +242,10 @@ func (w *remoteWorkspace) readTurn(ctx context.Context, id string, after uint64)
 	if t == nil {
 		return remoteBatch{}, errRemoteTaskGone
 	}
+	return t.read(ctx, after)
+}
+
+func (t *remoteTurn) read(ctx context.Context, after uint64) (remoteBatch, error) {
 	t.mu.Lock()
 	if t.seq == after && !t.task.Done {
 		changed := t.changed
@@ -229,7 +282,12 @@ func (w *remoteWorkspace) readTurn(ctx context.Context, id string, after uint64)
 			updates[i].Approval = nil
 		}
 	}
-	return remoteBatch{Next: next, Gap: after < first, Updates: updates, Done: t.task.Done && next == t.seq, Result: t.result, Failure: t.failure}, nil
+	batch := remoteBatch{Next: next, Gap: after < first, Updates: updates, Done: t.task.Done && next == t.seq, Result: t.result, Failure: t.failure}
+	if after == 0 {
+		batch.Prompt = t.longPrompt
+		batch.History = t.prior
+	}
+	return batch, nil
 }
 func (w *remoteWorkspace) canStartTerminal() bool {
 	w.mu.Lock()

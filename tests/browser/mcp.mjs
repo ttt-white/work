@@ -41,6 +41,88 @@ async function open(t, agent = 'pi') {
   return { page, editor, dock, tray, server, prompts };
 }
 
+async function openSkillsMcpSettings(t) {
+  const { page } = await open(t);
+  await page.locator('[data-app-rail-item="account"]').click();
+  await page.locator('[data-settings-nav="skills-mcp"]').click();
+  const settings = page.locator('[data-settings-page]');
+  const mcp = settings.getByRole('tab', { name: 'MCP' });
+  const skills = settings.getByRole('tab', { name: '技能' });
+  const server = settings.getByRole('tabpanel', { name: 'MCP' }).getByText('context7');
+  const search = settings.getByRole('searchbox', { name: '搜索技能与命令' });
+  await server.waitFor();
+  return { page, settings, mcp, skills, server, search };
+}
+
+test('技能与 MCP 分页显示，切换时保留搜索并共用所选智能体', async (t) => {
+  const { page, settings, mcp, skills, server, search } = await openSkillsMcpSettings(t);
+  assert.equal(await search.isVisible(), false);
+  await mcp.press('ArrowRight');
+  await search.fill('audit');
+  await settings.getByText('/skill:audit', { exact: true }).first().waitFor();
+  assert.equal(await server.isVisible(), false);
+  await mcp.click();
+  await server.waitFor();
+  await skills.click();
+  assert.equal(await search.inputValue(), 'audit');
+  assert.deepEqual(await page.evaluate(() => window.mcpReads), [['/alpha', 'pi']]);
+  await search.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  await settings.getByRole('radio', { name: 'Codex' }).click();
+  assert.equal(await skills.getAttribute('aria-selected'), 'true');
+  await mcp.click();
+  await server.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.mcpReads.at(-1)), ['/alpha', 'codex']);
+});
+
+test('技能列表随窗口高度伸缩，滚动时标题、工具栏和搜索框保持原位', async (t) => {
+  const { page, settings, skills, search } = await openSkillsMcpSettings(t);
+  await skills.click();
+  const list = settings.getByRole('region', { name: '技能与命令列表' });
+  await list.getByText('/skill:audit', { exact: true }).first().waitFor();
+  const controls = [
+    settings.getByRole('heading', { level: 1 }),
+    skills,
+    settings.getByRole('radio', { name: 'Codex' }),
+    settings.getByRole('button', { name: '重新扫描' }),
+    settings.getByRole('heading', { level: 3 }),
+    search,
+  ];
+  const positions = () => Promise.all(controls.map((el) => el.boundingBox()));
+  await page.setViewportSize({ width: 480, height: 360 });
+  assert.ok(await list.evaluate((el) => el.clientHeight > 0 && el.getBoundingClientRect().bottom <= window.innerHeight));
+  await page.setViewportSize({ width: 650, height: 520 });
+  const before = await positions();
+  const height = await list.evaluate((el) => el.clientHeight);
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  assert.ok(await list.evaluate((el) => el.scrollTop > 0));
+  assert.deepEqual(await positions(), before);
+  await page.setViewportSize({ width: 650, height: 680 });
+  assert.equal(await list.evaluate((el) => el.clientHeight), height + 160);
+  assert.deepEqual(await positions(), before);
+  await page.keyboard.press('ControlOrMeta+f');
+  assert.ok(
+    await search.evaluate((input) => {
+      const { x, y, width, height } = input.getBoundingClientRect();
+      return input === document.activeElement && input === document.elementFromPoint(x + width / 2, y + height / 2);
+    }),
+  );
+  await search.fill('audit');
+  assert.equal(await list.evaluate((el) => el.scrollTop), 0);
+  assert.ok((await list.evaluate((el) => el.clientHeight)) < height);
+});
+
+test('从聊天管理 MCP 服务器时直接打开对应智能体的 MCP 页', async (t) => {
+  const { page, editor, tray } = await open(t, 'codex');
+  await editor.fill('/mcp');
+  await editor.press('Enter');
+  await tray.getByRole('button', { name: '管理 MCP 服务器' }).click();
+  const settings = page.locator('[data-settings-page]');
+  await settings.getByRole('tabpanel', { name: 'MCP' }).getByText('context7').waitFor();
+  assert.ok(await settings.getByRole('radio', { name: 'Codex' }).isChecked());
+  assert.deepEqual(await page.evaluate(() => window.mcpReads.at(-1)), ['/alpha', 'codex']);
+});
+
 test('Pi /mcp overrides the extension on Enter, click and direct send without producing a message', async (t) => {
   const { page, editor, dock, tray, server, prompts } = await open(t);
   for (const action of ['Enter', 'click', 'send', 'dismiss', 'paste']) {

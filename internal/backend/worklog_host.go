@@ -31,7 +31,7 @@ func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key,
 	j := &s.journal
 	checkLocked := func() error {
 		f, ok := s.frames[instance]
-		if !ok || f.key != key || f.hash != hash || f.scope != scope || f.surface != "panels" || scope != s.scope(scope.window) || ctx.Err() != nil {
+		if !ok || f.key != key || f.hash != hash || f.scope != scope || !isPanelSurface(f.surface) || scope != s.scope(scope.window) || ctx.Err() != nil {
 			return errPluginChanged
 		}
 		i, err := s.currentLocked(key, hash, true)
@@ -143,7 +143,7 @@ func (s *PluginService) generateReviewedWorklog(ctx context.Context, window int,
 	if err != nil {
 		return workDay{}, err
 	}
-	if !ok || f.scope != p.scope || f.key != p.key || f.hash != p.hash || f.surface != "panels" || p.op.Worklog == nil {
+	if !ok || f.scope != p.scope || f.key != p.key || f.hash != p.hash || !isPanelSurface(f.surface) || p.op.Worklog == nil {
 		return workDay{}, errPluginChanged
 	}
 	return s.journal.generate(ctx, p.key, p.hash, p.op.Worklog.Date, p.op.Agent, p.op.Model, func(ctx context.Context, agent, model, prompt string) (string, error) {

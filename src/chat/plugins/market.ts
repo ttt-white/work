@@ -9,6 +9,7 @@ export type PluginCatalogType =
   | 'syntax'
   | 'instructions'
   | 'panel'
+  | 'page'
   | 'editor'
   | 'worker'
   | 'interface-language';
@@ -52,6 +53,7 @@ const types: Record<string, PluginCatalogType> = {
   keybindings: 'instructions',
   chat: 'instructions',
   panels: 'panel',
+  leftSidebar: 'page',
   customEditors: 'editor',
   worker: 'worker',
   vmRecipes: 'instructions',
@@ -113,7 +115,8 @@ export function entryMatches(entry: PluginListEntry, search: string) {
     ...entry.categories,
     ...[...pluginFilterKinds(entry)].map(pluginCategoryLabel),
     ...m.kinds.map((k) => pluginKinds[k] ?? k),
-    ...m.tasks.map((t) => t.slash),
+    ...m.tasks.flatMap((t) => [t.slash, t.title]),
+    ...m.items.flatMap((item) => [item.title, item.leftSidebarTitle]),
     ...(entry.listing?.fileTypes ?? []).map((t) => (t.startsWith('.') ? t : '.' + t)),
     ...(entry.listing?.contributes.map((c) => c.name) ?? []),
   ]

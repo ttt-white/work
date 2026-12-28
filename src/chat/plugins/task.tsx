@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SelectField } from '../ui/select';
 import { Textarea } from '../ui/textarea';
 import { pluginError, refreshPlugins, type TaskIntent } from './client';
-import { activePlugins, hasGrant, permissions, pluginRef } from './model';
+import { activePlugins, featureEnabled, hasGrant, permissions, pluginRef } from './model';
 import { useApproval } from './review';
 type ScheduleEditor = typeof import('../components/automations/editor').default;
 
@@ -45,8 +45,10 @@ export default function PluginTask({
   const [launched, markLaunched] = useState(false);
   const pending = useRef(false);
   const { approve, dialog } = useApproval();
+  const taskDisabled = !!install && !featureEnabled(install, 'chat', task.id);
   const invalid =
     !install ||
+    taskDisabled ||
     !sameProject(scope, snapshot) ||
     scope.project !== shell.workspace.path ||
     (!!destination && !!manifest.main && !install.running) ||
@@ -168,6 +170,7 @@ export default function PluginTask({
       const { agent, model, effort, fast } = options;
       const request = await approve(manifest, scope, {
         kind: 'agent',
+        command: task.id,
         prompt,
         agent,
         model,
@@ -211,7 +214,7 @@ export default function PluginTask({
           draft={{
             initialConfig: editor.config,
             reviewSave: async (config) => {
-              const request = await approve(manifest, scope, { kind: 'automation', automation: config });
+              const request = await approve(manifest, scope, { kind: 'automation', command: task.id, automation: config });
               return request ? PluginService.saveTask(request.id) : null;
             },
           }}
@@ -265,7 +268,14 @@ export default function PluginTask({
                 : '原聊天草稿与附件将保留'}
           </DialogDescription>
         </DialogHeader>
-        {stale ? (
+        {stale && taskDisabled && sameProject(scope, snapshot) && scope.project === shell.workspace.path ? (
+          <>
+            <p role="alert" className="text-muted-foreground text-sm">
+              此任务已关闭。可在插件详情中重新启用。{prompt && '关闭窗口前可复制草稿。'}
+            </p>
+            {prompt && <Textarea aria-label="任务草稿" value={prompt} readOnly rows={7} className="max-h-[42dvh] resize-y" />}
+          </>
+        ) : stale ? (
           <p role="alert" className="text-destructive text-sm">
             插件或工作区已变更，请重新发起操作。
           </p>

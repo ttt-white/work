@@ -478,6 +478,7 @@ export function Workbench({ client, host, online, back }: Props) {
                   <div className={matching.length ? 'grouped shrink-0' : 'hidden'}>
                     {matching.map((p) => {
                       const running = tasks.filter((t) => t.workspace === p.path && !t.done).length;
+                      const desktop = feed.desktop?.[p.path];
                       return (
                         <button
                           className="row"
@@ -497,14 +498,22 @@ export function Workbench({ client, host, online, back }: Props) {
                             <span className="text-sub mt-0.5 block truncate text-xs" dir="auto">
                               {p.path}
                             </span>
-                            <span className="text-sub mt-1 flex items-center gap-1 text-xs">
+                            <span className="text-sub mt-1 flex flex-wrap items-center gap-1 text-xs">
                               {p.branch && (
-                                <>
+                                <span className="inline-flex min-w-0 items-center gap-1">
                                   <GitBranch size={12} />
                                   <span className="truncate">{p.branch}</span>
-                                </>
+                                </span>
                               )}
                               {running > 0 && <span className="text-good shrink-0"> · {running} 个任务运行中</span>}
+                              {desktop && (
+                                <span className="text-accent inline-flex shrink-0 items-center gap-1">
+                                  <Laptop size={13} />
+                                  {desktop.pending
+                                    ? desktop.pending + ' 个电脑对话待确认'
+                                    : desktop.running + ' 个电脑对话进行中'}
+                                </span>
+                              )}
                             </span>
                           </span>
                           <ChevronRight size={17} className="text-muted" />
@@ -566,7 +575,7 @@ export function Workbench({ client, host, online, back }: Props) {
             {tabs.map(([key, label, Icon]) => {
               const badge =
                 key === 'chat' || key === 'terminal'
-                  ? count(key)
+                  ? count(key) + (key === 'chat' ? (feed.desktop?.[workspace.path]?.running ?? 0) : 0)
                   : key === 'git'
                     ? workspace.changes.length
                     : drafts['file']

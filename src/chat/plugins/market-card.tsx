@@ -1,170 +1,155 @@
-import { Check, Download } from 'lucide-react';
-import type { MouseEventHandler, ReactNode } from 'react';
+import { Download } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/class-names';
-import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
-import { PluginChips } from './card-chips';
-import { formatInstallCount, pluginInstallCountLabel, type PluginListEntry } from './market';
-import { CoverPreview, PluginMark } from './market-artwork';
+import { PluginAccess, PluginStatus } from './card-chips';
+import { catalogSourceLabel, formatInstallCount, pluginInstallCountLabel, type PluginListEntry } from './market';
+import { PluginMark } from './market-artwork';
+import { sourceName } from './model';
 
-export type CardProps = {
-  entry: PluginListEntry;
-  variant?: 'compact' | 'cover';
-  rank?: number | undefined;
-  metaDetail?: string | undefined;
-};
+export type CardProps = { entry: PluginListEntry; selected?: boolean; embedded: boolean };
 
-// The same geometry is used before the interactive module arrives. No pending row
-// is focusable and artwork requests start only after the card is ready.
+// Keep the initial non-interactive row the same size while its controls load.
 export function MarketCard({
   entry,
-  variant = 'cover',
-  rank,
-  metaDetail,
+  selected,
+  embedded,
   open,
   artwork,
   action,
+  toggle,
   failure,
 }: CardProps & {
-  open?: MouseEventHandler<HTMLButtonElement>;
+  open?: () => void;
   artwork?: ReactNode;
   action?: ReactNode;
+  toggle?: ReactNode;
   failure?: string;
 }) {
   const { name, publisher, installed, description, installCount, row } = entry;
-  const compact = variant === 'compact';
-  const preview = !!entry.images.cover || entry.palettes.length > 0 || !installed;
-  const notice = failure || row.release.manifest.problems.join('，');
+  const { manifest, source } = row.release;
+  const notice = failure || manifest.problems.join('，');
   const state = installed && (installed.enabled ? '已启用' : '已禁用');
-  const title = (
-    <h4 className="min-w-0 truncate text-[13px] leading-5 font-semibold" title={name}>
-      {open ? (
-        <Button
-          type="button"
-          variant="plain"
-          data-plugin-row-name=""
-          onClick={open}
-          aria-label={[rank && '#' + rank, name, publisher, state].filter(Boolean).join(', ')}
-          className="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-lg focus-visible:ring-0"
-        >
-          {name}
-        </Button>
-      ) : (
-        name
-      )}
-    </h4>
-  );
-  const summary = (
-    <p
-      title={notice || description}
-      className={cn(
-        'min-w-0 text-xs leading-[18px] wrap-anywhere',
-        notice ? (failure ? 'text-destructive' : 'text-status-warning-text') : 'text-muted-foreground line-clamp-2',
-        !compact && preview && 'min-h-9',
-      )}
-    >
-      {notice || description}
-    </p>
-  );
-  const meta = (
-    <p className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4">
-      {publisher && <span className="truncate">{publisher}</span>}
-      {metaDetail ? (
-        <span data-plugin-meta-detail="">{metaDetail}</span>
-      ) : (
-        installCount !== null && (
-          <span
-            data-plugin-install-count=""
-            className="inline-flex items-center gap-1 tabular-nums"
-            title={pluginInstallCountLabel(installCount)}
-          >
-            <Download aria-hidden className="size-3" />
-            <span>
-              {formatInstallCount(installCount)}
-              <span className="sr-only"> 次安装</span>
-            </span>
-          </span>
-        )
-      )}
-      {compact && <PluginChips entry={entry} variant="compact" />}
-    </p>
-  );
-  const controls = (
-    <div
-      className={cn(
-        'relative ml-auto flex min-h-6 max-w-full flex-wrap items-center justify-end gap-1.5',
-        compact && (installed ? 'min-w-[4.125rem]' : 'min-w-20'),
-      )}
-    >
-      {action ?? <span className="plugin-skeleton-bar h-6 w-16 rounded-md" />}
-    </div>
-  );
+  const local = source.kind === 'folder' || source.kind === 'development';
+  const byline = local || publisher === 'local' ? sourceName(source) : publisher;
+  const catalog = source.kind === 'catalog' ? catalogSourceLabel(entry.catalogName, source.catalog) : '';
   return (
     <li
       data-plugin-key={open ? entry.pluginKey : undefined}
       aria-hidden={!open || undefined}
       className={cn(
-        'bg-card text-card-foreground relative flex min-w-0 rounded-lg border border-(--work-divider) transition-colors',
+        '@container/row relative flex min-h-[76px] min-w-0 items-center gap-3 rounded-md px-3 py-2',
+        embedded && 'px-1 @[28rem]/settings-section:min-h-16',
+        selected ? 'bg-foreground/9' : open && 'hover:bg-(--work-hover)',
         open &&
-          'hover:border-foreground/20 focus-within:border-foreground/20 has-[[data-plugin-row-name]:focus-visible]:ring-ring has-[[data-plugin-row-name]:focus-visible]:ring-2',
-        compact ? '@container/row flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2' : 'flex-col overflow-hidden',
+          'has-[[data-plugin-row-name]:focus-visible]:ring-ring has-[[data-plugin-row-name]:focus-visible]:ring-2 has-[[data-plugin-row-name]:focus-visible]:ring-inset',
       )}
     >
-      {compact ? (
-        <>
-          {rank && (
-            <span
-              className="text-muted-foreground w-4 shrink-0 text-center text-xs tabular-nums @max-[18rem]/row:hidden"
-              aria-hidden
-            >
-              {rank}
+      <div className="relative size-9 shrink-0 overflow-hidden rounded-md @max-[13rem]/row:hidden" aria-hidden>
+        {artwork ?? <PluginMark entry={entry} />}
+      </div>
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col',
+          embedded &&
+            '@[28rem]/row:grid @[28rem]/row:grid-cols-[minmax(0,1fr)_auto] @[28rem]/row:items-center @[28rem]/row:gap-x-4',
+        )}
+      >
+        <div className={cn('flex min-w-0 items-center justify-between gap-2', embedded && '@[28rem]/row:justify-start')}>
+          <h4 className="min-w-0 truncate text-[13px] leading-[18px] font-semibold" title={name}>
+            {open ? (
+              <Button
+                type="button"
+                variant="plain"
+                data-plugin-row-name=""
+                onClick={open}
+                aria-current={selected || undefined}
+                aria-label={[name, byline, state].filter(Boolean).join(', ')}
+                className="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-md focus-visible:ring-0"
+              >
+                {name}
+              </Button>
+            ) : (
+              name
+            )}
+          </h4>
+          {embedded && (
+            <span className="text-muted-foreground hidden max-w-24 truncate text-xs @[28rem]/row:inline">
+              {manifest.version && 'v' + manifest.version}
             </span>
           )}
-          <div className="relative size-9 shrink-0 overflow-hidden rounded-lg @max-[19rem]/row:hidden" aria-hidden>
-            {artwork ?? <PluginMark entry={entry} />}
-          </div>
-          <div className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {title}
-              {installed && <Check className="text-status-success size-3.5 shrink-0" role="img" aria-label="已安装" />}
-            </div>
-            {summary}
-            {meta}
-          </div>
-          {controls}
-        </>
-      ) : (
-        <>
-          {preview && (
-            <div className="relative aspect-[16/10] max-h-[min(14rem,32dvh)] overflow-hidden border-b border-(--work-divider)">
-              {artwork ?? <CoverPreview entry={entry} />}
-              {installed && (
-                <Badge data-plugin-installed-badge="" className="bg-background text-foreground absolute top-2 left-2 shadow-xs">
-                  <Check />
-                  已安装
-                </Badge>
-              )}
-            </div>
+          {embedded && (
+            <span className="hidden @[28rem]/row:inline-flex">
+              <PluginAccess manifest={manifest} />
+            </span>
           )}
-          <div className="flex flex-1 flex-col gap-1 px-3 py-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              {!preview && <PluginMark entry={entry} />}
-              <div className="flex min-w-0 flex-col gap-0.5">
-                {title}
-                {meta}
-              </div>
-            </div>
-            {summary}
-            <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
-              <PluginChips entry={entry} variant="cover" />
-            </div>
+          {installed
+            ? (toggle ?? <PluginStatus enabled={installed.enabled} />)
+            : installCount !== null && (
+                <span
+                  data-plugin-install-count=""
+                  className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums"
+                  title={pluginInstallCountLabel(installCount)}
+                >
+                  <Download aria-hidden className="size-3" />
+                  {formatInstallCount(installCount)}
+                  <span className="sr-only">次安装</span>
+                </span>
+              )}
+        </div>
+        <p
+          title={notice || description}
+          className={cn(
+            'min-w-0 text-xs leading-[18px]',
+            notice
+              ? failure
+                ? 'text-destructive wrap-anywhere'
+                : 'text-status-warning-text line-clamp-2 wrap-anywhere'
+              : 'text-muted-foreground truncate',
+          )}
+        >
+          {notice || description || entry.pluginKey}
+        </p>
+        <div
+          className={cn(
+            'flex min-h-6 min-w-0 items-center justify-between gap-2',
+            embedded && '@[28rem]/row:col-start-2 @[28rem]/row:row-span-2 @[28rem]/row:row-start-1',
+          )}
+        >
+          <div
+            className={cn(
+              'text-muted-foreground flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4',
+              embedded && '@[28rem]/row:hidden',
+            )}
+          >
+            <PluginAccess manifest={manifest} />
+            <span className="truncate" title={catalog || byline}>
+              {byline}
+            </span>
+            {installed && manifest.version && (
+              <span className="max-w-24 truncate tabular-nums @max-[16rem]/row:hidden">v{manifest.version}</span>
+            )}
+            {installed && installCount !== null && (
+              <span
+                data-plugin-install-count=""
+                className="inline-flex shrink-0 items-center gap-1 tabular-nums @max-[23rem]/row:hidden"
+                title={pluginInstallCountLabel(installCount)}
+              >
+                <Download aria-hidden className="size-3" />
+                {formatInstallCount(installCount)}
+              </span>
+            )}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-(--work-divider) px-3 py-2">
-            {state && <span className="text-muted-foreground shrink-0 text-xs">{state}</span>}
-            {controls}
+          <div
+            className={cn(
+              'relative flex max-w-[66%] shrink-0 flex-wrap items-center justify-end gap-1',
+              embedded && 'gap-2 @[28rem]/row:max-w-full',
+            )}
+          >
+            {action ?? <span className="plugin-skeleton-bar h-5 w-12 rounded" />}
           </div>
-        </>
-      )}
+        </div>
+      </div>
     </li>
   );
 }

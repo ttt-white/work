@@ -118,13 +118,13 @@ export function useRailReorder<T extends string = string>(move: (from: T, to: T)
       onPointerMove(event: RailPointer) {
         const start = press.current;
         if (!start || start.pointerId !== event.pointerId) return;
-        const dx = event.clientX - start.x;
-        const dy = event.clientY - start.y;
-        if (!suppressClick.current && Math.hypot(dx, dy) < 5) return;
-        suppressClick.current = true;
+        const delta = horizontal ? event.clientX - start.x : event.clientY - start.y;
         const { from, step, buttons } = start;
         const to = targetIndex(start, horizontal ? event.clientX : event.clientY);
-        const offset = Math.max(-from * step, Math.min(horizontal ? dx : dy, (buttons.length - 1 - from) * step));
+        // Only commit to a drag after crossing into another slot along the sorting axis.
+        if (!suppressClick.current && (to === from || Math.abs(delta) < 8)) return;
+        suppressClick.current = true;
+        const offset = Math.max(-from * step, Math.min(delta, (buttons.length - 1 - from) * step));
         start.source.style.translate = horizontal ? offset + 'px 0' : '0 ' + offset + 'px';
         setDrag((prev) => (prev?.to === to ? prev : { from, to, step }));
       },
@@ -132,6 +132,8 @@ export function useRailReorder<T extends string = string>(move: (from: T, to: T)
         const start = press.current;
         if (!start || start.pointerId !== event.pointerId) return;
         if (!suppressClick.current) {
+          // Pointer capture also sends releases outside the button back to it.
+          suppressClick.current = !start.source.contains(document.elementFromPoint(event.clientX, event.clientY));
           press.current = null;
           return;
         }

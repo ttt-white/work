@@ -9,9 +9,10 @@ import (
 )
 
 type mobileGrants struct {
-	mu       sync.Mutex
-	grants   map[string]string
-	receipts map[string]mobileReceipt
+	mu         sync.Mutex
+	grants     map[string]string
+	chatGrants map[string]string
+	receipts   map[string]mobileReceipt
 }
 type mobileOperation struct {
 	Project, Run, Worker, Dispatch, Exchange, Action, Answer, Grant, ID string
@@ -101,6 +102,25 @@ func (r *RemoteService) MobileControl(ctx context.Context, id string, mode strin
 	defer g.mu.Unlock()
 	for _, a := range n.Status().Authorized {
 		if a.Device.ID == id && a.Expires == 0 {
+			// Conversation approvals and orchestration actions are independent
+			// delegations. Existing orchestration grants never expand in scope.
+			switch mode {
+			case "chat-read", "chat-enable", "chat-disable":
+				if mode != "chat-read" {
+					if mode == "chat-enable" {
+						if g.chatGrants == nil {
+							g.chatGrants = map[string]string{}
+						}
+						g.chatGrants[id] = rand.Text()
+					} else {
+						delete(g.chatGrants, id)
+					}
+					r.app.desktopChats.mu.Lock()
+					r.app.desktopChats.signalTasksLocked()
+					r.app.desktopChats.mu.Unlock()
+				}
+				return g.chatGrants[id] != "", nil
+			}
 			if mode == "enable" {
 				if g.grants == nil {
 					g.grants = map[string]string{}

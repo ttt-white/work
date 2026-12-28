@@ -67,11 +67,25 @@ function manifest(files) {
   const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
   if (value?.manifestVersion !== 2) throw new Error(name + ' 需要清单版本 2');
   if (!/^>=(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(value.engines?.work)) {
-    throw new Error(name + ' 需要有效的 engines.work，例如 >=1.4.0');
+    throw new Error(name + ' 需要有效的 engines.work，例如 >=1.5.0');
   }
   const { capabilities = [] } = value;
   if (!Array.isArray(capabilities) || capabilities.some((item) => typeof item !== 'string' || !item.trim())) {
     throw new Error(name + ' 的 capabilities 必须是权限名称字符串数组');
+  }
+  const { commands, leftSidebar, automationActions, settings } = value;
+  const groups = [
+    ...Object.entries(value.contributes ?? {}),
+    ...Object.entries({ commands, leftSidebar, automationActions, settings }),
+  ];
+  for (const [kind, items] of groups) {
+    if (items === undefined) continue;
+    if (!Array.isArray(items)) throw new Error(name + ' 的 ' + kind + ' 必须是数组');
+    for (const item of items) {
+      if (item?.defaultEnabled === undefined) continue;
+      if (typeof item.defaultEnabled !== 'boolean' || kind === 'settings' || kind === 'keybindings')
+        throw new Error(name + ' 中 ' + kind + ' 的 defaultEnabled 无效，请仅在可独立开关的功能上填写 true 或 false');
+    }
   }
   return value;
 }

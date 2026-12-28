@@ -47,13 +47,21 @@ type mobileFixture struct {
 }
 
 func (f *mobileFixture) Handle(ctx context.Context, peer, method string, body json.RawMessage) (any, error) {
-	if f.legacy.Load() && (method == "mobileRuns" || method == "watchTaskStates" || method == "readTaskChanges" || method == "selectWorkspace") {
-		return nil, errRemoteUnsupported
+	if f.legacy.Load() {
+		switch method {
+		case "mobileRuns", "watchTaskStates", "readTaskChanges", "selectWorkspace", "desktopChats", "readDesktopTurn", "controlDesktopTurn", "mobileSessionHistory", "mobileSessionDetail":
+			return nil, errRemoteUnsupported
+		}
 	}
 	if method == "selectWorkspace" && f.benchmarkFull.Load() {
 		method = "workspace"
 	}
-	if method == "resolveTurnApproval" {
+	decision := method == "resolveTurnApproval"
+	if method == "controlDesktopTurn" {
+		var args []string
+		decision = json.Unmarshal(body, &args) == nil && len(args) == 5 && args[4] != ""
+	}
+	if decision {
 		f.approvals.Add(1)
 	}
 	if method == "catalog" {
@@ -76,7 +84,7 @@ func (f *mobileFixture) Handle(ctx context.Context, peer, method string, body js
 		return nil, fmt.Errorf("主机拒绝此任务")
 	}
 	result, err := f.remoteRouter.Handle(ctx, peer, method, body)
-	if method == "resolveTurnApproval" && err == nil && f.dropApprovalReceipt.Swap(false) {
+	if decision && err == nil && f.dropApprovalReceipt.Swap(false) {
 		return nil, remote.ErrUnknown
 	}
 	if method == "startTurn" && err == nil {
@@ -106,6 +114,7 @@ func TestMobileBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", base)
+	t.Setenv("CODEX_HOME", filepath.Join(base, ".codex"))
 	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("PATH", base+":/usr/bin:/bin:/usr/sbin:/sbin")
@@ -118,6 +127,17 @@ func TestMobileBrowser(t *testing.T) {
 	write(filepath.Join(base, "claude"), `#!/bin/sh
 read -r line
 case "$line" in
+  *phone-follow-up*)
+    printf '%s' "$line" > "$WORK_MOBILE_BROWSER_FIXTURE/phone-input"
+    printf '%s\n' '{"type":"result","subtype":"success","result":"已收到手机追问"}'
+    exit 0;;
+  *desktop-review*)
+    case "$line" in *desktop-review-empty*) ;; *) printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"正在核对电脑上的修改。"}}}';; esac
+    printf '%s\n' '{"type":"control_request","request_id":"review","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo desktop-review"},"tool_use_id":"cmd"}}'
+    read -r decision
+    case "$decision" in *'"behavior":"allow"'*) ;; *) exit 1;; esac
+    printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"电脑已完成审核。"}}}' '{"type":"result","subtype":"success"}'
+    exit 0;;
   *mobile-approval*)
     case "$*" in *"--permission-mode default"*) ;; *) exit 1;; esac
     printf '%s\n' '{"type":"control_request","request_id":"p","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo mobile-review","path":"src/check.ts"},"tool_use_id":"cmd"}}'
@@ -271,6 +291,8 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 		return out
 	}
 	emit("otherProject", other)
+	var desktopResult chan string
+	var releaseThread func()
 	emit("url", origin+"/mobile/")
 	for ctx.Err() == nil {
 		path := filepath.Join(control, "action")
@@ -312,6 +334,96 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 			}
 		case "legacy":
 			fixture.legacy.Store(true)
+		case "seedChatHistory":
+			const thread = "01945678-1234-7000-9000-123456789012"
+			file := filepath.Join(base, ".codex", "sessions", "mobile-test.jsonl")
+			writeChatLog(t, file,
+				Frame{"type": "session_meta", "payload": Frame{"id": thread, "cwd": project}},
+				Frame{"type": "turn_context", "payload": Frame{"model": "fixture", "effort": "high"}},
+				Frame{"type": "event_msg", "payload": Frame{"type": "user_message", "message": "历史里的 Codex 问题"}},
+				Frame{"type": "event_msg", "payload": Frame{"type": "agent_message", "message": "Codex 的历史答复"}},
+			)
+			writeChatLog(t, filepath.Join(base, ".claude", "projects", "history.jsonl"),
+				Frame{"type": "user", "cwd": project, "message": Frame{"content": "旧项目记录"}},
+				Frame{"type": "assistant", "message": Frame{"model": "fixture", "content": "旧记录的最后一句"}},
+			)
+			writeChatLog(t, filepath.Join(base, ".claude", "projects", "foreign.jsonl"), Frame{"type": "user", "cwd": other, "message": Frame{"content": "别的项目的对话"}})
+			app.Models.mu.Lock()
+			app.Models.Models = append(app.Models.Models, Model{Agent: "codex", Value: "fixture", Label: "Codex · 验收", Efforts: []string{"medium", "high"}, DefaultEffort: "medium"})
+			app.Models.mu.Unlock()
+			response, _ := json.Marshal(Frame{"id": 2, "result": Frame{"thread": Frame{"id": thread, "cwd": project, "path": file}, "sandbox": "read-only", "approvalPolicy": "never"}})
+			emit("codex-open", string(response))
+			write(filepath.Join(base, "codex"), `#!/bin/sh
+set -eu
+IFS= read -r line
+printf '%s\n' '{"id":1,"result":{}}'
+IFS= read -r line
+IFS= read -r line
+printf '%s' "$line" > "$WORK_MOBILE_BROWSER_FIXTURE/codex-thread"
+cat "$WORK_MOBILE_BROWSER_FIXTURE/codex-open"
+echo
+IFS= read -r line
+printf '%s' "$line" > "$WORK_MOBILE_BROWSER_FIXTURE/codex-input"
+printf '%s\n' '{"id":3,"result":{"turn":{"id":"t"}}}' '{"method":"item/completed","params":{"threadId":"01945678-1234-7000-9000-123456789012","turnId":"t","item":{"type":"agentMessage","id":"m","text":"已继续原线程"}}}' '{"method":"turn/completed","params":{"threadId":"01945678-1234-7000-9000-123456789012","turn":{"id":"t","status":"completed"}}}'
+`)
+			if err := os.Chmod(filepath.Join(base, "codex"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		case "changeChatLog":
+			file := filepath.Join(base, ".claude", "projects", "history.jsonl")
+			later := time.Now().Add(time.Second)
+			if err := os.Chtimes(file, later, later); err != nil {
+				t.Fatal(err)
+			}
+		case "lockChatThread":
+			releaseThread, e = app.orchestration.acquireThread(ctx, "01945678-1234-7000-9000-123456789012")
+			if e != nil {
+				t.Fatal(e)
+			}
+		case "unlockChatThread":
+			releaseThread()
+		case "desktopChat", "desktopFollowUp", "desktopLong":
+			result := make(chan string, 1)
+			desktopResult = result
+			req := TurnRequest{
+				TabID: "local-tab", MessageID: "reply-1", Path: project, Branch: "main", Agent: "claude", Model: "fixture",
+				Effort: "high", PermissionMode: permissionAsk, Prompt: "desktop-review", DisplayPrompt: "继续检查桌面修改",
+				DisplayHistory: []SessionMessagePreview{{"user", "上次对话的问题"}, {"assistant", "先核对文件再运行检查。"}},
+			}
+			if string(data) == "desktopFollowUp" {
+				req.PreviousMessageID, req.MessageID = req.MessageID, "reply-2"
+				req.DisplayHistory = append(req.DisplayHistory, SessionMessagePreview{"user", req.DisplayPrompt}, SessionMessagePreview{"assistant", "正在核对电脑上的修改。电脑已完成审核。"})
+				req.DisplayPrompt = "在电脑发出下一轮问题"
+			} else if string(data) == "desktopLong" {
+				req.Prompt = "desktop-review-empty"
+				req.DisplayPrompt = strings.Repeat("例子", 2000) + "请检查最后一句"
+			}
+			go func() {
+				out, err := app.desktopChat(ctx, req, func(TurnUpdate) error { return nil })
+				if err != nil {
+					result <- err.Error()
+				} else if out.Interrupted {
+					result <- "interrupted"
+				} else {
+					result <- "completed"
+				}
+			}()
+		case "desktopResult":
+			select {
+			case answer := <-desktopResult:
+				emit("result", answer)
+			case <-time.After(5 * time.Second):
+				t.Fatal("desktop chat did not finish")
+			}
+			continue
+		case "chat-enable", "chat-disable":
+			if len(status.Authorized) != 1 {
+				t.Fatal("expected paired test device")
+			}
+			service := &RemoteService{app: app, node: host}
+			if _, err := service.MobileControl(ctx, status.Authorized[0].Device.ID, string(data)); err != nil {
+				t.Fatal(err)
+			}
 		case "staticTraffic":
 			emit("result", fmt.Sprintf("%d %d", requests.Load(), transfer.Load()))
 			continue

@@ -75,7 +75,8 @@ export function useMarketOperations(
   }
   async function applyAppearance({ manifest }: Release) {
     const mode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-    const { choices, label } = themeChoice(manifest, snapshot?.selected ?? {}, mode);
+    const install = snapshot?.installed.find(({ current }) => current.manifest.key === manifest.key && current.manifest.hash === manifest.hash);
+    const { choices, label } = themeChoice(manifest, snapshot?.selected ?? {}, mode, install);
     if (!choices.length) return;
     try {
       const undo = await PluginService.selectAppearance(choices);

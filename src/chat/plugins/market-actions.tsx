@@ -1,5 +1,6 @@
-import { ChevronDown, Ellipsis, FileArchive, FolderCog, FolderOpen, GitBranch, Library, Plus } from 'lucide-react';
+import { Ellipsis, FileArchive, FolderCog, FolderOpen, GitBranch, Library, Plus, RefreshCw } from 'lucide-react';
 import { PluginService, type PluginSnapshot } from '../../mygo';
+import { SettingsToggle } from '../components/settings-layout';
 import { Button } from '../ui/button';
 import {
   DropdownMenu,
@@ -13,30 +14,92 @@ import {
 import { usePluginSuggestions } from './suggestion-preferences';
 import type { useMarketOperations } from './use-market-operations';
 
+type MarketOptions = {
+  snapshot: PluginSnapshot | null;
+  ops: ReturnType<typeof useMarketOperations>;
+  embedded: boolean;
+};
+
+export function MarketPreferences({ snapshot, ops, embedded }: MarketOptions) {
+  const [{ enabled }, setSuggestions] = usePluginSuggestions();
+  const { busy, readOnly, run } = ops.handlers;
+  const options = [
+    {
+      title: '为未知文件推荐插件',
+      checked: enabled,
+      disabled: readOnly,
+      onChange: (value: boolean) => setSuggestions({ enabled: value }),
+    },
+    {
+      title: '每天自动检查插件更新',
+      description: '更新仍需手动安装',
+      checked: !!snapshot?.autoCheck,
+      disabled: busy,
+      onChange: (value: boolean) => run(() => PluginService.autoCheck(value)),
+    },
+  ];
+  if (embedded)
+    return (
+      <div
+        className="grid min-w-0 gap-y-1 border-b border-(--work-divider) pb-3 @[32rem]/settings-section:grid-cols-2 @[32rem]/settings-section:gap-x-8"
+        role="group"
+        aria-label="推荐与更新"
+      >
+        {options.map(({ title, description, ...toggle }) => (
+          <div key={title} className="flex min-h-8 items-center justify-between gap-3 text-[13px]">
+            <span title={description}>{title}</span>
+            <SettingsToggle label={title} {...toggle} />
+          </div>
+        ))}
+      </div>
+    );
+  return (
+    <DropdownMenuGroup>
+      {options.map(({ title, description, checked, disabled, onChange }) => (
+        <DropdownMenuCheckboxItem
+          key={title}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+          onSelect={(event) => event.preventDefault()}
+        >
+          <span>
+            {title}
+            {description && <span className="text-muted-foreground block text-xs">{description}</span>}
+          </span>
+        </DropdownMenuCheckboxItem>
+      ))}
+    </DropdownMenuGroup>
+  );
+}
+
 export function MarketActions({
   snapshot,
   ops,
+  embedded,
   open,
   onOpenChange,
-}: {
-  snapshot: PluginSnapshot | null;
-  ops: ReturnType<typeof useMarketOperations>;
+  refresh,
+  refreshing,
+}: MarketOptions & {
+  refresh: () => void;
+  refreshing: boolean;
   open: boolean;
   onOpenChange: (value: boolean) => void;
 }) {
-  const [{ enabled }, setSuggestions] = usePluginSuggestions();
   const {
     show,
-    handlers: { busy, run },
+    handlers: { busy },
   } = ops;
   return (
     <div className="flex items-center gap-1">
+      <Button size="icon-toolbar" variant="ghost-muted" disabled={refreshing} aria-label="刷新目录" onClick={refresh}>
+        <RefreshCw className={refreshing ? 'motion-safe:animate-spin' : undefined} />
+      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="toolbar" aria-label="添加插件" disabled={busy}>
-            <Plus data-icon="inline-start" />
-            <span className="@max-[28rem]/rail-page:sr-only @max-[22rem]/settings-section:sr-only">添加插件</span>
-            <ChevronDown data-icon="inline-end" />
+          <Button type="button" variant="ghost-muted" size="icon-toolbar" aria-label="添加插件" disabled={busy}>
+            <Plus />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-48">
@@ -68,7 +131,7 @@ export function MarketActions({
             <Ellipsis />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64 max-w-[calc(100vw-1rem)]">
+        <DropdownMenuContent align="end" className="max-w-[calc(100vw-1rem)]">
           <DropdownMenuGroup>
             <DropdownMenuItem disabled={busy} onSelect={() => show('sources')}>
               <Library />
@@ -79,26 +142,12 @@ export function MarketActions({
               开发文件夹…
             </DropdownMenuItem>
           </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuCheckboxItem
-              checked={enabled}
-              onCheckedChange={(value) => setSuggestions({ enabled: value })}
-              onSelect={(event) => event.preventDefault()}
-            >
-              为未知文件推荐插件
-            </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem
-              checked={!!snapshot?.autoCheck}
-              disabled={busy}
-              onCheckedChange={(value) => run(() => PluginService.autoCheck(value))}
-              onSelect={(event) => event.preventDefault()}
-            >
-              <span>
-                每天自动检查插件更新<span className="text-muted-foreground block text-xs">更新仍需手动安装</span>
-              </span>
-            </DropdownMenuCheckboxItem>
-          </DropdownMenuGroup>
+          {!embedded && (
+            <>
+              <DropdownMenuSeparator />
+              <MarketPreferences snapshot={snapshot} ops={ops} embedded={false} />
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

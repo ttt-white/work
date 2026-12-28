@@ -42,7 +42,7 @@ func workerAction(name string) bool {
 func availableMethods(surface string, i PluginInstall) []string {
 	methods := []string{}
 	for k, cap := range pluginHostCapabilities {
-		if cap == worklogCapability && (surface != "panels" || i.WorklogSince <= 0 || i.Current.Manifest.Execution != "sandboxed-ui") {
+		if cap == worklogCapability && (!isPanelSurface(surface) || i.WorklogSince <= 0 || i.Current.Manifest.Execution != "sandboxed-ui") {
 			continue
 		}
 		onlyWorker := k == "statusBar.update" || k == "workspace.list" || k == "project.list" || workerAction(k)
@@ -66,7 +66,7 @@ func (s *PluginService) FrameCall(ctx context.Context, ref PluginRef, surface, i
 	if err != nil {
 		return "", err
 	}
-	if surface != "panels" && surface != "customEditors" {
+	if !isPanelSurface(surface) && surface != "customEditors" {
 		return "", errPluginDesktop
 	}
 	s.mu.Lock()
@@ -192,7 +192,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		if w == nil || w.scope != scope {
 			return nil, errWorkerStopped
 		}
-		return w.call(ctx, "panel.request", map[string]any{"name": p.Name, "input": p.Input, "panel": map[string]string{"id": entry, "surface": surface}}, pluginPanelTimeout)
+		return w.call(ctx, "panel.request", map[string]any{"name": p.Name, "input": p.Input, "panel": workerPanel(entry, surface)}, pluginPanelTimeout)
 	case "notifications.show":
 		if p.Title == "" || len(p.Title) > 256 || len(p.Body) > 1024 || !mygo.NotificationsSupported() {
 			return map[string]bool{"delivered": false}, nil
@@ -203,6 +203,20 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 	}
 	return nil, errors.New("不支持的接口")
 }
+
+// Workers historically receive the contribution kind in panel.surface.
+// Keep it stable for existing handlers and report the actual view separately.
+func workerPanel(id, surface string) map[string]string {
+	view := "panel"
+	switch surface {
+	case "leftSidebar":
+		surface, view = "panels", "page"
+	case "customEditors":
+		view = "editor"
+	}
+	return map[string]string{"id": id, "surface": surface, "view": view}
+}
+
 func (s *PluginService) dataLocked(i PluginInstall, method, name string, value json.RawMessage) (any, error) {
 	m := i.Current.Manifest
 	key := m.Key

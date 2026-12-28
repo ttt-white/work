@@ -8,7 +8,10 @@ import {
   type RecoveryAction,
   type RecoveryRecipe,
 } from '@/chat/lib/git-recovery';
-import type { AgentSelection } from '@/chat/types';
+import type { AgentId, AgentSelection } from '@/chat/types';
+import { AGENT_NAMES } from '@/chat/data';
+import { AgentIcon } from './AgentIcon';
+import { SettingsCard, SettingsDisclosure, SettingsRow } from './settings-layout';
 import { SourceControlModelPicker } from './model-picker';
 import * as AlertDialog from 'radix-ui/alert-dialog';
 import { Info } from 'lucide-react';
@@ -21,6 +24,7 @@ import {
   appendCommitVariable,
   defaultPrompt,
   globalAIKey,
+  isCommitAgent,
   readCommitRecipe,
   readCommitSettings,
   readRepositoryAI,
@@ -144,6 +148,87 @@ function RepoOverrides({ projects, action }: { projects: Project[]; action?: Rec
   );
 }
 
+function RecipeLayout({
+  id,
+  title,
+  description,
+  agent,
+  picker,
+  dirty,
+  mode,
+  inherited,
+  recipe,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  agent: AgentId | null;
+  picker: ReactNode;
+  dirty: boolean;
+  mode: ReactNode;
+  inherited: boolean;
+  recipe: { prompt: string; agentArgs?: string };
+  children: ReactNode;
+}) {
+  if (!mode) {
+    return (
+      <div id={id} tabIndex={-1} className="scroll-mt-8 outline-none">
+        <SettingsDisclosure
+          title={title}
+          description={description}
+          defaultOpen={dirty}
+          summary={
+            dirty ? (
+              '未保存'
+            ) : agent ? (
+              <>
+                <AgentIcon agent={agent} />
+                {AGENT_NAMES[agent]}
+              </>
+            ) : (
+              '选择智能体'
+            )
+          }
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium">智能体</span>
+            <div className="w-[220px] max-w-full">{picker}</div>
+          </div>
+          {children}
+        </SettingsDisclosure>
+      </div>
+    );
+  }
+  return (
+    <div
+      id={id}
+      tabIndex={-1}
+      className="border-border @container/recipe flex scroll-mt-8 flex-col gap-3 rounded-md border p-3 outline-none"
+    >
+      <div className="flex flex-col gap-3 @min-[480px]/recipe:flex-row @min-[480px]/recipe:items-start @min-[480px]/recipe:justify-between">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-foreground text-xs font-medium">{title}</p>
+          <p className="text-muted-foreground text-[11px]">{description}</p>
+          <div className="text-muted-foreground flex flex-wrap gap-x-2 gap-y-1 text-[11px]">
+            <span>{inherited ? '使用全局设置' : '已为此仓库自定义'}</span>
+            <span>{!inherited ? '仓库自定义提示词' : recipe.prompt === defaultPrompt ? '默认提示词' : '全局自定义提示词'}</span>
+            {recipe.agentArgs !== undefined && (
+              <span>{!recipe.agentArgs.trim() ? '无参数' : inherited ? '全局自定义参数' : '仓库自定义参数'}</span>
+            )}
+          </div>
+        </div>
+        {mode}
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className="text-muted-foreground text-[11px]">智能体</p>
+        {picker}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 type TextFields = Pick<CommitMessageRecipe, 'agentArgs' | 'prompt'>;
 function RecipeEditor({
   recipe,
@@ -195,33 +280,17 @@ function RecipeEditor({
     <>
       {dirty && <ConfirmDiscard />}
       {visible && (
-        <div
+        <RecipeLayout
           id={mode ? target : 'source-control-ai-commit-message'}
-          tabIndex={-1}
-          className="border-border @container/recipe scroll-mt-8 space-y-3 rounded-md border p-3 outline-none"
+          title="提交信息"
+          description="根据已暂存的更改生成提交信息"
+          agent={isCommitAgent(value.agent) ? value.agent : null}
+          picker={picker}
+          dirty={dirty}
+          mode={mode}
+          inherited={!!inherited}
+          recipe={recipe}
         >
-          <div className="flex flex-col gap-3 @min-[480px]/recipe:flex-row @min-[480px]/recipe:items-start @min-[480px]/recipe:justify-between">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-foreground text-xs font-medium">提交信息</p>
-              <p className="text-muted-foreground text-[11px]">根据已暂存的更改生成提交信息</p>
-              {mode && (
-                <div className="text-muted-foreground flex flex-wrap gap-x-2 gap-y-1 text-[11px]">
-                  <span>{inherited ? '使用全局设置' : '已为此仓库自定义'}</span>
-                  <span>
-                    {!inherited ? '仓库自定义提示词' : inherited.prompt === defaultPrompt ? '默认提示词' : '全局自定义提示词'}
-                  </span>
-                  <span>{!recipe.agentArgs.trim() ? '无参数' : inherited ? '全局自定义参数' : '仓库自定义参数'}</span>
-                </div>
-              )}
-            </div>
-            {mode ?? <div className="w-full shrink-0 @min-[480px]/recipe:w-[220px]">{picker}</div>}
-          </div>
-          {mode && (
-            <div className="space-y-2">
-              <p className="text-muted-foreground text-[11px]">智能体</p>
-              {picker}
-            </div>
-          )}
           <CommitRecipeFields settings value={value} inherited={inherited} setValue={change} />
           {!inherited && (
             <>
@@ -243,7 +312,7 @@ function RecipeEditor({
               />
             </>
           )}
-        </div>
+        </RecipeLayout>
       )}
     </>
   );
@@ -252,27 +321,18 @@ function RecipeEditor({
 export function SourceControlAISettings({ projects }: { projects: Project[] }) {
   const [global, setGlobal] = useSidebarPreferences(globalAIKey, readCommitSettings);
   return (
-    <section className="space-y-3" id="source-control-ai">
-      <h3 className="text-sm font-medium">源代码控制 AI 默认值</h3>
-      <div className="flex items-center justify-between gap-4 py-3">
-        <div className="space-y-1">
-          <label htmlFor="source-control-ai-enabled" className="text-sm">
-            显示源代码控制 AI 操作
-          </label>
-          <p className="text-muted-foreground text-xs">显示使用各操作模板运行所选智能体的按钮。</p>
-        </div>
-        <Switch
-          id="source-control-ai-enabled"
-          checked={global.enabled}
-          onCheckedChange={(enabled) => setGlobal((prev) => ({ ...prev, enabled }))}
-        />
-      </div>
-      {global.enabled && (
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium">操作方案</p>
-          <p className="text-muted-foreground text-xs">使用变量包含上下文。默认跟随你首选的智能体。</p>
-        </div>
-      )}
+    <SettingsCard id="source-control-ai" title="AI 操作">
+      <SettingsRow
+        title={<label htmlFor="source-control-ai-enabled">显示源代码控制 AI 操作</label>}
+        description="默认使用首选智能体。可在项目设置中单独指定智能体和提示词模板。"
+        control={
+          <Switch
+            id="source-control-ai-enabled"
+            checked={global.enabled}
+            onCheckedChange={(enabled) => setGlobal((prev) => ({ ...prev, enabled }))}
+          />
+        }
+      />
       <RecipeEditor
         visible={global.enabled}
         recipe={global.recipe}
@@ -283,7 +343,7 @@ export function SourceControlAISettings({ projects }: { projects: Project[] }) {
       {recoveryActions.map((action) => (
         <RecoverySettings key={action} action={action} projects={projects} visible={global.enabled} />
       ))}
-    </section>
+    </SettingsCard>
   );
 }
 
@@ -468,37 +528,23 @@ function RecoverySettingsCard({
     <>
       {dirty && <ConfirmDiscard />}
       {visible && (
-        <div
+        <RecipeLayout
           id={id}
-          tabIndex={-1}
-          className="border-border @container/recipe scroll-mt-8 space-y-3 rounded-md border p-3 outline-none"
+          title={meta.title}
+          description={meta.description}
+          agent={agent}
+          picker={picker}
+          dirty={dirty}
+          mode={mode}
+          inherited={inherited}
+          recipe={recipe}
         >
-          <div className="flex flex-col gap-3 @min-[480px]/recipe:flex-row @min-[480px]/recipe:items-start @min-[480px]/recipe:justify-between">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-foreground text-xs font-medium">{meta.title}</p>
-              <p className="text-muted-foreground text-[11px]">{meta.description}</p>
-              {mode && (
-                <div className="text-muted-foreground flex flex-wrap gap-x-2 gap-y-1 text-[11px]">
-                  <span>{inherited ? '使用全局设置' : '已为此仓库自定义'}</span>
-                  <span>
-                    {!inherited ? '仓库自定义提示词' : recipe.prompt === defaultPrompt ? '默认提示词' : '全局自定义提示词'}
-                  </span>
-                </div>
-              )}
-            </div>
-            {mode ?? <div className="w-full shrink-0 @min-[480px]/recipe:w-[220px]">{picker}</div>}
-          </div>
-          {mode && (
-            <div className="space-y-2">
-              <p className="text-muted-foreground text-[11px]">智能体</p>
-              {picker}
-            </div>
-          )}
           <div className="min-w-0 space-y-2">
             <label htmlFor={id + '-template'} className="block text-xs font-medium">
               提示词模板
             </label>
-            <Textarea variant="plain"
+            <Textarea
+              variant="plain"
               id={id + '-template'}
               rows={3}
               disabled={inherited}
@@ -529,7 +575,7 @@ function RecoverySettingsCard({
               />
             </>
           )}
-        </div>
+        </RecipeLayout>
       )}
     </>
   );

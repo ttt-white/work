@@ -159,3 +159,52 @@ test('仅收集上次可达的稳定版之后的改动，支持准备版本和�
   release('staged');
   assert.equal(releaseSection(git('show', ':CHANGELOG.md'), '0.2.0').notes, '### 性能优化\n\n- 资源加载');
 });
+
+test('准备版本时跨过连续未发布的标签，保留此前的功能和每次修复', (t) => {
+  const { metadata, release, git, read, change, save } = project(t);
+  metadata('0.1.1');
+  change('feat: 已交付的功能');
+  git('tag', 'v0.1.1');
+  change('feat: Git 图谱');
+  git('tag', 'v0.2.0');
+  change('fix(git): 二分定位');
+  metadata('0.2.1');
+  change('chore(release): 0.2.1');
+  git('tag', 'v0.2.1');
+  change('fix(release): macOS 签名');
+  const history = [
+    '## [0.2.1] - 2026-12-28（未发布）',
+    '签名中断。',
+    '## 0.2.0 （未发布）',
+    '测试未通过。',
+    '## [0.1.1] - 2026-12-28',
+    '版本列表支持按「（未发布）」筛选。',
+  ].join('\r\n');
+  save('CHANGELOG.md', history);
+  assert.throws(() => release('notes'), /0\.2\.1 已标记为未发布/);
+  assert.throws(() => release('ensure', 'v0.2.1'), /0\.2\.1 已标记为未发布/);
+  assert.equal(read(), history);
+
+  release('prepare', '0.2.2');
+  const notes = releaseSection(read(), '0.2.2').notes;
+  assert.equal(notes, '### 新增功能\n\n- Git 图谱\n\n### 问题修复\n\n- macOS 签名\n- 二分定位');
+  assert(read().endsWith(history + '\n'));
+  const edited = read().replace(notes, '手工整理的更新说明。');
+  save('CHANGELOG.md', edited);
+  release('ensure', 'v0.2.2');
+  assert.equal(read(), edited);
+});
+
+test('所有可达标签均未发布时，暂存版本号会从首次提交收集改动', (t) => {
+  const { metadata, release, git, change, save } = project(t);
+  metadata('0.1.0');
+  change('feat: 初版');
+  git('tag', 'v0.1.0');
+  change('fix: 安装修复');
+  save('CHANGELOG.md', '## [0.1.0] - 2026-12-28（未发布）\n\n构建中断。\n');
+  git('add', 'CHANGELOG.md');
+  metadata('0.1.1');
+  release('staged');
+  const notes = releaseSection(git('show', ':CHANGELOG.md'), '0.1.1').notes;
+  assert.equal(notes, '### 新增功能\n\n- 初版\n\n### 问题修复\n\n- 安装修复');
+});

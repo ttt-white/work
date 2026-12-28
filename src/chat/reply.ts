@@ -131,7 +131,9 @@ export function requestReply(
 ) {
   const codex = item.targetAgent === 'codex';
   const skills = codex ? turnSkills(item.markdown, item.pickedSkills ?? []) : [];
-  const seed = codex && !resume ? codexSeedHistory(history) : [];
+  const seed = (codex && !resume) || !isRemote ? codexSeedHistory(history) : [];
+  const previous = history.at(-1);
+  const previousMessageId = !isRemote && previous?.role === 'assistant' && previous.id;
   let pendingApprovalId: string | undefined;
   // Stream each fragment straight into the transcript; the row's paced-text hook
   // schedules how much of it reaches the markdown tree on the display's frames.
@@ -173,9 +175,10 @@ export function requestReply(
       ...item.settings,
       displayPrompt: item.markdown || '请分析附件',
       ...(messageId && !isRemote ? { messageId } : {}),
+      ...(previousMessageId ? { previousMessageId } : {}),
       tabId,
       ...(codex && resume ? { resume } : {}),
-      ...(seed.length ? { history: seed } : {}),
+      ...(seed.length ? (codex && !resume ? { history: seed } : { displayHistory: seed }) : {}),
       ...(skills.length ? { skills } : {}),
       agent: item.targetAgent,
       path: workspace.path,

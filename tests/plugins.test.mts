@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PluginInstall, PluginSnapshot, Release, SlashCatalog } from '../src/mygo.ts';
 import {
+  chatCommands,
   contributions,
+  featureEnabled,
+  featureItems,
   fileEditors,
   filterPlugins,
   hasGrant,
@@ -140,6 +143,59 @@ test('左侧菜单只列出已启用且声明入口的面板，历史记录在�
     assert.deepEqual(leftSidebarPanels(state), []);
     assert.equal(resolvePluginPage(state, target), undefined);
   }
+});
+
+test('同一 ID 的菜单面板、侧栏面板与任务独立开关，关闭菜单后无法通过历史记录打开', () => {
+  const current = pkg();
+  const base = current.manifest.items[0];
+  const item = { ...base, kind: 'panels', id: 'plan', title: '速记', leftSidebarTitle: '全部笔记', defaultEnabled: false };
+  current.manifest.items = [item, { ...base, kind: 'settings' }];
+  const state = snapshot(current);
+  const install = state.installed[0];
+  const target = { panel: 'plan', scope: pluginRef(state, current.manifest) };
+  assert.deepEqual(featureItems(current.manifest).map(({ kind, title }) => [kind, title]), [
+    ['panels', '速记'],
+    ['leftSidebar', '全部笔记'],
+  ]);
+  // Defaults are applied only on installation. The live preference may override them.
+  assert.equal(rightSidebarPanels(state).length, 1);
+  install.disabledFeatures = { 'panels/plan': true, 'chat/plan': true };
+  assert.deepEqual(rightSidebarPanels(state), []);
+  assert.deepEqual(chatCommands(state), []);
+  assert.deepEqual(slashExtensions(state, []), []);
+  assert.equal(leftSidebarPanels(state)[0].label, '全部笔记');
+  assert.equal(resolvePluginPage(state, target)?.item, item);
+  assert.deepEqual(readOnlyCatalog(state).installed[0].disabledFeatures, install.disabledFeatures);
+  install.disabledFeatures = { 'leftSidebar/plan': true };
+  assert.deepEqual(leftSidebarPanels(state), []);
+  assert.equal(resolvePluginPage(state, target), undefined);
+  assert.equal(rightSidebarPanels(state)[0].label, '速记');
+  assert.equal(chatCommands(state)[0].task.messageAction, true);
+  assert.equal(slashExtensions(state, [])[0].alias, 'test-task');
+  install.enabled = false;
+  assert.deepEqual(rightSidebarPanels(state), []);
+  assert.deepEqual(chatCommands(state), []);
+  assert.equal(featureEnabled(install, 'panels', 'plan'), true);
+  assert.equal(featureEnabled(install, 'leftSidebar', 'plan'), false);
+});
+
+test('关闭命令同时停用关联快捷键，不影响同 ID 编辑器和其他插件', () => {
+  const current = pkg();
+  const editor = current.manifest.items[0];
+  current.manifest.items.push(
+    { ...editor, kind: 'commands', title: '新建草稿' },
+    { ...editor, kind: 'keybindings', id: 'mod+j', key: 'Mod+J', command: editor.id },
+  );
+  const state = snapshot(current, pkg('other.notes'));
+  assert.equal(contributions(state, 'keybindings').length, 1);
+  assert.equal(featureItems(current.manifest).length, 2);
+  state.installed[0].disabledFeatures = { 'commands/draft': true };
+  assert.deepEqual(contributions(state, 'commands'), []);
+  assert.deepEqual(contributions(state, 'keybindings'), []);
+  assert.equal(fileEditors(state, 'a.note').length, 2);
+  state.installed[0].disabledFeatures = { 'customEditors/draft': true };
+  assert.equal(contributions(state, 'keybindings').length, 1);
+  assert.deepEqual(fileEditors(state, 'a.note').map(({ manifest }) => manifest.key), ['other.notes']);
 });
 
 test('插件目录只读副本保留条目且不携带项目、授权、设置、日志或 Worker 状态', () => {

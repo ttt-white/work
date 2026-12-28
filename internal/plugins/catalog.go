@@ -157,7 +157,12 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 				added = date.UnixMilli()
 			}
 			for _, c := range r.Contributes {
-				m.addKind(c.Kind)
+				// These top-level manifest entries may also appear in catalog summaries.
+				if c.Kind == "leftSidebar" || c.Kind == "automationActions" {
+					add(&m.Kinds, c.Kind)
+				} else {
+					m.addKind(c.Kind)
+				}
 			}
 			if r.Execution == "trusted-worker" {
 				m.addKind("worker")

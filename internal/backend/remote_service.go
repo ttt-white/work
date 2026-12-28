@@ -185,6 +185,7 @@ func (r *RemoteService) Revoke(ctx context.Context, id string) error {
 	g := &r.app.mobile
 	g.mu.Lock()
 	delete(g.grants, id)
+	delete(g.chatGrants, id)
 	g.mu.Unlock()
 	return n.Revoke(id)
 }

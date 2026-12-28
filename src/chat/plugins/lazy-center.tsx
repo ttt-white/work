@@ -1,24 +1,12 @@
-import { ArrowLeft, ChevronDown } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { Button } from '../ui/button';
-import { SelectField } from '../ui/select';
-import { scrollingAncestor, type PluginCatalogSort, type usePluginBrowseList } from './browse';
-import { CatalogCard, type CatalogCardHandlers } from './cards';
-import { MarketSection } from './market-section';
+import { scrollingAncestor, type usePluginBrowseList } from './browse';
 
-export { CatalogCard };
-const sorts: Record<PluginCatalogSort, string> = { popular: '安装最多', newest: '最新', name: '名称' };
+export { CatalogCard } from './cards';
 
-export function Browse({
-  browse,
-  handlers,
-  notices,
-}: {
-  browse: ReturnType<typeof usePluginBrowseList>;
-  handlers: CatalogCardHandlers;
-  notices: ReactNode;
-}) {
-  const { rows, shown, ref, listKey, singleLocal, highlight } = browse;
+export function LoadMore({ browse }: { browse: ReturnType<typeof usePluginBrowseList> }) {
+  const { rows, shown, listKey } = browse;
   const more = useRef<HTMLButtonElement>(null);
   const remaining = rows.length - shown;
   const append = useEffectEvent(browse.loadMore);
@@ -34,63 +22,20 @@ export function Browse({
     observer.observe(button);
     return () => observer.disconnect();
   }, [listKey, remaining]);
-  if (!rows.length && !highlight) return notices;
+  if (remaining <= 0) return null;
   return (
-    <div ref={ref} className="min-w-0">
-      <MarketSection
-        title={browse.title}
-        group="browse"
-        layout="compact"
-        leading={
-          highlight && (
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={() => {
-                browse.showEverything();
-                requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[role=combobox]')?.focus());
-              }}
-            >
-              <ArrowLeft data-icon="inline-start" />
-              所有插件
-            </Button>
-          )
-        }
-        hint={!singleLocal && rows.length.toLocaleString('zh-CN')}
-        tools={
-          !singleLocal && (
-            <SelectField
-              label="插件排序"
-              size="xs"
-              className="w-auto"
-              options={sorts}
-              value={browse.sort}
-              change={(key) => {
-                if (Object.hasOwn(sorts, key)) browse.setSort(key as PluginCatalogSort);
-              }}
-            />
-          )
-        }
-        notice={notices}
-      >
-        {rows.slice(0, shown).map((entry) => (
-          <CatalogCard key={entry.pluginKey} entry={entry} variant="compact" handlers={handlers} />
-        ))}
-      </MarketSection>
-      {remaining > 0 && (
-        <Button
-          ref={more}
-          className="mt-3 w-full"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            browse.loadMore();
-            requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[data-plugin-row-name]')[shown]?.focus());
-          }}
-        >
-          显示更多 · 还剩 {remaining.toLocaleString('zh-CN')} 个<ChevronDown data-icon="inline-end" />
-        </Button>
-      )}
-    </div>
+    <Button
+      ref={more}
+      className="mt-3 w-full"
+      variant="ghost-muted"
+      size="sm"
+      onClick={(event) => {
+        const list = event.currentTarget.previousElementSibling;
+        browse.loadMore();
+        requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>('[data-plugin-row-name]')[shown]?.focus());
+      }}
+    >
+      显示更多 · 还剩 {remaining.toLocaleString('zh-CN')} 个<ChevronDown data-icon="inline-end" />
+    </Button>
   );
 }

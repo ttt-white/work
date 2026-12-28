@@ -36,18 +36,19 @@ type PluginLog struct {
 	Message string `json:"message"`
 }
 type PluginInstall struct {
-	UpdateError    string            `json:"updateError,omitempty"`
-	UpdateFailedAt int64             `json:"updateFailedAt,omitempty"`
-	WorklogSince   int64             `json:"worklogSince,omitempty"`
-	Current        plugins.Release   `json:"current"`
-	Previous       *plugins.Release  `json:"previous,omitempty"`
-	Update         *plugins.Release  `json:"update,omitempty"`
-	Enabled        bool              `json:"enabled"`
-	Trusted        bool              `json:"trusted"`
-	Running        bool              `json:"running"`
-	Grants         []PluginGrant     `json:"grants"`
-	Settings       map[string]string `json:"settings"`
-	Status         []PluginStatus    `json:"status,omitempty"`
+	UpdateError      string            `json:"updateError,omitempty"`
+	UpdateFailedAt   int64             `json:"updateFailedAt,omitempty"`
+	WorklogSince     int64             `json:"worklogSince,omitempty"`
+	Current          plugins.Release   `json:"current"`
+	Previous         *plugins.Release  `json:"previous,omitempty"`
+	Update           *plugins.Release  `json:"update,omitempty"`
+	Enabled          bool              `json:"enabled"`
+	DisabledFeatures map[string]bool   `json:"disabledFeatures,omitempty"`
+	Trusted          bool              `json:"trusted"`
+	Running          bool              `json:"running"`
+	Grants           []PluginGrant     `json:"grants"`
+	Settings         map[string]string `json:"settings"`
+	Status           []PluginStatus    `json:"status,omitempty"`
 }
 type PluginCatalog struct {
 	revision uint64            // Distinguishes a removed catalog from a newly added one at the same URL.
@@ -369,7 +370,7 @@ func (s *PluginService) openLocked() error {
 }
 
 func freshInstall(r plugins.Release) PluginInstall {
-	return PluginInstall{Current: r, Enabled: true, Grants: []PluginGrant{}, Settings: map[string]string{}}
+	return PluginInstall{Current: r, Enabled: true, Grants: []PluginGrant{}, Settings: map[string]string{}, DisabledFeatures: disabledFeatures(r.Manifest, PluginInstall{})}
 }
 func (s *PluginService) persistLocked(db pluginState) error {
 	data, err := json.Marshal(db)
@@ -427,7 +428,7 @@ func (s *PluginService) commitLocked(db pluginState, key, message string, invali
 			if strings.HasPrefix(v, key+"/") {
 				item, ok := db.Installed[key]
 				_, err := item.Current.Manifest.Find(kind, strings.TrimPrefix(v, key+"/"))
-				if !ok || !item.Enabled || err != nil {
+				if !ok || !item.Enabled || err != nil || !item.featureEnabled(kind, strings.TrimPrefix(v, key+"/")) {
 					delete(db.Selected, kind)
 				}
 			}
@@ -648,6 +649,7 @@ func (s *PluginService) installLocked(id int, request string, confirm bool) (res
 		next.Previous = &old.Current
 		next.Enabled = old.Enabled
 		next.Settings = retainSettings(r.Manifest, old.Settings)
+		next.DisabledFeatures = disabledFeatures(r.Manifest, old)
 		verb = "已更新至 "
 	}
 	db := s.nextLocked()
@@ -726,6 +728,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 			return errors.New("上一版本不兼容")
 		}
 		old := item.Current
+		item.DisabledFeatures = disabledFeatures(prev.Manifest, item)
 		item.Current = prev
 		item.Previous = &old
 		item.Update = nil
@@ -768,6 +771,9 @@ func (s *PluginService) Select(ctx context.Context, key, hash, kind, id string) 
 	if id == "" {
 		delete(db.Selected, kind)
 	} else {
+		if !item.featureEnabled(kind, id) {
+			return errPluginFeatureDisabled
+		}
 		if _, err = item.Current.Manifest.Find(kind, id); err != nil {
 			return err
 		}
@@ -788,6 +794,9 @@ func (s *PluginService) Asset(ctx context.Context, key, hash, kind, id string) (
 	if err != nil {
 		return "", err
 	}
+	if !item.featureEnabled(kind, id) {
+		return "", errPluginFeatureDisabled
+	}
 	r, t, err := item.Current.Verify(s.versions)
 	if err != nil {
 		return "", err
@@ -802,8 +811,11 @@ func (s *PluginService) Asset(ctx context.Context, key, hash, kind, id string) (
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err = s.currentLocked(key, hash, true); err != nil {
+	if item, err = s.currentLocked(key, hash, true); err != nil {
 		return "", err
+	}
+	if !item.featureEnabled(kind, id) {
+		return "", errPluginFeatureDisabled
 	}
 	return result, nil
 }

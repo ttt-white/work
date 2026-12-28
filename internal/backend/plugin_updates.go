@@ -389,6 +389,7 @@ func (s *PluginService) reloadLocked(item PluginInstall, r plugins.Release, t *p
 	next := freshInstall(r)
 	next.Previous = &item.Current
 	next.Settings = retainSettings(r.Manifest, item.Settings)
+	next.DisabledFeatures = disabledFeatures(r.Manifest, item)
 	db := s.nextLocked()
 	db.Installed[r.Manifest.Key] = next
 	if err := s.commitLocked(db, r.Manifest.Key, "已重载开发目录，授权已重置", true); err != nil {

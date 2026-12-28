@@ -262,6 +262,18 @@ function fixture({ packages, bundles, assets, files, content, documents, catalog
         if (args[3]) state.selected[args[2]] = key + '/' + args[3];
         else delete state.selected[args[2]];
         return;
+      case 'PluginService.SetFeatureEnabled': {
+        const [, hash, kind, id, enabled] = args;
+        if (!entry?.enabled || entry.current.manifest.hash !== hash) throw new Error('插件已更新');
+        if (window.featureError) throw new Error(window.featureError);
+        const features = (entry.disabledFeatures ??= {});
+        if (enabled) delete features[kind + '/' + id];
+        else {
+          features[kind + '/' + id] = true;
+          if (state.selected[kind] === key + '/' + id) delete state.selected[kind];
+        }
+        return;
+      }
       case 'PluginService.SetSetting': {
         const [, hash, name, raw] = args;
         if (entry.current.manifest.hash !== hash) throw new Error('插件已更新');
@@ -365,8 +377,27 @@ async function open(
 
   return { page, editor, byName, rail: page.locator('[data-app-rail-item="plugins"]') };
 }
+async function openFilters(page) {
+  await page.getByRole('button', { name: '筛选和排序', exact: true }).click();
+  const filters = page.getByRole('dialog', { name: '筛选和排序' });
+  await filters.waitFor();
+  return filters;
+}
+async function closeFilters(page) {
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: '筛选和排序' }).waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '筛选和排序');
+}
+async function filterPlugins(page, state) {
+  const filters = await openFilters(page);
+  const radio = filters.getByRole('radio', { name: state, exact: true });
+  await radio.click();
+  assert.ok(await radio.isChecked());
+  await closeFilters(page);
+}
 async function shot(page, name) {
-  if (process.env.WORK_PLUGIN_SHOTS) await page.screenshot({ path: process.env.WORK_PLUGIN_SHOTS + '/' + name + '.png' });
+  if (process.env.WORK_PLUGIN_SHOTS)
+    await page.screenshot({ path: process.env.WORK_PLUGIN_SHOTS + '/' + name + '.png', animations: 'disabled' });
 }
 const sample = {
   manifest: {
@@ -399,7 +430,422 @@ const sampleAssets = {
     '<button id="edit">Change</button><span></span><script>work.document.session({decode:c=>new Uint8Array(c.bytes),encode:a=>({kind:"bytes",bytes:a.buffer})}).then(s=>{document.querySelector("span").textContent=s.value.join(",");document.querySelector("#edit").onclick=()=>s.change(new Uint8Array([1,2,3]))})</script>',
 };
 
-test('右上角插件入口与左侧图标一致，切换面板后跟随选中的插件', async (t) => {
+function buildCenter() {
+  const plugin = structuredClone(sample);
+  Object.assign(plugin.manifest, {
+    key: 'local.build-center',
+    name: '构建中心',
+    description: '查看构建记录，审阅构建任务。',
+    kinds: ['chat', 'panels', 'leftSidebar'],
+    capabilities: ['agent:launch', 'chat:read'],
+    tasks: [{ id: 'build', title: '审阅构建中心', slash: 'build-center', messageAction: true, template: '{{input}}' }],
+    items: [{ kind: 'panels', id: 'build', title: '构建中心', leftSidebarTitle: '构建中心', extensions: [] }],
+  });
+  return {
+    withTask: false,
+    packages: [plugin],
+    assets: {
+      'local.build-center/panels/build': '<main>侧栏构建记录</main><textarea aria-label="临时内容"></textarea>',
+      'local.build-center/leftSidebar/build': '<main>完整构建记录</main>',
+    },
+  };
+}
+
+test('插件功能分别控制同 ID 的侧栏面板、菜单页面与任务，关闭总开关后保留选择', async (t) => {
+  const { page, rail, byName } = await open(t, buildCenter());
+  const menu = page.locator('[data-app-rail-item="panel:local.build-center/build"]');
+  const details = page.locator('[data-plugin-details="local.build-center"]');
+  const features = details.getByRole('region', { name: '插件功能' });
+  const showDetails = async () => {
+    await rail.click();
+    await page.locator('[data-plugin-key="local.build-center"] [data-plugin-row-name]').first().click();
+    await features.waitFor();
+  };
+  const toggle = (name, checked) => features.getByRole('switch', { name, checked });
+  const panel = '侧栏面板 · 构建中心';
+  const full = '菜单面板 · 构建中心';
+  const task = '聊天任务 · 审阅构建中心';
+  await showDetails();
+  assert.equal(await features.getByRole('switch', { checked: true }).count(), 3);
+  await features.getByText('3', { exact: true }).waitFor();
+  await shot(page, 'plugin-features');
+  await page.evaluate(() => (window.featureError = '无法保存功能开关'));
+  await toggle(panel, true).click();
+  await page.getByText('无法保存功能开关', { exact: true }).first().waitFor();
+  assert.ok(await toggle(panel, true).isEnabled());
+  assert.ok(await byName('打开面板').isEnabled());
+  await page.evaluate(() => (window.featureError = ''));
+  await toggle(panel, true).press('Space');
+  await toggle(panel, false).waitFor();
+  assert.ok(await byName('打开面板').isDisabled());
+  assert.ok(await byName('打开页面').isEnabled());
+  assert.ok(await menu.isVisible());
+  await toggle(task, true).click();
+  await toggle(task, false).waitFor();
+  assert.ok(await byName('打开草稿').isDisabled());
+  await shot(page, 'plugin-features-page-only');
+  await byName('打开页面').click();
+  await page.frameLocator('#plugin-page iframe').getByText('完整构建记录').waitFor();
+  assert.equal(await page.evaluate(() => window.calls.findLast(([m]) => m === 'PluginService.Methods')[2]), 'leftSidebar');
+  await byName('关闭 构建中心').click();
+  await showDetails();
+  await toggle(panel, false).click();
+  await toggle(panel, true).waitFor();
+  await toggle(full, true).click();
+  await menu.waitFor({ state: 'detached' });
+  assert.ok(await byName('打开页面').isDisabled());
+  assert.ok(await byName('打开面板').isEnabled());
+  await details.getByRole('switch', { name: '禁用 构建中心' }).click();
+  await details.getByRole('switch', { name: '启用 构建中心' }).waitFor();
+  assert.equal(await features.getByRole('switch', { disabled: true }).count(), 3);
+  await details.getByRole('switch', { name: '启用 构建中心' }).click();
+  await details.getByRole('switch', { name: '禁用 构建中心' }).waitFor();
+  assert.equal(await features.getByRole('switch', { checked: true }).count(), 1);
+  await byName('打开面板').click();
+  const sidebar = page.frameLocator('[data-plugin-surface="panels"] iframe');
+  await sidebar.getByText('侧栏构建记录').waitFor();
+  const field = sidebar.getByRole('textbox', { name: '临时内容' });
+  await field.fill('尚未保存的构建说明');
+  const methods = () =>
+    field.evaluate(() => ['work.openPage', 'work.openTask', 'task.openDraft'].map((m) => window.work.host.has(m)));
+  assert.deepEqual(await methods(), [false, false, false]);
+  // Simulate another desktop window enabling the siblings, then disabling just this panel.
+  await page.evaluate(() => {
+    window.pluginState.installed[0].disabledFeatures = {};
+    window.emitPlugin('plugins-changed', true);
+  });
+  await menu.waitFor();
+  await field.evaluate(
+    () =>
+      new Promise((resolve) => {
+        if (window.work.host.has('work.openPage')) resolve();
+        else window.work.on('host.methodsChanged', resolve);
+      }),
+  );
+  assert.deepEqual(await methods(), [true, true, true]);
+  assert.equal(await field.inputValue(), '尚未保存的构建说明');
+  await page.evaluate(() => {
+    window.pluginState.installed[0].disabledFeatures = { 'panels/build': true };
+    window.emitPlugin('plugins-changed', true);
+  });
+  await page.locator('[data-plugin-surface="panels"]').waitFor({ state: 'detached' });
+  assert.equal(await byName('插件面板').count(), 0);
+  await menu.click();
+  await page.frameLocator('#plugin-page iframe').getByText('完整构建记录').waitFor();
+  await page.evaluate(() => {
+    window.pluginState.installed[0].disabledFeatures = { 'leftSidebar/build': true };
+    window.emitPlugin('plugins-changed', true);
+  });
+  await page.locator('#plugin-page').waitFor({ state: 'detached' });
+  await page.locator('[data-activity-item-id="panel:local.build-center/build"]').waitFor();
+});
+
+test('跨窗口关闭任务会取消待确认操作，保留可复制的草稿，重新启用后需要再次审阅', async (t) => {
+  const { page, editor, byName } = await open(t, buildCenter());
+  const menu = page.locator('[data-app-rail-item="panel:local.build-center/build"]');
+  const review = page.locator('[data-plugin-review="agent"]');
+  const prompt = page.getByRole('textbox', { name: '任务草稿' });
+  const changeFeatures = (disabledFeatures) =>
+    page.evaluate((next) => {
+      window.pluginState.installed[0].disabledFeatures = next;
+      window.emitPlugin('plugins-changed', true);
+    }, disabledFeatures);
+  await menu.waitFor();
+  await editor.fill('/build-center 检查构建');
+  await editor.press('Enter');
+  await prompt.fill('保留手工填写的构建说明');
+  await byName('审阅任务').click();
+  await review.waitFor();
+  await changeFeatures({ 'leftSidebar/build': true });
+  await menu.waitFor({ state: 'detached' });
+  assert.ok(await review.isVisible());
+  await changeFeatures({ 'leftSidebar/build': true, 'chat/build': true });
+  await review.waitFor({ state: 'detached' });
+  await page.getByText('此任务已关闭。', { exact: false }).waitFor();
+  assert.equal(await prompt.isEditable(), false);
+  assert.equal(await prompt.inputValue(), '保留手工填写的构建说明');
+  assert.equal(await byName('审阅任务').count(), 0);
+  assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Cancel').length), 1);
+  await changeFeatures({ 'leftSidebar/build': true });
+  await byName('审阅任务').waitFor();
+  assert.ok(await prompt.isEditable());
+  assert.equal(await prompt.inputValue(), '保留手工填写的构建说明');
+  assert.equal(await review.count(), 0);
+  assert.equal(await page.evaluate(() => window.requests.length), 0);
+  await byName('审阅任务').click();
+  await review.waitFor();
+  assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Review').length), 2);
+});
+
+test('插件功能在窄窗口可操作，任务关闭后移除斜杠命令和消息操作', async (t) => {
+  const { page, editor, rail } = await open(t, { ...buildCenter(), theme: 'dark' });
+  await editor.fill('测试消息');
+  await editor.press('Enter');
+  await page.waitForFunction(() => window.requests.length === 1);
+  await rail.click();
+  await page.locator('[data-plugin-key="local.build-center"] [data-plugin-row-name]').first().click();
+  const features = page.getByRole('region', { name: '插件功能' });
+  await features.waitFor();
+  await page.setViewportSize({ width: 360, height: 720 });
+  const task = features.getByRole('switch', { name: '聊天任务 · 审阅构建中心' });
+  await task.click();
+  await features.getByRole('switch', { checked: false }).waitFor();
+  assert.ok(await features.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await shot(page, 'plugin-features-small-dark');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('[data-app-rail-item="workspaces"]').click();
+  const message = page.locator('[data-native-chat-message-id]').getByText('测试消息', { exact: true }).first();
+  await message.click({ button: 'right' });
+  await page.getByRole('menu').first().waitFor();
+  assert.equal(await page.getByRole('menuitem').filter({ hasText: '审阅构建中心' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await editor.focus();
+  await page.keyboard.insertText('/build-c');
+  const option = page.getByRole('option').filter({ hasText: '审阅构建中心' });
+  assert.equal(await option.count(), 0);
+  await page.evaluate(() => {
+    window.pluginState.installed[0].disabledFeatures = {};
+    window.emitPlugin('plugins-changed', true);
+  });
+  await option.first().waitFor();
+  await page.keyboard.press('Escape');
+  await message.click({ button: 'right' });
+  await page.getByRole('menuitem').filter({ hasText: '审阅构建中心' }).first().waitFor();
+});
+
+async function workerMenus(t, { trusted = true, delayReview = false } = {}) {
+  const plugins = ['first', 'second'].map((id) => {
+    const plugin = structuredClone(sample);
+    const title = id === 'first' ? '看板' : '日志';
+    Object.assign(plugin.manifest, {
+      key: 'local.' + id,
+      hash: id + '-v1',
+      name: title,
+      main: 'worker.mjs',
+      execution: 'trusted-worker',
+      items: [{ kind: 'panels', id: 'board', title: title + '速览', leftSidebarTitle: title, icon: 'book', extensions: [] }],
+    });
+    if (id === 'first')
+      plugin.manifest.items.push(
+        { kind: 'commands', title: '刷新看板', id: 'refresh', extensions: [] },
+        { kind: 'keybindings', key: 'Mod+Shift+J', command: 'refresh', extensions: [] },
+      );
+    return plugin;
+  });
+  const { page, byName } = await open(t, {
+    withTask: false,
+    assets: {
+      'local.first/leftSidebar/board': '<main>看板整页</main>',
+      'local.second/leftSidebar/board': '<main>日志整页</main>',
+      'local.first/panels/board': '<main>看板面板</main>',
+    },
+  });
+  await page.evaluate(
+    ({ plugins, trusted, delayReview }) => {
+      window.pluginState.installed = plugins.map((current) => ({
+        current,
+        grants: [],
+        settings: {},
+        enabled: true,
+        trusted,
+        running: false,
+      }));
+      const call = window.mygo.callWith;
+      const pause = delayReview ? 'PluginService.Review' : 'PluginService.StartWorker';
+      window.starts = [];
+      window.mygo.callWith = async (method, args, opts) => {
+        const key = args[0]?.key;
+        if (method === 'PluginService.StartWorker') window.starts.push(key);
+        if (method === pause && key === 'local.first' && !window.resumeWorker) {
+          const error = await new Promise((resolve) => {
+            window.resumeWorker = resolve;
+          });
+          if (error) throw new Error(error);
+        }
+        return call(method, args, opts);
+      };
+      window.emitPlugin('plugins-changed', true);
+    },
+    { plugins, trusted, delayReview },
+  );
+  const first = page.locator('[data-app-rail-item="panel:local.first/board"]');
+  const second = page.locator('[data-app-rail-item="panel:local.second/board"]');
+  const frame = page.frameLocator('#plugin-page iframe');
+  const paused = () => page.waitForFunction(() => !!window.resumeWorker);
+  const resume = (error) => page.evaluate((message) => window.resumeWorker(message), error);
+  await first.waitFor();
+  return { page, byName, first, second, frame, paused, resume };
+}
+
+test('插件菜单在 Worker 启动时立即切换，重复选择共用启动，迟到的结果不抢回页面', async (t) => {
+  const { page, first, second, frame, paused, resume } = await workerMenus(t);
+  await first.click();
+  await paused();
+  await page.locator('#plugin-page').getByText('正在加载看板…').waitFor();
+  assert.equal(await first.getAttribute('aria-current'), 'page');
+  await second.click();
+  await frame.getByText('日志整页').waitFor();
+  await first.click();
+  await page.locator('#plugin-page').getByText('正在加载看板…').waitFor();
+  await second.click();
+  await frame.getByText('日志整页').waitFor();
+  await resume();
+  await page.waitForFunction(() => window.pluginState.installed[0].running);
+  assert.deepEqual(await page.evaluate(() => window.starts), ['local.first', 'local.second']);
+  assert.equal(await second.getAttribute('aria-current'), 'page');
+  assert.equal(
+    await page.evaluate(() => window.calls.some(([op, id]) => op === 'PluginService.Asset' && id === 'local.first')),
+    false,
+  );
+  await first.click();
+  await frame.getByText('看板整页').waitFor();
+  assert.equal(await page.evaluate(() => window.starts.length), 2);
+});
+
+test('插件菜单在命令启动 Worker 期间仍可切换，返回时复用启动且命令只审批一次', async (t) => {
+  const { page, first, second, frame, paused, resume } = await workerMenus(t);
+  const key = await page.evaluate(() => (/Mac/.test(navigator.platform) ? 'Meta+Shift+j' : 'Control+Shift+j'));
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(key);
+  await paused();
+  await page.keyboard.press(key);
+  await second.click();
+  await frame.getByText('日志整页').waitFor();
+  await first.click();
+  await page.locator('#plugin-page').getByText('正在加载看板…').waitFor();
+  await resume();
+  await page.locator('[data-plugin-review="command"]').getByRole('button', { name: '取消' }).click();
+  await frame.getByText('看板整页').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.starts), ['local.first', 'local.second']);
+  assert.equal(await page.evaluate(() => window.calls.filter(([op]) => op === 'PluginService.Review').length), 1);
+  assert.equal(await page.evaluate(() => window.calls.some(([op]) => op === 'PluginService.Command')), false);
+});
+
+test('插件菜单和右侧面板共享启动，进程提前出现在列表时仍等待激活，关闭整页后不跳转', async (t) => {
+  const { page, byName, first, paused, resume } = await workerMenus(t);
+  if (!(await page.locator('[data-right-sidebar-open]').count())) await byName('切换右侧边栏').first().click();
+  await page.locator('[data-activity-item-id="panel:local.first/board"]').click();
+  await paused();
+  await page.locator('#right-sidebar-content').getByText('正在加载看板速览…').waitFor();
+  await page.evaluate(() => {
+    window.pluginState.installed[0].running = true;
+    window.emitPlugin('plugins-changed', true);
+  });
+  await first.click();
+  await page.locator('#plugin-page').getByText('正在加载看板…').waitFor();
+  await byName('关闭 看板').click();
+  await page.locator('#right-sidebar-content').getByText('正在加载看板速览…').waitFor();
+  assert.equal(await page.evaluate(() => window.calls.some(([op]) => op === 'PluginService.Methods')), false);
+  await resume();
+  await page.frameLocator('#right-sidebar-content iframe').getByText('看板面板').waitFor();
+  assert.equal(await page.locator('#plugin-page').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.starts), ['local.first']);
+});
+
+test('插件菜单启动失败后可在原地重试', async (t) => {
+  const { page, first, frame, byName, paused, resume } = await workerMenus(t);
+  await first.click();
+  await paused();
+  await page.evaluate(() => {
+    window.pluginState.installed[0].running = true;
+    window.emitPlugin('plugins-changed', true);
+  });
+  await page.evaluate(() => {
+    window.pluginState.installed[0].running = false;
+  });
+  await resume('模拟 Worker 启动失败');
+  await page.getByText('模拟 Worker 启动失败', { exact: true }).waitFor();
+  await page.locator('#plugin-page').getByText('看板 已停止', { exact: true }).waitFor();
+  assert.equal(await page.locator('#plugin-page iframe').count(), 0);
+  await byName('重新启动').click();
+  await frame.getByText('看板整页').waitFor();
+});
+
+test('插件菜单切换项目后独立启动，旧项目启动失败不干扰当前页面', async (t) => {
+  const { page, first, frame, byName, paused, resume } = await workerMenus(t);
+  await first.click();
+  await paused();
+  await byName('关闭 看板').click();
+  await page.locator('[data-sidebar-worktree-id="beta"]').click();
+  await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
+  await first.click();
+  await frame.getByText('看板整页').waitFor();
+  const scopes = await page.evaluate(() =>
+    window.calls.filter(([op]) => op === 'PluginService.Methods').map(([, ref]) => ref.project),
+  );
+  assert.deepEqual(scopes, ['/beta']);
+  const lists = await page.evaluate(() => window.calls.filter(([op]) => op === 'PluginService.List').length);
+  await resume('旧项目启动失败');
+  await page.waitForFunction((n) => window.calls.filter(([op]) => op === 'PluginService.List').length > n, lists);
+  assert.equal(await page.getByText('旧项目启动失败').count(), 0);
+  assert.equal(await frame.getByText('看板整页').isVisible(), true);
+});
+
+test('插件菜单离开时撤销迟到的信任请求，取消授权不启动，确认后才加载页面', async (t) => {
+  const { page, first, frame, byName, paused, resume } = await workerMenus(t, { trusted: false, delayReview: true });
+  await first.click();
+  await paused();
+  await byName('关闭 看板').click();
+  await resume();
+  await page.waitForFunction(() => window.calls.some(([op]) => op === 'PluginService.Cancel'));
+  const review = page.locator('[data-plugin-review="worker"]');
+  assert.equal(await review.count(), 0);
+  await first.click();
+  await review.getByRole('button', { name: '取消' }).click();
+  assert.equal(await page.evaluate(() => window.starts.length), 0);
+  assert.equal(await page.locator('#plugin-page iframe').count(), 0);
+  await byName('审查并启动').click();
+  await review.getByRole('checkbox').click();
+  await byName('信任此版本并启动').click();
+  await frame.getByText('看板整页').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.starts), ['local.first']);
+});
+
+test('插件菜单切回待审查的插件时使用新请求，迟到的旧请求不会覆盖它', async (t) => {
+  const { page, first, second, frame, byName, paused, resume } = await workerMenus(t, { trusted: false, delayReview: true });
+  const review = page.locator('[data-plugin-review="worker"]');
+  await first.click();
+  await paused();
+  await second.click();
+  await review.getByRole('button', { name: '取消' }).click();
+  await first.click();
+  await review.getByText(/local.first/).waitFor();
+  await resume();
+  await page.waitForFunction(() => window.calls.filter(([op]) => op === 'PluginService.Cancel').length === 2);
+  await review.getByRole('checkbox').click();
+  await byName('信任此版本并启动').click();
+  await frame.getByText('看板整页').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.starts), ['local.first']);
+});
+
+test('插件菜单短窗口右缘可点击，轻微移动不误拖，移出按钮松手不打开', async (t) => {
+  const { page, second, frame } = await workerMenus(t);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await second.hover();
+  const box = await second.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.down();
+  await page.mouse.move(x + 80, y);
+  await page.mouse.up();
+  assert.equal(await page.locator('#plugin-page').count(), 0);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 6, y + 5);
+  await page.mouse.up();
+  await frame.getByText('日志整页').waitFor();
+  await page.locator('[data-app-rail-item="workspaces"]').click();
+  await second.hover();
+  await page.mouse.click(box.x + box.width - 5, y);
+  await frame.getByText('日志整页').waitFor();
+  assert.equal(await page.locator('[data-app-rail-auto-hide]').count(), 0);
+  const handle = page.locator('[data-app-rail-hide-handle]');
+  const edge = await handle.boundingBox();
+  await page.mouse.click(edge.x + edge.width - 2, edge.y + edge.height / 2);
+  await page.locator('[data-app-rail-auto-hide]').waitFor({ state: 'attached' });
+});
+
+test('切换面板时右上角入口始终显示通用插件图标，菜单保留各面板图标', async (t) => {
   const plugin = structuredClone(sample);
   const board = plugin.manifest.items.find((item) => item.kind === 'panels');
   Object.assign(board, { leftSidebarTitle: '看板', icon: 'book' });
@@ -428,7 +874,8 @@ test('右上角插件入口与左侧图标一致，切换面板后跟随选中�
     const option = page.getByRole('menuitem', { name: new RegExp('^' + title) });
     assert.equal((await glyph(option)).paths, (await glyph(entry)).paths);
     await option.click();
-    assert.deepEqual(await glyph(trigger), await glyph(entry));
+    await page.getByRole('tab', { name: new RegExp(title), selected: true }).waitFor();
+    assert.deepEqual(await glyph(trigger), await glyph(rail));
   }
   await trigger.click();
   await page.getByRole('menuitem', { name: '返回内置面板' }).click();
@@ -723,7 +1170,7 @@ test('插件面板可拖到内置导航前，隐藏再显示保持顺序，窄�
   await page.locator('[data-plugins-page]').waitFor();
 });
 
-test('卡片模块慢加载时首帧就能操作，同一个搜索框保留光标、类别和标签', async (t) => {
+test('卡片模块慢加载时首帧就能操作，同一个搜索框保留光标、类别和安装筛选', async (t) => {
   const { page, rail } = await open(t, { bundles: [sample] });
   const gate = Promise.withResolvers();
   t.after(() => gate.resolve());
@@ -754,10 +1201,10 @@ test('卡片模块慢加载时首帧就能操作，同一个搜索框保留光�
   await rail.click();
   await loading.waitFor();
   await page.setViewportSize({ width: 527, height: 429 });
-  const tab = main.getByRole('tab', { name: '未安装' });
-  await tab.click();
-  const theme = main.getByRole('button', { name: '主题', exact: true });
-  await theme.click();
+  const filters = await openFilters(page);
+  await filters.getByRole('radio', { name: '未安装' }).click();
+  await filters.getByRole('button', { name: '主题', exact: true }).click();
+  await closeFilters(page);
   const search = main.getByRole('textbox', { name: '搜索插件' });
   await search.fill('示例扩展');
   await search.evaluate((input) => {
@@ -769,8 +1216,7 @@ test('卡片模块慢加载时首帧就能操作，同一个搜索框保留光�
   gate.resolve();
   await main.locator('[data-plugin-key="local.sample"]').waitFor();
   assert.equal(await loading.count(), 0);
-  assert.equal(await tab.getAttribute('aria-selected'), 'true');
-  assert.equal(await theme.getAttribute('aria-pressed'), 'true');
+  assert.equal(await main.getByRole('button', { name: '重置筛选和排序' }).innerText(), '未安装 · 主题');
   assert.deepEqual(await search.boundingBox(), box);
   assert.deepEqual(
     await search.evaluate((input) => [
@@ -788,21 +1234,20 @@ test('设置页首次打开遇到卡片资源错误，原地重试时保留搜�
   const { page } = await open(t, { bundles: [sample] });
   await page.route('**/lazy-center-*.js', (route) => route.abort());
   await page.locator('[data-app-rail-item=account]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).click();
   await page.locator('[data-settings-nav=plugins]').click();
   const settings = page.locator('[data-settings-section=plugins]');
   await settings.getByText('无法显示插件列表').waitFor();
   const search = settings.getByRole('textbox', { name: '搜索插件' });
   await search.fill('测试任务');
-  await settings.getByRole('tab', { name: /已安装/ }).click();
+  await filterPlugins(page, '已安装');
   await page.unroute('**/lazy-center-*.js');
   await settings.getByRole('button', { name: '重试' }).click();
   await settings.locator('[data-plugin-key="local.test-task"]').waitFor();
   assert.equal(await search.inputValue(), '测试任务');
-  assert.equal(await settings.getByRole('tab', { name: /已安装/ }).getAttribute('aria-selected'), 'true');
+  assert.equal(await settings.getByRole('button', { name: '重置筛选和排序' }).innerText(), '已安装');
 });
 
-test('详情代码慢加载时市场直接显示真实列表，搜索和标签可立即使用', async (t) => {
+test('详情代码慢加载时市场直接显示真实列表，搜索和筛选可立即使用', async (t) => {
   const { page, rail } = await open(t, { bundles: [sample] });
   const gate = Promise.withResolvers();
   t.after(() => gate.resolve());
@@ -827,14 +1272,14 @@ test('详情代码慢加载时市场直接显示真实列表，搜索和标签�
   await shot(page, 'market-instant-small');
   assert.equal(await main.evaluate((el) => el.scrollWidth - el.clientWidth), 0);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await main.getByRole('tab', { name: '未安装' }).click();
+  await filterPlugins(page, '未安装');
   await input.fill('示例扩展');
   assert.ok(delayed);
   assert.equal(await loading.count(), 0);
   await main.locator('[data-plugin-key="local.sample"]').waitFor();
   assert.equal(await input.inputValue(), '示例扩展');
   assert.equal(await input.evaluate((el) => el === document.activeElement), true);
-  assert.equal(await main.getByRole('tab', { name: '未安装' }).getAttribute('aria-selected'), 'true');
+  assert.equal(await main.getByRole('button', { name: '重置筛选和排序' }).innerText(), '未安装');
   assert.deepEqual(await input.boundingBox(), before);
   const title = main.locator('[data-plugin-key="local.sample"] [data-plugin-row-name]');
   await title.click();
@@ -1089,13 +1534,12 @@ test('插件服务首次读取失败仍可搜索，重试恢复后保留筛选�
   await page.getByText('暂时无法连接').waitFor();
   const search = page.getByRole('textbox', { name: '搜索插件' });
   await search.fill('示例扩展');
-  const tab = page.getByRole('tab', { name: '未安装' });
-  await tab.click();
+  await filterPlugins(page, '未安装');
   await page.evaluate(() => (window.readyToList = true));
   await page.getByRole('button', { name: '重试' }).click();
   await page.locator('[data-plugin-key="local.sample"]').waitFor();
   assert.equal(await search.inputValue(), '示例扩展');
-  assert.equal(await tab.getAttribute('aria-selected'), 'true');
+  assert.equal(await page.getByRole('button', { name: '重置筛选和排序' }).innerText(), '未安装');
 });
 
 test('本机目录读取卡住后可以重试，旧请求取消且不会丢掉已输入的内容', async (t) => {
@@ -1228,7 +1672,6 @@ test('小窗遵守隐藏插件偏好，隐藏后仍可从设置打开，导航�
   await byName('关闭侧边栏').click();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('[data-app-rail-item=account]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).click();
   await page.locator('[data-settings-nav=plugins]').click();
   await page.locator('[data-settings-section=plugins] [data-plugin-key="local.test-task"]').waitFor();
   await byName('关闭设置').click();
@@ -1291,12 +1734,15 @@ test('本机插件服务中断时保留列表与详情，恢复前不允许操�
   await details.waitFor();
   await main.getByText('服务暂时中断').waitFor();
   assert.equal(await byName('打开草稿').isDisabled(), true);
-  assert.equal(await details.getByText('允许当前项目').count(), 0);
   assert.equal(await details.getByText('插件设置').count(), 0);
+  assert.equal(await details.getByRole('tab', { name: '运行日志' }).count(), 0);
+  await details.getByRole('tab', { name: '权限' }).click();
+  assert.equal(await details.getByText('允许当前项目').count(), 0);
   assert.equal(await main.locator('[data-plugin-logs]').count(), 0);
   await page.evaluate(() => (window.pluginListError = ''));
   await byName('重试').click();
   await details.getByText('允许当前项目').waitFor();
+  await details.getByRole('tab', { name: '详情' }).click();
   assert.equal(await byName('打开草稿').isEnabled(), true);
   await page.keyboard.press('Escape');
   await taskRow.waitFor();
@@ -1343,13 +1789,13 @@ test('等待本机插件服务时显示卡片骨架并支持减少动态效果�
   await shot(page, 'market-loading-small');
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('textbox', { name: '搜索插件' }).fill('测试任务');
-  await page.getByRole('tab', { name: /已安装/ }).click();
-  assert.equal(await loading.locator('[data-layout=grid] li').count(), 1);
+  await filterPlugins(page, '已安装');
+  assert.equal(await loading.locator('[data-plugin-group=installed] li').count(), 1);
   await page.evaluate(() => window.releaseList());
   await page.locator('[data-plugin-key="local.test-task"]').waitFor();
   assert.equal(await page.getByRole('textbox', { name: '搜索插件' }).inputValue(), '测试任务');
   await page.getByRole('textbox', { name: '搜索插件' }).fill('');
-  await page.getByRole('tab', { name: /全部/ }).click();
+  await filterPlugins(page, '全部');
   await page.evaluate(() => {
     window.pluginState.checking = true;
     window.pluginState.catalogs = [
@@ -1362,24 +1808,28 @@ test('等待本机插件服务时显示卡片骨架并支持减少动态效果�
   await page.locator('[data-plugin-key="local.sample"]').first().waitFor();
 });
 
-async function marketLayout(page, withCharts = false) {
+async function marketLayout(page) {
   const sizes = [527, 820, 1280];
   const positions = [];
   for (const width of sizes) {
     await page.setViewportSize({ width, height: width === 527 ? 429 : 800 });
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-plugin-split]');
+      return root.dataset.pluginSplit === String(root.clientWidth >= 800);
+    });
     positions.push(
-      await page.locator('[data-plugins-page]').evaluate((root, charts) => {
+      await page.locator('[data-plugins-page]').evaluate((root) => {
         const box = (selector) => {
           const { x, y, width, height } = root.querySelector(selector).getBoundingClientRect();
           return { x, y, width, height };
         };
         return {
           search: box('input[aria-label="搜索插件"]'),
-          row: root.querySelector('ul[data-layout=compact] li') ? box('ul[data-layout=compact] li') : null,
-          theme: charts ? box('ul[data-layout=grid] li') : null,
+          row: box('[data-plugin-group=installed] li'),
+          firstMarketRow: root.querySelector('[data-plugin-group=browse] li') ? box('[data-plugin-group=browse] li') : null,
         };
-      }, withCharts),
+      }),
     );
   }
   return positions;
@@ -1430,7 +1880,7 @@ test('小窗已有本机数据时先画出真实插件，控件加载完成时�
   await rail.click();
   await page.setViewportSize({ width: 527, height: 429 });
   const market = page.locator('[data-plugins-page]');
-  const row = market.locator('ul[data-layout=compact] li');
+  const row = market.locator('[data-plugin-group=installed] li');
   await row.locator('h4').waitFor();
   await page.evaluate(() => document.fonts.ready);
   const positions = () =>
@@ -1463,16 +1913,16 @@ test('多个本地安装在卡片加载期间保留相同分组、数量和位�
   await rail.click();
   const loading = page.locator('[data-plugin-loading]');
   await loading.waitFor();
-  assert.equal(await loading.locator('ul[data-layout=grid] li').count(), 3);
-  assert.equal(await loading.locator('ul[data-layout=compact] li').count(), 0);
-  assert.equal(await loading.locator('button, [role=switch], img, [data-plugin-cover-pending]').count(), 0);
-  await page.getByRole('tab', { name: /已安装/ }).click();
+  assert.equal(await loading.locator('[data-plugin-group=installed] li').count(), 3);
+  assert.equal(await loading.locator('[data-plugin-group=browse] li').count(), 0);
+  assert.equal(await loading.locator('li :is(button, [role=switch], img, [data-plugin-cover-pending])').count(), 0);
+  await filterPlugins(page, '已安装');
   assert.equal(await loading.locator('li').count(), 3);
-  await page.getByRole('tab', { name: /全部/ }).click();
-  const before = await marketLayout(page, true);
+  await filterPlugins(page, '全部');
+  const before = await marketLayout(page);
   gate.resolve();
   await page.locator('[data-plugin-key="local.test-task"]').waitFor();
-  assert.deepEqual(await marketLayout(page, true), before);
+  assert.deepEqual(await marketLayout(page), before);
   assert.equal(await page.getByRole('combobox', { name: '插件排序' }).count(), 0);
   assert.equal(await page.locator('[data-plugin-group="browse"]').count(), 0);
 });
@@ -1489,7 +1939,7 @@ test('本机已知没有安装或没有搜索结果时无需等候卡片代码�
   const market = page.locator('[data-plugins-page]');
   const loading = market.locator('[data-plugin-loading]');
   await loading.waitFor();
-  await market.getByRole('tab', { name: /已安装/ }).click();
+  await filterPlugins(page, '已安装');
   await market.getByText('尚未安装插件').waitFor();
   assert.equal(await loading.count(), 0);
   await byName('浏览所有插件').click();
@@ -1503,7 +1953,7 @@ test('本机已知没有安装或没有搜索结果时无需等候卡片代码�
   await market.locator('[data-plugin-key="local.test-task"]').waitFor();
 });
 
-test('显式配置带排行的目录后，卡片代码加载前后搜索栏、热门卡片和主题位置稳定', async (t) => {
+test('配置目录后，列表代码加载前后搜索栏和两组插件首行的位置稳定', async (t) => {
   const { page, rail } = await open(t, { catalogs: [demoSource()] });
   const gate = Promise.withResolvers();
   t.after(() => gate.resolve());
@@ -1512,11 +1962,11 @@ test('显式配置带排行的目录后，卡片代码加载前后搜索栏、�
     await route.continue();
   });
   await rail.click();
-  await page.locator('[data-plugin-loading] [data-layout=grid] li').first().waitFor();
-  const before = await marketLayout(page, true);
+  await page.locator('[data-plugin-loading] [data-plugin-group=browse] li').first().waitFor();
+  const before = await marketLayout(page);
   gate.resolve();
-  await page.locator('[data-plugin-group=popular]').waitFor();
-  assert.deepEqual(await marketLayout(page, true), before);
+  await page.locator('[data-plugin-group=browse] [data-plugin-key]').first().waitFor();
+  assert.deepEqual(await marketLayout(page), before);
 });
 
 for (const theme of ['light', 'dark'])
@@ -1527,7 +1977,8 @@ for (const theme of ['light', 'dark'])
     const empty = market.getByText('暂无可浏览的插件');
     await empty.waitFor();
     assert.equal(await market.locator('[data-plugin-key]').count(), 0);
-    assert.equal(await byName('按目录筛选').count(), 0);
+    assert.equal(await (await openFilters(page)).getByText('目录来源').count(), 0);
+    await closeFilters(page);
     assert.doesNotMatch(await market.innerText(), /Orca|热门|正在加载插件/);
     await page.mouse.move(0, 0);
     await shot(page, 'local-' + theme);
@@ -1536,7 +1987,7 @@ for (const theme of ['light', 'dark'])
     await byName('刷新目录').click();
     await page.waitForFunction(() => window.calls.some(([n]) => n === 'PluginService.CheckUpdates'));
     await empty.waitFor();
-    await market.getByRole('tab', { name: '未安装' }).click();
+    await filterPlugins(page, '未安装');
     await empty.waitFor();
     await byName('安装插件…').click();
     const dialog = page.getByRole('dialog');
@@ -1562,10 +2013,10 @@ for (const theme of ['light', 'dark'])
 test('卸载本地任务插件后，市场不会提供内置恢复入口', async (t) => {
   const { page, rail, byName } = await open(t);
   await rail.click();
-  await byName('测试任务 的更多操作').click();
+  await page.locator('[data-plugin-key]').getByRole('button', { name: '测试任务 的更多操作' }).click();
   await page.getByRole('menuitem', { name: '移除…' }).click();
   await byName('移除').click();
-  await page.getByRole('tab', { name: '未安装' }).click();
+  await filterPlugins(page, '未安装');
   await page.getByText('暂无可浏览的插件').waitFor();
   assert.equal(await page.locator('[data-plugin-key]').count(), 0);
 });
@@ -1575,14 +2026,17 @@ test('从搜索框点击筛选不残留键盘焦点环，用方向键切换仍�
   await rail.click();
   const scope = page.locator('[data-plugins-page]');
   await scope.getByRole('textbox', { name: '搜索插件' }).fill('示例');
-  const installed = scope.getByRole('tab', { name: /已安装/ });
+  const filters = await openFilters(page);
+  const installed = filters.getByRole('radio', { name: '已安装' });
   await installed.click();
-  assert.equal(await installed.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+  assert.equal(await installed.evaluate((el) => el.matches(':focus-visible')), false);
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(
-    () => document.activeElement?.textContent === '未安装' && getComputedStyle(document.activeElement).outlineStyle === 'solid',
+    () => document.activeElement?.textContent === '未安装' && document.activeElement.matches(':focus-visible'),
   );
-  assert.equal(await scope.getByRole('tab', { name: '未安装' }).getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('Space');
+  assert.ok(await filters.getByRole('radio', { name: '未安装' }).isChecked());
+  await closeFilters(page);
 });
 
 test('通过工具栏或空状态清除搜索，鼠标和键盘都能继续输入', async (t) => {
@@ -1609,7 +2063,7 @@ test('通过工具栏或空状态清除搜索，鼠标和键盘都能继续输�
 test('空目录不会被误报为已全部安装', async (t) => {
   const { page, rail } = await open(t, { catalogs: [{ ...demoSource(), releases: [], counts: {} }] });
   await rail.click();
-  await page.getByRole('tab', { name: '未安装' }).click();
+  await filterPlugins(page, '未安装');
   assert.match(await page.locator('[data-plugins-page]').innerText(), /暂无可浏览的插件/);
 });
 
@@ -1676,15 +2130,74 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+test('插件列表和详情按实际开关显示状态，来源和 Worker 信任单独展示', async (t) => {
+  const git = structuredClone(task);
+  git.source = { kind: 'git', url: 'https://example.org/team/notes.git' };
+  Object.assign(git.manifest, { key: 'team.notes', name: '随手记', tasks: [], items: [] });
+  const dev = structuredClone(git);
+  dev.source = { kind: 'development', path: '/plugins/preview' };
+  Object.assign(dev.manifest, { key: 'local.preview', name: '文档预览', execution: 'trusted-worker', main: 'index.js' });
+  const { page, rail, byName } = await open(t, { packages: [git, dev], catalogs: [demoSource()] });
+  await rail.click();
+  const market = page.locator('[data-plugins-page]');
+  const row = (key) => market.locator('[data-plugin-key="' + key + '"]');
+  for (const key of ['local.test-task', 'team.notes', 'local.preview']) {
+    await row(key).getByText('已启用', { exact: true }).waitFor();
+    assert.equal(await row(key).getByRole('switch').isChecked(), true);
+    assert.doesNotMatch(await row(key).innerText(), /未验证|已验证/);
+  }
+  await row('local.preview').getByText('完全访问').waitFor();
+  await row('local.preview').locator('[data-plugin-row-name]').click();
+  const details = market.locator('[data-plugin-details="local.preview"]');
+  await details.getByText('已启用', { exact: true }).waitFor();
+  await details.getByText('开发目录', { exact: true }).waitFor();
+  await details.getByText('未信任，默认关闭').waitFor();
+  await details.getByRole('switch', { name: '禁用 文档预览' }).click();
+  await details.getByText('已禁用', { exact: true }).waitFor();
+  await byName('返回插件').click();
+  await row('local.preview').getByText('已禁用').waitFor();
+  await filterPlugins(page, '已安装');
+  await row('local.preview').getByRole('switch', { name: '启用 文档预览' }).click();
+  await row('local.preview').getByText('已启用').waitFor();
+  assert.equal(await page.evaluate(() => window.pluginState.installed.some((i) => i.trusted || i.running)), false);
+});
+
+test('插件设置先显示已安装项，开关和推荐更新偏好与侧栏保持同步', async (t) => {
+  const { page, rail, byName } = await open(t, { catalogs: [demoSource()], ...installedSamples('dark-theme', 'minimal-icons') });
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=plugins]').click();
+  const settings = page.locator('[data-settings-section=plugins]');
+  const taskRow = settings.locator('[data-plugin-key="local.test-task"]');
+  await taskRow.getByRole('switch', { name: '禁用 测试任务' }).click();
+  await taskRow.getByText('已禁用').waitFor();
+  const browse = settings.getByRole('button', { name: /^插件市场/ });
+  assert.equal(await browse.getAttribute('aria-expanded'), 'false');
+  assert.equal(await settings.getByRole('button', { name: /^已安装/ }).getAttribute('aria-expanded'), 'true');
+  assert.equal(await settings.locator('[data-plugin-key]').count(), 3);
+  await settings.getByRole('switch', { name: '为未知文件推荐插件' }).click();
+  await settings.getByRole('switch', { name: '每天自动检查插件更新' }).click();
+  await page.waitForFunction(() => !window.pluginState.autoCheck);
+  await shot(page, 'plugin-settings-installed');
+  await browse.click();
+  await settings.locator('[data-plugin-key="demo.spreadsheet"]').waitFor();
+  assert.equal(await browse.getAttribute('aria-expanded'), 'true');
+  await rail.click();
+  const market = page.locator('[data-plugins-page]');
+  await market.locator('[data-plugin-key="local.test-task"]').getByText('已禁用').waitFor();
+  await byName('插件设置').click();
+  for (const name of [/为未知文件推荐插件/, /每天自动检查插件更新/]) {
+    assert.equal(await page.getByRole('menuitemcheckbox', { name }).getAttribute('aria-checked'), 'false');
+  }
+});
+
 test('设置和侧栏共用插件市场，支持添加 Git 版本、取消审核和无安装空状态', async (t) => {
   const { page, rail, byName } = await open(t, { withTask: false, bundles: [sample] });
   await page.evaluate((pkg) => (window.manualPackage = pkg), sample);
   await page.locator('[data-app-rail-item=account]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).click();
   await page.locator('[data-settings-nav=plugins]').click();
   const settings = page.locator('[data-settings-section=plugins]');
   await settings.locator('[data-plugin-key="local.sample"]').waitFor();
-  await settings.getByRole('tab', { name: /已安装/ }).click();
+  await filterPlugins(page, '已安装');
   await settings.getByText('尚未安装插件').waitFor();
   await byName('浏览所有插件').click();
   await byName('添加插件').click();
@@ -1711,8 +2224,8 @@ test('设置和侧栏共用插件市场，支持添加 Git 版本、取消审核
   await byName('返回插件').click();
   await rail.click();
   const market = page.locator('[data-plugins-page]');
-  await market.getByRole('tab', { name: /已安装/ }).click();
-  await market.getByRole('switch', { name: '禁用 示例扩展' }).waitFor();
+  await filterPlugins(page, '已安装');
+  await market.locator('[data-plugin-key]').getByRole('switch', { name: '禁用 示例扩展' }).waitFor();
 });
 
 test('插件开发公共包可取消、重试和下载，生成到当前项目后单独审核开发目录', async (t) => {
@@ -1796,7 +2309,6 @@ test('插件开发公共包在没有项目时仍可下载，小窗口不横向�
     window.emitPlugin('plugins-changed', true);
   });
   await page.locator('[data-app-rail-item=account]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).click();
   await page.locator('[data-settings-nav=plugins]').click();
   await byName('添加插件').click();
   await page.getByRole('menuitem', { name: '插件开发公共包…' }).click();
@@ -1842,20 +2354,20 @@ test('目录管理仅添加指定地址，单源刷新、移除和清除筛选�
   await dialog.getByText('ssh://git@example.org/org/catalog.git#stable').waitFor();
   await byName('移除 ssh://git@example.org/org/catalog.git').click();
   await byName('完成').click();
-  await byName('按目录筛选').click();
+  await openFilters(page);
   await page.getByRole('checkbox', { name: origin }).click();
-  await page.keyboard.press('Escape');
+  await closeFilters(page);
   await page.locator('[data-plugin-key="local.sample"]').waitFor();
   assert.equal(await page.locator('[data-plugin-key="local.test-task"]').count(), 0);
-  await byName('按目录筛选').click();
+  await openFilters(page);
   await byName('清除筛选').click();
-  await page.keyboard.press('Escape');
+  await closeFilters(page);
   await page.locator('[data-plugin-key="local.test-task"]').waitFor();
   const search = page.getByRole('textbox', { name: '搜索插件' });
   await search.fill('测试任务');
-  await byName('按目录筛选').click();
+  await openFilters(page);
   await page.getByRole('checkbox', { name: custom }).click();
-  await page.keyboard.press('Escape');
+  await closeFilters(page);
   await byName('清除搜索和筛选').waitFor();
   await byName('插件设置').click();
   await page.getByRole('menuitem', { name: '目录来源…' }).click();
@@ -1865,7 +2377,8 @@ test('目录管理仅添加指定地址，单源刷新、移除和清除筛选�
   await byName('完成').click();
   await page.locator('[data-plugin-key="local.test-task"]').waitFor();
   assert.equal(await search.inputValue(), '测试任务');
-  assert.equal(await byName('按目录筛选').count(), 0);
+  assert.equal(await (await openFilters(page)).getByText('目录来源').count(), 0);
+  await closeFilters(page);
 });
 
 test('同一插件在不同目录中的类别按选中来源展示，清除来源后移除失效类别', async (t) => {
@@ -1888,21 +2401,21 @@ test('同一插件在不同目录中的类别按选中来源展示，清除来�
   await rail.click();
   const title = page.locator('[data-plugin-group="browse"] [data-plugin-row-name]');
   await title.waitFor();
-  const total = page.getByRole('tab', { name: /全部/ }).locator('span');
+  const total = page.locator('[data-plugin-group=browse] button[aria-expanded] span');
   assert.equal(await total.innerText(), '1');
   assert.equal(await title.innerText(), '第一版');
-  await byName('按目录筛选').click();
+  await openFilters(page);
   await page.getByRole('checkbox', { name: /第二版目录/ }).click();
-  await page.keyboard.press('Escape');
+  await closeFilters(page);
   assert.equal(await title.innerText(), '第二版');
   assert.equal(await total.innerText(), '1');
+  await openFilters(page);
   await byName('集成').click();
   assert.equal(await byName('集成').getAttribute('aria-pressed'), 'true');
   assert.equal(await title.innerText(), '第二版');
-  await byName('按目录筛选').click();
   await byName('清除筛选').click();
-  await page.keyboard.press('Escape');
   assert.equal(await byName('集成').count(), 0);
+  await closeFilters(page);
   assert.equal(await total.innerText(), '1');
   assert.equal(await title.innerText(), '第一版');
 });
@@ -1942,8 +2455,8 @@ test('插件行只检查自身的目录，来源移除后不误查其他同名�
     catalogs: [origin, other].map((url) => ({ url, ref: 'main', checked: 1, warning: '', releases: [release(url)] })),
   });
   await rail.click();
-  await page.getByRole('tab', { name: /已安装/ }).click();
-  const more = byName('示例扩展 的更多操作');
+  await filterPlugins(page, '已安装');
+  const more = page.locator('[data-plugin-key]').getByRole('button', { name: '示例扩展 的更多操作' });
   await more.click();
   const check = page.getByRole('menuitem', { name: '检查更新', exact: true });
   await check.click();
@@ -1990,8 +2503,8 @@ test('插件中心安装、外观还原、停用和命令确认', async (t) => {
   assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Command').length), 0);
   await byName('确认运行').click();
   await page.waitForFunction(() => window.calls.some(([m]) => m === 'PluginService.Command'));
-  await page.getByRole('switch', { name: '禁用 示例扩展' }).click();
-  await page.getByRole('switch', { name: '启用 示例扩展' }).waitFor();
+  await page.locator('[data-plugin-details]').getByRole('switch', { name: '禁用 示例扩展' }).click();
+  await page.locator('[data-plugin-details]').getByRole('switch', { name: '启用 示例扩展' }).waitFor();
   await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
 });
 
@@ -2013,7 +2526,7 @@ test('有更新时只显示与目标版本匹配的更新说明', async (t) => {
     window.emitPlugin('plugins-changed', true);
   });
   await rail.click();
-  await page.getByRole('tab', { name: /更新/ }).click();
+  await filterPlugins(page, '更新');
   await page.locator('[data-plugin-key="local.sample"] [data-plugin-row-name]').click();
   const notes = page.locator('[data-plugin-details="local.sample"]');
   await notes.getByText('新版说明').waitFor();
@@ -2034,7 +2547,7 @@ test('批量更新失败保留旧版和队列，逐项重新检查再确认，�
     window.emitPlugin('plugins-changed', true);
   });
   await rail.click();
-  await page.getByRole('tab', { name: /更新/ }).click();
+  await filterPlugins(page, '更新');
   await byName('全部更新…').click();
   const modal = page.getByRole('dialog');
   const versions = () => page.evaluate(() => window.pluginState.installed.map((e) => e.current.manifest.version));
@@ -2058,7 +2571,7 @@ test('批量更新失败保留旧版和队列，逐项重新检查再确认，�
     window.calls.filter(([name, , ok]) => name === 'PluginService.Install' && ok).map(([, id]) => id),
   );
   assert.equal(new Set(ids).size, 4);
-  await byName('示例扩展 的更多操作').click();
+  await page.locator('[data-plugin-key]').getByRole('button', { name: '示例扩展 的更多操作' }).click();
   await page.getByRole('menuitem', { name: '回滚到 1.0.0…' }).click();
   await byName('回滚').click();
   await modal.waitFor({ state: 'detached' });
@@ -2152,16 +2665,17 @@ test('停用插件后仍可撤销项目权限，再启用时重新申请', async
   const { page, rail, byName } = await open(t);
   await rail.click();
   await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
+  await page.getByRole('tab', { name: '权限', exact: true }).click();
   await byName('允许当前项目').click();
   await byName('撤销授权').waitFor();
-  await page.getByRole('switch', { name: '禁用 测试任务' }).click();
-  await page.getByRole('switch', { name: '启用 测试任务' }).waitFor();
+  await page.locator('[data-plugin-details]').getByRole('switch', { name: '禁用 测试任务' }).click();
+  await page.locator('[data-plugin-details]').getByRole('switch', { name: '启用 测试任务' }).waitFor();
   await byName('撤销授权').click();
   const allow = byName('允许当前项目');
   await allow.waitFor();
   assert.equal(await allow.isDisabled(), true);
-  await page.getByRole('switch', { name: '启用 测试任务' }).click();
-  await page.getByRole('switch', { name: '禁用 测试任务' }).waitFor();
+  await page.locator('[data-plugin-details]').getByRole('switch', { name: '启用 测试任务' }).click();
+  await page.locator('[data-plugin-details]').getByRole('switch', { name: '禁用 测试任务' }).waitFor();
   assert.equal(await allow.isEnabled(), true);
   assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
 });
@@ -2246,7 +2760,8 @@ for (const theme of ['light', 'dark']) {
         if (method !== 'PluginService.FrameCall') return call(method, args, opts);
         const [, kind, , op, params] = args;
         const { key, value } = JSON.parse(params);
-        if (kind !== 'panels' || key !== 'note' || !['storage.get', 'storage.set'].includes(op)) throw Error('未知调用');
+        if (!['panels', 'leftSidebar'].includes(kind) || key !== 'note' || !['storage.get', 'storage.set'].includes(op))
+          throw Error('未知调用');
         if (op === 'storage.set') {
           if (window.rejectSave) throw Error('便签未保存');
           window.sdkNote = value;
@@ -2261,7 +2776,10 @@ for (const theme of ['light', 'dark']) {
     const panel = iframe.contentFrame();
     const text = panel.getByRole('textbox', { name: '便签内容' });
     const save = panel.getByRole('button', { name: '保存', exact: true });
+    const expand = panel.getByRole('button', { name: '打开笔记页' });
     await panel.getByText('仅保存在本机').waitFor();
+    await expand.waitFor();
+    assert.ok(await expand.isEnabled());
     assert.equal(await text.getAttribute('data-slot'), 'textarea');
     assert.equal(await save.getAttribute('data-slot'), 'button');
     assert.equal(await save.isDisabled(), true);
@@ -2273,6 +2791,19 @@ for (const theme of ['light', 'dark']) {
     const content = '明天的准备工作\n1. 复核会议记录\n2. 汇总产品反馈';
     await page.evaluate(() => (window.rejectSave = true));
     await text.fill(content);
+    assert.ok(await expand.isDisabled());
+    const menuEnabled = (enabled) =>
+      page.evaluate((enabled) => {
+        const note = window.pluginState.installed.find((i) => i.current.manifest.key === 'local.quick-note');
+        note.disabledFeatures = enabled ? {} : { 'leftSidebar/notes': true };
+        window.emitPlugin('plugins-changed', true);
+      }, enabled);
+    await menuEnabled(false);
+    await expand.waitFor({ state: 'detached' });
+    assert.equal(await text.inputValue(), content);
+    await menuEnabled(true);
+    await expand.waitFor();
+    assert.ok(await expand.isDisabled());
     // Switch in place. A newly opened frame always gets a fresh palette at
     // handshake, so re-opening the panel would hide stale theme events.
     for (const next of [theme === 'light' ? 'dark' : 'light', theme]) {
@@ -2291,6 +2822,7 @@ for (const theme of ['light', 'dark']) {
     await page.evaluate(() => (window.rejectSave = false));
     await text.press('Control+s');
     await panel.getByText('已保存到本机').waitFor();
+    assert.ok(await expand.isEnabled());
     assert.equal(await page.evaluate(() => window.sdkNote), content);
     assert.ok(await panel.locator('body').evaluate((el) => el.scrollWidth <= document.documentElement.clientWidth));
     await shot(page, 'sdk-note-' + theme);
@@ -2301,7 +2833,8 @@ for (const theme of ['light', 'dark']) {
     await panel.getByText('仅保存在本机').waitFor();
     assert.equal(await text.inputValue(), content);
     assert.equal(await panel.locator('body').evaluate(() => window.work.surface), 'panel');
-    await page.locator('[data-app-rail-item="panel:local.quick-note/notes"]').click();
+    if (theme === 'light') await expand.click();
+    else await page.locator('[data-app-rail-item="panel:local.quick-note/notes"]').click();
     const full = page.frameLocator('#plugin-page iframe');
     const pageNote = full.getByRole('textbox', { name: '笔记正文' });
     await full.getByText('与右侧便签共享本机内容').waitFor();
@@ -2568,7 +3101,7 @@ test('Worker 状态栏按运行状态同步，停用时释放资源和订阅', a
   await signal();
   await label('已完成').waitFor();
   await rail.click();
-  await page.getByRole('switch', { name: '禁用 示例扩展' }).click();
+  await page.locator('[data-plugin-key]').getByRole('switch', { name: '禁用 示例扩展' }).click();
   await label('已完成').waitFor({ state: 'detached' });
   await signal();
   assert.equal(await label('已完成').count(), 0);
@@ -2787,10 +3320,111 @@ function installedSamples(...names) {
 function detail(page, name) {
   return page.locator('[data-plugin-key="demo.' + name + '"] [data-plugin-row-name]').click();
 }
+test('宽窗只滚动详情正文，插件标题、操作、页签、安装信息和左侧列表保持原位', async (t) => {
+  const { page, rail } = await open(t, { withTask: false, catalogs: [demoSource()], ...installedSamples('dark-theme') });
+  await page.setViewportSize({ width: 1600, height: 820 });
+  await rail.click();
+  const market = page.locator('[data-plugins-page]');
+  const list = market.locator('[data-plugin-list-pane]');
+  await list.locator('[data-plugin-key="demo.dark-theme"] [data-plugin-row-name]').click();
+  const detail = market.locator('[data-plugin-details="demo.dark-theme"]');
+  const body = detail.locator('[data-plugin-detail-scroll]');
+  const info = detail.getByRole('heading', { name: '安装信息' });
+  const tabs = detail.getByRole('tablist');
+  const preview = body.getByRole('region', { name: '插件预览' });
+  await waitImages(page, '[data-plugin-details]');
+  const bounds = await body.boundingBox();
+  const table = await info.boundingBox();
+  const bar = await tabs.boundingBox();
+  assert.ok(bounds.x + bounds.width <= table.x && Math.abs(bounds.y - bar.y - bar.height) < 2);
+  const fixed = () =>
+    Promise.all(
+      [
+        detail.locator('#plugin-detail-heading'),
+        detail.locator('header').getByRole('switch'),
+        tabs,
+        list.getByRole('textbox'),
+        info,
+      ].map((node) => node.boundingBox()),
+    );
+  const before = await fixed();
+  const cover = await preview.boundingBox();
+  const scrollTop = (node) => node.evaluate((el) => el.scrollTop);
+  const scroll = async (node) => {
+    const box = await node.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 320);
+    await page.waitForFunction((el) => el.scrollTop > 0, await node.elementHandle());
+  };
+  await shot(page, 'plugin-scroll-start');
+  await scroll(body);
+  assert.ok((await preview.boundingBox()).y < cover.y);
+  assert.equal(await scrollTop(list), 0);
+  assert.equal(await scrollTop(market.locator('[data-plugin-detail-pane]')), 0);
+  assert.deepEqual(await fixed(), before);
+  await shot(page, 'plugin-scroll-body');
+  const position = await scrollTop(body);
+  await scroll(list);
+  assert.equal(await scrollTop(body), position);
+  assert.deepEqual(await fixed(), before);
+  await detail.getByRole('tab', { name: '版本与来源' }).click();
+  await detail.getByText('内容哈希').waitFor();
+  assert.deepEqual(await tabs.boundingBox(), before[2]);
+  await detail.getByRole('tab', { name: '详情' }).click();
+  await info.waitFor();
+  assert.deepEqual(await fixed(), before);
+});
+
+test('设置和窄窗可滚动到插件末尾，详情页签与开关保持可见', async (t) => {
+  const { page, rail } = await open(t, { withTask: false, catalogs: [demoSource()], ...installedSamples('dark-theme') });
+  for (const embedded of [false, true]) {
+    await page.setViewportSize({ width: 1280, height: 760 });
+    if (embedded) {
+      await page.locator('[data-app-rail-item=account]').click();
+      await page.locator('[data-settings-nav=plugins]').click();
+    } else await rail.click();
+    const root = page.locator(embedded ? '[data-settings-section=plugins]' : '[data-plugins-page]');
+    const row = root.locator('[data-plugin-key="demo.dark-theme"] [data-plugin-row-name]');
+    await row.click();
+    const detail = root.locator('[data-plugin-details="demo.dark-theme"]');
+    const info = detail.getByRole('heading', { name: '安装信息' });
+    const overview = detail.locator('[data-plugin-detail-scroll]');
+    const tabs = detail.getByRole('tablist');
+    const toggle = detail.locator('header').getByRole('switch');
+    const bottom = (node) =>
+      node.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        return el.scrollTop;
+      });
+    await waitImages(page, '[data-plugin-details]');
+    const metadata = await info.boundingBox();
+    assert.ok((await bottom(overview)) > 0);
+    assert.deepEqual(await info.boundingBox(), metadata);
+    await page.setViewportSize({ width: 360, height: 620 });
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector('[data-plugin-detail-scroll]')).overflowY === 'visible',
+    );
+    const panel = detail.getByRole('tabpanel');
+    const bar = await tabs.boundingBox();
+    const button = await toggle.boundingBox();
+    assert.ok(button.y + button.height <= bar.y);
+    assert.ok((await bottom(panel)) > 0);
+    assert.deepEqual(await tabs.boundingBox(), bar);
+    assert.deepEqual(await toggle.boundingBox(), button);
+    const box = await panel.boundingBox();
+    const last = await info.boundingBox();
+    assert.ok(last.y >= box.y && last.y + last.height <= box.y + box.height);
+    await shot(page, embedded ? 'settings-scroll-end' : 'plugin-scroll-end');
+    await detail.getByRole('button', { name: '返回插件' }).click();
+    await row.waitFor();
+    assert.ok(await row.evaluate((node) => node === document.activeElement));
+  }
+});
+
 test('从完整列表和同发布者详情返回时恢复原分组焦点、分页和滚动位置', async (t) => {
   const { page, rail, byName } = await open(t, { catalogs: [demoSource()] });
   await rail.click();
-  const scroller = page.locator('[data-plugins-page] > section');
+  const scroller = page.locator('[data-plugin-list-pane]');
   const browse = page.locator('[data-plugin-group="browse"]');
   const cards = browse.locator('[data-plugin-key]');
   await cards.first().waitFor();
@@ -2828,8 +3462,9 @@ test('Work 目录显示全部插件及暂不兼容原因，离线仍可浏览', 
   await page.getByText(/无法刷新目录/).waitFor();
   const browse = page.locator('[data-plugin-group="browse"]');
   const cards = browse.locator('[data-plugin-key]');
+  await cards.first().waitFor({ state: 'attached' });
   assert.equal(await cards.count(), 30);
-  await page.locator('[data-plugins-page] > section').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await page.locator('[data-plugin-list-pane]').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await cards.nth(report.packages.length - 1).waitFor({ state: 'attached' });
   assert.deepEqual(
     (await cards.evaluateAll((els) => els.map((el) => el.dataset.pluginKey))).sort(),
@@ -2843,16 +3478,18 @@ test('Work 目录显示全部插件及暂不兼容原因，离线仍可浏览', 
     const card = browse.locator('[data-plugin-key="' + m.key + '"]');
     assert.ok((await card.textContent()).includes(m.problems[0]), m.key);
   }
+  await openFilters(page);
   await page.getByRole('button', { name: '语言', exact: true }).click();
   assert.equal(await cards.count(), 20);
   await page.getByRole('combobox', { name: '插件排序' }).click();
   await page.getByRole('option', { name: '名称' }).click();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '插件排序');
+  await closeFilters(page);
   const labels = await cards.locator('[data-plugin-row-name]').allTextContents();
   assert.deepEqual(labels, [...labels].sort(new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' }).compare));
   await page.getByRole('textbox', { name: '搜索插件' }).fill('xx-no-plugin-xx');
   await page.getByText('清除搜索和筛选').click();
-  await page.locator('[data-plugin-group="popular"]').waitFor();
+  await page.locator('[data-plugin-group="browse"]').waitFor();
   await page.getByRole('textbox', { name: '搜索插件' }).fill('.xlsx');
   assert.equal(await cards.count(), 1);
   assert.equal(await cards.first().getAttribute('data-plugin-key'), 'demo.spreadsheet');
@@ -2861,17 +3498,17 @@ for (const theme of ['light', 'dark'])
   test('Work 市场图册、详情、截图切换和返回焦点 ' + theme, async (t) => {
     const { page, rail, byName } = await open(t, { theme, catalogs: [demoSource()] });
     await rail.click();
-    await page.locator('[data-plugin-group="popular"]').waitFor();
-    const themes = page.locator('[data-plugin-group="themes"]');
-    await themes.scrollIntoViewIfNeeded();
-    await waitImages(page, '[data-plugin-group="themes"]');
-    assert.equal(await themes.locator('[data-plugin-key]').count(), 4);
+    await page.locator('[data-plugin-group="browse"]').waitFor();
+    const themes = page.locator('[data-plugin-group="browse"]');
+    await themes.locator('[data-plugin-key="demo.midnight-theme"]').scrollIntoViewIfNeeded();
+    await waitImages(page, '[data-plugin-group="browse"]');
+    assert.equal(await themes.locator('[data-plugin-key$="-theme"] img').count(), 4);
     await page.mouse.move(0, 0);
     await shot(page, 'work-' + theme);
     const key = 'demo.midnight-theme';
     const row = themes.locator('[data-plugin-key="' + key + '"] [data-plugin-row-name]');
     await row.click();
-    await page.locator('[data-plugin-details]').waitFor();
+    await page.locator('[data-plugin-details="demo.midnight-theme"]').waitFor();
     const thumbs = page.getByRole('button', { name: /打开截图：/ });
     assert.equal(await thumbs.count(), 2);
     await waitImages(page, '[data-plugin-details]');
@@ -2907,9 +3544,9 @@ test('目录封面慢加载期间使用真实调色板和类别插图，刷新�
     };
   });
   await rail.click();
-  const themes = page.locator('[data-plugin-group="themes"]');
+  const themes = page.locator('[data-plugin-group="browse"]');
   const midnight = themes.locator('[data-plugin-key="demo.midnight-theme"]');
-  await themes.scrollIntoViewIfNeeded();
+  await themes.locator('[data-plugin-key="demo.midnight-theme"]').scrollIntoViewIfNeeded();
   const calls = () =>
     page.evaluate(
       () => window.calls.filter(([name, key]) => name === 'PluginService.Screenshot' && key.includes('midnight')).length,
@@ -2918,7 +3555,8 @@ test('目录封面慢加载期间使用真实调色板和类别插图，刷新�
     window.calls.some(([name, key]) => name === 'PluginService.Screenshot' && key.includes('midnight')),
   );
   assert.equal(await calls(), 1);
-  assert.equal(await themes.locator('[data-fill=false]').count(), 4);
+  assert.equal(await themes.locator('[data-plugin-key$="-theme"] [data-plugin-cover-pending]').count(), 4);
+  assert.equal(await midnight.locator('svg').first().isVisible(), true);
   assert.equal(await page.locator('[data-plugins-page] .plugin-skeleton-bar').count(), 0);
   await page.mouse.move(0, 0);
   await shot(page, 'market-cover-pending');
@@ -2931,11 +3569,12 @@ test('目录封面慢加载期间使用真实调色板和类别插图，刷新�
   });
   await page.locator('button[aria-label="刷新目录"]:disabled').waitFor();
   // Restore the preview in the viewport after the narrow layout reflows.
-  await themes.scrollIntoViewIfNeeded();
+  await themes.locator('[data-plugin-key="demo.midnight-theme"]').scrollIntoViewIfNeeded();
   const before = await themes.boundingBox();
   await page.evaluate(() => window.releaseImages());
-  await waitImages(page, '[data-plugin-group="themes"]');
-  assert.equal(await midnight.locator('[data-fill=false]').count(), 1);
+  await waitImages(page, '[data-plugin-group="browse"]');
+  assert.equal(await midnight.locator('img').count(), 0);
+  assert.ok(await midnight.locator('svg').first().isVisible());
   assert.equal(await themes.locator('img').count(), 3);
   assert.equal(await calls(), 1);
   assert.deepEqual(await themes.boundingBox(), before);
@@ -2955,10 +3594,10 @@ test('目录封面慢加载期间使用真实调色板和类别插图，刷新�
 test('已安装 Work 主题保留目录信息，使用按钮匹配当前明暗模式并可撤销', async (t) => {
   const { page, rail, byName } = await open(t, { theme: 'dark', catalogs: [demoSource()], ...installedSamples('dark-theme') });
   await rail.click();
-  await page.getByRole('tab', { name: /已安装/ }).click();
+  await filterPlugins(page, '已安装');
   const key = 'demo.dark-theme';
   const card = page.locator('[data-plugin-key="' + key + '"]');
-  await card.locator('[data-plugin-install-count]').waitFor();
+  await card.locator('[data-plugin-install-count]').waitFor({ state: 'attached' });
   await card.locator('img').waitFor();
   const use = byName('使用 深色主题');
   await use.click();
@@ -3007,7 +3646,10 @@ test('Work 主题切换、终端配色、文件图标及还原', async (t) => {
   await detail(page, 'light-theme');
   await apply('Light Modern应用主题');
   await theme('#ffffff');
-  await page.getByRole('button', { name: /的更多操作$/ }).click();
+  await page
+    .locator('[data-plugin-details]')
+    .getByRole('button', { name: /的更多操作$/ })
+    .click();
   await page.getByRole('menuitem', { name: '移除…' }).click();
   await byName('移除').click();
   await theme('');
@@ -3254,7 +3896,6 @@ for (const theme of ['light', 'dark'])
     assert.equal(await page.locator('[data-tab-title="app.tsx"] [data-plugin-icon=color]').getAttribute('src'), src);
     await shot(page, 'minimal-workbench-' + theme);
     await page.locator('[data-app-rail-item=account]').click();
-    await page.getByRole('menuitem', { name: /^设置/ }).click();
     await page.locator('[data-settings-nav=appearance]').click();
     const settings = page
       .locator('section')
@@ -3333,6 +3974,7 @@ test('开发者调试按需开启并展示存储容量', async (t) => {
   await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
   const details = page.locator('[data-plugin-details]');
   assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Diagnostics').length), 0);
+  await details.getByRole('tab', { name: '运行日志' }).click();
   await details.getByText('开发者调试', { exact: true }).click();
   await details.getByText(/存储 120/).waitFor();
   await details.getByText('关闭调试', { exact: true }).click();

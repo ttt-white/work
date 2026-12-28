@@ -21,8 +21,6 @@ const brandMarks = new Map(Object.entries(brandIcons).map(([name, Icon]) => [nam
 
 function PluginGlyph({ entry }: { entry: PluginListEntry }) {
   const m = entry.row.release.manifest;
-  const panel = m.items.find((item) => item.kind === 'panels' && brandMarks.has(item.icon));
-  if (panel) return brandMarks.get(panel.icon);
   if (m.main || entry.types.includes('worker')) return <Cpu />;
   if (entry.types.includes('panel') || entry.categories.includes('panels')) return <PanelRight />;
   if (entry.types[0] === 'terminal-theme' || entry.categories[0] === 'terminal-themes') return <SquareTerminal />;
@@ -32,20 +30,24 @@ function PluginGlyph({ entry }: { entry: PluginListEntry }) {
 
 export function PluginMark({ entry, large = false }: { entry: PluginListEntry; large?: boolean }) {
   const first = entry.palettes[0];
+  const [kind] = pluginFilterKinds(entry);
+  const mark = entry.row.release.manifest.items.find((item) => item.kind === 'panels' && brandMarks.has(item.icon));
+  const tint = kind === 'editors' ? 'text-status-success' : kind === 'icons' ? 'text-status-warning-text' : 'text-foreground/80';
   return (
     <span
       aria-hidden
       className={cn(
-        'bg-muted text-muted-foreground border-border/60 grid shrink-0 place-items-center overflow-hidden border',
-        large ? 'size-12 rounded-xl [&>svg]:size-6' : 'size-9 rounded-lg [&>svg]:size-4',
+        'grid shrink-0 place-items-center overflow-hidden',
+        large ? 'size-20 rounded-xl @max-[26rem]/plugin-detail:size-12' : 'size-9 rounded-md',
+        mark ? '[&>svg]:size-full' : [tint, 'bg-current/10 [&>svg]:size-[58%]'],
       )}
       style={
-        first
+        !mark && first
           ? { backgroundColor: color(first.background, 'var(--muted)'), color: color(first.accent, 'var(--foreground)') }
           : undefined
       }
     >
-      <PluginGlyph entry={entry} />
+      {mark ? brandMarks.get(mark.icon) : <PluginGlyph entry={entry} />}
     </span>
   );
 }

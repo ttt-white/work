@@ -249,7 +249,7 @@ export default function RecoveryCenter({ close }: { close: () => void }) {
                       const [key] = JSON.parse(row.object);
                       const { selectSettingDraft } = await import('../plugins/plugin-setting');
                       selectSettingDraft(revision);
-                      actions.openSettings('plugins', null, 'plugin-log:' + key);
+                      actions.openSettings('plugins', null, 'plugin-setting:' + key);
                     } else await actions.restoreSnapshot(revision);
                     close();
                   })

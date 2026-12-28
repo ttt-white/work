@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Host, RemoteTask } from '../../mygo';
-import { message, unsupported, type Call, type Client, type TaskState } from './client';
+import { message, unsupported, type Call, type Client, type DesktopChats, type StateUpdate, type TaskState } from './client';
+import type { PaneProps } from './workbench';
 
 function subscribe(listener: () => void) {
   document.addEventListener('visibilitychange', listener);
@@ -30,7 +31,7 @@ export function useTaskFeed(client: Client, host: Host, call: Call, active: bool
   const [error, setError] = useState('');
   const [alert, setAlert] = useState<TaskState>();
   const epoch = useMemo(() => ({ active, call }), [active, call]);
-  const [snapshot, setSnapshot] = useState<{ epoch: typeof epoch; states: TaskStates; legacy: boolean }>();
+  const [snapshot, setSnapshot] = useState<{ epoch: typeof epoch; states: TaskStates; legacy: boolean; update?: StateUpdate }>();
   const current = useRef(epoch);
   const previous = useRef<TaskStates | null>(null);
   useLayoutEffect(() => {
@@ -72,7 +73,8 @@ export function useTaskFeed(client: Client, host: Host, call: Call, active: bool
     },
     [call, epoch],
   );
-  const receive = useEffectEvent((states: TaskStates) => {
+  const receive = useEffectEvent((update: StateUpdate) => {
+    const states = new Map((update.states ?? []).map((s) => [s.id, s]));
     const before = previous.current;
     if (before) {
       const changed = [...states.values()].filter((s) => {
@@ -84,7 +86,7 @@ export function useTaskFeed(client: Client, host: Host, call: Call, active: bool
       if (changed.length) setAlert(changed.find((s) => s.status === 'pending') ?? changed[0]);
     }
     previous.current = states;
-    setSnapshot({ epoch, states, legacy: false });
+    setSnapshot({ epoch, states, legacy: false, update });
     // The light feed deliberately omits prompts. Only refetch the catalogue
     // when IDs change, not on every tool call, heartbeat or approval.
     const differs = () =>
@@ -114,8 +116,9 @@ export function useTaskFeed(client: Client, host: Host, call: Call, active: bool
       try {
         while (!signal.aborted && !document.hidden) {
           const next = await watch('watchTaskStates', revision);
-          if (signal.aborted || current.current !== epoch) return;
-          if (next.revision !== revision) receive(new Map((next.states ?? []).map((s) => [s.id, s])));
+          signal.throwIfAborted();
+          if (current.current !== epoch) return;
+          if (next.revision !== revision) receive(next);
           revision = next.revision;
           failures = 0;
         }
@@ -154,11 +157,57 @@ export function useTaskFeed(client: Client, host: Host, call: Call, active: bool
   return {
     tasks,
     states,
+    desktopRevision: snapshot?.update?.desktopRevision,
+    desktop: snapshot?.update?.desktop,
     ready: active && snapshot?.epoch === epoch,
     legacy: snapshot?.legacy ?? false,
     alert,
     clearAlert: () => setAlert(undefined),
     error,
     reloadTasks,
+  };
+}
+
+// The task feed wakes this list only on desktop changes. No second long poll
+// or native history scan is needed to keep a conversation up to date.
+export function useDesktopChats({ client, host, call, feed, connected, visible, workspace: { path } }: PaneProps) {
+  const [snapshot, setSnapshot] = useState<{ call: typeof call; list: DesktopChats }>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const device = host.device.id;
+  const revision = feed.desktopRevision;
+  const legacy = feed.ready && !revision;
+  useEffect(() => {
+    if (!connected || !visible || !feed.ready || !revision || document.hidden) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const read = client.call(device, host.generation, signal);
+    let retry = 0;
+    async function load() {
+      try {
+        const list = await read('desktopChats', path);
+        if (signal.aborted) return;
+        setSnapshot({ call, list });
+        setError('');
+      } catch (e) {
+        if (signal.aborted) return;
+        setError(message(e));
+        if (!unsupported(e)) retry = window.setTimeout(() => void load(), 5000);
+      }
+    }
+    void load();
+    return () => {
+      controller.abort();
+      window.clearTimeout(retry);
+    };
+  }, [connected, visible, client, call, host.generation, device, path, attempt, revision, feed.ready]);
+  const ready = connected && snapshot?.call === call && feed.ready && !!revision && snapshot.list.revision >= revision && !error;
+  return {
+    chats: legacy ? [] : (snapshot?.list.chats ?? []),
+    grant: snapshot?.list.grant,
+    ready,
+    error,
+    legacy,
+    reload: () => setAttempt((n) => n + 1),
   };
 }

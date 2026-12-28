@@ -3,21 +3,22 @@
   "id": "quick-note",
   "publisher": "local",
   "name": "随手记",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "在侧栏速记，在左侧菜单打开完整编辑页，或把选中的消息整理为笔记草稿。",
   "execution": "sandboxed-ui",
-  "engines": { "work": ">=1.4.0" },
+  "engines": { "work": ">=1.5.0" },
   "capabilities": ["storage:own", "chat:read", "agent:launch"],
   "contributes": {
-    "panels": [{ "id": "notes", "title": "随手记", "entry": "panel.html", "frame": "iframe" }]
+    "panels": [{ "id": "notes", "title": "随手记", "entry": "panel.html", "frame": "iframe", "defaultEnabled": true }]
   },
-  "leftSidebar": [{ "panel": "notes", "title": "随手记", "entry": "page.html" }],
+  "leftSidebar": [{ "panel": "notes", "title": "随手记", "entry": "page.html", "defaultEnabled": true }],
   "commands": [
     {
       "id": "summarize",
       "title": "整理为笔记",
       "slash": "quick-note",
       "messageAction": true,
+      "defaultEnabled": true,
       "template": "{{setting.instruction}}\n\n{{input}}"
     }
   ],

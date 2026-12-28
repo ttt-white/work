@@ -145,11 +145,21 @@ func (s *AppService) ResolveTurnApproval(ctx context.Context, id string, allow b
 	s.activity.mu.Lock()
 	defer s.activity.mu.Unlock()
 	for _, turn := range s.activity.turns {
-		if p := turn.approval; p != nil && p.id == id && turn.windowID == owner && p.ctx.Err() == nil && !turn.Interrupted.Load() {
-			turn.approval = nil
-			p.decision <- allow
+		if turn.windowID == owner && turn.resolveApprovalLocked(id, allow) {
 			return nil
 		}
 	}
 	return errors.New("这条批准请求已失效或属于其他窗口")
+}
+
+// Both the original window and an explicitly delegated device consume the
+// same one-shot decision under desktopActivity.mu.
+func (turn *ActiveTurn) resolveApprovalLocked(id string, allow bool) bool {
+	p := turn.approval
+	if p == nil || p.id != id || p.ctx.Err() != nil || turn.Interrupted.Load() {
+		return false
+	}
+	turn.approval = nil
+	p.decision <- allow
+	return true
 }

@@ -39,7 +39,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
         id: 'agents',
         label: '智能体',
         keywords:
-          'agents pi claude codex antigravity agy 默认智能体 打开方式 聊天 终端 权限 版本 安装 CLI 更新 刷新 命令 模型 防止电脑休眠 保持屏幕常亮 唤醒 awake',
+          'agents pi claude codex antigravity agy 默认智能体 打开方式 聊天 终端 权限 版本 安装 CLI 更新 刷新 命令 模型 防止电脑休眠 保持屏幕常亮 合盖保持联网 合盖不断网 盒盖 Mac 唤醒 awake',
         icon: Bot,
       },
       {

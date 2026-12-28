@@ -1,4 +1,5 @@
-import { Check, NotebookPen, Save } from 'lucide-react';
+import { Check, Expand, NotebookPen, Save } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -6,11 +7,30 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { getPanelAPI } from '../src/sdk.ts';
 import { useNote } from './use-note.ts';
 import './theme.css';
 
 function QuickNote() {
   const { note, setNote, saved, saving, written, dirty, error, save, retry } = useNote();
+  const [canOpenPage, setCanOpenPage] = useState(false);
+  const [pageError, setPageError] = useState('');
+  useEffect(() => {
+    if (saved === null) return;
+    const api = getPanelAPI();
+    const update = () => setCanOpenPage(api.host.has('work.openPage'));
+    update();
+    const listener = api.on('host.methodsChanged', update);
+    return () => listener.dispose();
+  }, [saved]);
+  async function openPage() {
+    setPageError('');
+    try {
+      await getPanelAPI().host.call('work.openPage');
+    } catch (cause) {
+      setPageError(cause instanceof Error ? cause.message : '无法打开笔记页，请重试');
+    }
+  }
   return (
     <main className="mx-auto max-w-2xl p-4">
       <Card size="sm">
@@ -18,6 +38,19 @@ function QuickNote() {
           <CardTitle className="flex items-center gap-2">
             <NotebookPen className="size-4" aria-hidden />
             我的便签
+            {canOpenPage && (
+              <Button
+                className="ml-auto"
+                variant="ghost-muted"
+                size="icon-toolbar"
+                aria-label="打开笔记页"
+                title={dirty ? '请先保存便签' : '打开笔记页'}
+                disabled={dirty || saving}
+                onClick={() => void openPage()}
+              >
+                <Expand data-icon="inline-end" />
+              </Button>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -43,9 +76,9 @@ function QuickNote() {
                 }}
               />
             </Field>
-            {error && (
+            {(error || pageError) && (
               <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>{error || pageError}</AlertDescription>
               </Alert>
             )}
           </FieldGroup>

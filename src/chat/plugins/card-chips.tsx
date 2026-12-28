@@ -12,9 +12,10 @@ import {
   Shapes,
   type LucideIcon,
 } from 'lucide-react';
+import { cn } from '@/lib/class-names';
+import type { Manifest } from '../../mygo';
 import { Badge } from '../ui/badge';
-import { pluginCategoryLabel, pluginFilterKinds } from './catalog-filter';
-import { catalogSourceLabel, type PluginListEntry } from './market';
+import { pluginCategoryLabel } from './catalog-filter';
 
 const icons: Readonly<Record<string, LucideIcon>> = {
   themes: Palette,
@@ -42,28 +43,20 @@ export function CategoryBadge({ category }: { category: string }) {
   );
 }
 
-export function PluginChips({ entry, variant = 'source' }: { entry: PluginListEntry; variant?: 'source' | 'compact' | 'cover' }) {
-  const { source, manifest } = entry.row.release;
-  const [category] = pluginFilterKinds(entry);
-  const label =
-    source.kind === 'catalog'
-      ? catalogSourceLabel(entry.catalogName, source.catalog)
-      : source.kind === 'development'
-        ? '开发 · 未验证'
-        : source.kind === 'builtin'
-          ? entry.installed
-            ? '内置'
-            : ''
-          : '未验证';
+export function PluginStatus({ enabled }: { enabled: boolean }) {
   return (
-    <>
-      {variant === 'cover' && category && <CategoryBadge category={category} />}
-      {variant !== 'source' && (manifest.execution === 'trusted-worker' || manifest.main) && (
-        <Badge className="plugin-security-chrome bg-secondary text-foreground border-border border">完全访问</Badge>
-      )}
-      {label && (
-        <Badge className="plugin-security-chrome bg-secondary text-secondary-foreground border-border border">{label}</Badge>
-      )}
-    </>
+    <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap">
+      <span aria-hidden className={cn('size-1.5 rounded-full', enabled ? 'bg-status-success' : 'bg-muted-foreground/50')} />
+      {enabled ? '已启用' : '已禁用'}
+    </span>
+  );
+}
+
+export function PluginAccess({ manifest }: { manifest: Manifest }) {
+  if (manifest.execution !== 'trusted-worker' && !manifest.main) return null;
+  return (
+    <Badge className="plugin-security-chrome bg-secondary text-foreground border-border shrink-0 border whitespace-nowrap">
+      完全访问
+    </Badge>
   );
 }

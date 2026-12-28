@@ -58,6 +58,9 @@ func (s *PluginService) selectAppearanceLocked(choices []PluginAppearanceChoice)
 		if err != nil {
 			return nil, err
 		}
+		if !item.featureEnabled(kind, id) {
+			return nil, errPluginFeatureDisabled
+		}
 		m, ok := verified[key]
 		if !ok {
 			r, _, err := item.Current.Verify(s.versions)
@@ -94,7 +97,7 @@ func (db *pluginState) migrateIconChoice() bool {
 			continue
 		}
 		for _, c := range item.Current.Manifest.Items {
-			if c.Kind != "iconThemes" {
+			if c.Kind != "iconThemes" || !item.featureEnabled(c.Kind, c.ID) {
 				continue
 			}
 			if key != "" || item.Current.Manifest.Execution != "data" {

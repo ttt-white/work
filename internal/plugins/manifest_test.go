@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,47 @@ func TestWorkManifest(t *testing.T) {
 	future, err := parse(map[string]string{"work-plugin.json": strings.Replace(work, ">=1.4.0", ">=99.0.0", 1)})
 	if err != nil || len(future.Problems) != 1 || !strings.Contains(future.Problems[0], "Work") {
 		t.Fatal(future.Problems, err)
+	}
+}
+
+func TestFeatureDefaults(t *testing.T) {
+	const work = `{"manifestVersion":2,"id":"notes","name":"便签","version":"1.0.0","execution":"sandboxed-ui",
+		"engines":{"work":">=1.5.0"},"capabilities":["storage:own"],
+		"contributes":{"panels":[{"id":"note","title":"速记","entry":"panel.html","defaultEnabled":false}]},
+		"leftSidebar":[{"panel":"note","title":"全部","defaultEnabled":true}],
+		"commands":[{"id":"save","title":"保存","slash":"save","template":"{{input}}","defaultEnabled":false}],
+		"automationActions":[{"id":"latest","title":"接收","handler":"storage.receive","defaultEnabled":false}]}`
+	parse := func(body string) (Manifest, error) {
+		return Parse(&Tree{Files: map[string][]byte{"work-plugin.json": []byte(body), "panel.html": []byte("panel")}}, "local")
+	}
+	m, err := parse(work)
+	if err != nil || len(m.Problems) != 0 || !slices.Contains(m.Kinds, "leftSidebar") {
+		t.Fatal(m, err)
+	}
+	panel := m.Items[0]
+	if panel.LeftSidebarDefaultEnabled == nil || !*panel.LeftSidebarDefaultEnabled || panel.LeftSidebarEntry != "" {
+		t.Fatal("shared page lost its independent default", panel)
+	}
+	for _, value := range []*bool{panel.DefaultEnabled, m.Tasks[0].DefaultEnabled, m.Items[1].DefaultEnabled} {
+		if value == nil || *value {
+			t.Fatal("lost explicit false")
+		}
+	}
+	for _, invalid := range []string{`null`, `"false"`, `0`, `{}`} {
+		for _, field := range []string{`"panel.html","defaultEnabled":false`, `"全部","defaultEnabled":true`, `"{{input}}","defaultEnabled":false`, `"storage.receive","defaultEnabled":false`} {
+			prefix, _, _ := strings.Cut(field, ":")
+			if _, err := parse(strings.Replace(work, field, prefix+":"+invalid, 1)); err == nil {
+				t.Error("accepted", field, invalid)
+			}
+		}
+	}
+	for _, group := range []string{
+		`"settings":[{"key":"flag","title":"开关","type":"boolean","default":true,"defaultEnabled":true}]`,
+		`"commands":[{"id":"open","title":"打开","action":"sidebar.left.toggle"}],"keybindings":[{"key":"Mod+J","command":"open","defaultEnabled":false}]`,
+	} {
+		if _, err := parse(strings.Replace(work, `"panels":`, group+`,"panels":`, 1)); err == nil || !strings.Contains(err.Error(), "defaultEnabled") {
+			t.Error("expected unsupported defaultEnabled error", err)
+		}
 	}
 }
 

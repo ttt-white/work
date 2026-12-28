@@ -16,6 +16,7 @@ import (
 type remoteOwnerKey struct{}
 type remoteWorkspace struct {
 	id           int
+	desktop      *remoteWorkspace
 	ctx          context.Context
 	cancel       context.CancelFunc
 	mu           sync.Mutex
@@ -87,7 +88,7 @@ func (r *remoteRouter) owner(request context.Context, peer string) *remoteWorksp
 	id := r.next
 	r.next--
 	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), remoteWindowKey{}, id))
-	w := &remoteWorkspace{id: id, ctx: ctx, cancel: cancel, terminals: map[string]*PTYSession{}, turns: map[string]*remoteTurn{}}
+	w := &remoteWorkspace{id: id, desktop: &r.app.desktopChats, ctx: ctx, cancel: cancel, terminals: map[string]*PTYSession{}, turns: map[string]*remoteTurn{}}
 	r.owners[peer] = w
 	p := r.app.Projects
 	p.Mu.Lock()
@@ -163,6 +164,26 @@ func (r *remoteRouter) Handle(ctx context.Context, peer, method string, body jso
 		fn = w.terminalOutput
 	case "tasks":
 		fn = w.tasks
+	case "desktopChats":
+		fn = func(path string) (desktopChatList, error) {
+			return r.app.listDesktopChats(w, peer, path)
+		}
+	case "readDesktopTurn":
+		fn = func(ctx context.Context, path, id string, after uint64) (remoteBatch, error) {
+			return r.app.readDesktopTurn(ctx, w, peer, path, id, after)
+		}
+	case "controlDesktopTurn":
+		fn = func(path, id, grant, action, approval string) error {
+			return r.app.controlDesktopTurn(w, peer, path, id, grant, action, approval)
+		}
+	case "mobileSessionHistory":
+		fn = func(ctx context.Context, path string, depth int) (mobileSessionList, error) {
+			return r.mobileSessionHistory(ctx, w, path, depth)
+		}
+	case "mobileSessionDetail":
+		fn = func(ctx context.Context, path string, ref mobileSessionRef) (mobileTranscript, error) {
+			return r.mobileSessionDetail(ctx, w, path, ref)
+		}
 	case "mobileRuns":
 		fn = func(project, id, receipt string) (Frame, error) {
 			return r.app.mobileRuns(w, peer, project, id, receipt)
@@ -174,7 +195,7 @@ func (r *remoteRouter) Handle(ctx context.Context, peer, method string, body jso
 	case "readTaskChanges":
 		fn = w.readTaskChanges
 	case "startTurn":
-		fn = func(id string, req TurnRequest) error { return w.startTurn(r.app, id, req) }
+		fn = func(id string, req remoteChatRequest) error { return r.startChat(w, id, req) }
 	case "readTurn":
 		fn = w.readTurn
 	case "stopTurn":

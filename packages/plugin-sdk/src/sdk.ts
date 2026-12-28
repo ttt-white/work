@@ -1,5 +1,18 @@
-/** work-plugin.json 的 leftSidebar 条目。省略 entry 时沿用 panel 的 HTML。 */
-export type LeftSidebarLink = { panel: string; title: string; entry?: string };
+/** Work 1.5 起，首次安装或新增功能时默认开启。用户可在插件详情中逐项更改。 */
+export type FeatureOptions = { defaultEnabled?: boolean };
+export type PanelSurface = 'panel' | 'page' | 'editor';
+/** contributes.panels 注册右侧的侧栏面板。 */
+export type PanelContribution = FeatureOptions & { id: string; title: string; entry: string; frame?: 'iframe'; icon?: string };
+/** leftSidebar 注册独立开关的菜单页面。省略 entry 时沿用对应面板的 HTML。 */
+export type LeftSidebarLink = FeatureOptions & { panel: string; title: string; entry?: string };
+/** 顶层 commands 的斜杠命令和消息操作共用一个任务开关。 */
+export type TaskCommand = FeatureOptions & {
+  id: string;
+  title: string;
+  template: string;
+  slash?: string;
+  messageAction?: boolean;
+};
 
 /** Work 宿主接口使用的 JSON 值。声明能力后仍需由宿主检查权限。 */
 export type JSONValue = string | number | boolean | null | JSONValue[] | { [key: string]: JSONValue };
@@ -9,7 +22,7 @@ export type Listener<T> = (event: T) => void | Promise<void>;
 export type RequestOptions = { signal?: AbortSignal };
 
 /** work-plugin.json 顶层的 automationActions 条目。由用户选择任务成功后执行的动作。 */
-export type AutomationAction = { id: string; title: string; handler: 'storage.receive' | 'worklog.summarize' };
+export type AutomationAction = FeatureOptions & { id: string; title: string; handler: 'storage.receive' | 'worklog.summarize' };
 export type AutomationReceipt = { runId: string; title: string; status: 'completed'; completedAt: number; result: string };
 export type WorklogEntry = {
   id: string;
@@ -75,7 +88,7 @@ export interface PluginAPI {
 
 export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
-  readonly surface: 'panel' | 'page' | 'editor';
+  readonly surface: PanelSurface;
   readonly host: PluginAPI['host'] & {
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
@@ -88,6 +101,8 @@ export interface PanelAPI extends PluginAPI {
     ): Promise<{ opened: true }>;
   };
   readonly locale: string;
+  /** 功能开关改变可用方法时触发。用 host.has 重新检查当前可用的入口。 */
+  on(event: 'host.methodsChanged', listener: () => void): Disposable;
   on(event: 'theme', listener: Listener<{ colorScheme: 'light' | 'dark' }>): Disposable;
   on(event: string, listener: Listener<unknown>): Disposable;
   readonly plugin: {
@@ -108,9 +123,13 @@ export interface WorkerAPI extends PluginAPI {
     on(event: string, handler: (payload: unknown, next: (payload?: JSONValue) => unknown) => unknown): Disposable;
   };
   readonly panels: {
+    /** surface 保留原贡献类型，1.5 起 view 与发起请求的 getPanelAPI().surface 对应。 */
     handle(
       name: string,
-      handler: (input: unknown, context: { panel: { id: string; surface: string }; signal: AbortSignal }) => unknown,
+      handler: (
+        input: unknown,
+        context: { panel: { id: string; surface: string; view?: PanelSurface }; signal: AbortSignal },
+      ) => unknown,
     ): Disposable;
     post(event: string, payload: JSONValue, options?: { panel?: string }): void;
   };

@@ -7,7 +7,7 @@ import { usePlugins, refreshPlugins } from './client';
 import { releaseKey } from './model';
 import { catalogName, catalogSources, entryMatches, marketEntries } from './market';
 import { MarketFrame } from './market-frame';
-import { scrollingAncestor, usePluginBrowseList } from './browse';
+import { useMarketSplit, usePluginBrowseList } from './browse';
 import { useMarketCards, useMarketContent } from './market-loader';
 import { useMarketOperations } from './use-market-operations';
 import { clearSuggestion, suggestedPluginSearch } from './suggestion-preferences';
@@ -19,12 +19,12 @@ import {
   reconcilePluginFilter,
   type CatalogTab,
 } from './catalog-filter';
-import { MarketActions } from './market-actions';
+import { MarketActions, MarketPreferences } from './market-actions';
 import { CatalogNotice, EmptyMarket } from './market-feedback';
 import { MarketToolbar } from './market-toolbar';
 import { MarketResults } from './market-results';
 
-export default function PluginCenter({ embedded = false, initialLog }: { embedded?: boolean; initialLog?: string | undefined }) {
+export default function PluginCenter({ embedded = false, target }: { embedded?: boolean; target?: string | null | undefined }) {
   const actions = useShellActions();
   const { snapshot: live, lastCatalog, error: loadError } = usePlugins();
   const snapshot = live ?? lastCatalog;
@@ -37,9 +37,12 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
   const input = useRef<HTMLInputElement>(null);
   const { content: cards, failed: cardsFailed, retry: retryCards } = useMarketCards();
   const { content, failed: contentFailed, retry } = useMarketContent();
-  const [pages, navigate] = useState<{ key: string; logs: boolean }[]>(() => initialLog ? [{key: initialLog, logs: true}] : []);
+  const [pages, navigate] = useState<{ key: string; logs: boolean }[]>(() => {
+    const match = target?.match(/^plugin-(log|setting):(.+)$/);
+    return match ? [{ key: match[2]!, logs: match[1] === 'log' }] : [];
+  });
   const body = useRef<HTMLDivElement>(null);
-  const positions = useRef<{ scroll: number; key: string; group: string }[]>([]);
+  const positions = useRef<{ scroll: number; key: string }[]>([]);
   const all = useMemo(() => (snapshot ? marketEntries(snapshot) : []), [snapshot]);
   const entries = useMemo(
     () => (snapshot && filter.sourceIds.size ? marketEntries(snapshot, filter.sourceIds) : all),
@@ -53,28 +56,18 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
     [filter, categories, snapshot],
   );
   if (validFilter !== filter) setFilter(validFilter);
-  const installed = all.filter((e) => e.installed);
-  const updates = installed.filter((e) => e.installed?.update);
+  const updates = all.filter((e) => e.installed?.update);
+  const wide = useMarketSplit(body, embedded);
+  const split = wide && (!snapshot || !!all.length);
   const tab = chosen === 'updates' && !updates.length ? 'installed' : chosen;
   const requested = pages.at(-1);
   const opened = content && requested;
-  const detail = opened && entries.find((e) => e.pluginKey === opened.key);
   const browsing = tab === 'available' || tab === 'all';
   const narrowed = Boolean(query.trim() || pluginFilterSize(filter));
   const matches = entries.filter((e) => matchesPluginFilter(e, filter) && (!query.trim() || entryMatches(e, query)));
-  const hasCatalog = !!snapshot?.catalogs.length;
-  const local =
-    hasCatalog || matches.length > 1
-      ? matches.filter((e) => e.installed && !e.listing && e.catalogOrder === Number.MAX_SAFE_INTEGER)
-      : [];
-  const visible = matches
-    .filter((e) => e.installed && (tab !== 'updates' || e.installed.update))
-    .sort((a, b) => Number(!!b.installed?.update) - Number(!!a.installed?.update));
-  const candidates = matches.filter((e) => !e.installed || (tab === 'all' && !local.includes(e)));
-  const browse = usePluginBrowseList(candidates, tab, query.trim(), filter, setFilter);
-  const showHighlights = browsing && !narrowed && !browse.highlight;
-  const grid = !browsing ? visible : tab === 'all' && !browse.highlight ? local : [];
-  const count = browsing ? browse.rows.length + grid.length : visible.length;
+  const browse = usePluginBrowseList(matches, tab, query.trim(), filter, embedded);
+  const count = browse.installed.length + browse.rows.length;
+  const detail = opened ? entries.find((e) => e.pluginKey === opened.key) : split && cards ? browse.first : undefined;
   const loading = !snapshot;
   const failedCatalog = !!snapshot?.catalogs.some((source) => source.warning);
   const resetFilters = () => {
@@ -83,22 +76,26 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
     setFilter(NO_PLUGIN_LIST_FILTER);
     input.current?.focus({ preventScroll: true });
   };
-  const openEntry = useCallback(
-    (key: string, logs = false, trigger?: HTMLElement) => {
-      if (requested && !content) return;
-      const el = body.current;
-      const scroll = el && scrollingAncestor(el);
-      // A pointer click in WebKit does not necessarily focus the originating button.
-      const current = trigger ?? document.activeElement;
-      positions.current.push({
-        scroll: scroll?.scrollTop ?? 0,
-        key,
-        group: current?.closest<HTMLElement>('[data-plugin-group]')?.dataset['pluginGroup'] ?? '',
-      });
-      navigate((stack) => [...stack, { key, logs }]);
-    },
-    [content, requested],
-  );
+  const scrollerFor = useCallback((panel: boolean) => {
+    const node = body.current;
+    if (!node) return null;
+    if (!panel) return node.querySelector<HTMLElement>('[data-plugin-list-pane]');
+    // Wide details scroll beside the metadata. Stacked details scroll as one tab panel.
+    const overview = node.querySelector<HTMLElement>('[data-plugin-detail-scroll]');
+    if (overview && getComputedStyle(overview).overflowY === 'auto') return overview;
+    return node.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]');
+  }, []);
+  function openEntry(key: string, logs = false) {
+    if (requested && !content) return;
+    positions.current = [{ scroll: scrollerFor(false)?.scrollTop ?? 0, key }];
+    navigate([{ key, logs }]);
+  }
+  function openRelated(key: string) {
+    if (!detail) return;
+    if (!opened) positions.current = [{ scroll: scrollerFor(false)?.scrollTop ?? 0, key: detail.pluginKey }];
+    positions.current.push({ scroll: scrollerFor(true)?.scrollTop ?? 0, key });
+    navigate([...(opened ? pages : [{ key: detail.pluginKey, logs: false }]), { key, logs: false }]);
+  }
   const back = useCallback(() => navigate((stack) => stack.slice(0, -1)), []);
   const ops = useMarketOperations(
     live,
@@ -115,9 +112,11 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
   const { handlers, mode, show, error } = ops;
   const pendingContent = !content && (!!mode || !!requested);
   const leavePending = () => {
-    if (!pendingContent) return;
-    if (mode) show(null);
-    if (requested) back();
+    if (pendingContent && mode) show(null);
+    if (requested) {
+      positions.current = [];
+      navigate([]);
+    }
   };
   useEffect(() => {
     clearSuggestion();
@@ -125,22 +124,21 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
   useLayoutEffect(() => {
     const node = body.current;
     if (!node) return;
-    const scroller = scrollingAncestor(node);
-    if (!scroller) return;
+    const scroller = scrollerFor(!!opened);
     const prior = positions.current[pages.length];
     positions.current.length = pages.length;
     if (prior) {
-      // A search or filter edit can cancel a pending detail without leaving the list.
-      if (!content && node.contains(document.activeElement)) return;
-      scroller.scrollTop = prior.scroll;
+      if (scroller && (!split || opened)) scroller.scrollTop = prior.scroll;
       const key = CSS.escape(prior.key);
       const selector = opened ? '[data-related-plugin="' + key + '"]' : '[data-plugin-key="' + key + '"] [data-plugin-row-name]';
-      const parent = prior.group ? node.querySelector('[data-plugin-group="' + CSS.escape(prior.group) + '"]') : node;
-      const target = parent?.querySelector<HTMLElement>(selector) ?? node.querySelector<HTMLElement>(selector);
+      const target = node.querySelector<HTMLElement>(selector);
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    } else if (opened?.logs) node.querySelector('[data-plugin-logs]')?.scrollIntoView({ block: 'center' });
-  }, [opened, pages.length, content]);
+    } else if (opened || split) {
+      const panel = scrollerFor(true);
+      if (panel) panel.scrollTop = 0;
+    }
+  }, [opened, pages.length, detail?.pluginKey, split, scrollerFor]);
   useEffect(() => {
     function navigateBack(e: KeyboardEvent) {
       const shortcut =
@@ -206,55 +204,64 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
   const header = stale ? (
     <div role="status" title={loadError} className="text-status-warning-text flex items-center gap-1 text-xs">
       暂时只读
-      <Button size="xs" variant="ghost" onClick={refresh}>
-        重试
-      </Button>
+      {!opened && (
+        <Button size="xs" variant="ghost" onClick={refresh}>
+          重试
+        </Button>
+      )}
     </div>
   ) : (
-    <MarketActions snapshot={live} ops={ops} open={menu} onOpenChange={setMenu} />
-  );
-  return (
-    <MarketFrame
+    <MarketActions
+      snapshot={live}
+      ops={ops}
       embedded={embedded}
-      detail={!!opened && !!snapshot}
-      body={body}
-      header={header}
-      count={snapshot ? installed.length : null}
-    >
-      {stale && opened && (
-        <CatalogNotice
-          title="插件服务暂时不可用，当前只读。"
-          body={loadError}
-          tone="warning"
-          actions={
-            <Button size="xs" variant="ghost" onClick={refresh}>
-              重试
-            </Button>
-          }
-        />
-      )}
-      {!mode && error && (
-        <CatalogNotice
-          title={error}
-          body=""
-          tone="error"
-          actions={
-            <Button size="xs" variant="ghost" onClick={() => show(null)}>
-              关闭
-            </Button>
-          }
-        />
-      )}
-      {content && opened && snapshot ? (
-        detail ? (
+      open={menu}
+      onOpenChange={setMenu}
+      refresh={refresh}
+      refreshing={handlers.checking || loading}
+    />
+  );
+  const operationError = !mode && error && (
+    <CatalogNotice
+      title={error}
+      body=""
+      tone="error"
+      actions={
+        <Button size="xs" variant="ghost" onClick={() => show(null)}>
+          关闭
+        </Button>
+      }
+    />
+  );
+  const panel =
+    content && snapshot && (detail || opened) ? (
+      <>
+        {stale && opened && (
+          <CatalogNotice
+            title="插件服务暂时不可用，当前只读。"
+            body={loadError}
+            tone="warning"
+            actions={
+              <Button size="xs" variant="ghost" onClick={refresh}>
+                重试
+              </Button>
+            }
+          />
+        )}
+        {operationError}
+        {detail ? (
           <content.Details
-            key={releaseKey(detail.row.release)}
+            key={releaseKey(detail.row.release) + (opened?.logs ? ':logs' : '')}
             entry={detail}
             entries={entries}
             snapshot={snapshot}
             handlers={handlers}
             back={back}
             previous={pages.length > 1}
+            preview={!opened}
+            split={split}
+            showLogs={!!opened?.logs}
+            openRelated={openRelated}
             showInstalled={() => setFilter(NO_PLUGIN_LIST_FILTER)}
           />
         ) : (
@@ -264,17 +271,24 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
             </Button>
             <p className="text-muted-foreground text-sm">此插件已移除或下架。</p>
           </div>
-        )
-      ) : (
+        )}
+      </>
+    ) : null;
+  return (
+    <>
+      <MarketFrame embedded={embedded} split={split} panel={panel} body={body} header={header}>
+        {embedded && snapshot && <MarketPreferences snapshot={snapshot} ops={ops} embedded />}
+        {!panel && operationError}
         <MarketToolbar
           tab={tab}
           onTab={(value) => {
             leavePending();
             setTab(value);
           }}
-          onReselect={() => {
+          sort={browse.sort}
+          onSort={(value) => {
             leavePending();
-            browse.showEverything();
+            browse.setSort(value);
           }}
           query={query}
           input={input}
@@ -283,19 +297,13 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
             search(value);
           }}
           categories={categories}
-          total={all.length}
-          loading={loading && !loadError}
-          installed={installed.length}
           updates={updates.length}
-          updateAll={live && tab === 'updates' && !handlers.busy ? () => ops.updateAll(updates) : undefined}
           filter={filter}
           sources={sources}
           onFilter={(value) => {
             leavePending();
             setFilter(value);
           }}
-          refresh={refresh}
-          refreshing={handlers.checking || (loading && !loadError)}
           status={
             pendingContent &&
             (contentFailed ? (
@@ -319,6 +327,7 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
             ))
           }
         >
+          {browsing && notices}
           {loadError && !snapshot ? (
             <CatalogNotice
               tone="error"
@@ -330,9 +339,8 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
                 </Button>
               }
             />
-          ) : !loading && !count && !browse.highlight && (narrowed || !browsing || !failedCatalog) ? (
+          ) : !loading && !count && (narrowed || !browsing || !failedCatalog) ? (
             <>
-              {browsing && notices}
               <EmptyMarket
                 tab={tab}
                 query={query.trim()}
@@ -359,20 +367,19 @@ export default function PluginCenter({ embedded = false, initialLog }: { embedde
             <MarketResults
               cards={loading ? undefined : cards}
               handlers={handlers}
-              gridOnly={!browsing}
-              grid={grid}
-              title={tab === 'updates' ? '更新' : '已安装'}
-              highlights={showHighlights ? all : []}
               browse={browse}
-              notices={notices}
+              selected={detail?.pluginKey}
+              embedded={embedded}
+              updatesOnly={tab === 'updates'}
+              updateAll={live && updates.length && !handlers.busy ? () => ops.updateAll(updates) : undefined}
             />
           )}
           <p className="sr-only" aria-live="polite">
             {narrowed && !loading && cards ? count + ' 个插件匹配' : ''}
           </p>
         </MarketToolbar>
-      )}
+      </MarketFrame>
       {content && live && mode && <content.MarketDialogs key={mode} ops={ops} snapshot={live} />}
-    </MarketFrame>
+    </>
   );
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PluginSnapshot } from '../src/mygo.ts';
 import { pluginRef } from '../src/chat/plugins/model.ts';
-import { panelTask, supportsPanelTask } from '../src/chat/plugins/panel-task.ts';
+import { panelDraft, panelTask, panelTaskManifest, supportsPanelTask } from '../src/chat/plugins/panel-task.ts';
 
 function fixture() {
   const snapshot = {
@@ -62,6 +62,22 @@ test('只有含任务命令和对应能力的普通面板可请求三个目标�
   manifest.capabilities = ['agent:launch'];
   manifest.tasks.shift();
   assert.ok(!supportsPanelTask('panels', manifest));
+});
+
+test('面板和菜单只能打开当前启用的任务，两个草稿接口均重新校验任务 ID', () => {
+  const { snapshot, install, manifest, scope, params } = fixture();
+  const draft = { taskId: params.command, input: params.input };
+  install.disabledFeatures = { 'chat/follow-up': true };
+  assert.equal(supportsPanelTask('panels', panelTaskManifest(snapshot, scope)!), false);
+  assert.throws(() => panelTask(snapshot, scope, params), /未声明/);
+  assert.throws(() => panelDraft(snapshot, scope, draft), /未声明/);
+  manifest.tasks.push({ ...manifest.tasks[0]!, id: 'another', slash: 'another' });
+  assert.ok(supportsPanelTask('panels', panelTaskManifest(snapshot, scope)!));
+  assert.throws(() => panelDraft(snapshot, scope, draft), /未声明/);
+  assert.equal(panelDraft(snapshot, scope, { ...draft, taskId: 'another' }).task.id, 'another');
+  install.disabledFeatures = {};
+  assert.equal(panelDraft(snapshot, scope, draft).task.id, 'follow-up');
+  assert.equal(manifest.tasks.length, 3);
 });
 
 test('项目、插件、进程与权限必须仍有效', () => {

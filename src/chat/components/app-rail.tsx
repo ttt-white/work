@@ -7,7 +7,7 @@ import { useRailPanels } from '../plugins/rail';
 import { preloadMarket, preloadMarketCards } from '../plugins/market-loader';
 import { railTarget } from '../plugins/model';
 import { Button } from '@/chat/ui/button';
-import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
+import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import {
   Bell,
@@ -26,6 +26,7 @@ import {
   Pin,
   Settings,
 } from 'lucide-react';
+import * as ContextMenu from 'radix-ui/context-menu';
 import { useComposedRefs } from 'radix-ui/internal';
 import { isMyGo } from 'mygo-runtime';
 import { useShell } from '@/chat/store';
@@ -42,7 +43,6 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/chat/ui/dropdown-menu';
 import { cn } from '@/lib/class-names';
@@ -107,7 +107,7 @@ function RailButton({
       aria-label={label}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'app-rail-button relative touch-none select-none',
+        'app-rail-button relative z-1 touch-none select-none',
         'data-dragging:bg-popover! data-dragging:text-foreground! data-dragging:ring-border data-dragging:z-10 data-dragging:cursor-grabbing! data-dragging:shadow-md data-dragging:ring-1',
         'motion-safe:data-shifting:transition-transform! motion-safe:data-shifting:duration-150! motion-safe:data-shifting:ease-out!',
       )}
@@ -131,7 +131,7 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
     if (navigating.current || !rail.current?.isConnected) event.preventDefault();
     navigating.current = false;
   };
-  const openSettings = (...args: Parameters<typeof actions.openSettings>) => {
+  const openSettingsFromMenu = (...args: Parameters<typeof actions.openSettings>) => {
     navigating.current = true;
     actions.openSettings(...args);
   };
@@ -197,7 +197,6 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
   const workspacePath = shell.workspace.path;
   const repo = catalog.byPath.get(workspacePath)?.repository.path ?? workspacePath;
   const unavailable = catalog.projectMeta[repo]?.hidden ? '显示“项目”以显示此工作区' : '';
-  const shortcut = useKeyboardBindings().labels['open-settings'];
   const customize = (
     <>
       {isMyGo() &&
@@ -311,7 +310,7 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
             )
               return;
             const index = items.indexOf(event.target.dataset['appRailItem'] ?? '');
-            if (index < 0 || (event.key === 'ArrowDown' && items[index] === 'account')) return;
+            if (index < 0) return;
             const next =
               event.key === 'ArrowDown'
                 ? (index + 1) % items.length
@@ -464,41 +463,53 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
                 <Kanban />
               </RailButton>
             ) : null}
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <RailButton item="account" label="设置" active={current === 'account'} tabStop={tabStop}>
+            <ContextMenu.Root modal={false}>
+              <ContextMenu.Trigger asChild>
+                <RailButton
+                  item="account"
+                  label="设置"
+                  active={current === 'account'}
+                  tabStop={tabStop}
+                  onClick={() => {
+                    if (current !== 'account') actions.openSettings();
+                  }}
+                  onKeyDown={openKeyboardContextMenu}
+                >
                   <Settings />
                 </RailButton>
-              </DropdownMenuTrigger>
-
-              <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-52" onCloseAutoFocus={restoreMenuFocus}>
-                <DropdownMenuItem
-                  aria-current={current === 'account' ? 'page' : undefined}
-                  onSelect={() => {
-                    if (current !== 'account') openSettings();
-                  }}
+              </ContextMenu.Trigger>
+              <ContextMenu.Portal>
+                <ContextMenu.Content
+                  aria-label="设置快捷操作"
+                  className="tab-context-menu tab-context-positioned"
+                  align="end"
+                  sideOffset={28}
+                  collisionPadding={8}
+                  onCloseAutoFocus={restoreMenuFocus}
                 >
-                  <Settings className="size-3.5" />
-                  设置<DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openSettings('shortcuts')}>
-                  <Keyboard />
-                  键盘快捷键
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openSettings('general', null, 'app-navigation')}>
-                  <PanelLeft />
-                  应用导航
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={actions.toggleTheme}>
-                  {shell.theme === 'dark' ? <Sun /> : <Moon />}
-                  {shell.theme === 'dark' ? '使用浅色外观' : '使用深色外观'}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <ContextMenu.Item className="tab-context-item" onSelect={() => openSettingsFromMenu('shortcuts')}>
+                    <Keyboard />
+                    键盘快捷键
+                  </ContextMenu.Item>
+                  <ContextMenu.Item
+                    className="tab-context-item"
+                    onSelect={() => openSettingsFromMenu('general', null, 'app-navigation')}
+                  >
+                    <PanelLeft />
+                    应用导航
+                  </ContextMenu.Item>
+                  <ContextMenu.Separator className="tab-context-separator" />
+                  <ContextMenu.Item className="tab-context-item" onSelect={actions.toggleTheme}>
+                    {shell.theme === 'dark' ? <Sun /> : <Moon />}
+                    {shell.theme === 'dark' ? '使用浅色外观' : '使用深色外观'}
+                  </ContextMenu.Item>
+                </ContextMenu.Content>
+              </ContextMenu.Portal>
+            </ContextMenu.Root>
           </div>
         </div>
 
+        {/* Keep the edge handle behind the buttons even when a short window puts them at mid-height. */}
         <Button
           variant="plain"
           type="button"
@@ -507,7 +518,7 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
           tooltip tooltipSide="right"
           data-app-rail-hide-handle=""
           onClick={toggleHide}
-          className="group/grab pointer-events-none absolute top-1/2 right-0 z-50 flex h-24 w-[14px] -translate-y-1/2 items-center justify-center outline-none group-hover/rail:pointer-events-auto"
+          className="group/grab pointer-events-none absolute top-1/2 right-0 z-0 flex h-24 w-[14px] -translate-y-1/2 items-center justify-center outline-none group-hover/rail:pointer-events-auto"
         >
           <span
             aria-hidden

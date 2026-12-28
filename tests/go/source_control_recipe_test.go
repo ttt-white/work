@@ -98,6 +98,9 @@ func TestCommitMessageStagedPromptAndResult(t *testing.T) {
 	if err != nil || version == "" || !strings.Contains(prompt, "简体中文") || !strings.Contains(prompt, "+staged {branch} {basePrompt}") || strings.Contains(prompt, "not staged") || strings.Contains(prompt, "untracked") || !strings.Contains(prompt, "Issue= Branch=main Files=A\tdemo.txt") {
 		t.Fatal(prompt, err)
 	}
+	if !strings.Contains(prompt, "feat: ") || !strings.Contains(prompt, "fix(git): ") {
+		t.Fatal("missing commit title examples", prompt)
+	}
 	if _, _, err = backend.StagedMessagePrompt(ctx, root, "main", "{linkedIssue}"); err == nil {
 		t.Fatal("empty expanded template")
 	}
@@ -113,7 +116,7 @@ printf '%s\n' "$@" > "$HOME/argv"
 cat > "$HOME/prompt"
 if [ -f "$HOME/block" ]; then exec sleep 30; fi
 printf 'Generating...\n<think>hidden</think>\n' 
-` + "printf '\x60\x60\x60text\\n- 修复测试。\\n说明修复原因\\n\x60\x60\x60\\n'\n"
+` + "printf '\x60\x60\x60text\\n- FIX(git)：修复测试。\\n说明修复原因\\n\x60\x60\x60\\n'\n"
 	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +129,11 @@ printf 'Generating...\n<think>hidden</think>\n'
 	}
 	recipe := backend.CommitMessageRecipe{Agent: "pi", AgentArgs: `--model 'two words' --thinking high`, Prompt: "{stagedPatch}"}
 	text, err := s.GenerateCommitMessage(ctx, root, "main", recipe)
-	if err != nil || text != "修复测试\n\n说明修复原因" || !strings.Contains(read("argv"), "--model\ntwo words\n--thinking\nhigh\n") || !strings.Contains(read("prompt"), "简体中文") || !strings.Contains(read("prompt"), "+staged") || strings.Contains(read("prompt"), "not staged") {
+	if err != nil || text != "fix(git): 修复测试\n\n说明修复原因" || !strings.Contains(read("argv"), "--model\ntwo words\n--thinking\nhigh\n") || !strings.Contains(read("prompt"), "简体中文") || !strings.Contains(read("prompt"), "+staged") || strings.Contains(read("prompt"), "not staged") {
 		t.Fatal(text, err)
+	}
+	if !strings.Contains(read("prompt"), "type(scope): ") || !strings.Contains(read("prompt"), "feat、fix") {
+		t.Fatal("custom template omitted commit rules")
 	}
 	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), "block"), nil, 0600); err != nil {
 		t.Fatal(err)
@@ -155,18 +161,28 @@ input=$(cat)
 case "$input" in *简体中文*) ;; *) exit 3 ;; esac
 case "$input" in
   *PATCH_MARKER*) echo 'Fix Git status' ;;
+  *'Fix Git status'*'type(scope)'*) echo 'fix: 修复 Git 状态显示' ;;
   *'Fix Git status'*) echo '修复 Git 状态显示' ;;
+  *MISSING_PREFIX*) echo '支持导出记录' ;;
+  *'支持导出记录'*'type(scope)'*) echo 'feat: 支持导出记录' ;;
+  *BAD_PREFIX*|*'update: 更新说明'*) echo 'update: 更新说明' ;;
   *) echo 'Still in English' ;;
 esac
 `)
-	for _, purpose := range []string{"提交信息", "分支名称"} {
+	for purpose, want := range map[string]string{"提交信息": "fix: 修复 Git 状态显示", "分支名称": "修复 Git 状态显示"} {
 		got, err := backend.RunGitGenerator(s, t.Context(), "pi", nil, "PATCH_MARKER", purpose)
-		if err != nil || got != "修复 Git 状态显示" {
+		if err != nil || got != want {
 			t.Fatal(purpose, got, err)
 		}
 		if result, err := backend.RunGitGenerator(s, t.Context(), "pi", nil, "错误语言", purpose); result != "" || err == nil || !strings.Contains(err.Error(), "中文") {
 			t.Fatal(result, err)
 		}
+	}
+	if got, err := backend.RunGitGenerator(s, t.Context(), "pi", nil, "MISSING_PREFIX", "提交信息"); err != nil || got != "feat: 支持导出记录" {
+		t.Fatal(got, err)
+	}
+	if got, err := backend.RunGitGenerator(s, t.Context(), "pi", nil, "BAD_PREFIX", "提交信息"); got != "" || err == nil || !strings.Contains(err.Error(), "类型前缀") {
+		t.Fatal(got, err)
 	}
 }
 

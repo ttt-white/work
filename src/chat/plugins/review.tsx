@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlugins } from './client';
-import { activePlugins } from './model';
+import { activePlugins, featureEnabled } from './model';
 import { PluginService, type Manifest, type PluginOperation, type PluginRef, type PluginRequest } from '@/mygo';
 import { Confirm, type Review } from './approval-dialog';
+
+const featureKinds: Record<string, string> = {
+  agent: 'chat',
+  automation: 'chat',
+  command: 'commands',
+  open: 'customEditors',
+  save: 'customEditors',
+  create: 'newFiles',
+};
 
 // Keep the approval owned by the initiating surface. Dismissing or unmounting
 // the surface always retires the host's pending operation.
@@ -20,12 +29,18 @@ export function useApproval() {
   );
   useEffect(() => {
     if (!review) return;
-    const { scope } = review;
+    const { scope, request } = review;
+    const install = activePlugins(snapshot).find(
+      (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
+    );
+    const { kind, command } = request.operation;
+    const feature = featureKinds[kind];
     if (
       snapshot?.project !== scope.project ||
       snapshot.identity !== scope.identity ||
       snapshot.epoch !== scope.epoch ||
-      !activePlugins(snapshot).some((i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash)
+      !install ||
+      (feature && command && !featureEnabled(install, feature, command))
     )
       review.finish(false);
   }, [snapshot, review]);
@@ -37,12 +52,18 @@ export function useApproval() {
   function dismiss(id: string) {
     if (active.current?.request.id === id) active.current.finish(false);
   }
-  async function approve(manifest: Manifest, scope: PluginRef, operation: PluginOperation, issued?: PluginRequest) {
+  async function approve(
+    manifest: Manifest,
+    scope: PluginRef,
+    operation: PluginOperation,
+    issued?: PluginRequest,
+    stillCurrent?: () => boolean,
+  ) {
     const sequence = ++serial.current;
     active.current?.finish(false);
     const request = issued ?? (await PluginService.review(scope, operation));
     const cancel = () => void PluginService.cancel(request.id).catch(() => {});
-    if (sequence !== serial.current) {
+    if (sequence !== serial.current || (stillCurrent && !stillCurrent())) {
       cancel();
       return null;
     }

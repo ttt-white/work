@@ -20,6 +20,8 @@ function desktop() {
   const project = { path: 'D:\\应用\\样例 项目', name: '样例 项目', branch: 'main' };
   const workspace = { ...project, recent: [project], files: [], changes: [], branches: [], detached: false };
   const expires = Math.floor(Date.now() / 1000) + 600;
+  const controls = new Set();
+  if (window.testPaired) state.authorized = [{ device: peer, expires: 0 }];
   if (window.testRelay) {
     Object.assign(state.settings, { mode: 'relay', relay: 'wss://relay.example.com:443', enabled: true });
     state.relayOnline = true;
@@ -56,6 +58,13 @@ function desktop() {
         case 'RemoteService.Grant':
           state.authorized = [{ device: peer, expires }];
           return 'work://pair/v1#grant';
+        case 'RemoteService.MobileControl': {
+          if (args[0] !== peer.id) throw new Error('未知设备');
+          const scope = args[1].startsWith('chat-') ? 'chat' : 'orchestration';
+          if (args[1].endsWith('enable')) controls.add(scope);
+          if (args[1].endsWith('disable')) controls.delete(scope);
+          return controls.has(scope);
+        }
         case 'RemoteService.Revoke':
           state.authorized = [];
           break;
@@ -117,7 +126,6 @@ test('本地窗口配置共享、异地授权、撤销和打开远程主机', as
   const button = (name) => page.getByRole('button', { name, exact: true });
   const dialog = page.getByRole('dialog');
   await page.locator('[data-app-rail-item="account"]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
   await page.locator('[data-settings-nav="remote"]').click();
   await button('生成异地申请').click();
   assert.equal(await dialog.locator('textarea').inputValue(), 'work://pair/v1#request');
@@ -131,10 +139,12 @@ test('本地窗口配置共享、异地授权、撤销和打开远程主机', as
   await dialog.locator('textarea').fill('work://pair/v1#request');
   await button('查看申请').click();
   await dialog.getByText(/CDCD CDCD/).waitFor();
+  await dialog.getByText(/查看项目对话并续聊/).waitFor();
   await button('确认授权').click();
   await dialog.locator('textarea[readonly]').waitFor();
   assert.equal(await dialog.locator('textarea').inputValue(), 'work://pair/v1#grant');
   await page.keyboard.press('Escape');
+  assert.equal(await button('允许对话控制').count(), 0);
   await button('撤销授权').click();
   await dialog.getByRole('button', { name: '撤销设备授权' }).click();
   await page.getByText('已授权设备').waitFor({ state: 'hidden' });
@@ -186,17 +196,42 @@ for(const outcome of ['ok','failed','offline'])test('远程回执只确认已收
  assert.equal((await state()).reads,outcome==='offline'?1:0);assert.equal((await state()).writes,0);
 });
 
-async function settingsPage(t, relay = false) {
+async function settingsPage(t, relay = false, paired = false) {
   const { page, url } = await previewPage(t);
   // Playwright does not guarantee relative init script order.
-  await page.addInitScript({ content: `window.testRelay = ${relay}; (${desktop.toString()})();` });
+  await page.addInitScript({ content: `window.testRelay = ${relay}; window.testPaired = ${paired}; (${desktop.toString()})();` });
   await page.goto(url);
   await page.locator('[data-app-rail-item="account"]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
   await page.locator('[data-settings-nav="remote"]').click();
   await page.locator('[data-remote-settings] input').first().waitFor();
   return page;
 }
+
+test('已配对设备可单独授权和关闭电脑对话控制', async (t) => {
+  const page = await settingsPage(t, true, true);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('允许编排控制').waitFor();
+  const prompts = [];
+  page.on('dialog', async (dialog) => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await button('允许对话控制').click();
+  await button('允许对话控制').click();
+  await button('关闭对话控制').waitFor();
+  await button('允许编排控制').click();
+  await button('关闭编排控制').waitFor();
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[1], /停止电脑.*主机重启后失效/);
+  assert.match(prompts[2], /工作者/);
+  if (process.env.WORK_MOBILE_SCREENSHOTS)
+    await page.screenshot({ path: process.env.WORK_MOBILE_SCREENSHOTS + '/desktop-chat-controls.png' });
+  await button('关闭对话控制').click();
+  await button('允许对话控制').waitFor();
+  assert.ok(await button('关闭编排控制').isEnabled());
+  assert.equal(prompts.length, 3);
+});
 
 test('连接教程分章节展示，跳转不会保存草稿或改变授权', async (t) => {
   const page = await settingsPage(t, true);

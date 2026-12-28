@@ -224,7 +224,7 @@ export function CommitArea({ repository, ...props }: CommitActionsProps & { repo
               .join(' ') || undefined
           }
           aria-label="提交信息"
-          placeholder="信息"
+          placeholder="例如 feat: 支持批量导出"
           onChange={(e) => {
             if (request.current) cancel();
             actions.setCommitDraft(e.target.value);

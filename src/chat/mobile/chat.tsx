@@ -1,21 +1,37 @@
-import { AGENT_ORDER, AGENT_PERMISSION_MODES } from '../data';
-import { ArrowUp, Check, ChevronDown, History, MessageSquare, Plus, RefreshCw, ShieldCheck, Square, X } from 'lucide-react';
+import {
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  History,
+  Laptop,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Square,
+  X,
+} from 'lucide-react';
 import { memo, useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
-import type { CodexResume, Model, RemoteTask, TurnRequest, TurnImage, TurnUsage } from '../../mygo';
-import { antigravityContext, startsWithCommand } from '../lib/turn-content';
+import type { CodexResume, Model, SessionMessagePreview as Previous, RemoteTask, TurnImage, TurnUsage } from '../../mygo';
+import { AGENT_ORDER, AGENT_PERMISSION_MODES } from '../data';
 import { Answer } from './answer';
-import { UnknownOutcome, type Batch } from './client';
-import { useStream } from './stream';
+import { chatContent, historyModel, recentMessages } from './chat-context';
+import { UnknownOutcome, type Batch, type ChatRequest, type DesktopChat } from './client';
+import { useAction } from './helpers';
+import { ChatHistory, type HostChoice } from './history';
 import { Attachments, ImageInputs } from './images';
-import { TaskChanges } from './task-changes';
 import { CopyButton } from './patch';
-import { HideKeyboard, Notice, Sheet, State } from './ui';
-import { useAction, when } from './helpers';
+import { useStream } from './stream';
+import { TaskChanges } from './task-changes';
+import { useDesktopChats } from './task-feed';
+import { HideKeyboard, Notice, State } from './ui';
 import type { PaneProps } from './workbench';
 
 type Approval = { id: string; title: string; detail: string };
 
 type Output = {
+  prompt?: string;
+  prior?: Previous[];
   text: string;
   note: string;
   warning: string;
@@ -30,6 +46,8 @@ const modelKey = (model: Model) => model.agent + ':' + model.value;
 
 function merge(old: Output, batch: Batch) {
   const next = { ...old, gap: old.gap || batch.Gap };
+  if (batch.Prompt) next.prompt = batch.Prompt;
+  if (batch.History) next.prior = batch.History;
   for (const event of batch.Updates ?? []) {
     if (event.resume) next.resume = event.resume;
     if (event.approval) next.approval = event.approval;
@@ -63,7 +81,8 @@ function merge(old: Output, batch: Batch) {
   return next;
 }
 
-type Previous = { prompt: string; answer: string };
+const sourceKey = (source: HostChoice) => 'host:' + (source.kind === 'desktop' ? source.row.conversation : source.row.id);
+
 type PendingTurn = {
   id: string;
   host: string;
@@ -77,6 +96,11 @@ type PendingTurn = {
 export function Chat(props: PaneProps) {
   const { workspace, tasks, connected, catalog } = props;
   const { models, error: catalogError } = catalog;
+  const desktop = useDesktopChats(props);
+  const [source, setSource] = useState<HostChoice>();
+  const [taken, setTaken] = useState(false);
+  const desk = source?.kind === 'desktop' ? desktop.chats.find((row) => row.conversation === source.row.conversation) : undefined;
+  const archive = source?.kind === 'session' ? source : undefined;
   const [picked, setPicked] = useState<string>();
   const [history, setHistory] = useState(false);
   const [selected, setSelected] = useState(props.targetTask);
@@ -90,26 +114,29 @@ export function Chat(props: PaneProps) {
   const { reloadTasks, draft: readDraft } = props;
   const host = props.host.device.id;
   const task =
-    selected === 'new'
-      ? undefined
-      : (turns.find((t) => t.id === selected) ??
-        pendingTurns.find((t) => t.origin === selected)?.previous ??
-        turns.find((t) => !t.done) ??
-        turns[0]);
-  const origin = task?.id ?? 'new';
+    source?.kind === 'desktop'
+      ? (desk ?? source.row)
+      : archive || selected === 'new'
+        ? undefined
+        : (turns.find((t) => t.id === selected) ??
+          pendingTurns.find((t) => t.origin === selected)?.previous ??
+          turns.find((t) => !t.done) ??
+          turns[0]);
+  const origin = source ? sourceKey(source) : (task?.id ?? 'new');
   const [draft, setDraft, version, setImages] = readDraft('chat:' + origin);
   const pending = pendingTurns.find((t) => t.origin === origin);
   const matched = pendingTurns.find(
     (turn) => turn.path === workspace.path && turn.host === host && turns.some((t) => t.id === turn.id),
   );
-  const openReply = useCallback((turn: PendingTurn) => {
+  const openReply = (turn: PendingTurn) => {
     setReceived(undefined);
+    setSource(undefined);
     setContext(turn.history);
     setSelected(turn.id);
-  }, []);
-  const removePending = useCallback((id: string) => {
+  };
+  const removePending = (id: string) => {
     setPendingTurns((current) => current.filter((turn) => turn.id !== id));
-  }, []);
+  };
   // Reconcile the same ID after a lost receipt or reconnect. A missing row
   // is inconclusive because the host keeps a bounded task history.
   useEffect(() => {
@@ -137,7 +164,7 @@ export function Chat(props: PaneProps) {
       cancelled = true;
     };
   }, [matched]);
-  const send = async (request: TurnRequest, history: Previous[]) => {
+  const send = async (request: ChatRequest, history: Previous[]) => {
     if (pending) return;
     const turn: PendingTurn = {
       id: crypto.randomUUID(),
@@ -155,7 +182,11 @@ export function Chat(props: PaneProps) {
     const update = (status: PendingTurn['status']) =>
       setPendingTurns((current) => current.map((item) => (item === turn ? { ...turn, status } : item)));
     try {
-      await props.call('startTurn', turn.id, request);
+      await props.call('startTurn', turn.id, {
+        ...request,
+        ...(desk ? { desktopTurn: desk.id } : {}),
+        ...(archive ? { session: archive.row, sessionVersion: archive.transcript.version } : {}),
+      });
       update('accepted');
     } catch (error) {
       if (error instanceof UnknownOutcome) {
@@ -166,25 +197,47 @@ export function Chat(props: PaneProps) {
       throw error;
     }
   };
+  const original = desk ?? source?.row ?? task;
+  const sourceModel = archive?.transcript.model || original?.model || '';
+  const preferred = original && models ? historyModel(models, original.agent, sourceModel) : undefined;
   const current =
     models?.find((m) => modelKey(m) === picked) ??
-    models?.find((m) => m.value === task?.model && m.agent === task.agent) ??
-    models?.find((m) => m.default) ??
-    models?.[0];
-  const effort = current ? (efforts[modelKey(current)] ?? current.defaultEffort) : '';
+    preferred ??
+    (source ? undefined : (models?.find((m) => m.default) ?? models?.[0]));
+  const savedEffort = archive?.transcript.effort || desk?.effort;
+  const effort = current
+    ? (efforts[modelKey(current)] ??
+      (current === preferred && savedEffort && current.efforts.includes(savedEffort) ? savedEffort : current.defaultEffort))
+    : '';
   const choose = useCallback((id: string) => {
     setHistory(false);
+    setSource(undefined);
     setContext([]);
     setSelected(id);
     setPicked(undefined);
   }, []);
+  const openHost = (choice: HostChoice) => {
+    setHistory(false);
+    setSource(choice);
+    setContext([]);
+    setSelected(sourceKey(choice));
+    setTaken(false);
+    setPicked(undefined);
+  };
+  const showHistory = () => {
+    setHistory(true);
+    if (connected) void props.reloadTasks().catch(() => {});
+  };
+  const live = desktop.chats.filter((chat) => !chat.done);
+  const unavailable = source?.kind === 'desktop' && desktop.ready && !desk;
+  const wrongBranch = !!desk && desk.branch !== workspace.branch;
   useImperativeHandle(props.openConversation, () => choose, [choose]);
   return (
     <>
       <div className="pane-toolbar flex shrink-0 items-center gap-2 px-3 py-1">
         <div className="relative flex min-w-0 flex-1 items-center gap-1 rounded-xl px-1 py-2">
           <span className="truncate text-sm font-medium">
-            {current ? current.label || current.value : catalogError ? '模型不可用' : '正在载入模型…'}
+            {current ? current.label || current.value : catalogError ? '模型不可用' : models ? '选择续聊模型' : '正在载入模型…'}
           </span>
           <ChevronDown size={15} />
           <select
@@ -194,6 +247,11 @@ export function Chat(props: PaneProps) {
             value={current ? modelKey(current) : ''}
             onChange={(e) => setPicked(e.target.value)}
           >
+            {!current && (
+              <option disabled value="">
+                选择续聊模型
+              </option>
+            )}
             {models?.map((m) => (
               <option key={modelKey(m)} value={modelKey(m)}>
                 {m.agent} · {m.label || m.value}
@@ -221,20 +279,29 @@ export function Chat(props: PaneProps) {
             </select>
           </label>
         )}
-        <button
-          className="icon"
-          aria-label="对话任务"
-          onClick={() => {
-            setHistory(true);
-            if (connected) void props.reloadTasks().catch(() => {});
-          }}
-        >
-          <History size={20} />
+        <button className="quiet text-ink" aria-label="对话任务" title="对话历史" onClick={showHistory}>
+          <History size={18} />
+          历史
         </button>
         <button className="icon" aria-label="新对话" onClick={() => choose('new')}>
           <Plus size={21} />
         </button>
       </div>
+      {!source && live.length > 0 && (
+        <button
+          className="bg-panel mx-3 mb-2 flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-left text-sm"
+          onClick={() => (live.length === 1 ? openHost({ kind: 'desktop', row: live[0]! }) : showHistory())}
+        >
+          <Laptop size={17} className="text-accent" />
+          <span className="min-w-0 flex-1 truncate">
+            {live.length > 1 ? '电脑上有 ' + live.length + ' 个对话进行中' : live[0]?.prompt}
+          </span>
+          <span className="text-accent text-xs">
+            {live.some((chat) => chat.state.status === 'pending') ? '电脑待确认' : '电脑对话中'}
+          </span>
+          <ChevronRight size={15} className="text-muted" />
+        </button>
+      )}
       {catalogError && (
         <div>
           <Notice text={catalogError} />
@@ -270,7 +337,7 @@ export function Chat(props: PaneProps) {
         </button>
       )}
       <Conversation
-        key={task?.id ?? 'new'}
+        key={desk ? desk.id + (desktop.grant ? ':control' : '') : origin}
         props={props}
         task={task}
         composer={{
@@ -280,39 +347,47 @@ export function Chat(props: PaneProps) {
           setDraft,
           images: version?.images ?? [],
           setImages,
-          prior: context,
+          prior: archive?.transcript.messages ?? context,
+          source,
+          taken: taken || !source || !!draft || !!version?.images?.length,
+          take: () => setTaken(true),
+          desktopState: desk?.state,
+          grant: desktop.ready ? desktop.grant : undefined,
+          blocked: unavailable
+            ? '电脑上的对话已更新，请打开最新记录。'
+            : wrongBranch
+              ? '电脑对话所在分支与当前分支不同，请切回原分支后续聊。'
+              : source?.kind === 'desktop' && !desktop.ready
+                ? '正在核对电脑对话…'
+                : '',
+          showHistory,
           pending: !!pending,
           send,
         }}
       />
       {history && (
-        <Sheet title="对话任务" close={() => setHistory(false)}>
-          {turns.length ? (
-            <div className="grouped">
-              {turns.map((t) => (
-                <button key={t.id} className="row" onClick={() => choose(t.id)}>
-                  <MessageSquare size={18} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{t.prompt}</span>
-                    <span className="text-sub mt-1 block truncate text-xs">
-                      {when(t.startedAt)} · {t.done ? '已结束' : '运行中'} · {t.agent}
-                    </span>
-                  </span>
-                  {t.id === task?.id && <Check size={15} />}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="hint">此项目还没有手机端发起的任务。</p>
-          )}
-          <p className="hint mt-4">只显示主机为本浏览器保留的任务。关闭页面不会停止运行中的任务。</p>
-        </Sheet>
+        <ChatHistory
+          pane={props}
+          desktop={desktop}
+          turns={turns}
+          selected={desk?.id ?? source?.row.id ?? task?.id ?? ''}
+          close={() => setHistory(false)}
+          choose={choose}
+          openHost={openHost}
+        />
       )}
     </>
   );
 }
 
 type Composer = {
+  source: HostChoice | undefined;
+  taken: boolean;
+  take: () => void;
+  desktopState: DesktopChat['state'] | undefined;
+  blocked: string;
+  grant: string | undefined;
+  showHistory: () => void;
   images: TurnImage[];
   setImages: (images: TurnImage[]) => void;
   model: Model | undefined;
@@ -321,13 +396,17 @@ type Composer = {
   setDraft: (value: string) => void;
   prior: Previous[];
   pending: boolean;
-  send: (request: TurnRequest, history: Previous[]) => Promise<void>;
+  send: (request: ChatRequest, history: Previous[]) => Promise<void>;
 };
 export function TaskViewer({ props, task }: { props: PaneProps; task: RemoteTask }) {
   return <Conversation props={props} task={task} />;
 }
 function Conversation({ props, task, composer }: { props: PaneProps; task: RemoteTask | undefined; composer?: Composer }) {
-  const { model, effort = '', draft = '', prior = [], pending, images = [] } = composer ?? {};
+  const { model, effort = '', draft = '', pending, images = [], source, grant, blocked } = composer ?? {};
+  const desktop = source?.kind === 'desktop';
+  const archive = source?.kind === 'session' ? source.transcript : undefined;
+  const taken = composer?.taken;
+  const canControl = !desktop || (!!grant && !!taken && !blocked);
   const [permission, setPermission] = useState('');
   const [plan, setPlan] = useState(false);
   const canAsk = AGENT_ORDER.some((agent) => agent === model?.agent && AGENT_PERMISSION_MODES[agent].includes('ask'));
@@ -335,10 +414,14 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
   const { connected, call, workspace, visible } = props;
   const [output, setOutput] = useState(empty);
   const [localStop, setStopAccepted] = useState(false);
-  const taskState = task && props.feed.states?.get(task.id);
+  const prior = output.prior ?? composer?.prior ?? [];
+  const nativeThread = output.resume ?? task?.resume ?? archive?.resume;
+  const taskState = desktop ? composer?.desktopState : task && props.feed.states?.get(task.id);
+  const ready = desktop ? canControl : props.feed.ready;
   const stopAccepted = localStop || taskState?.status === 'stopping' || taskState?.status === 'stopped';
   const [answered, setAnswered] = useState('');
   const approval =
+    canControl &&
     output.approval &&
     output.approval.id !== answered &&
     !stopAccepted &&
@@ -347,8 +430,11 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
       ? output.approval
       : null;
   const { busy, run, notice } = useAction();
-  const stream = useStream({ ...props, connected: !!task && connected }, task?.id ?? '', 'chat', (batch) =>
-    setOutput((old) => merge(old, batch)),
+  const stream = useStream(
+    { ...props, connected: !!task && connected && (!desktop || !!composer?.desktopState) },
+    task?.id ?? '',
+    desktop ? 'desktop' : 'chat',
+    (batch) => setOutput((old) => merge(old, batch)),
   );
   const running = !!task && !stream.done;
   // Older hosts use the same message for a cancellation and a timeout. Treat
@@ -363,18 +449,22 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
           ? '已停止'
           : running && stopAccepted
             ? '正在停止…'
-            : approval
-              ? '等待你的确认'
-              : output.note || '正在响应…';
+            : desktop && taskState?.status === 'pending' && !canControl
+              ? '等待电脑确认'
+              : approval
+                ? '等待你的确认'
+                : output.note || '正在响应…';
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
     if (list.current && visible && follow.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [output, visible]);
+  }, [output, visible, taken]);
   const submit = () =>
     void run(async () => {
       if (
         !composer ||
+        blocked ||
+        !taken ||
         !connected ||
         running ||
         pending ||
@@ -384,27 +474,15 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
       )
         return;
       const asked = draft.trim() || '请分析所附图片。';
-      const history =
-        task && output.text && !output.failure
-          ? [...prior, { prompt: task.prompt, answer: output.text.slice(-48000) }].slice(-12)
-          : prior;
-      const resume = model.agent === 'codex' && task?.agent === 'codex' && (output.resume ?? task.resume);
-      const messages = history.flatMap((item) => [
-        { role: 'user', text: item.prompt },
-        { role: 'assistant', text: item.answer },
-      ]);
-      const text = messages
-        .map((m) => (m.role === 'user' ? '用户：' : '助手：') + m.text)
-        .join('\n\n')
-        .slice(-48000);
-      const prompt =
-        model.agent !== 'codex' && text && !startsWithCommand(asked)
-          ? '以下为之前的对话记录，仅作上下文：\n' +
-            (model.agent === 'antigravity' ? antigravityContext(text) : text) +
-            '\n\n当前请求：' +
-            asked
-          : asked;
-      const request: TurnRequest = {
+      const messages = [...prior];
+      // A desktop question is still part of the conversation if the phone
+      // stopped the turn before the first answer token arrived.
+      if (task && !output.failure && (output.text || desktop)) {
+        messages.push({ role: 'user', text: output.prompt ?? task.prompt });
+        if (output.text) messages.push({ role: 'assistant', text: output.text });
+      }
+      const history = recentMessages(messages);
+      const request: ChatRequest = {
         path: workspace.path,
         branch: workspace.branch,
         agent: model.agent,
@@ -414,14 +492,9 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
         allowEdits: false,
         plan,
         ...(ask ? { permissionMode: 'ask' } : {}),
-        prompt,
+        ...chatContent(model.agent, asked, history, nativeThread),
         displayPrompt: asked,
         images,
-        ...(resume
-          ? { resume }
-          : model.agent === 'codex'
-            ? { history: messages.map((item) => ({ ...item, text: item.text.slice(-2000) })) }
-            : {}),
       };
       setPermission('');
       setPlan(false);
@@ -429,20 +502,32 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
     });
   const approve = (allow: boolean) =>
     void run(async () => {
-      if (!approval || !connected || !props.feed.ready) return;
+      if (!approval || !connected || !ready) return;
       const id = approval.id;
       setAnswered(id);
       try {
-        await call('resolveTurnApproval', id, allow);
+        if (desktop) {
+          if (!grant || !task) return;
+          await call('controlDesktopTurn', workspace.path, task.id, grant, allow ? 'allow' : 'deny', id);
+        } else await call('resolveTurnApproval', id, allow);
       } catch (err) {
-        if (err instanceof UnknownOutcome) throw new Error('审批回执丢失，请在任务中心核对最新状态。未自动重复提交。');
+        if (err instanceof UnknownOutcome)
+          throw new Error(
+            desktop
+              ? '审批回执丢失，请核对电脑对话状态。未自动重复提交。'
+              : '审批回执丢失，请在任务中心核对最新状态。未自动重复提交。',
+            { cause: err },
+          );
         throw err;
       }
     });
   const stop = () =>
     void run(async () => {
       if (!task || !connected || stopAccepted || task.done) return;
-      await call('stopTurn', task.id);
+      if (desktop) {
+        if (!grant || !canControl || !confirm('停止电脑正在执行的这一轮对话？')) return;
+        await call('controlDesktopTurn', workspace.path, task.id, grant, 'stop', '');
+      } else await call('stopTurn', task.id);
       setStopAccepted(true);
     });
   return (
@@ -455,19 +540,26 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
         }}
         className="scroll flex flex-col gap-3 px-4 pb-3 text-[15px] leading-6"
       >
+        {source && (
+          <div className="text-sub flex shrink-0 flex-wrap items-center gap-1.5 text-xs">
+            <Laptop size={15} />
+            电脑对话 · {source.row.agent} {task?.branch && ' · ' + task.branch}
+            {archive?.truncated && ' · 仅显示最近的对话文本'}
+          </div>
+        )}
         {prior.map((item, i) => (
-          <PreviousTurn key={i} item={item} />
+          <PreviousMessage key={i} item={item} />
         ))}
         {task ? (
           <>
-            <Prompt value={task.prompt} />
+            <Prompt value={output.prompt ?? task.prompt} />
             {output.gap && <p className="hint">早期内容已超出主机缓存，仅显示保留部分。</p>}
             {output.text && (
               <div data-mobile-answer="" className="shrink-0">
                 <Answer text={output.text} live={running} />
               </div>
             )}
-            <TaskChanges pane={props} id={task.id} />
+            {!desktop && <TaskChanges pane={props} id={task.id} />}
             <div className="text-sub flex shrink-0 flex-wrap items-center gap-1.5 text-xs" role="status">
               {running && !task.done && <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />}
               {task.agent} · {status} {task.plan && ' · 计划'}
@@ -486,21 +578,17 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
                   {task.workspace} · {task.agent}
                 </p>
                 <pre className="mono max-h-64 overflow-auto">{approval.detail}</pre>
-                {composer && (
+                {composer && !desktop && (
                   <button className="quiet" onClick={() => props.showTask(task.id)}>
                     查看关联任务
                   </button>
                 )}
                 <div className="flex justify-end gap-2">
-                  <button
-                    className="quiet text-bad"
-                    disabled={!connected || busy || !props.feed.ready}
-                    onClick={() => approve(false)}
-                  >
+                  <button className="quiet text-bad" disabled={!connected || busy || !ready} onClick={() => approve(false)}>
                     <X size={15} />
                     拒绝
                   </button>
-                  <button className="quiet" disabled={!connected || busy || !props.feed.ready} onClick={() => approve(true)}>
+                  <button className="quiet" disabled={!connected || busy || !ready} onClick={() => approve(true)}>
                     <ShieldCheck size={15} />
                     允许一次
                   </button>
@@ -510,9 +598,15 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
             {output.warning && <p className="hint">{output.warning}</p>}
             {output.failure && !stopped && <p className="text-bad text-sm wrap-anywhere">{output.failure}</p>}
           </>
-        ) : (
+        ) : archive ? null : (
           <State title="在电脑上开始对话" icon={MessageSquare}>
             使用主机上的模型和当前项目，离开页面后任务仍会继续。
+            {composer && (
+              <button className="quiet mt-2" onClick={composer.showHistory}>
+                <History size={16} />
+                查看电脑对话
+              </button>
+            )}
           </State>
         )}
       </div>
@@ -524,12 +618,45 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
       )}
       {notice}
       {!composer && running && !task.done && (
-        <button className="quiet text-bad" disabled={!connected || busy || task?.done || stopAccepted} onClick={stop}>
+        <button className="quiet text-bad" disabled={!connected || busy || stopAccepted} onClick={stop}>
           <Square size={14} />
           停止任务
         </button>
       )}
-      {composer && (
+      {composer && source && (
+        <div className="bg-panel mx-3 mb-2 flex shrink-0 items-center gap-2 rounded-xl px-3 py-2">
+          <span className="text-sub min-w-0 flex-1 text-xs leading-5 wrap-anywhere" role="status">
+            {blocked ||
+              (!taken && running && !task.done
+                ? '正在同步电脑回复，接管不会中断本轮。'
+                : running && !task.done && !grant
+                  ? '可先写草稿，本轮结束后发送。停止或审批需在电脑的「已授权设备」开启对话控制。'
+                  : running && !task.done
+                    ? '可处理本轮审批或停止任务。结束后可继续发送。'
+                    : !model
+                      ? '请从顶部选择模型继续对话。'
+                      : nativeThread && model.agent === 'codex'
+                        ? '将在原 Codex 会话中继续。'
+                        : '续聊时将携带最近的对话文本。')}
+          </span>
+          {blocked ? (
+            <button className="quiet" onClick={composer.showHistory}>
+              对话历史
+            </button>
+          ) : (
+            !taken && (
+              <button
+                className="bg-ink text-surface min-h-11 shrink-0 rounded-xl px-4 text-sm font-medium"
+                disabled={!connected}
+                onClick={composer.take}
+              >
+                接管对话
+              </button>
+            )
+          )}
+        </div>
+      )}
+      {composer && taken && (
         <>
           {!running && (
             <div className="composer-options text-sub mx-3 flex shrink-0 flex-wrap items-center gap-1 text-xs">
@@ -581,12 +708,12 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
               disabled={busy}
               onChange={(e) => composer.setDraft(e.target.value)}
             />
-            {running ? (
+            {running && canControl ? (
               <button
                 aria-label="停止任务"
                 onPointerDown={(event) => event.preventDefault()}
                 className="icon bg-ink text-surface"
-                disabled={busy || !connected || stopAccepted || !!task?.done}
+                disabled={busy || !connected || stopAccepted || task.done}
                 onClick={stop}
               >
                 <Square size={15} fill="currentColor" />
@@ -598,6 +725,8 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
                 onPointerDown={(event) => event.preventDefault()}
                 disabled={
                   (!draft.trim() && !images.length) ||
+                  running ||
+                  !!blocked ||
                   !connected ||
                   busy ||
                   pending ||
@@ -621,11 +750,12 @@ function Prompt({ value }: { value: string }) {
   );
 }
 
-const PreviousTurn = memo(function PreviousTurn({ item }: { item: Previous }) {
-  return (
-    <div className="flex flex-col gap-3 [contain-intrinsic-size:auto_160px] [content-visibility:auto]">
-      <Prompt value={item.prompt} />
-      <Answer text={item.answer} />
+const PreviousMessage = memo(function PreviousMessage({ item }: { item: Previous }) {
+  return item.role === 'user' ? (
+    <Prompt value={item.text} />
+  ) : (
+    <div className="shrink-0 [contain-intrinsic-size:auto_160px] [content-visibility:auto]">
+      <Answer text={item.text} />
     </div>
   );
 });

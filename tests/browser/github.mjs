@@ -418,7 +418,6 @@ test('Git 设置定位到当前项目，公开仓库和空仓库不展示账号�
     window.emitGitHub();
   });
   await page.locator('[data-app-rail-item="account"]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
   await page.locator('[data-settings-nav="git"]').click();
   await button(/项目拉取请求/).click();
   await page.locator('#project-github').getByText('team/alpha', { exact: true }).waitFor();

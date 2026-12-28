@@ -1,5 +1,5 @@
 import type { Manifest, PluginRef, PluginSnapshot } from '../../mygo.ts';
-import { activePlugins } from './model.ts';
+import { activePlugins, enabledTasks } from './model.ts';
 
 // Published v1 panels may still use the original method name.
 export const panelTaskMethods = ['work.openTask', 'chat.openTask'];
@@ -29,7 +29,7 @@ export function panelTaskManifest(snapshot: PluginSnapshot | null, scope: Plugin
     ({ current }) => current.manifest.key === scope.key && current.manifest.hash === scope.hash,
   );
   if (!install || (install.current.manifest.main && !install.running)) return;
-  return install.current.manifest;
+  return { ...install.current.manifest, tasks: enabledTasks(install) };
 }
 
 export function panelTask(snapshot: PluginSnapshot | null, scope: PluginRef, params: unknown) {

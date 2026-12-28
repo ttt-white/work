@@ -19,6 +19,7 @@ export const pluginKinds: Record<string, string> = {
   iconThemes: '文件图标',
   syntaxes: '语法高亮',
   panels: '侧栏面板',
+  leftSidebar: '菜单面板',
   customEditors: '自定义编辑器',
   newFiles: '新建文件',
   fonts: '字体',
@@ -81,9 +82,10 @@ export function readOnlyCatalog(snapshot: PluginSnapshot): PluginSnapshot {
     checkingIsolation: false,
     isolationReady: false,
     isolationProblem: '',
-    installed: snapshot.installed.map(({ current, enabled, update }) => ({
+    installed: snapshot.installed.map(({ current, enabled, disabledFeatures, update }) => ({
       current,
       enabled,
+      ...(disabledFeatures && { disabledFeatures }),
       ...(update && { update }),
       trusted: false,
       running: false,
@@ -162,11 +164,37 @@ export function hasGrant(i: PluginInstall, ref: PluginRef, capability: string) {
 export function activePlugins(snapshot: PluginSnapshot | null) {
   return snapshot?.installed.filter((i) => i.enabled && !i.current.manifest.problems.length) ?? [];
 }
+// The master switch controls availability without changing per-feature preferences.
+export function featureEnabled(install: PluginInstall, kind: string, id: string) {
+  return !install.disabledFeatures?.[kind + '/' + id];
+}
+
+export function enabledTasks(install: PluginInstall) {
+  return install.current.manifest.tasks.filter((task) => featureEnabled(install, 'chat', task.id));
+}
+
+// A menu page reuses its panel descriptor even when the sidebar is turned off.
+export function featureItems(manifest: Manifest) {
+  return manifest.items.flatMap((item) => {
+    if (item.kind === 'settings' || item.kind === 'keybindings') return [];
+    const rows = [{ kind: item.kind, item, title: item.title || item.family || item.text || item.id }];
+    if (item.kind === 'panels' && item.leftSidebarTitle) rows.push({ kind: 'leftSidebar', item, title: item.leftSidebarTitle });
+    return rows;
+  });
+}
+
 export type Extension = { manifest: Manifest; item: Contribution };
 export function contributions(snapshot: PluginSnapshot | null, kind: string): Extension[] {
-  return activePlugins(snapshot).flatMap(({ current: { manifest } }) =>
-    manifest.items.filter((c) => c.kind === kind).map((item) => ({ manifest, item })),
-  );
+  return activePlugins(snapshot).flatMap((install) => {
+    const { manifest } = install.current;
+    return manifest.items
+      .filter((item) => {
+        if (kind === 'leftSidebar' ? item.kind !== 'panels' || !item.leftSidebarTitle : item.kind !== kind) return false;
+        if (kind === 'keybindings') return featureEnabled(install, 'commands', item.command);
+        return featureEnabled(install, kind, item.id);
+      })
+      .map((item) => ({ manifest, item }));
+  });
 }
 export type RailPanel = { id: `panel:${string}`; label: string; panel: Extension };
 // All enabled panels are available on the right, including those without a full-page view.
@@ -187,10 +215,11 @@ export function rightSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[]
 }
 
 export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[] {
-  return contributions(snapshot, 'panels').flatMap((panel) => {
-    const label = panel.item.leftSidebarTitle;
-    return label ? [{ id: `panel:${contributionKey(panel.manifest, panel.item)}`, label, panel }] : [];
-  });
+  return contributions(snapshot, 'leftSidebar').map((panel) => ({
+    id: `panel:${contributionKey(panel.manifest, panel.item)}`,
+    label: panel.item.leftSidebarTitle!,
+    panel,
+  }));
 }
 export type PluginPageTarget = { panel: string; scope: PluginRef };
 // A history entry never grants access. A project change, update or uninstall
@@ -199,7 +228,7 @@ export function resolvePluginPage(snapshot: PluginSnapshot | null, { scope, pane
   if (!snapshot || scope.epoch !== snapshot.epoch || scope.project !== snapshot.project || scope.identity !== snapshot.identity)
     return;
   const live = snapshot.installed.find(({ current: { manifest } }) => manifest.key === scope.key && manifest.hash === scope.hash);
-  if (!live?.enabled || live.current.manifest.problems.length) return;
+  if (!live?.enabled || live.current.manifest.problems.length || !featureEnabled(live, 'leftSidebar', panel)) return;
   const manifest = live.current.manifest;
   const item = manifest.items.find((entry) => entry.kind === 'panels' && entry.id === panel && entry.leftSidebarTitle);
   return item && { manifest, item };
@@ -211,7 +240,9 @@ export function fileEditors(snapshot: PluginSnapshot | null, path: string) {
 }
 export type ChatExtension = { manifest: Manifest; task: TaskCommand };
 export function chatCommands(snapshot: PluginSnapshot | null): ChatExtension[] {
-  return activePlugins(snapshot).flatMap(({ current: { manifest } }) => manifest.tasks.map((task) => ({ manifest, task })));
+  return activePlugins(snapshot).flatMap((install) =>
+    enabledTasks(install).map((task) => ({ manifest: install.current.manifest, task })),
+  );
 }
 export function slashExtensions(
   snapshot: PluginSnapshot | null,

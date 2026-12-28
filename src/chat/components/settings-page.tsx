@@ -4,8 +4,11 @@ import { RemoteSettings } from './remote-settings';
 import { AppUpdateSettings } from './app-update-settings';
 import { ClosePageButton, PageHeader, pageSurface } from './page-layout';
 import { railDestinations } from '@/chat/lib/rail-layout';
+import { Badge } from '@/chat/ui/badge';
 import { Button } from '@/chat/ui/button';
 import { Input } from '@/chat/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/chat/ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
 import { localHostName } from './automations/shared';
 import { SelectField } from '@/chat/ui/select';
 import { localPlugins } from '../plugins/client';
@@ -22,7 +25,7 @@ import { QuickCommandSettings } from './quick-commands';
 import { scopeLabel, slashItems } from '@/chat/lib/slash-picker';
 import { AutoRenameBranchSetting } from './auto-rename-branch-setting';
 import { BranchPrefixSetting } from './branch-prefix-setting';
-import { SettingsToggle, SettingsRow, SettingsCard } from './settings-layout';
+import { SettingsToggle, SettingsRow, SettingsCard, SettingsChoiceRow } from './settings-layout';
 import { EditorSettings, EditorSettingsLink } from './editor-settings';
 import { SourceControlAISettings, RepositoryAISettings } from './source-control-ai-settings';
 import { RepositoryBaseSetting } from './source-control-branch';
@@ -41,6 +44,7 @@ import { isMyGo } from 'mygo-runtime';
 import { awakeChoices, useAwakeStatus } from '@/chat/lib/use-awake-status';
 import {
   ArrowLeft,
+  BookOpen,
   CalendarClock,
   ChevronRight,
   Copy,
@@ -76,7 +80,7 @@ function AwakeSettings() {
     shell: { agentPrefs },
     actions,
   } = useShellFields('agentPrefs');
-  const { mode, screen, available, busy, update } = useAwakeStatus();
+  const { mode, screen, available, busy, update, lid } = useAwakeStatus();
   return (
     <SettingsCard title="智能体行为">
       <SettingsRow
@@ -92,7 +96,7 @@ function AwakeSettings() {
       />
       <SettingsRow
         title="防止电脑休眠"
-        description={available ? '智能体模式会在智能体工作时防止空闲休眠。请保持开盖。' : '防休眠服务不可用'}
+        description={available ? '智能体模式仅在智能体工作时防止电脑休眠。' : '防休眠服务不可用'}
         control={
           <div role="group" aria-label="防止电脑休眠" className="bg-muted inline-flex items-center gap-0.5 rounded-md p-0.5">
             {awakeChoices.map((row) => (
@@ -123,6 +127,13 @@ function AwakeSettings() {
           />
         }
       />
+      {lid && (
+        <SettingsRow
+          title={lid.label}
+          description={lid.settingsDescription}
+          control={<SettingsToggle label={lid.label} checked={lid.checked} disabled={lid.disabled} onChange={lid.onChange} />}
+        />
+      )}
     </SettingsCard>
   );
 }
@@ -196,6 +207,8 @@ function VoiceSettings() {
 
 function SkillsAndMcpPane() {
   const { shell, actions } = useShellFields('settingsTarget', 'workspace');
+  const mcpList = useRef<HTMLDivElement>(null);
+  const skillsList = useRef<HTMLDivElement>(null);
   const [agent, setAgent] = useState<AgentId>(
     () => AGENT_ORDER.find((id) => shell.settingsTarget === 'skills-mcp-' + id) ?? 'pi',
   );
@@ -219,6 +232,16 @@ function SkillsAndMcpPane() {
   const { value: slashCatalog, error: slashError, loading: scanning } = useScopedRead(true, load, version);
 
   const servers = mcpCatalog?.servers ?? [];
+  const configPath = mcpCatalog?.configPath;
+  async function copyConfigPath(path: string) {
+    try {
+      await navigator.clipboard.writeText(path);
+      actions.notifyToast('已复制配置路径：' + path);
+    } catch {
+      actions.notifyToast('无法复制配置路径');
+    }
+  }
+
   const entries = useMemo(
     () =>
       slashItems(
@@ -231,182 +254,212 @@ function SkillsAndMcpPane() {
   const skills = entries.filter((row) => row.kind === 'skill');
   const commands = entries.filter((row) => row.kind === 'command');
 
+  function updateQuery(value: string) {
+    setQuery(value);
+    setLimit(20);
+    skillsList.current?.scrollTo(0, 0);
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap rounded-md bg-(--work-field) p-0.5">
+    <Tabs
+      defaultValue="mcp"
+      className="@container/catalog flex min-h-0 min-w-0 flex-1 flex-col gap-4 [@media(max-height:27rem)]:gap-2"
+    >
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <TabsList aria-label="技能与 MCP" className="grid grid-cols-2">
+          <TabsTrigger value="mcp" className="h-7 px-3">
+            <Plug size={14} aria-hidden />
+            MCP
+          </TabsTrigger>
+          <TabsTrigger value="skills" className="h-7 px-3">
+            <BookOpen size={14} aria-hidden />
+            技能
+          </TabsTrigger>
+        </TabsList>
+        <ToggleGroup
+          type="single"
+          variant="segmented"
+          size="xs"
+          spacing={1}
+          aria-label="选择智能体"
+          value={agent}
+          onValueChange={(value) => {
+            const next = AGENT_ORDER.find((id) => id === value);
+            if (!next) return;
+            setAgent(next);
+            setLimit(20);
+            mcpList.current?.scrollTo(0, 0);
+            skillsList.current?.scrollTo(0, 0);
+          }}
+          className="ml-auto max-w-full flex-wrap @max-[37rem]/catalog:order-last @max-[37rem]/catalog:ml-0 @max-[37rem]/catalog:basis-full @max-[21rem]/catalog:grid @max-[21rem]/catalog:grid-cols-2"
+        >
           {AGENT_ORDER.map((id) => (
-            <Button
-              variant="plain"
-              key={id}
-              id={'skills-mcp-' + id}
-              aria-pressed={id === agent}
-              type="button"
-              onClick={() => {
-                setAgent(id);
-                setLimit(20);
-              }}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                agent === id ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
+            <ToggleGroupItem key={id} id={'skills-mcp-' + id} value={id} className="h-7 cursor-pointer gap-1.5">
               <AgentIcon agent={id} size={14} />
-              <span>{AGENT_NAMES[id]}</span>
-            </Button>
+              {AGENT_NAMES[id]}
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <Button
-          variant="plain"
+          variant="outline"
+          size="toolbar"
           type="button"
           disabled={busyServer !== null}
           onClick={() => setVersion((n) => n + 1)}
-          className="border-border bg-background text-foreground hover:bg-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium"
+          className="@max-[37rem]/catalog:ml-auto"
         >
-          <RefreshCw className={cn('size-3.5', (loading || scanning) && 'animate-spin')} />
-          <span>重新扫描</span>
+          <RefreshCw data-icon="inline-start" className={cn((loading || scanning) && 'motion-safe:animate-spin')} />
+          <span className="@max-[16rem]/catalog:sr-only">重新扫描</span>
         </Button>
       </div>
 
-      <SettingsCard
-        title={`MCP 服务器 (${servers.length})`}
-        action={
-          mcpCatalog?.configPath ? (
+      <TabsContent value="mcp" className="min-h-0 min-w-0 flex-1">
+        <SettingsCard
+          scrollArea={{ label: 'MCP 服务器列表', ref: mcpList }}
+          title={`MCP 服务器 (${servers.length})`}
+          action={
+            configPath ? (
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                aria-label="复制 MCP 配置路径"
+                tooltip={configPath}
+                type="button"
+                onClick={() => void copyConfigPath(configPath)}
+                className="h-7 max-w-full min-w-0 shrink @min-[21rem]/catalog:max-w-3/5"
+              >
+                <Copy data-icon="inline-start" />
+                <span className="truncate font-mono">{configPath}</span>
+              </Button>
+            ) : null
+          }
+        >
+          {errorText ? (
+            <div role="alert" className="text-destructive px-3 py-3 text-xs">
+              {errorText}
+            </div>
+          ) : null}
+          {loading && servers.length === 0 ? (
+            <div className="text-muted-foreground flex items-center gap-2 px-3 py-3 text-xs">
+              <Loader2 className="size-3.5 animate-spin" />
+              <span>正在读取本机 MCP 配置…</span>
+            </div>
+          ) : servers.length === 0 && !errorText ? (
+            <div className="text-muted-foreground px-3 py-3 text-xs">未在 {AGENT_NAMES[agent]} 本机配置中发现 MCP 服务器。</div>
+          ) : (
+            servers.map((server) => (
+              <SettingsRow
+                key={`${server.source}:${server.name}`}
+                title={server.name}
+                description={[
+                  server.source === 'project' ? '项目配置' : '用户配置',
+                  server.transport || 'stdio',
+                  server.configPath !== configPath && server.configPath,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                icon={
+                  <span
+                    className={cn(
+                      'block size-2 rounded-full',
+                      !server.enabled || server.status === 'disabled'
+                        ? 'bg-muted-foreground/35'
+                        : server.status === 'connected'
+                          ? 'bg-status-success'
+                          : 'bg-foreground/65',
+                    )}
+                  />
+                }
+                control={
+                  server.canToggle ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground text-xs">
+                        {busyServer === server.name ? '更新中…' : server.enabled ? '已启用' : '已禁用'}
+                      </span>
+                      <SettingsToggle
+                        checked={server.enabled}
+                        disabled={busyServer !== null}
+                        onChange={() => void handleToggle(server)}
+                        label={`切换 ${server.name}`}
+                      />
+                    </div>
+                  ) : (
+                    <Badge>配置文件托管</Badge>
+                  )
+                }
+              />
+            ))
+          )}
+        </SettingsCard>
+      </TabsContent>
+
+      <TabsContent value="skills" className="min-h-0 min-w-0 flex-1">
+        <SettingsCard
+          scrollArea={{ label: '技能与命令列表', ref: skillsList }}
+          title={`技能 (${skills.length}) · 斜杠命令 (${commands.length})`}
+          action={
+            <label className="work-search w-full @min-[21rem]/catalog:w-60 @min-[21rem]/catalog:max-w-1/2">
+              <Search className="size-3.5 shrink-0" aria-hidden />
+              <Input
+                surface="embedded"
+                density="row"
+                data-shortcut-search=""
+                id="skills-search"
+                type="search"
+                aria-label="搜索技能与命令"
+                placeholder="搜索技能与命令"
+                value={query}
+                onChange={(event) => updateQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    updateQuery('');
+                  }
+                }}
+              />
+            </label>
+          }
+        >
+          {slashError ? (
+            <div role="alert" className="text-destructive px-3 py-3 text-xs">
+              {slashError}
+            </div>
+          ) : null}
+          {!entries.length && !scanning && !slashError && (
+            <p className="text-muted-foreground px-3 py-3 text-xs" role="status">
+              没有匹配的技能或命令
+            </p>
+          )}
+          {[...skills, ...commands].slice(0, limit).map((row) => {
+            const label = row.kind === 'skill' ? scopeLabel(row.scope) : AGENT_NAMES[agent];
+            const title = row.kind === 'skill' && row.displayName ? row.displayName + ' ' + row.token : row.token;
+            const detail =
+              row.kind === 'skill'
+                ? row.unavailableReason || row.description || row.path || '本机技能'
+                : row.description || '斜杠命令';
+            return (
+              <SettingsRow
+                key={row.id}
+                title={title + (row.argumentHint ? ' ' + row.argumentHint : '')}
+                description={row.annotation ? row.annotation + ' · ' + detail : detail}
+                control={label && <Badge>{label}</Badge>}
+              />
+            );
+          })}
+          {limit < entries.length && (
             <Button
               variant="plain"
               type="button"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(mcpCatalog.configPath);
-                  actions.notifyToast('已复制配置路径：' + mcpCatalog.configPath);
-                } catch {
-                  actions.notifyToast('无法复制配置路径');
-                }
-              }}
-              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
+              className="text-muted-foreground hover:bg-muted w-full px-5 py-3 text-xs"
+              onClick={() => setLimit((n) => n + 20)}
             >
-              <Copy className="size-3" />
-              <span className="font-mono">{mcpCatalog.configPath}</span>
+              显示更多（还有 {entries.length - limit} 项）
             </Button>
-          ) : null
-        }
-      >
-        {errorText ? (
-          <div role="alert" className="text-destructive px-3 py-3 text-xs">
-            {errorText}
-          </div>
-        ) : null}
-        {loading && servers.length === 0 ? (
-          <div className="text-muted-foreground flex items-center gap-2 px-3 py-3 text-xs">
-            <Loader2 className="size-3.5 animate-spin" />
-            <span>正在读取本机 MCP 配置…</span>
-          </div>
-        ) : servers.length === 0 && !errorText ? (
-          <div className="text-muted-foreground px-3 py-3 text-xs">未在 {AGENT_NAMES[agent]} 本机配置中发现 MCP 服务器。</div>
-        ) : (
-          servers.map((server) => (
-            <SettingsRow
-              key={`${server.source}:${server.name}`}
-              title={server.name}
-              description={`${server.source === 'project' ? '项目配置' : '用户配置'} · ${server.transport || 'stdio'}${server.configPath ? ` · ${server.configPath}` : ''}`}
-              icon={
-                <span
-                  className={cn(
-                    'block size-2 rounded-full',
-                    !server.enabled || server.status === 'disabled'
-                      ? 'bg-muted-foreground/35'
-                      : server.status === 'connected'
-                        ? 'bg-emerald-500'
-                        : 'bg-foreground/65',
-                  )}
-                />
-              }
-              control={
-                server.canToggle ? (
-                  <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground text-xs">
-                      {busyServer === server.name ? '更新中…' : server.enabled ? '已启用' : '已禁用'}
-                    </span>
-                    <SettingsToggle
-                      checked={server.enabled}
-                      disabled={busyServer !== null}
-                      onChange={() => void handleToggle(server)}
-                      label={`切换 ${server.name}`}
-                    />
-                  </div>
-                ) : (
-                  <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 text-[11px]">配置文件托管</span>
-                )
-              }
-            />
-          ))
-        )}
-      </SettingsCard>
-
-      <SettingsCard title={`已发现技能与斜杠命令 (${skills.length} 技能 · ${commands.length} 命令)`}>
-        {slashError ? (
-          <div role="alert" className="text-destructive px-3 py-3 text-xs">
-            {slashError}
-          </div>
-        ) : null}
-        <div className="px-4 py-3">
-          <Input
-            surface="plain"
-            id="skills-search"
-            type="search"
-            aria-label="搜索技能与命令"
-            placeholder="搜索技能与命令"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.currentTarget.value);
-              setLimit(20);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                event.stopPropagation();
-                setQuery('');
-                setLimit(20);
-              }
-            }}
-            className="border-border bg-background focus-visible:ring-ring h-8 w-full rounded-md border px-2 text-xs outline-none focus-visible:ring-1"
-          />
-        </div>
-        {!entries.length && !scanning && !slashError && (
-          <p className="text-muted-foreground px-3 py-3 text-xs" role="status">
-            没有匹配的技能或命令
-          </p>
-        )}
-        {[...skills, ...commands].slice(0, limit).map((row) => {
-          const label = row.kind === 'skill' ? scopeLabel(row.scope) : AGENT_NAMES[agent];
-          const title = row.kind === 'skill' && row.displayName ? row.displayName + ' ' + row.token : row.token;
-          const detail =
-            row.kind === 'skill'
-              ? row.unavailableReason || row.description || row.path || '本机技能'
-              : row.description || '斜杠命令';
-          return (
-            <SettingsRow
-              key={row.id}
-              title={title + (row.argumentHint ? ' ' + row.argumentHint : '')}
-              description={row.annotation ? row.annotation + ' · ' + detail : detail}
-              control={
-                <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5 font-mono text-[11px]">{label}</span>
-              }
-            />
-          );
-        })}
-        {limit < entries.length && (
-          <Button
-            variant="plain"
-            type="button"
-            className="text-muted-foreground hover:bg-muted w-full px-5 py-3 text-xs"
-            onClick={() => setLimit((n) => n + 20)}
-          >
-            显示更多（还有 {entries.length - limit} 项）
-          </Button>
-        )}
-      </SettingsCard>
-    </div>
+          )}
+        </SettingsCard>
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -447,6 +500,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
         event.preventDefault();
         input?.focus();
         input?.select();
+        input?.scrollIntoView({ block: 'nearest' });
         return;
       }
       if (
@@ -502,6 +556,8 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
   const visibleProjects = projects.filter((p) => !q || `${p.name} ${p.path} ${p.branch}`.toLowerCase().includes(q));
 
   const activeSection = shell.settingsSection;
+  const skillsMcpPage = activeSection === 'skills-mcp';
+  const pluginsPage = activeSection === 'plugins' && localPlugins();
   const editorPage = activeSection === 'general' && shell.settingsTarget === 'general-editor-settings';
   const activeProject =
     activeSection === 'project'
@@ -532,7 +588,16 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
   return (
     <div data-settings-page="" className="bg-sidebar flex min-h-0 min-w-0 flex-1 overflow-hidden">
       {/* Left Settings Sidebar matching Orca SettingsSidebar */}
-      <aside className="bg-sidebar flex w-64 shrink-0 flex-col max-[760px]:w-48 max-[600px]:w-40">
+      <aside
+        className={cn(
+          'bg-sidebar flex w-64 shrink-0 flex-col max-[760px]:w-48 max-[600px]:w-40',
+          (pluginsPage || activeSection === 'git') && [
+            'max-[500px]:w-12 max-[500px]:[&_button>span.truncate]:sr-only max-[500px]:[&>nav>div>div]:sr-only',
+            'max-[500px]:[&>div:first-child>button>span]:sr-only max-[500px]:[&>div:last-child]:hidden',
+            'max-[500px]:[&_.work-search:focus-within]:relative max-[500px]:[&_.work-search:focus-within]:z-30 max-[500px]:[&_.work-search:focus-within]:w-56',
+          ],
+        )}
+      >
         <div className="space-y-2 px-2 pt-1 pb-2">
           <Button
             variant="plain"
@@ -693,10 +758,19 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
         <div
           ref={scrollRef}
           onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
-          className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto"
+          className={cn('min-h-0 flex-1', skillsMcpPage || pluginsPage ? 'overflow-hidden' : 'scrollbar-sleek overflow-y-auto')}
         >
-          <div className="mx-auto w-full max-w-[784px] space-y-6 px-6 pt-4 pb-12 max-[760px]:px-4">
-            {activeSection !== 'plugins' && (
+          <div
+            className={cn(
+              'mx-auto w-full max-w-[784px] px-6 pt-4 max-[760px]:px-4',
+              skillsMcpPage
+                ? 'flex h-full min-h-0 flex-col gap-6 pb-4 [@media(max-height:27rem)]:gap-2 [@media(max-height:27rem)]:py-1'
+                : pluginsPage
+                  ? 'h-full'
+                  : 'space-y-6 pb-12',
+            )}
+          >
+            {!pluginsPage && (
               <div className="space-y-1">
                 <h1 className="text-foreground text-xl font-semibold tracking-tight">{sectionTitle}</h1>
                 {activeSection === 'agents' && (
@@ -710,8 +784,8 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
               </div>
             )}
 
-            {activeSection === 'plugins' && localPlugins() ? (
-              <PluginCenter embedded initialLog={shell.settingsTarget?.startsWith('plugin-log:') ? shell.settingsTarget.slice(11) : undefined} />
+            {pluginsPage ? (
+              <PluginCenter key={shell.settingsTarget} embedded target={shell.settingsTarget} />
             ) : editorPage ? (
               <EditorSettings />
             ) : activeSection === 'remote' ? (
@@ -964,7 +1038,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
               </div>
             ) : null}
 
-            {activeSection === 'skills-mcp' ? <SkillsAndMcpPane /> : null}
+            {skillsMcpPage ? <SkillsAndMcpPane /> : null}
 
             {activeSection === 'links' ? (
               <SettingsCard title="对话中的文件链接">
@@ -1003,7 +1077,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
             ) : null}
 
             {activeSection === 'git' ? (
-              <div className="space-y-6">
+              <div className="flex flex-col gap-5">
                 {isMyGo() && !isRemote && (
                   <SettingsCard title="GitHub">
                     <GitHubPromptSetting />
@@ -1017,60 +1091,34 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                     )}
                   </SettingsCard>
                 )}
-                <BranchPrefixSetting
-                  username={
-                    catalog.data?.boards.find(
-                      (board) =>
-                        board.repositoryPath === shell.workspace.path ||
-                        board.worktrees.some((tree) => tree.path === shell.workspace.path),
-                    )?.gitUsername ?? ''
-                  }
-                />
-
-                <SettingsRow
-                  title="源代码管理分组顺序"
-                  description="选择在源代码管理中优先显示“已暂存更改”还是“更改”"
-                  control={
-                    <div role="group" aria-label="源代码管理分组顺序" className="bg-muted inline-flex rounded-md p-0.5">
-                      {[false, true].map((first) => (
-                        <Button
-                          variant="plain"
-                          type="button"
-                          key={String(first)}
-                          aria-pressed={first === stagedFirst}
-                          className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground h-6 rounded px-2 text-xs whitespace-nowrap aria-pressed:shadow-xs"
-                          onClick={() => setOrder({ stagedFirst: first })}
-                        >
-                          {first ? '已暂存优先' : '更改优先'}
-                        </Button>
-                      ))}
-                    </div>
-                  }
-                />
-                <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-3.5">
-                  <div className="min-w-[min(100%,14rem)] flex-1 space-y-1">
-                    <div className="text-foreground text-[13px] font-medium">默认对比基准</div>
-                    <p className="text-muted-foreground text-xs">
-                      将提交与仓库默认分支或当前分支的上游比较。没有上游时使用仓库默认分支。可在 Git 中为各工作树单独设置。PR
-                      和变基目标保持不变。
-                    </p>
-                  </div>
-                  <div role="group" aria-label="默认对比基准" className="bg-muted inline-flex rounded-md p-0.5">
-                    {[false, true].map((upstream) => (
-                      <Button
-                        variant="plain"
-                        type="button"
-                        key={String(upstream)}
-                        aria-pressed={compareUpstream === upstream}
-                        className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground h-6 rounded px-2 text-xs whitespace-nowrap aria-pressed:shadow-xs"
-                        onClick={() => setComparePolicy({ compareUpstream: upstream })}
-                      >
-                        {upstream ? '分支上游' : '仓库默认'}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-                <AutoRenameBranchSetting search={q} />
+                <SettingsCard title="分支与工作树">
+                  <BranchPrefixSetting
+                    username={
+                      catalog.data?.boards.find(
+                        (board) =>
+                          board.repositoryPath === shell.workspace.path ||
+                          board.worktrees.some((tree) => tree.path === shell.workspace.path),
+                      )?.gitUsername ?? ''
+                    }
+                  />
+                  <AutoRenameBranchSetting search={q} />
+                </SettingsCard>
+                <SettingsCard title="源代码管理与审查">
+                  <SettingsChoiceRow
+                    title="源代码管理分组顺序"
+                    description="选择优先显示「更改」或「已暂存更改」。"
+                    value={stagedFirst ? 'staged' : 'changes'}
+                    options={{ changes: '更改优先', staged: '已暂存优先' }}
+                    onChange={(value) => setOrder({ stagedFirst: value === 'staged' })}
+                  />
+                  <SettingsChoiceRow
+                    title="默认对比基准"
+                    description="没有上游时使用仓库默认分支。可为各工作树单独设置，不影响 PR 和变基目标。"
+                    value={compareUpstream ? 'upstream' : 'default'}
+                    options={{ default: '仓库默认', upstream: '分支上游' }}
+                    onChange={(value) => setComparePolicy({ compareUpstream: value === 'upstream' })}
+                  />
+                </SettingsCard>
                 <SourceControlAISettings projects={projects} />
               </div>
             ) : null}

@@ -17,6 +17,10 @@ type pluginFrame struct {
 	events                    map[string]bool
 }
 
+func isPanelSurface(surface string) bool {
+	return surface == "panels" || surface == "leftSidebar"
+}
+
 var pluginEventGrants = map[string]string{"workspace.changed": "workspace:read", "agent.status.changed": "agent:read", "editor.typography.changed": ""}
 
 func (s *PluginService) invalidateFramesLocked(invalid func(pluginFrame) bool) {
@@ -33,14 +37,21 @@ func (s *PluginService) Methods(ctx context.Context, ref PluginRef, surface, ent
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.methodsLocked(id, ref, surface, entry, instance)
+}
+
+func (s *PluginService) methodsLocked(id int, ref PluginRef, surface, entry, instance string) ([]string, error) {
 	scope, i, err := s.resolveLocked(id, ref)
 	if err != nil {
 		return nil, err
 	}
-	if surface != "panels" && surface != "customEditors" || len(instance) < 12 || len(instance) > 128 || len(s.frames) >= 128 || s.frames[instance].key != "" {
+	if (!isPanelSurface(surface) && surface != "customEditors") || len(instance) < 12 || len(instance) > 128 || len(s.frames) >= 128 || s.frames[instance].key != "" {
 		return nil, errPluginChanged
 	}
-	c, err := i.Current.Manifest.Find(surface, entry)
+	if !i.featureEnabled(surface, entry) {
+		return nil, errPluginFeatureDisabled
+	}
+	c, err := i.Current.Manifest.FindAsset(surface, entry)
 	if err != nil || c.Frame == "isolated" {
 		return nil, errPluginChanged
 	}
@@ -118,7 +129,8 @@ func (s *PluginService) deliverEvent(scope pluginScope, name string, payload any
 		}
 	}
 	for key, w := range s.workers {
-		if w.scope != scope || cap != "" && !s.db.Installed[key].granted(scope, cap) {
+		i := s.db.Installed[key]
+		if w.scope != scope || !i.featureEnabled("events", name) || cap != "" && !i.granted(scope, cap) {
 			continue
 		}
 		if _, err := w.manifest.Find("events", name); err != nil {

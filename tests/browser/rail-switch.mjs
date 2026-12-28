@@ -291,6 +291,42 @@ test('closing a long automation visit keeps the workspace and forward history re
   await page.locator('#workspace-list-region').waitFor();
 });
 
+test('左侧齿轮单击或按回车直接打开设置，右键保留快捷操作', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop, 'light');
+  await page.goto(url);
+  const gear = page.getByRole('toolbar', { name: '应用工具' }).getByRole('button', { name: '设置', exact: true });
+  const settings = page.getByRole('navigation', { name: '设置导航' });
+  const menu = page.getByRole('menu', { name: '设置快捷操作' });
+
+  await gear.click();
+  await settings.waitFor();
+  assert.equal(await gear.getAttribute('aria-current'), 'page');
+  assert.equal(await page.getByRole('menu').count(), 0);
+  await page.getByRole('button', { name: '关闭设置' }).click();
+  await settings.waitFor({ state: 'hidden' });
+
+  await gear.press('ArrowDown');
+  assert.ok(await page.locator('[data-app-rail-item=workspaces]:focus').count());
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await settings.waitFor();
+  await page.keyboard.press('Escape');
+  await settings.waitFor({ state: 'hidden' });
+
+  await gear.click({ button: 'right' });
+  await menu.waitFor();
+  assert.equal(await settings.isVisible(), false);
+  await menu.getByRole('menuitem', { name: '使用深色外观' }).click();
+  await page.locator('.app-layout[data-theme=dark]').waitFor();
+  await gear.press('Shift+F10');
+  await menu.getByRole('menuitem', { name: '键盘快捷键' }).click();
+  await settings.locator('[data-settings-nav=shortcuts][data-active=true]').waitFor();
+  await gear.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: '应用导航' }).click();
+  await page.locator('#app-navigation:focus').waitFor();
+});
+
 test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支持键盘导航、重载和重置', async (t) => {
   const { page, url } = await previewPage(t);
   await page.addInitScript(desktop, 'light');

@@ -125,6 +125,9 @@ func (s *PluginService) draftLocked(ctx context.Context, id int, ref PluginRef, 
 		return "", err
 	}
 	m := i.Current.Manifest
+	if !i.featureEnabled("chat", command) {
+		return "", errPluginFeatureDisabled
+	}
 	if fromMessage && (!i.granted(scope, "chat:read") || !slices.ContainsFunc(m.Tasks, func(c plugins.TaskCommand) bool { return c.ID == command && c.MessageAction })) {
 		return "", errors.New("请先允许该插件读取当前项目中选定的消息")
 	}
@@ -270,6 +273,14 @@ func (s *PluginService) reviewLocked(id int, ref PluginRef, op PluginOperation) 
 	if op.Worklog != nil || len(op.Prompt) > 256<<10 || len(op.Data) > 12<<20 || len(op.Command) > 32<<10 || strings.ContainsRune(op.Prompt, 0) || strings.ContainsRune(op.Command, 0) {
 		return PluginRequest{}, denied
 	}
+	if kind := op.featureKind(); kind != "" {
+		if kind == "chat" && op.Command != "" && !slices.ContainsFunc(m.Tasks, func(t plugins.TaskCommand) bool { return t.ID == op.Command }) {
+			return PluginRequest{}, denied
+		}
+		if !i.featureEnabled(kind, op.Command) {
+			return PluginRequest{}, errPluginFeatureDisabled
+		}
+	}
 	if scope.identity == "" && op.Kind != "worker" && op.Kind != "command" {
 		return PluginRequest{}, errors.New("请先打开本机项目")
 	}
@@ -356,11 +367,7 @@ func (s *PluginService) takeLocked(id int, token, kind string) (pluginPending, e
 		r.complete(nil, errPluginExpired)
 		return pluginPending{}, errPluginExpired
 	}
-	if r.owner != s.windows[id] || r.scope != s.scope(id) || s.revisions[r.key] != r.revision || !s.workerValidLocked(r) {
-		r.complete(nil, errPluginChanged)
-		return pluginPending{}, errPluginChanged
-	}
-	if _, err := s.currentLocked(r.key, r.hash, true); err != nil {
+	if err := s.recheckLocked(r); err != nil {
 		r.complete(nil, err)
 		return pluginPending{}, err
 	}
@@ -412,7 +419,10 @@ func (s *PluginService) recheckLocked(r pluginPending) error {
 	if r.owner != s.windows[r.scope.window] || r.scope != s.scope(r.scope.window) || time.Now().After(r.expires) || r.revision != s.revisions[r.key] || !s.workerValidLocked(r) {
 		return errPluginChanged
 	}
-	_, err := s.currentLocked(r.key, r.hash, true)
+	i, err := s.currentLocked(r.key, r.hash, true)
+	if err == nil && !i.featureEnabled(r.op.featureKind(), r.op.Command) {
+		return errPluginFeatureDisabled
+	}
 	return err
 }
 func (s *PluginService) SaveTask(ctx context.Context, token string) (saved Automation, resultErr error) {

@@ -1,130 +1,79 @@
-// Adapted from Orca's catalog/use-plugin-browse-list and plugin-catalog-highlights (see resources/licenses/orca.txt).
-import { useEffect, useRef, useState } from 'react';
+// Adapted from Orca's catalog/use-plugin-browse-list (see resources/licenses/orca.txt).
+import { useLayoutEffect, useState, type RefObject } from 'react';
+import type { CatalogTab, PluginListFilter } from './catalog-filter';
 import type { PluginListEntry as Entry } from './market';
-import { pluginCategoryLabel, pluginFilterKinds, type PluginListFilter } from './catalog-filter';
 
-export const PAGE_SIZE = 30;
+const PAGE_SIZE = 30;
 export function scrollingAncestor(element: HTMLElement) {
   let scroller = element.parentElement;
   while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
   return scroller;
 }
-export type PluginCatalogSort = 'popular' | 'newest' | 'name';
-export type PluginHighlightView = { highlight: 'new' } | { highlight: 'popular'; popularKeys: ReadonlySet<string> };
-const looks = new Set(['themes', 'icons', 'languages', 'translations']);
-const themes = ['themes', 'icons'];
-const byKey = (a: Entry, b: Entry) => (a.pluginKey < b.pluginKey ? -1 : a.pluginKey > b.pluginKey ? 1 : 0);
-const mostInstalled = (a: Entry, b: Entry) => (b.installCount ?? 0) - (a.installCount ?? 0);
-function age(entry: Entry, now: number) {
-  const added = entry.addedAt;
-  return added && Number.isFinite(added) && added > 0 && added <= now + 3600000
-    ? Math.max(0, now - added)
-    : Number.MAX_SAFE_INTEGER;
+
+// Measure the actual workbench pane, which can be narrower than the window.
+export function useMarketSplit(body: RefObject<HTMLDivElement | null>, embedded: boolean) {
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const node = body.current;
+    if (!node || embedded) return;
+    const measure = () => setWide(node.clientWidth >= 800);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [body, embedded]);
+  return !embedded && wide;
 }
-export function addedLabel(entry: Entry, now: number) {
-  const hours = Math.floor(age(entry, now) / 3600000);
-  if (hours < 1) return '刚刚添加';
-  if (hours < 24) return hours + ' 小时前添加';
-  return Math.floor(hours / 24) + ' 天前添加';
-}
-function fresh(entry: Entry, now: number) {
-  return age(entry, now) <= 7 * 86400000;
-}
-export function chartEntries(entries: readonly Entry[], now: number) {
-  const offered = entries.filter(
-    (e) => e.catalogIds.length && !e.installed && !e.row.otherInstall && !e.row.release.manifest.problems.length,
-  );
-  const ranked = offered.filter((e) => e.installCount && e.installCount > 0).sort((a, b) => mostInstalled(a, b) || byKey(a, b));
-  const tools = ranked.filter((e) => {
-    const kinds = pluginFilterKinds(e);
-    return kinds.size === 0 || [...kinds].some((k) => !looks.has(k));
-  });
-  return {
-    popular: tools.slice(0, 12),
-    popularKeys: new Set(tools.map((e) => e.pluginKey)),
-    themes: ranked.filter((e) => themes.some((k) => pluginFilterKinds(e).has(k))).slice(0, 4),
-    newlyAdded: offered
-      .filter((e) => fresh(e, now))
-      .sort((a, b) => mostInstalled(a, b) || age(a, now) - age(b, now) || byKey(a, b))
-      .slice(0, 6),
-  };
-}
+
+export const catalogSorts = { default: '默认排序', popular: '安装最多', newest: '最新上架', name: '名称' };
+export type PluginCatalogSort = keyof typeof catalogSorts;
 const collator = new Intl.Collator('zh-CN', { sensitivity: 'base', numeric: true });
+
+function compareEntries(a: Entry, b: Entry, sort: PluginCatalogSort) {
+  if (sort === 'default' && a.installed) return Number(!!b.installed?.update) - Number(!!a.installed.update);
+  if (sort === 'name') return collator.compare(a.name, b.name);
+  const primary = sort === 'newest' ? (b.addedAt ?? 0) - (a.addedAt ?? 0) : (b.installCount ?? 0) - (a.installCount ?? 0);
+  return primary || a.catalogOrder - b.catalogOrder;
+}
+
 export function usePluginBrowseList(
-  candidates: Entry[],
-  filter: string,
+  entries: Entry[],
+  tab: CatalogTab,
   query: string,
-  listFilter: PluginListFilter,
-  setListFilter: (filter: PluginListFilter) => void,
+  filter: PluginListFilter,
+  embedded: boolean,
 ) {
-  const [now, tick] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), 60000);
-    return () => clearInterval(timer);
-  }, []);
-  const [sort, setSort] = useState<PluginCatalogSort>('popular');
-  const viewKey = JSON.stringify([filter, query, [...listFilter.categories], [...listFilter.sourceIds]]);
-  const [view, setView] = useState<(PluginHighlightView & { key: string }) | null>(null);
-  if (view && view.key !== viewKey) setView(null);
-  const highlight = view?.highlight ?? null;
-  const listKey = JSON.stringify([viewKey, sort, highlight]);
-  // Keep the loaded page in the market, which stays mounted while visiting a detail.
+  const [sort, setSort] = useState<PluginCatalogSort>('default');
+  const listKey = JSON.stringify([tab, query, [...filter.categories], [...filter.sourceIds], sort]);
+  const installed = tab === 'available' ? [] : entries.filter((e) => e.installed && (tab !== 'updates' || e.installed.update));
+  const rows = tab === 'installed' || tab === 'updates' ? [] : entries.filter((e) => !e.installed);
+  installed.sort((a, b) => compareEntries(a, b, sort));
+  rows.sort((a, b) => compareEntries(a, b, sort));
+  // A search expands matching groups without changing the user's default view.
+  const filtered = !!query || !!filter.categories.size || !!filter.sourceIds.size || tab !== 'all';
+  const [groups, setGroups] = useState<{ installed: boolean; browse?: boolean }>({ installed: true });
+  const [results, setResults] = useState({ listKey, installed: true, browse: true });
+  if (results.listKey !== listKey) setResults({ listKey, installed: true, browse: true });
+  const expanded = filtered ? results : groups;
+  const expand = (group: 'installed' | 'browse', open: boolean) => {
+    if (filtered) setResults({ ...results, [group]: open });
+    else setGroups({ ...groups, [group]: open });
+  };
+  // Keep pagination in the market while the detail view is open.
   const [page, setPage] = useState({ listKey, shown: PAGE_SIZE });
   if (page.listKey !== listKey) setPage({ listKey, shown: PAGE_SIZE });
-  const ref = useRef<HTMLDivElement>(null);
-  const [request, scroll] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!request || !el) return;
-    el.querySelector<HTMLElement>('[role="combobox"]')?.focus({ preventScroll: true });
-    const scroller = scrollingAncestor(el);
-    if (!scroller) return;
-    const offset = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    scroller.scrollTo({
-      top: scroller.scrollTop + offset - (parseFloat(scroller.style.scrollPaddingTop) || 0) - 8,
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-    });
-  }, [request]);
-  const rows = candidates
-    .filter((e) => !view || (view.highlight === 'popular' ? view.popularKeys.has(e.pluginKey) : fresh(e, now)))
-    .sort((a, b) => {
-      if (sort === 'name') return collator.compare(a.name, b.name) || byKey(a, b);
-      const primary = sort === 'newest' ? age(a, now) - age(b, now) : mostInstalled(a, b);
-      return primary || (sort === 'popular' && highlight === 'popular' ? 0 : a.catalogOrder - b.catalogOrder) || byKey(a, b);
-    });
-  const title = query
-    ? '结果'
-    : highlight === 'new'
-      ? '本周新增'
-      : highlight === 'popular'
-        ? '热门'
-        : [...listFilter.categories].map(pluginCategoryLabel).join(' · ') || '所有插件';
+  const browseOpen = expanded.browse ?? (!embedded || !installed.length);
   return {
+    installed,
     rows,
-    singleLocal: rows.length === 1 && !rows[0]?.catalogIds.length,
     sort,
     setSort,
-    ref,
     listKey,
-    title,
-    now,
-    highlight,
+    expand,
+    installedOpen: expanded.installed,
+    browseOpen,
+    first: (expanded.installed && installed[0]) || (browseOpen && rows[0]) || undefined,
     shown: page.shown,
     loadMore: () => setPage({ listKey, shown: page.shown + PAGE_SIZE }),
-    showEverything: () => setView(null),
-    seeAll: (next: PluginHighlightView) => {
-      setView({ key: viewKey, ...next });
-      setSort('popular');
-      scroll((i) => i + 1);
-    },
-    seeThemes: () => {
-      setView(null);
-      setSort('popular');
-      setListFilter({
-        ...listFilter,
-        categories: new Set(themes.filter((k) => candidates.some((e) => pluginFilterKinds(e).has(k)))),
-      });
-      scroll((i) => i + 1);
-    },
   };
 }

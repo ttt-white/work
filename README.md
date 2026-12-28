@@ -58,13 +58,15 @@ Work 在提交前复查权限、审查和分支规则，并要求 GitHub 校验�
 
 从侧栏或「设置 → 插件」进入插件市场。Work 默认订阅 [Work 插件目录](https://github.com/ttt-white/work-plugin)，可以搜索钉钉助手、TAPD、工作日历和构建中心。插件需自行确认安装。可在「插件设置 → 目录来源」管理订阅，或在「添加插件」选择本地文件夹或 Git URL。详见[插件安装、权限和开发示例](docs/work-plugin.md)。
 
+在已安装插件的「详情 → 插件功能」中，可分别开关聊天任务、右侧的「侧栏面板」和左侧菜单中的「菜单面板」。点「打开页面」进入完整页面。关闭插件总开关会保留各项选择。
+
 升级会移除内置「转为任务」和旧版 Orca 目录。已经保存的独立自动化不受影响。旧格式插件会停用，保留本机数据。卸载插件会清除它的私有存储，请按需先备份。
 
 ### 开发自己的插件
 
 打开「插件 → 添加插件 → 插件开发公共包」。点「下载公共包」可离线下载完整 ZIP，其中包含 [work-plugin-ui 开发 Skill](packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)、React 19 与 shadcn/ui 组件、TypeScript 接口、便签面板、聊天命令、构建脚本和[开发指南](packages/plugin-sdk/README.md)。
 
-`work-plugin` 1.4 将插件信息、权限、面板、命令和设置统一放在 [`src/work-plugin.json`](packages/plugin-sdk/src/work-plugin.json) 中。桌面端只接受这一份 v2 清单，不加载 Orca 插件或旧版双清单插件。
+`work-plugin` 1.5.0 将插件信息、权限、面板、菜单页面、命令和设置统一放在 [`src/work-plugin.json`](packages/plugin-sdk/src/work-plugin.json) 中。桌面端只接受这一份 v2 清单，不加载 Orca 插件或旧版双清单插件。
 
 在本机项目中，也可以填好插件名称和 ID，点「生成到当前项目」。Work 会新建 `plugins/<id>/` 并保留已有目录。点「审核并加载」确认安装后，打开「插件面板 → 随手记」或用 `/quick-note` 生成笔记草稿。在插件根目录可用 `$work-plugin-ui` 辅助开发。首次开发先运行 `pnpm install --frozen-lockfile`，再用 `pnpm dev` 监听右侧面板 `ui/panel.tsx` 和左侧菜单整页 `ui/page.tsx`。两处共用一份已保存的便签。移除 `leftSidebar[].entry` 可让两处共用同一文件。Work 从 `src/` 重载界面。
 

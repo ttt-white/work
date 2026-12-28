@@ -12,15 +12,13 @@ export function Section({ title, count, children }: { title: string; count?: str
   const heading = useId();
   return (
     <section aria-labelledby={heading} className="mt-5 min-w-0 first:mt-0">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold wrap-anywhere" id={heading}>
           {title}
         </h3>
         {count && <Badge className="tabular-nums">{count}</Badge>}
       </div>
-      <div className="bg-card text-card-foreground min-w-0 rounded-lg border border-(--work-divider) wrap-anywhere">
-        {children}
-      </div>
+      <div className="min-w-0 wrap-anywhere">{children}</div>
     </section>
   );
 }
@@ -37,7 +35,7 @@ export function DetailRow({
   trailing?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-(--work-divider) px-3 py-2.5 first:border-t-0">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-(--work-divider) py-2.5 first:border-t-0 @max-[22rem]/plugin-detail:gap-x-2">
       <span aria-hidden className="text-muted-foreground shrink-0 [&>svg]:size-4">
         {icon}
       </span>
@@ -45,7 +43,9 @@ export function DetailRow({
         <p className="text-[13px] font-medium">{title}</p>
         {detail && <p className="text-muted-foreground mt-0.5 text-xs leading-4">{detail}</p>}
       </div>
-      {trailing && <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">{trailing}</div>}
+      {trailing && (
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-3 @max-[22rem]/plugin-detail:gap-2">{trailing}</div>
+      )}
     </div>
   );
 }
@@ -105,21 +105,21 @@ export function PluginInfo({
     <>
       {author && (
         <Section title="发布者">
-          <div data-plugin-author="" className="flex min-w-0 flex-col items-start gap-1.5 px-3 py-2.5">
+          <div data-plugin-author="" className="flex min-w-0 flex-col items-start gap-1.5 py-2">
             {profile ? (
               <ExternalLink href={profile}>{author.publisher}</ExternalLink>
             ) : (
               <strong className="text-sm font-semibold">{author.publisher}</strong>
             )}
-            <p className="text-muted-foreground text-xs leading-5">{origin}，作者身份未经验证。</p>
+            <p className="text-muted-foreground text-xs leading-5">{origin}。请核对插件来源。</p>
             {author.catalog && (
               <span className="text-muted-foreground text-xs">此目录中有 {otherCount + 1} 个同名发布者的插件</span>
             )}
           </div>
         </Section>
       )}
-      <Section title="信息">
-        <dl className="flex min-w-0 flex-col gap-2 p-3 text-xs leading-5">
+      <Section title={entry.installed ? '安装信息' : '插件信息'}>
+        <dl className="flex min-w-0 flex-col gap-2 py-2 text-xs leading-5">
           {rows.map(
             ([label, value]) =>
               value && (
@@ -141,7 +141,7 @@ export function PluginInfo({
           )}
         </dl>
         {repository && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-(--work-divider) px-3 py-2">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-(--work-divider) py-2">
             <ExternalLink href={repository}>仓库</ExternalLink>
             {github && <ExternalLink href={repository + branch + '#readme'}>在 GitHub 上阅读 README</ExternalLink>}
           </div>
@@ -158,7 +158,7 @@ export function ReleaseNotes({ entry }: { entry: PluginListEntry }) {
   const version = (update ?? entry.row.release.manifest).version;
   return (
     <Section title="新功能" count={version ? 'v' + version : undefined}>
-      <p className="p-3 text-[13px] leading-6 whitespace-pre-wrap select-text">{notes}</p>
+      <p className="py-2 text-[13px] leading-6 whitespace-pre-wrap select-text">{notes}</p>
     </Section>
   );
 }
@@ -182,7 +182,7 @@ export function RelatedPlugins({
               type="button"
               variant="plain"
               data-related-plugin={entry.pluginKey}
-              className="hover:bg-accent focus-visible:bg-accent flex w-full items-center gap-3 rounded-md px-3 py-2 text-left"
+              className="hover:bg-accent focus-visible:bg-accent flex w-full items-center gap-3 rounded-md py-2 text-left"
               onClick={() => open(entry.pluginKey)}
             >
               <PluginMark entry={entry} />

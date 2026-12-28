@@ -18,6 +18,7 @@ import (
 // AppService is callable from the frontend: `mygo generate` turns its methods
 // into typed TypeScript functions in src/mygo.ts.
 type AppService struct {
+	desktopChats      remoteWorkspace
 	mobile            mobileGrants
 	ledger            usageStore
 	previews          previewTransfers
@@ -219,6 +220,7 @@ func Run(service *AppService) {
 		}
 		service.awake = NewAwakeController(service.Projects.File)
 		service.awake.Reconcile()
+		go service.awake.detectLid()
 		if service.remote != nil {
 			go service.remote.restore()
 		}

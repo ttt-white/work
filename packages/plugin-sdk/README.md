@@ -1,6 +1,6 @@
 # Work 插件开发公共包
 
-`work-plugin` 是可独立分发的 Work 插件开发包。随包提供 React 19、shadcn/ui、Tailwind CSS v4 的示例源码、宿主接口、开发 Skill 和已构建好的「随手记」面板与独立整页。预览需要支持 Work v2 清单的桌面端（内置公共包 1.4 或更高版本）。修改代码使用 Node.js 24 和 pnpm，无需 Work 源码、Go 或 MyGo。
+`work-plugin` 是可独立分发的 Work 插件开发包。随包提供 React 19、shadcn/ui、Tailwind CSS v4 的示例源码、宿主接口、开发 Skill 和已构建好的「随手记」面板与独立整页。预览示例需要支持 Work 插件接口 1.5 的桌面端。修改代码使用 Node.js 24 和 pnpm，无需 Work 源码、Go 或 MyGo。
 
 ## 使用开发 Skill
 
@@ -22,6 +22,7 @@
 1. 解压 ZIP，在 Work 中打开一个本机项目。进入「插件 → 插件设置 → 开发文件夹」，添加公共包里的 `src` 目录，核对来源与权限后确认安装。
 2. 打开工作台右上角的「插件面板 → 随手记」，输入便签并保存。在左侧菜单打开「随手记」，完整编辑页显示刚才的便签。两个界面共享已保存的内容。存储按插件区分，同一插件在不同项目中共享，卸载会清空。请勿存放密钥。
 3. 在聊天输入 `/quick-note 明天核对合同`，或选中一条消息后从右键菜单选择「整理为笔记」。检查草稿后可以修改、取消或审阅发送。命令不会自动发送消息，也不会改写便签。
+4. 打开「插件 → 随手记 → 详情 → 插件功能」。关闭「侧栏面板」后，左侧菜单仍可打开完整笔记页。重新启用侧栏并关闭「菜单面板」，侧栏中的「打开笔记页」按钮会隐藏。关闭「整理为笔记」会同时移除斜杠命令和消息操作。
 
 ## 改成自己的插件
 
@@ -41,31 +42,62 @@
 
 ## Work 插件清单
 
-公共包 1.4 使用 `work-plugin.json` v2。`engines.work` 表示最低 Work 插件接口版本，示例使用 `">=1.4.0"`。`capabilities` 是权限名称的字符串数组。只做便签面板时，可删除 `commands` 和 `settings`，将权限缩减为 `["storage:own"]`。
+公共包 1.5.0 使用 `work-plugin.json` v2。`engines.work` 表示最低 Work 插件接口版本，示例使用 `">=1.5.0"`。`capabilities` 是权限名称的字符串数组。只做便签面板时，可删除 `commands` 和 `settings`，将权限缩减为 `["storage:own"]`。
 
 宿主只接受这一份 v2 清单。旧格式和混合清单无法安装。面板通过 `getPanelAPI()` 访问宿主注入的 `window.work`，主题使用 `--work-*` 变量。修改界面、权限或命令后重新构建并在 Work 中审核新版本。
+
+## 配置独立开关
+
+Work 在已安装插件的「插件功能」中提供 Switch。清单负责声明初始值，用户在宿主中决定后续开关状态。
+
+| 清单项 | 功能与入口 | 界面识别 |
+| --- | --- | --- |
+| `contributes.panels[]` | 侧栏面板，点「打开面板」进入工作台右侧 | `getPanelAPI().surface === 'panel'` |
+| `leftSidebar[]` | 菜单面板，点左侧菜单或「打开页面」进入完整页面 | `getPanelAPI().surface === 'page'` |
+| 顶层 `commands[]` | 聊天任务，点「打开草稿」、输入斜杠命令或选择消息操作 | 同一任务的入口共用一个开关 |
+
+`defaultEnabled` 可设为 `true` 或 `false`，省略时默认开启。旧版 v2 清单无需修改即可使用开关。使用该字段时请将 `engines.work` 设为 `">=1.5.0"`。`automationActions[]`、声明式命令和其他独立功能也支持该字段。快捷键跟随对应命令，设置使用自己的值，二者均不支持 `defaultEnabled`。
+
+首次安装和新增功能会读取初始值。重启、停用再启用、版本更新、回滚及开发目录重载都保留仍存在的同类同 ID 功能的选择。保持 ID 稳定，避免更名时重置用户选择。侧栏与菜单使用同一面板 ID 时也有各自的开关。
 
 ## 分别开发右侧面板和左侧菜单页
 
 在 `src/work-plugin.json` 的 `contributes.panels` 中保留面板声明。
 
 ```json
-[{ "id": "notes", "title": "随手记", "entry": "panel.html", "frame": "iframe" }]
+[{ "id": "notes", "title": "随手记", "entry": "panel.html", "frame": "iframe", "defaultEnabled": true }]
 ```
 
 将以下 `leftSidebar` 合并到同一清单顶层。同一面板只能绑定一个左侧菜单。路径以 `src/` 为根目录。
 
 ```json
 {
-  "leftSidebar": [{ "panel": "notes", "title": "随手记", "entry": "page.html" }]
+  "leftSidebar": [{ "panel": "notes", "title": "随手记", "entry": "page.html", "defaultEnabled": true }]
 }
 ```
 
 - **两套界面**。右侧使用 `ui/panel.tsx`，整页使用 `ui/page.tsx`。每个 `src/<名称>.html` 有同名 `ui/<名称>.tsx` 时，构建会分别输出 `src/<名称>.js` 和 `src/<名称>.css`。可以改成其他名字或子目录，保持 HTML、TSX 与资源引用相符。每个入口都要引入主题文件。宿主只加载已声明的包内 HTML。
 - **共用同一文件**。省略 `leftSidebar[].entry`，两处都会打开 `panel.html`。需要局部差异时用 `getPanelAPI().surface` 判断 `'page'` 或 `'panel'`。无需按窗口宽度猜测入口。
 - **只用右侧面板**。移除 `leftSidebar` 即可。若不需要整页示例，可以一起移除 `ui/page.tsx` 和 `src/page.html`、`src/page.js`、`src/page.css`。
+- **默认只显示菜单**。保留面板声明，将 `contributes.panels[]` 中对应项的 `defaultEnabled` 设为 `false`。菜单仍可使用同一个 ID，用户可单独开启侧栏。
 - **共享数据**。两个界面拥有独立的 React 状态和沙箱，共用一个插件标识、权限、设置和存储。示例通过 `ui/use-note.ts` 读写同一个 `note`。切换入口前保存修改，需要实时刷新时订阅 `storage.onDidChange`，卸载组件时释放订阅。
 - **从右侧进入整页**。在可见面板的按钮点击事件里检查 `host.has('work.openPage')` 后调用 `await host.call('work.openPage')`。宿主只会打开该面板自己声明的菜单页。不传路径或目标插件 ID。调用前保存草稿，失败时在原面板提示用户。
+
+### 让已打开的界面跟随开关更新
+
+菜单关闭时，侧栏不再提供 `work.openPage`。关闭最后一个可从面板发起的斜杠任务后，`work.openTask` 和 `task.openDraft` 也会不可用。宿主会在可用方法改变时通知已打开的界面，保留其他界面的编辑状态。多个任务并存时，宿主仍会单独检查请求中的任务 ID。调用失败时应保留输入并提示用户。
+
+```tsx
+useEffect(() => {
+  const api = getPanelAPI();
+  const refresh = () => setCanOpenPage(api.host.has('work.openPage'));
+  refresh();
+  const subscription = api.on('host.methodsChanged', refresh);
+  return () => subscription.dispose();
+}, []);
+```
+
+Worker 的 `panels.handle` 回调可用 `context.panel.view` 判断 `panel`、`page` 或 `editor`。原有 `context.panel.surface` 仍返回贡献类型 `panels` 或 `customEditors`。早期宿主没有 `view` 字段。
 
 ## 本地联调
 

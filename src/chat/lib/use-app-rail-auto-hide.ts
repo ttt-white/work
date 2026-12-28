@@ -18,9 +18,9 @@ function keyboardFocusIn(rail: HTMLElement): boolean {
   return active instanceof HTMLElement && rail.contains(active) && active.matches(':focus-visible');
 }
 
-// Only menu triggers keep the rail open. Workspace buttons also use aria-expanded.
+// Both the overflow dropdown and the settings context menu mark their trigger as open.
 function railMenuOpen(rail: HTMLElement): boolean {
-  return rail.querySelector('[aria-haspopup][aria-expanded="true"]') !== null;
+  return rail.querySelector('[data-app-rail-item][data-state="open"]') !== null;
 }
 
 function clearTimer(timerRef: React.RefObject<number | null>): void {

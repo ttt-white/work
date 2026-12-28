@@ -1,6 +1,6 @@
 import { retryableDialog } from '../components/retryable-lazy';
 import type { PluginFile } from './document';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   events,
   PluginService,
@@ -19,6 +19,7 @@ import { IS_MAC, pluginMarketShortcut, shortcutCovered, workbenchShortcutTargetA
 import { shortcutAction } from '../lib/keyboard-bindings';
 import { preloadMarket } from './market-loader';
 import {
+  ensureWorkerStarted,
   getPlugins,
   selectPanel,
   onPluginIntent,
@@ -29,7 +30,7 @@ import {
   type PluginIntent,
   type TaskIntent,
 } from './client';
-import { activePlugins, contributionKey, contributions, pluginRef, railTarget, shortcutMatches, versionKey } from './model';
+import { activePlugins, contributionKey, contributions, featureEnabled, pluginRef, railTarget, shortcutMatches, versionKey } from './model';
 import { useApproval } from './review';
 import { AGENT_ORDER } from '../data';
 import { useEditorPreferences } from '../lib/editor-preferences';
@@ -44,10 +45,12 @@ function StatusItem({
   extension: { manifest, item },
   initial,
   running,
+  commandEnabled,
 }: {
   extension: Extension;
   initial: Status | undefined;
   running: boolean;
+  commandEnabled: boolean;
 }) {
   const [patch, update] = useState<Partial<Status>>({});
   useEffect(() => {
@@ -61,7 +64,7 @@ function StatusItem({
   const value = { ...item, ...initial, ...patch };
   const Icon = Object.hasOwn(pluginIcons, value.icon) ? pluginIcons[value.icon] : undefined;
   if (value.visible === false || (!value.text && !Icon)) return null;
-  const command = manifest.items.find((c) => c.kind === 'commands' && c.id === item.command);
+  const command = commandEnabled && manifest.items.find((c) => c.kind === 'commands' && c.id === item.command);
   const tone = cn(
     value.tone === 'success' && 'text-emerald-600 dark:text-emerald-400',
     value.tone === 'warning' && 'text-amber-700 dark:text-amber-300',
@@ -105,6 +108,7 @@ export function PluginStatus({ side }: { side: 'left' | 'right' }) {
           <StatusItem
             key={[versionKey(manifest), item.id, i?.running, snapshot?.epoch].join('/')}
             extension={ext}
+            commandEnabled={!!i && featureEnabled(i, 'commands', item.command)}
             running={!!i?.running}
             initial={i?.status?.find((v) => v.id === item.id)}
           />
@@ -143,7 +147,7 @@ function useEnvironment(branch: string) {
 export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
   const { shell, actions } = useShell();
   const [{ showPlugins }] = useRailPreferences();
-  const { snapshot } = usePlugins();
+  const { snapshot, panel: selectedPanel } = usePlugins();
   const { approve, dialog, dismiss } = useApproval();
   useEnvironment(shell.workspace.branch);
   const [file, setFile] = useState<PluginFile>();
@@ -151,6 +155,17 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
   const serial = useRef(0);
   const busy = useRef(false);
   const path = shell.workspace.path;
+  const viewingWorker = useEffectEvent((ref: PluginRef) => {
+    if (path !== ref.project || snapshot?.epoch !== ref.epoch || snapshot.identity !== ref.identity) return false;
+    if (shell.pluginPage) return shell.pluginPage.scope.key === ref.key && shell.pluginPage.scope.hash === ref.hash;
+    return (
+      !shell.settingsOpen &&
+      !shell.automationPage &&
+      shell.rightSidebarOpen &&
+      selectedPanel?.manifest.key === ref.key &&
+      selectedPanel.manifest.hash === ref.hash
+    );
+  });
   useEffect(() => {
     return events.pluginsChanged.on(() => void refreshPlugins());
   }, []);
@@ -194,29 +209,25 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
         m = intent.manifest;
       const install = activePlugins(state).find((i) => versionKey(i.current.manifest) === versionKey(m));
       if (!state || state.project !== path || !install) throw new Error('插件或项目已变化，请重试');
+      if (intent.kind === 'task' ? !featureEnabled(install, 'chat', intent.task.id) :
+        intent.kind !== 'worker' && !featureEnabled(install, intent.kind === 'page' ? 'leftSidebar' : intent.item.kind, intent.item.id))
+        throw new Error('该功能已关闭，请在插件详情中启用');
       const ref = pluginRef(state, m);
-      const needsWorker =
-        intent.kind === 'worker' ||
-        ((intent.kind === 'panel' || intent.kind === 'page') && !!m.main) ||
-        (intent.kind === 'command' && !intent.item.action);
-      if (needsWorker && !install.running) {
-        const request = install.trusted ? null : await approve(m, ref, { kind: 'worker' });
-        if (!request && !install.trusted) return;
-        await PluginService.startWorker(ref, request?.id ?? '');
-        await refreshPlugins();
-      }
+      const startWorker = (stillCurrent?: () => boolean) =>
+        ensureWorkerStarted(ref, install, () => approve(m, ref, { kind: 'worker' }, undefined, stillCurrent));
       function openPanel(id: string, page = false) {
         const current = getPlugins();
         const live = activePlugins(current).find((i) => versionKey(i.current.manifest) === versionKey(m));
-        const panel = m.items.find((item) => item.kind === 'panels' && item.id === id);
+        const panel = live?.current.manifest.items.find((item) => item.kind === 'panels' && item.id === id);
         if (
           !panel ||
           !live ||
+          !featureEnabled(live, page ? 'leftSidebar' : 'panels', id) ||
           !current ||
           current.project !== ref.project ||
           current.epoch !== ref.epoch ||
           current.identity !== ref.identity ||
-          (m.main && !live.running)
+          (intent.kind === 'command' && m.main && !live.running)
         )
           throw new Error('插件或项目已变化，请重新打开面板');
         if (page) {
@@ -236,7 +247,16 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
           return;
         case 'page':
         case 'panel':
+          // Commit navigation once, before activation. Finishing a start must never
+          // reopen a closed panel or override the user's next selection.
           openPanel(intent.item.id, intent.kind === 'page');
+          if (m.main) {
+            try {
+              await startWorker(() => viewingWorker(ref));
+            } catch (error) {
+              if (viewingWorker(ref)) throw error;
+            }
+          }
           return;
         case 'create':
           setFile({ intent, scope: ref, branch: shell.workspace.branch });
@@ -254,8 +274,10 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
           return;
         }
         case 'worker':
+          await startWorker();
           return;
         case 'command': {
+          if (!intent.item.action && !(await startWorker())) return;
           const request = await approve(m, ref, { kind: 'command', command: intent.item.id });
           if (!request) return;
           const action = await PluginService.command(request.id);
@@ -337,16 +359,17 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     }
     const off = events.pluginSignaled.on((signal) => void proposal(signal).catch((e) => actions.notifyToast(pluginError(e))));
     const remove = onPluginIntent((intent) => {
+      const navigation = intent.kind === 'page' || intent.kind === 'panel';
       if (
-        busy.current ||
+        (!navigation && busy.current) ||
         (intent.kind === 'task' && (intent.destination || intent.scope) && (task || shell.orchestration || shell.workspaceBusy || !path))
       )
         return false;
-      busy.current = true;
+      if (!navigation) busy.current = true;
       void handle(intent)
         .catch((e) => actions.notifyToast(pluginError(e)))
         .finally(() => {
-          busy.current = false;
+          if (!navigation) busy.current = false;
         });
       return true;
     });
@@ -457,7 +480,8 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     file.scope.project === path &&
     snapshot?.epoch === file.scope.epoch &&
     snapshot.identity === file.scope.identity &&
-    activePlugins(snapshot).some((i) => i.current.manifest.hash === file.scope.hash && i.current.manifest.key === file.scope.key);
+    activePlugins(snapshot).some((i) => i.current.manifest.hash === file.scope.hash && i.current.manifest.key === file.scope.key &&
+      featureEnabled(i, file.intent.item.kind, file.intent.item.id));
   if (file && !validFile && !file.detached) setFile({ ...file, detached: true });
   return (
     <>

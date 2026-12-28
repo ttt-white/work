@@ -181,7 +181,6 @@ for (const [name, component, ready] of [
     const open = async () => {
       if (component === 'settings-page') {
         await page.locator('[data-app-rail-item=account]').click();
-        await page.getByRole('menuitem', { name: /^设置/ }).click();
       } else if (component === 'mcp-tray') {
         await editor.fill('/mcp 保留草稿');
         await editor.press('Enter');
@@ -276,7 +275,6 @@ for (const [component, ready] of [
       await page.getByRole('button', { name: '新建自动化', exact: true }).click();
     } else if (component === 'quick-command-dialog') {
       await page.locator('[data-app-rail-item=account]').click();
-      await page.getByRole('menuitem', { name: /^设置/ }).click();
       await page.locator('[data-settings-nav=workspace]').click();
       await page.getByRole('button', { name: /添加快捷命令/ }).click();
     } else {

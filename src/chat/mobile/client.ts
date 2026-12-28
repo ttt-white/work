@@ -1,4 +1,19 @@
-import type { AcceptanceFile, WorkerExchange, OrchestrationSummary } from '../../mygo';
+import type {
+  AcceptanceFile,
+  AppService,
+  CodexResume,
+  Device,
+  OrchestrationSummary,
+  RemoteTask,
+  SessionMessagePreview,
+  SessionRecord,
+  Status,
+  TurnRequest,
+  TurnResult,
+  TurnUpdate,
+  WorkerExchange,
+  Workspace,
+} from '../../mygo';
 export type MobileWorker = {
   id: string;
   index: number;
@@ -22,7 +37,6 @@ export type MobileRuns = {
   received?: boolean;
   failure?: string;
 };
-import type { AppService, Device, RemoteTask, Status, TurnRequest, TurnResult, TurnUpdate, Workspace } from '../../mygo';
 
 type BuiltIn = Pick<
   typeof AppService,
@@ -50,6 +64,8 @@ type BuiltIn = Pick<
   | 'terminalClose'
 >;
 export type Batch = {
+  Prompt?: string;
+  History?: SessionMessagePreview[];
   Next: number;
   Gap: boolean;
   Data: string;
@@ -76,8 +92,32 @@ export type TaskChange = {
   patch?: string;
 };
 export type TaskChanges = { changes: TaskChange[]; truncated: boolean };
+export type DesktopChat = RemoteTask & { conversation: string; state: TaskState; effort?: string };
+export type DesktopChats = { revision: number; chats?: DesktopChat[]; grant?: string };
+export type StateUpdate = {
+  revision: number;
+  states?: TaskState[];
+  desktopRevision?: number;
+  desktop?: Record<string, { running: number; pending: number }>;
+};
+export type SessionRef = Pick<SessionRecord, 'id' | 'agent' | 'filePath' | 'updatedAt'>;
+export type HostSession = SessionRef & Pick<SessionRecord, 'title' | 'model'>;
+export type HostTranscript = {
+  version: string;
+  messages: SessionMessagePreview[];
+  truncated: boolean;
+  model: string;
+  effort: string;
+  resume?: CodexResume;
+};
+export type ChatRequest = TurnRequest & { desktopTurn?: string; session?: SessionRef; sessionVersion?: string };
 export const unsupported = (error: unknown) => /远程窗口不支持此操作|手机端不支持此操作/.test(message(error));
 type Methods = BuiltIn & {
+  desktopChats(path: string): Promise<DesktopChats>;
+  readDesktopTurn(path: string, id: string, after: number): Promise<Batch>;
+  controlDesktopTurn(path: string, id: string, grant: string, action: 'allow' | 'deny' | 'stop', approval: string): Promise<void>;
+  mobileSessionHistory(path: string, depth: number): Promise<{ records: HostSession[]; more: boolean }>;
+  mobileSessionDetail(path: string, ref: SessionRef): Promise<HostTranscript>;
   mobileRuns(project: string, id: string, receipt: string): Promise<MobileRuns>;
   mobileAction(op: {
     project: string;
@@ -91,12 +131,12 @@ type Methods = BuiltIn & {
     action: string;
     answer: string;
   }): Promise<void>;
-  watchTaskStates(revision: number): Promise<{ revision: number; states?: TaskState[] }>;
+  watchTaskStates(revision: number): Promise<StateUpdate>;
   readTaskChanges(id: string, changeId: string): Promise<TaskChanges>;
   resolveTurnApproval(id: string, allow: boolean): Promise<void>;
   addProject(path: string): Promise<Workspace>;
   tasks(): Promise<RemoteTask[]>;
-  startTurn(id: string, request: TurnRequest): Promise<void>;
+  startTurn(id: string, request: ChatRequest): Promise<void>;
   stopTurn(id: string): Promise<void>;
   readTurn(id: string, after: number): Promise<Batch>;
   terminalOutput(id: string, after: number): Promise<Batch>;

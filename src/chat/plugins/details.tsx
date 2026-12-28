@@ -1,40 +1,24 @@
 import { lazy, Suspense } from 'react';
 const Debug = lazy(() => import('./debug'));
-import { useRef, useLayoutEffect, Fragment, useState } from 'react';
-import {
-  ArrowLeft,
-  Play,
-  ShieldCheck,
-  Square,
-  FileCode,
-  Palette,
-  SquareTerminal,
-  Shapes,
-  PanelRight,
-  FilePlus,
-  FilePen,
-  Terminal,
-  Keyboard,
-  Loader2,
-  Type,
-  Languages,
-  Puzzle,
-  MessagesSquare,
-} from 'lucide-react';
+import { useRef, useLayoutEffect, useState } from 'react';
+import { ArrowLeft, Play, ShieldCheck, Square, PanelRight, Loader2 } from 'lucide-react';
 import { PluginService, type Manifest, type PluginSnapshot, type Release } from '../../mygo';
 import { useShell } from '../store';
 import { Button } from '../ui/button';
+import { cn } from '@/lib/class-names';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { SelectField } from '../ui/select';
 import { recoveryScope } from '../lib/recovery-drafts';
+import { PluginFeatures } from './features';
 import { PluginSetting } from './plugin-setting';
 import { requestPlugin } from './client';
 import { InstalledActions, type CatalogCardHandlers } from './cards';
-import { PluginChips } from './card-chips';
-import { pluginInstallCountLabel, type PluginAuthor, type PluginListEntry } from './market';
-import { Section, DetailRow, PluginInfo, RelatedPlugins, ReleaseNotes } from './detail-sections';
-import { PluginMark, ThemeColorSwatch } from './market-artwork';
+import { PluginAccess, PluginStatus } from './card-chips';
+import { catalogSourceLabel, pluginInstallCountLabel, type PluginAuthor, type PluginListEntry } from './market';
+import { Section, PluginInfo, RelatedPlugins, ReleaseNotes } from './detail-sections';
+import { PluginMark } from './market-artwork';
 import { MarketGallery } from './market-gallery';
-import { contributionKey, hasGrant, isRead, permissions, pluginKinds, pluginRef, sourceName, releaseKey } from './model';
+import { contributionKey, hasGrant, isRead, permissions, featureEnabled, pluginRef, sourceName, releaseKey } from './model';
 
 export type Run = (work: () => Promise<unknown>) => void;
 export function Permissions({ manifest: m }: { manifest: Manifest }) {
@@ -94,19 +78,6 @@ export function Origin({ release: { source: s, manifest: m } }: { release: Relea
 }
 const rowClass =
   'flex min-h-10 flex-wrap items-center justify-between gap-3 border-t border-border px-3.5 py-2 text-sm first:border-t-0';
-const glyphs: Record<string, typeof Puzzle> = {
-  themes: Palette,
-  terminalThemes: SquareTerminal,
-  iconThemes: Shapes,
-  panels: PanelRight,
-  newFiles: FilePlus,
-  customEditors: FilePen,
-  commands: Terminal,
-  syntaxes: FileCode,
-  fonts: Type,
-  languagePacks: Languages,
-  keybindings: Keyboard,
-};
 export function Details({
   entry,
   entries,
@@ -115,6 +86,10 @@ export function Details({
   showInstalled,
   handlers,
   previous,
+  preview,
+  openRelated,
+  split,
+  showLogs,
 }: {
   entry: PluginListEntry;
   entries: PluginListEntry[];
@@ -123,26 +98,31 @@ export function Details({
   showInstalled: () => void;
   handlers: CatalogCardHandlers;
   previous: boolean;
+  preview: boolean;
+  split: boolean;
+  showLogs: boolean;
+  openRelated: (key: string) => void;
 }) {
   const { row, installCount, name, publisher } = entry;
   const { inspect, run, busy, readOnly } = handlers;
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    heading.current?.focus();
-  }, [entry.pluginKey]);
+    if (!preview) heading.current?.focus({ preventScroll: true });
+  }, [entry.pluginKey, preview]);
   const { shell } = useShell();
   const { install: i, release, alternatives } = row;
   const { manifest: m } = release;
   const ref = pluginRef(snapshot, m);
   const manage = (action: string) => run(() => PluginService.manage(m.key, m.hash, action));
-  const rows = m.items.filter((c) => !['settings', 'keybindings'].includes(c.kind));
-  const panels = m.items.filter((c) => c.kind === 'panels');
+  const hasFeatures = m.items.some((c) => !['settings', 'keybindings'].includes(c.kind));
+  const panels = m.items.filter((c) => c.kind === 'panels' && i && featureEnabled(i, c.kind, c.id));
   const primaryPanel = m.main && panels.length === 1 ? panels[0] : undefined;
 
-  const icons = m.items.filter((c) => c.kind === 'iconThemes');
+  const icons = m.items.filter((c) => c.kind === 'iconThemes' && i && featureEnabled(i, c.kind, c.id));
   const selectedIcons = icons.find((c) => snapshot.selected['iconThemes'] === contributionKey(m, c));
   const settings = m.items.filter((c) => c.kind === 'settings');
   const logs = snapshot.logs.filter((l) => l.key === m.key);
+  const [activeTab, setActiveTab] = useState(showLogs ? 'logs' : 'details');
   const [debug, toggleDebug] = useState('');
   const [version, setVersion] = useState('');
   const alt = alternatives.find((c) => releaseKey(c) === version);
@@ -160,342 +140,285 @@ export function Details({
   const otherSources = [
     ...new Set(alternatives.filter((r) => r.source.catalog && r.source.catalog !== s.catalog).map((r) => sourceName(r.source))),
   ];
-  const currentSource =
-    s.kind === 'builtin'
-      ? '随 Work 附带'
-      : s.kind === 'folder'
-        ? '本地文件夹'
-        : s.kind === 'development'
-          ? '开发文件夹'
-          : s.kind === 'git'
-            ? 'Git URL'
-            : catalog;
+  const currentSource = s.kind === 'catalog' ? catalogSourceLabel(entry.catalogName, s.catalog) : sourceName(s);
+  const facts = [author?.publisher, m.version && 'v' + m.version, installCount !== null && pluginInstallCountLabel(installCount)]
+    .filter(Boolean)
+    .join(' · ');
   const summary = entry.listing?.contributes ?? [];
   const actionLabel = m.execution === 'data' ? '安装' : '审核并安装';
+  const showPermissions = !!i || !!m.capabilities.length || !!m.main;
+  const sections = [
+    { id: 'details', title: '详情' },
+    ...(showPermissions ? [{ id: 'permissions', title: '权限' }] : []),
+    { id: 'source', title: '版本与来源' },
+    ...(i && !readOnly ? [{ id: 'logs', title: '运行日志' }] : []),
+  ];
+  const hasOverview = !!(
+    entry.images.cover ||
+    entry.images.screenshots.length ||
+    entry.palettes.length ||
+    m.main ||
+    m.tasks.length ||
+    hasFeatures ||
+    summary.length ||
+    settings.length ||
+    entry.listing?.releaseNotes ||
+    i?.update?.manifest.listing?.releaseNotes ||
+    authorPlugins.length
+  );
+
+  const panelClass = 'scrollbar-sleek min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain py-5 outline-none';
+  const columnClass =
+    'scrollbar-sleek min-h-0 @[42rem]/plugin-detail:overflow-y-auto @[42rem]/plugin-detail:overscroll-contain @[42rem]/plugin-detail:py-5';
   return (
     <article
-      className="@container/plugin-detail mx-auto w-full max-w-5xl wrap-anywhere"
+      className="@container/plugin-detail mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col wrap-anywhere"
       aria-labelledby="plugin-detail-heading"
       data-plugin-details={m.key}
     >
-      <div className="flex flex-wrap items-start gap-3 @max-[26rem]/plugin-detail:gap-x-2">
-        <Button type="button" variant="ghost-muted" size="icon-sm" aria-label={label} onClick={back}>
-          <ArrowLeft />
-        </Button>
-        <PluginMark entry={entry} large />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3
-              id="plugin-detail-heading"
-              ref={heading}
-              tabIndex={-1}
-              className="min-w-0 text-xl leading-tight font-semibold tracking-tight wrap-anywhere outline-none @max-[26rem]/plugin-detail:text-base"
+      <header className="scrollbar-sleek relative max-h-[55%] shrink-0 overflow-y-auto overscroll-contain">
+        <div className="flex items-start gap-5 @max-[26rem]/plugin-detail:gap-2">
+          {!preview && (
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="icon-sm"
+              className={split ? 'absolute top-0 right-0' : undefined}
+              aria-label={label}
+              onClick={back}
             >
-              {name}
-            </h3>
-          </div>
-          <div className="text-muted-foreground mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-            {author && <span className="min-w-0 wrap-anywhere">{author.publisher}</span>}
-            {[m.version && 'v' + m.version, installCount !== null ? pluginInstallCountLabel(installCount) : null, currentSource]
-              .filter(Boolean)
-              .map((fact, index) => (
-                <Fragment key={fact}>
-                  {(author || index > 0) && <span aria-hidden>·</span>}
-                  <span>{fact}</span>
-                </Fragment>
-              ))}
-          </div>
-          <div className="mt-2 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1.5">
-            <PluginChips entry={entry} />
-            {i ? (
-              <span className="text-muted-foreground text-xs">
-                {!i.enabled
-                  ? '已禁用'
-                  : i.running
-                    ? '运行中'
-                    : selectedIcons
-                      ? '使用中 · ' + selectedIcons.title
-                      : icons.length
-                        ? '已启用 · 尚未应用'
-                        : m.main
-                          ? '已启用 · 未启动'
-                          : '已启用'}
-              </span>
-            ) : m.execution === 'data' ? (
-              <span className="plugin-security-chrome text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-                <ShieldCheck className="size-3.5" />
-                仅内容
-              </span>
-            ) : null}
-          </div>
-          {entry.description && <p className="text-foreground/85 mt-3 max-w-prose text-sm leading-6">{entry.description}</p>}
-          {otherSources.length > 0 && s.kind === 'catalog' && (
-            <p className="text-muted-foreground mt-1 text-xs">
-              {otherSources.join('、')} 也收录了此插件。更新只来自安装时所用的目录，如需切换，请移除后重新安装。
-            </p>
+              <ArrowLeft />
+            </Button>
           )}
+          <div className="shrink-0 @max-[15rem]/plugin-detail:hidden">
+            <PluginMark entry={entry} large />
+          </div>
+          <div className={cn('min-w-0 flex-1', split && 'pr-9')}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3
+                id="plugin-detail-heading"
+                ref={heading}
+                tabIndex={-1}
+                title={name}
+                className="line-clamp-2 min-w-0 text-2xl leading-tight font-semibold tracking-tight wrap-anywhere outline-none @max-[26rem]/plugin-detail:text-lg"
+              >
+                {name}
+              </h3>
+            </div>
+            <div className="text-muted-foreground mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+              {facts && <span>{facts}</span>}
+              <span className="plugin-security-chrome bg-background text-muted-foreground">{currentSource}</span>
+            </div>
+            {entry.description && (
+              <p
+                title={entry.description}
+                className="text-foreground/85 mt-1.5 line-clamp-3 max-w-prose text-[13px] leading-5 @max-[26rem]/plugin-detail:line-clamp-2"
+              >
+                {entry.description}
+              </p>
+            )}
+            <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-2 text-xs">
+              {i && <PluginStatus enabled={i.enabled} />}
+              {i?.enabled && m.main && <span>{i.running ? '运行中' : '未启动'}</span>}
+              {i?.enabled && icons.length > 0 && <span>{selectedIcons ? '使用中 · ' + selectedIcons.title : '尚未应用'}</span>}
+              <PluginAccess manifest={m} />
+              {!i && m.execution === 'data' && (
+                <span className="plugin-security-chrome text-muted-foreground inline-flex items-center gap-1.5 text-xs">
+                  <ShieldCheck className="size-3.5" />
+                  仅内容
+                </span>
+              )}
+              {i?.enabled && primaryPanel && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  aria-label={'打开 ' + primaryPanel.title}
+                  onClick={() => requestPlugin({ kind: 'panel', manifest: m, item: primaryPanel })}
+                >
+                  <PanelRight />
+                  {i.running ? '打开面板' : i.trusted ? '启动并打开' : '审查并打开'}
+                </Button>
+              )}
+              {i?.enabled && icons.length === 1 && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  variant={selectedIcons ? 'outline' : 'default'}
+                  onClick={() => run(() => PluginService.select(m.key, m.hash, 'iconThemes', selectedIcons ? '' : icons[0]!.id))}
+                >
+                  {selectedIcons ? '恢复内置图标' : '应用图标'}
+                </Button>
+              )}
+              {row.otherInstall ? (
+                <Button
+                  size="sm"
+                  className="h-auto min-h-8 max-w-full whitespace-normal"
+                  variant="outline"
+                  onClick={showInstalled}
+                >
+                  管理已安装版本 · {sourceName(row.otherInstall.current.source)}
+                </Button>
+              ) : i ? (
+                <InstalledActions entry={entry} handlers={handlers} inPage />
+              ) : (
+                <Button
+                  size="toolbar"
+                  className="max-w-full"
+                  disabled={busy || !!m.problems.length}
+                  aria-label={actionLabel + '：' + name}
+                  onClick={() => inspect(release, true)}
+                >
+                  {handlers.busyKey === m.key && <Loader2 className="animate-spin" />}
+                  {actionLabel}
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
-        <div className="flex min-h-9 max-w-full flex-wrap items-center gap-2 @max-[46rem]/plugin-detail:basis-full">
-          {i?.enabled && primaryPanel && (
-            <Button
-              size="sm"
-              disabled={busy}
-              aria-label={'打开 ' + primaryPanel.title}
-              onClick={() => requestPlugin({ kind: 'panel', manifest: m, item: primaryPanel })}
+        {otherSources.length > 0 && s.kind === 'catalog' && (
+          <p className="text-muted-foreground mt-1 text-xs">
+            {otherSources.join('、')} 也收录了此插件。更新只来自安装时所用的目录，如需切换，请移除后重新安装。
+          </p>
+        )}
+        {row.otherInstall && (
+          <p className="text-muted-foreground text-sm">此插件已从其他来源安装。更换来源前请检查发布者与权限，并卸载已有版本。</p>
+        )}
+        {m.requiresIsolation && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--work-field) p-3 text-[13px]">
+            <div className="flex min-w-32 flex-1 flex-col gap-1">
+              <p className="font-medium">
+                独立编辑器窗口 ·{' '}
+                {snapshot.isolationReady ? '本机已通过隔离检查' : snapshot.checkingIsolation ? '验证中' : '需要本机验证'}
+              </p>
+              <p className="text-muted-foreground text-xs leading-5">
+                编辑器使用临时会话，禁用网络访问和工作台接口。每次启动 Work 都会重新检查。{snapshot.isolationProblem}
+              </p>
+            </div>
+            {!snapshot.isolationReady && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || snapshot.checkingIsolation}
+                onClick={() => run(() => PluginService.checkIsolation())}
+              >
+                验证隔离环境
+              </Button>
+            )}
+          </div>
+        )}
+        {m.problems.length > 0 && (
+          <p className="bg-muted mt-4 rounded-lg p-3 text-sm" role="status">
+            暂不兼容 · {m.problems.join('，')}
+          </p>
+        )}
+      </header>
+      <Tabs
+        className="mt-4 flex min-h-0 min-w-0 flex-1 flex-col"
+        value={sections.some((section) => section.id === activeTab) ? activeTab : 'details'}
+        onValueChange={setActiveTab}
+      >
+        <TabsList
+          aria-label="插件详情"
+          className="w-full shrink-0 gap-x-6 rounded-none border-b border-(--work-divider) bg-transparent p-0 @max-[22rem]/plugin-detail:gap-x-3"
+        >
+          {sections.map(({ id, title }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="data-[state=active]:border-foreground -mb-px h-9 rounded-none border-b-2 border-transparent px-0 text-[13px] data-[state=active]:bg-transparent data-[state=active]:shadow-none"
             >
-              <PanelRight />
-              {i.running ? '打开面板' : i.trusted ? '启动并打开' : '审查并打开'}
-            </Button>
+              {title}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent
+          value="details"
+          className={cn(
+            panelClass,
+            hasOverview && [
+              '@[42rem]/plugin-detail:grid @[42rem]/plugin-detail:grid-cols-[minmax(0,1fr)_15rem]',
+              '@[42rem]/plugin-detail:grid-rows-[minmax(0,1fr)] @[42rem]/plugin-detail:overflow-hidden @[42rem]/plugin-detail:py-0',
+            ],
           )}
-          {i?.enabled && icons.length === 1 && (
-            <Button
-              size="sm"
-              disabled={busy}
-              variant={selectedIcons ? 'outline' : 'default'}
-              onClick={() => run(() => PluginService.select(m.key, m.hash, 'iconThemes', selectedIcons ? '' : icons[0]!.id))}
-            >
-              {selectedIcons ? '恢复内置图标' : '应用图标'}
-            </Button>
+        >
+          {hasOverview && (
+            <div data-plugin-detail-scroll="" className={cn('min-w-0 @[42rem]/plugin-detail:pr-5', columnClass)}>
+              <MarketGallery entry={entry} />
+              {i && !readOnly && m.main && (
+                <Section title="原生 Worker">
+                  <div className="flex flex-col gap-3 py-3">
+                    <p>{i.running ? '运行中' : i.trusted ? '已信任此版本，当前未运行' : '未信任，默认关闭'}</p>
+                    <p className="text-muted-foreground text-xs">
+                      需要本机 Node.js 24 或更高版本。更新、回滚和开发目录变化都会清除信任。
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {i.running ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => run(() => PluginService.stopWorker(m.key, m.hash))}
+                        >
+                          <Square />
+                          停止
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={!i.enabled || busy}
+                          onClick={() => requestPlugin({ kind: 'worker', manifest: m })}
+                        >
+                          <Play />
+                          {i.trusted ? '启动 Worker' : '审查并启动'}
+                        </Button>
+                      )}
+                      {i.trusted && (
+                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => manage('untrust')}>
+                          撤销信任
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </Section>
+              )}
+              <PluginFeatures entry={entry} snapshot={snapshot} handlers={handlers} />
+              {i && !readOnly && !!settings.length && (
+                <Section title="插件设置">
+                  {settings.map((c) => {
+                    const raw = Object.hasOwn(i.settings, c.key) ? i.settings[c.key] : undefined;
+                    return (
+                      <PluginSetting
+                        scope={recoveryScope(shell.workspace)}
+                        key={JSON.stringify([recoveryScope(shell.workspace), m.key, m.hash, c.key])}
+                        entry={c}
+                        manifest={m}
+                        raw={raw}
+                        handlers={handlers}
+                      />
+                    );
+                  })}
+                </Section>
+              )}
+              <ReleaseNotes entry={entry} />
+              {author && <RelatedPlugins publisher={author.publisher} entries={authorPlugins} open={openRelated} />}
+            </div>
           )}
-          {row.otherInstall ? (
-            <Button size="sm" className="h-auto min-h-8 max-w-full whitespace-normal" variant="outline" onClick={showInstalled}>
-              管理已安装版本 · {sourceName(row.otherInstall.current.source)}
-            </Button>
-          ) : i ? (
-            <InstalledActions entry={entry} handlers={handlers} inPage />
-          ) : (
-            <Button
-              size="sm"
-              className="w-36"
-              disabled={busy || !!m.problems.length}
-              aria-label={actionLabel + '：' + name}
-              onClick={() => inspect(release, true)}
-            >
-              {handlers.busyKey === m.key && <Loader2 className="animate-spin" />}
-              {actionLabel}
-            </Button>
-          )}
-        </div>
-      </div>
-      {i && !readOnly && (
-        <div className="mt-3">
-          <Button
-            variant="outline"
-            size="xs"
-            aria-expanded={debug === m.hash}
-            onClick={() => toggleDebug(debug === m.hash ? '' : m.hash)}
+          <aside
+            className={cn(
+              'min-w-0',
+              hasOverview && [
+                'mt-6 @[42rem]/plugin-detail:mt-0 @[42rem]/plugin-detail:border-l @[42rem]/plugin-detail:border-(--work-divider) @[42rem]/plugin-detail:pl-5',
+                columnClass,
+              ],
+            )}
           >
-            {debug === m.hash ? '关闭调试' : '开发者调试'}
-          </Button>
-          {debug === m.hash && (
-            <Suspense fallback={<p>加载调试工具…</p>}>
-              <Debug key={JSON.stringify(ref)} snapshot={snapshot} install={i} />
-            </Suspense>
-          )}
-        </div>
-      )}
-      {row.otherInstall && (
-        <p className="text-muted-foreground text-sm">此插件已从其他来源安装。更换来源前请检查发布者与权限，并卸载已有版本。</p>
-      )}
-      {m.requiresIsolation && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--work-field) p-3 text-[13px]">
-          <div className="flex min-w-32 flex-1 flex-col gap-1">
-            <p className="font-medium">
-              独立编辑器窗口 ·{' '}
-              {snapshot.isolationReady ? '本机已通过隔离检查' : snapshot.checkingIsolation ? '验证中' : '需要本机验证'}
-            </p>
-            <p className="text-muted-foreground text-xs leading-5">
-              编辑器使用临时会话，禁用网络访问和工作台接口。每次启动 Work 都会重新检查。{snapshot.isolationProblem}
-            </p>
-          </div>
-          {!snapshot.isolationReady && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || snapshot.checkingIsolation}
-              onClick={() => run(() => PluginService.checkIsolation())}
-            >
-              验证隔离环境
-            </Button>
-          )}
-        </div>
-      )}
-      {m.problems.length > 0 && (
-        <p className="bg-muted mt-4 rounded-lg p-3 text-sm" role="status">
-          暂不兼容 · {m.problems.join('，')}
-        </p>
-      )}
-      <div className="mt-5 grid grid-cols-1 gap-5 @[46rem]/plugin-detail:grid-cols-[minmax(0,1fr)_17rem]">
-        <div className="min-w-0">
-          <MarketGallery entry={entry} />
-          {i && !readOnly && m.main && (
-            <Section title="原生 Worker">
-              <div className="flex flex-col gap-3 px-4 py-3">
-                <p>{i.running ? '运行中' : i.trusted ? '已信任此版本，当前未运行' : '未信任，默认关闭'}</p>
-                <p className="text-muted-foreground text-xs">
-                  需要本机 Node.js 24 或更高版本。更新、回滚和开发目录变化都会清除信任。
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {i.running ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => run(() => PluginService.stopWorker(m.key, m.hash))}
-                    >
-                      <Square />
-                      停止
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      disabled={!i.enabled || busy}
-                      onClick={() => requestPlugin({ kind: 'worker', manifest: m })}
-                    >
-                      <Play />
-                      {i.trusted ? '启动 Worker' : '审查并启动'}
-                    </Button>
-                  )}
-                  {i.trusted && (
-                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => manage('untrust')}>
-                      撤销信任
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Section>
-          )}
-          {!!(m.tasks.length + rows.length + summary.length) && (
-            <Section title="为 Work 添加" count={String(m.tasks.length + (rows.length || summary.length))}>
-              {m.tasks.map((task) => (
-                <DetailRow
-                  key={task.id}
-                  icon={<MessagesSquare />}
-                  title={task.title}
-                  detail={task.slash ? '/' + task.slash : '消息菜单'}
-                  trailing={
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={!i?.enabled || busy}
-                      onClick={() =>
-                        requestPlugin({
-                          kind: 'task',
-                          manifest: m,
-                          task,
-                          text: '',
-                          message: false,
-                          groupId: shell.activeGroupId,
-                          project: shell.workspace.path,
-                        })
-                      }
-                    >
-                      打开草稿
-                    </Button>
-                  }
-                />
-              ))}
-              {!rows.length &&
-                summary.map((c, n) => {
-                  const Icon = glyphs[c.kind] ?? Puzzle;
-                  const colors = entry.listing?.themePreview.find((p) => p.label === c.name);
-                  return (
-                    <DetailRow
-                      key={n}
-                      title={c.name}
-                      icon={colors ? <ThemeColorSwatch background={colors.background} accent={colors.accent} /> : <Icon />}
-                      detail={[pluginKinds[c.kind] ?? c.kind, c.detail].filter(Boolean).join(' · ')}
-                    />
-                  );
-                })}
-              {rows.map((item) => {
-                const active = snapshot.selected[item.kind] === contributionKey(m, item);
-                const shortcut = m.items
-                  .filter((c) => c.kind === 'keybindings' && c.command === item.id)
-                  .map((c) => c.key)
-                  .join(' · ');
-                const Icon = glyphs[item.kind] ?? Puzzle;
-                const title = item.title || item.family || item.text || item.id;
-                const colors = entry.listing?.themePreview.find((p) => p.label === title);
-                let action;
-                if (['themes', 'terminalThemes', 'iconThemes', 'fonts'].includes(item.kind))
-                  action = (
-                    <Button
-                      disabled={!i?.enabled || busy}
-                      size="xs"
-                      variant={active ? 'secondary' : 'outline'}
-                      onClick={() => run(() => PluginService.select(m.key, m.hash, item.kind, active ? '' : item.id))}
-                    >
-                      {active ? '恢复默认' : '应用'}
-                    </Button>
-                  );
-                if (item.kind === 'commands')
-                  action = (
-                    <Button
-                      disabled={!i?.enabled || busy}
-                      size="xs"
-                      variant="outline"
-                      onClick={() => requestPlugin({ kind: 'command', manifest: m, item })}
-                    >
-                      运行命令
-                    </Button>
-                  );
-                if (item.kind === 'panels')
-                  action = (
-                    <Button
-                      disabled={!i?.enabled || busy}
-                      size="xs"
-                      variant="outline"
-                      onClick={() => requestPlugin({ kind: 'panel', manifest: m, item })}
-                    >
-                      打开面板
-                    </Button>
-                  );
-                if (item.kind === 'newFiles')
-                  action = (
-                    <Button
-                      disabled={!i?.enabled || busy || !snapshot.project}
-                      size="xs"
-                      variant="outline"
-                      onClick={() => requestPlugin({ kind: 'create', manifest: m, item, path: '' })}
-                    >
-                      新建文件
-                    </Button>
-                  );
-                return (
-                  <DetailRow
-                    key={item.kind + item.id}
-                    title={title}
-                    icon={colors ? <ThemeColorSwatch background={colors.background} accent={colors.accent} /> : <Icon />}
-                    detail={[pluginKinds[item.kind] ?? item.kind, shortcut || item.extensions.join(', ')]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    trailing={action}
-                  />
-                );
-              })}
-            </Section>
-          )}
-          {i && !readOnly && !!settings.length && (
-            <Section title="插件设置">
-              {settings.map((c) => {
-                const raw = Object.hasOwn(i.settings, c.key) ? i.settings[c.key] : undefined;
-                return (
-                  <PluginSetting
-                    scope={recoveryScope(shell.workspace)}
-                    key={JSON.stringify([recoveryScope(shell.workspace), m.key, m.hash, c.key])}
-                    entry={c}
-                    manifest={m}
-                    raw={raw}
-                    handlers={handlers}
-                  />
-                );
-              })}
-            </Section>
-          )}
+            <PluginInfo entry={entry} author={author} otherCount={authorPlugins.length} />
+          </aside>
+        </TabsContent>
+        <TabsContent value="permissions" className={panelClass}>
           {(i || m.capabilities.length > 0 || m.main) && (
             <Section title="可访问">
-              <div className="p-4">
+              <div className="py-3">
                 <Permissions manifest={m} />
               </div>
               {i && !readOnly && m.capabilities.includes('worklog:manage') && (
@@ -556,29 +479,10 @@ export function Details({
                   ))}
             </Section>
           )}
-          <ReleaseNotes entry={entry} />
-          {i && !readOnly && (
-            <div data-plugin-logs="" className="mt-5">
-              <Section title="运行日志" count={String(logs.length)}>
-                {logs.length ? (
-                  <pre className="scrollbar-sleek bg-muted/40 text-2xs max-h-44 overflow-auto px-3.5 py-2.5 font-mono leading-5 break-all whitespace-pre-wrap select-text">
-                    {logs
-                      .slice(0, 50)
-                      .map((l) => new Date(l.time).toLocaleString() + '  ' + l.message)
-                      .join('\n')}
-                  </pre>
-                ) : (
-                  <p className="text-muted-foreground px-3.5 py-3 text-xs">暂无日志</p>
-                )}
-              </Section>
-            </div>
-          )}
-          {author && <RelatedPlugins publisher={author.publisher} entries={authorPlugins} open={handlers.openEntry} />}
-        </div>
-        <aside className="min-w-0">
-          <PluginInfo entry={entry} author={author} otherCount={authorPlugins.length} />
+        </TabsContent>
+        <TabsContent value="source" className={panelClass}>
           <Section title="版本与来源">
-            <div className="p-3.5">
+            <div className="py-3.5">
               <Origin release={release} />
             </div>
             {!!alternatives.length && (
@@ -613,8 +517,43 @@ export function Details({
               </div>
             )}
           </Section>
-        </aside>
-      </div>
+        </TabsContent>
+        <TabsContent value="logs" className={panelClass}>
+          {i && !readOnly && (
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              aria-expanded={debug === m.hash}
+              onClick={() => toggleDebug(debug === m.hash ? '' : m.hash)}
+            >
+              {debug === m.hash ? '关闭调试' : '开发者调试'}
+            </Button>
+          )}
+          {i && !readOnly && debug === m.hash && (
+            <div className="mt-3">
+              <Suspense fallback={<p>加载调试工具…</p>}>
+                <Debug key={JSON.stringify(ref)} snapshot={snapshot} install={i} />
+              </Suspense>
+            </div>
+          )}
+          {i && !readOnly && (
+            <div data-plugin-logs="" className="mt-5">
+              <Section title="运行日志" count={String(logs.length)}>
+                {logs.length ? (
+                  <pre className="bg-muted/40 text-2xs px-3.5 py-2.5 font-mono leading-5 break-all whitespace-pre-wrap select-text">
+                    {logs
+                      .slice(0, 50)
+                      .map((l) => new Date(l.time).toLocaleString() + '  ' + l.message)
+                      .join('\n')}
+                  </pre>
+                ) : (
+                  <p className="text-muted-foreground px-3.5 py-3 text-xs">暂无日志</p>
+                )}
+              </Section>
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
     </article>
   );
 }

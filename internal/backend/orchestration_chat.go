@@ -173,22 +173,33 @@ func (r *OrchestrationRun) markDirectivesRead() {
 // Serialize writers without holding the scheduler lock while waiting on a turn.
 func (o *orchestrationStore) acquireThread(ctx context.Context, id string) (func(), error) {
 	for {
-		o.writerMu.Lock()
-		if o.writers == nil {
-			o.writers = map[string]chan struct{}{}
+		release, prev := o.tryAcquireThread(id)
+		if release != nil {
+			return release, nil
 		}
-		prev := o.writers[id]
-		if prev == nil {
-			done := make(chan struct{})
-			o.writers[id] = done
-			o.writerMu.Unlock()
-			return func() { o.writerMu.Lock(); delete(o.writers, id); close(done); o.writerMu.Unlock() }, nil
-		}
-		o.writerMu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-prev:
 		}
 	}
+}
+
+func (o *orchestrationStore) tryAcquireThread(id string) (release func(), busy <-chan struct{}) {
+	o.writerMu.Lock()
+	defer o.writerMu.Unlock()
+	if o.writers == nil {
+		o.writers = map[string]chan struct{}{}
+	}
+	if prev := o.writers[id]; prev != nil {
+		return nil, prev
+	}
+	done := make(chan struct{})
+	o.writers[id] = done
+	return func() {
+		o.writerMu.Lock()
+		defer o.writerMu.Unlock()
+		delete(o.writers, id)
+		close(done)
+	}, nil
 }

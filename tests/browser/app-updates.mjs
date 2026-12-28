@@ -49,7 +49,6 @@ async function settings(t, enabled = true) {
     };
   }, enabled);
   await page.locator('[data-app-rail-item="account"]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
   await page.locator('[data-settings-nav="general"]').click();
   await page.getByText('当前版本 0.1.0').waitFor();
   return page;

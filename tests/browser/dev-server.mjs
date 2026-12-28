@@ -25,7 +25,7 @@ function stagedWorkspace() {
   window.mygo.callWith = async (method, args, ...rest) => {
     if (method === 'AppService.GenerateCommitMessage') {
       window.generated = args;
-      return '更新示例文件';
+      return 'docs: 更新示例文件';
     }
     const result = await call(method, args, ...rest);
     if (['AppService.SelectWorkspace', 'AppService.Workspace', 'AppService.WorkspaceDetails'].includes(method)) {
@@ -83,11 +83,13 @@ test('Vite renders the workbench without scanning other apps in build/', { timeo
     await page.locator('[data-activity-item-id="changes"]').click();
     await page.getByRole('button', { name: '使用 AI 生成提交信息' }).click();
     const dialog = page.locator('[data-commit-generation-dialog]');
+    const preview = await dialog.getByRole('button', { name: '{basePrompt}' }).getAttribute('title');
+    assert.match(preview, /feat: .*fix\(git\): /);
     await dialog.getByRole('combobox', { name: '保存预设' }).click();
     await page.getByRole('option', { name: '仅保存到此存储库' }).click();
     await dialog.getByRole('button', { name: '生成', exact: true }).click();
     await page.locator('[data-source-control-primary]:enabled').waitFor();
-    assert.equal(await page.getByRole('textbox', { name: '提交信息', exact: true }).inputValue(), '更新示例文件');
+    assert.equal(await page.getByRole('textbox', { name: '提交信息', exact: true }).inputValue(), 'docs: 更新示例文件');
     assert.deepEqual(await page.evaluate(() => window.generated), [
       '/alpha',
       'main',

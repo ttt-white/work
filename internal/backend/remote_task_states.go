@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// A device sees the status of its own retained turns only. No prompt, model
-// output, file content or approval arguments are sent on this subscription.
+// A device sees its own retained tasks plus desktop counts per project. No
+// prompt, model output or approval arguments are sent on this subscription.
 type remoteTaskState struct {
 	ID             string `json:"id"`
 	Status         string `json:"status"`
@@ -20,9 +20,15 @@ type remoteTaskState struct {
 	ChangeCount    int    `json:"changeCount"`
 	ChangeRevision uint64 `json:"changeRevision"`
 }
+type desktopChatCounts struct {
+	Running int `json:"running"`
+	Pending int `json:"pending"`
+}
 type remoteTaskStates struct {
-	Revision uint64            `json:"revision"`
-	States   []remoteTaskState `json:"states,omitempty"`
+	DesktopRevision uint64                       `json:"desktopRevision,omitempty"`
+	Desktop         map[string]desktopChatCounts `json:"desktop,omitempty"`
+	Revision        uint64                       `json:"revision"`
+	States          []remoteTaskState            `json:"states,omitempty"`
 }
 
 // Lock ordering is workspace -> turn. Never notify while holding a turn lock.
@@ -41,51 +47,87 @@ func (t *remoteTurn) signalTasks() {
 	defer t.owner.mu.Unlock()
 	t.owner.signalTasksLocked()
 }
-func (w *remoteWorkspace) watchTaskStates(ctx context.Context, revision uint64) (remoteTaskStates, error) {
+
+// One long poll observes both sources. Their revisions only increase for the
+// lifetime of the paired workspace. Subscribe before unlocking each store so a
+// change between the two reads cannot be lost. Never hold both locks at once.
+func (w *remoteWorkspace) taskVersion() (uint64, <-chan struct{}) {
+	if w == nil {
+		return 0, nil
+	}
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.taskRevision == 0 {
 		w.taskRevision = 1
 	}
-	if revision == w.taskRevision {
-		if w.taskChanged == nil {
-			w.taskChanged = make(chan struct{})
-		}
-		changed := w.taskChanged
-		w.mu.Unlock()
+	if w.taskChanged == nil {
+		w.taskChanged = make(chan struct{})
+	}
+	return w.taskRevision, w.taskChanged
+}
+
+func (w *remoteWorkspace) watchTaskStates(ctx context.Context, revision uint64) (remoteTaskStates, error) {
+	local, changed := w.taskVersion()
+	desktop, hostChanged := w.desktop.taskVersion()
+	if revision == local+desktop {
 		select {
 		case <-ctx.Done():
 			return remoteTaskStates{}, ctx.Err()
 		case <-changed:
+		case <-hostChanged:
 		case <-time.After(12 * time.Second):
+			return remoteTaskStates{Revision: revision}, nil
 		}
-		w.mu.Lock()
 	}
-	defer w.mu.Unlock()
+	w.mu.Lock()
 	result := remoteTaskStates{Revision: w.taskRevision}
-	if revision == w.taskRevision {
-		return result, nil
-	}
 	for _, t := range w.turns {
 		t.mu.Lock()
-		state := remoteTaskState{ID: t.task.ID, Status: "running", ChangeCount: len(t.changes), ChangeRevision: t.changeRevision}
-		switch {
-		case t.task.Done:
-			state.Status = "completed"
-			if t.result.Interrupted || t.stopped {
-				state.Status = "stopped"
-			} else if t.failure != "" || t.result.Rejection != nil {
-				state.Status = "failed"
-			}
-		case t.stopped:
-			state.Status = "stopping"
-		case t.pending != nil:
-			state.Status = "pending"
-			state.ApprovalID = t.pending.ID
-		}
+		result.States = append(result.States, t.stateLocked())
 		t.mu.Unlock()
-		result.States = append(result.States, state)
+	}
+	w.mu.Unlock()
+	if host := w.desktop; host != nil {
+		host.mu.Lock()
+		result.DesktopRevision = host.taskRevision
+		result.Revision += host.taskRevision
+		for _, t := range host.turns {
+			t.mu.Lock()
+			if !t.task.Done {
+				if result.Desktop == nil {
+					result.Desktop = map[string]desktopChatCounts{}
+				}
+				count := result.Desktop[t.task.Workspace]
+				count.Running++
+				if t.pending != nil {
+					count.Pending++
+				}
+				result.Desktop[t.task.Workspace] = count
+			}
+			t.mu.Unlock()
+		}
+		host.mu.Unlock()
 	}
 	return result, nil
+}
+
+func (t *remoteTurn) stateLocked() remoteTaskState {
+	state := remoteTaskState{ID: t.task.ID, Status: "running", ChangeCount: len(t.changes), ChangeRevision: t.changeRevision}
+	switch {
+	case t.task.Done:
+		state.Status = "completed"
+		if t.result.Interrupted || t.stopped {
+			state.Status = "stopped"
+		} else if t.failure != "" || t.result.Rejection != nil {
+			state.Status = "failed"
+		}
+	case t.stopped:
+		state.Status = "stopping"
+	case t.pending != nil:
+		state.Status = "pending"
+		state.ApprovalID = t.pending.ID
+	}
+	return state
 }
 
 const (

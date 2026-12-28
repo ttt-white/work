@@ -237,6 +237,38 @@ func TestPluginNativeMarket(t *testing.T) {
  `)
 	shot("detail")
 	t.Log("verified local plugin details, save and reset with the real desktop bindings")
+	feature := pluginInstallSource(t, nativePlugins, pluginFeatureSource(t)).Manifest
+	defer func() {
+		nativePlugins.mu.Lock()
+		defer nativePlugins.mu.Unlock()
+		if err := nativePlugins.manageLocked(feature.Key, feature.Hash, "uninstall"); err != nil {
+			t.Error(err)
+		}
+	}()
+	run(`
+   $('[data-plugin-details] button[aria-label="返回插件"]').click();
+   const row = () => $('[data-plugin-key="local.build-center"] [data-plugin-row-name]');
+   await until(row);
+   row().click();
+   const toggle = label => $('[data-plugin-details] [role="switch"][aria-label="'+label+'"]');
+   const panel = '侧栏面板 · 构建中心', page = '菜单面板 · 构建中心', task = '聊天任务 · 审阅构建中心';
+   const enabled = label => toggle(label)?.getAttribute('aria-checked') === 'true';
+   await until(() => toggle(panel) && toggle(page) && toggle(task));
+   if (enabled(panel) || !enabled(page) || !enabled(task)) throw Error('Incorrect feature defaults');
+   for (const label of [panel, page, task]) {
+     await until(() => !toggle(label).disabled);
+     toggle(label).click();
+     await until(() => enabled(label) === (label === panel) && !toggle(label).disabled);
+   }
+   const item = (await mygo.call('PluginService.List')).installed.find(i => i.current.manifest.key === 'local.build-center');
+   const disabled = Object.keys(item.disabledFeatures).sort().join(',');
+   if (disabled !== 'chat/build,leftSidebar/build' || !item.enabled || issues.length) throw Error('Unexpected feature state: ' + disabled + ' ' + JSON.stringify(issues));
+   const button = name => [...document.querySelectorAll('[data-plugin-details] button')].find(b => b.textContent === name);
+   if (!button('打开草稿').disabled || !button('打开页面').disabled || button('打开面板').disabled) throw Error('Wrong feature buttons');
+   await paint();
+ `)
+	shot("features")
+	t.Log("verified independent menu, sidebar and task switches through the desktop registry")
 	if calls := offline.requests.Load(); calls != 0 {
 		t.Fatalf("unexpected HTTP requests: %d", calls)
 	}

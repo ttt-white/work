@@ -163,7 +163,7 @@ export function PluginSetting({
     'aria-describedby': error ? hint : undefined,
   };
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-(--work-divider) px-3 py-2.5 first:border-t-0">
+    <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-(--work-divider) py-2.5 first:border-t-0">
       <div className="min-w-0 flex-1 basis-32">
         <p className="text-[13px] font-medium">{spec.title}</p>
         {typeof spec.description === 'string' && <p className="text-muted-foreground text-xs">{spec.description}</p>}

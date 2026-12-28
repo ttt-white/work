@@ -1038,6 +1038,14 @@ func sessionRowHasImage(row map[string]any) bool {
 }
 
 func extractMessageFromRow(agent string, row map[string]any) (string, string) {
+	return sessionTextMessage(agent, row, false)
+}
+
+func sessionTextMessage(agent string, row map[string]any, full bool) (string, string) {
+	text := extractTextContent
+	if full {
+		text = extractFullTextContent
+	}
 	rowType, _ := row["type"].(string)
 	switch agent {
 	case "pi":
@@ -1052,7 +1060,7 @@ func extractMessageFromRow(agent string, row map[string]any) (string, string) {
 		if role != "user" && role != "assistant" {
 			return "", ""
 		}
-		return role, extractTextContent(msg["content"])
+		return role, text(msg["content"])
 	case "claude":
 		if rowType != "user" && rowType != "assistant" {
 			return "", ""
@@ -1061,7 +1069,7 @@ func extractMessageFromRow(agent string, row map[string]any) (string, string) {
 		if msg == nil {
 			return "", ""
 		}
-		return rowType, extractTextContent(msg["content"])
+		return rowType, text(msg["content"])
 	case "codex":
 		if rowType == "response_item" {
 			payload, _ := row["payload"].(map[string]any)
@@ -1070,10 +1078,10 @@ func extractMessageFromRow(agent string, row map[string]any) (string, string) {
 			}
 			role, _ := payload["role"].(string)
 			if role == "user" {
-				return role, extractCodexUserText(payload["content"], false)
+				return role, extractCodexUserText(payload["content"], full)
 			}
 			if role == "assistant" {
-				return role, extractTextContent(payload["content"])
+				return role, text(payload["content"])
 			}
 			return "", ""
 		}

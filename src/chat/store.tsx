@@ -3533,7 +3533,9 @@ function createChatStore() {
       Boolean(previousAssistant) &&
       ((prevAgent && prevAgent !== agent) || (Boolean(prevModelId) && Boolean(nextModelId) && prevModelId !== nextModelId));
     const resume = agent === 'codex' ? session.codexResume : null;
-    const history = resume ? [] : session.messages.slice(session.historyStart).filter((m) => m.kind !== 'harness-switch');
+    // A phone joining a local turn still needs the visible conversation even
+    // when the native thread already owns the model's context.
+    const history = resume && isRemote ? [] : session.messages.slice(session.historyStart).filter((m) => m.kind !== 'harness-switch');
     let checkedName = false;
     const startNaming = (initialReply = '') => {
       if (discussion || restored || checkedName || resume || history.length || reviewNotes) return;

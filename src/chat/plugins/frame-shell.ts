@@ -27,8 +27,9 @@ const bridge = String.raw`
   }
   async function emit(name,payload){await Promise.all(Array.from(listeners.get(name)||[],fn=>fn(payload)))}
   function post(message){port.postMessage(message)}
+  function has(method){return C.methods.includes(method)||C.panelMethods.includes(method)}
   function call(method,params={},opts={}){
-    if(!C.methods.includes(method))return Promise.reject(new Error('Unsupported method '+method));
+    if(!has(method))return Promise.reject(new Error('Unsupported method '+method));
     if(opts?.signal?.aborted||pending.size>=32)return Promise.reject(new Error('Cancelled or busy'));
     const id=++seq;
     return new Promise((ok,fail)=>{
@@ -43,7 +44,7 @@ const bridge = String.raw`
     });
   }
   const work={api:Object.freeze({major:1,minor:0}),locale:'zh-CN',surface:C.surface,on,
-    host:Object.freeze({call,has:method=>C.methods.includes(method)}),
+    host:Object.freeze({call,has}),
     plugin:Object.freeze({
       request:async(name,input,options)=>(await call('plugin.request',{name,input},options)).output,
       on:(name,fn)=>on('post:'+name,fn),
@@ -73,6 +74,13 @@ const bridge = String.raw`
     void emit('theme',{colorScheme:data.colorScheme});
   }
   port.onmessage=async({data:m})=>{
+    if(m.kind==='panelMethods'){
+      if(JSON.stringify(C.panelMethods)!==JSON.stringify(m.methods)){
+        C.panelMethods=m.methods;
+        await emit('host.methodsChanged');
+      }
+      return;
+    }
     if(m.kind==='res')return pending.get(m.id)?.(m);
     if(m.kind==='req'){
       try{await emit(m.method,m.params);post({kind:'res',id:m.id})}
@@ -95,12 +103,19 @@ const bridge = String.raw`
   parent.postMessage({protocol:'work.plugin.1',nonce:C.nonce},'*',[channel.port2]);
 })(/*__CONFIG__*/);
 `;
-export function frameHTML(html: string, methods: string[], nonce: string, surface: 'editor' | 'page' | 'panel') {
+export function frameHTML(
+  html: string,
+  methods: string[],
+  nonce: string,
+  surface: 'editor' | 'page' | 'panel',
+  panelMethods: string[] = [],
+) {
   const csp =
     "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const config = {
     nonce,
     surface,
+    panelMethods,
     methods: surface === 'editor' ? [...methods, 'editor.applyEdit'] : methods,
     viewStateMaxChars: 16384,
     editor: { applyEdit: 'editor.applyEdit', flush: 'editor.flush' },

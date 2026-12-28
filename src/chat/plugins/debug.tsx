@@ -3,7 +3,7 @@ import { PluginService, type PluginSnapshot, type PluginInstall } from '@/mygo';
 import { Button } from '../ui/button';
 import { SelectField } from '../ui/select';
 import { useScopedRead } from '../lib/use-scoped-read';
-import { hasGrant, isRead, pluginRef } from './model';
+import { featureEnabled, featureItems, hasGrant, isRead, pluginKinds, pluginRef } from './model';
 import PluginFrame from './frame';
 import { subscribeDebug, diagnosticReport, type DebugEntry } from './debug-events';
 
@@ -20,8 +20,10 @@ export default function Debug({ snapshot, install }: { snapshot: PluginSnapshot;
   const [read] = useState(() => (signal: AbortSignal) => PluginService.diagnostics.with({ signal })(JSON.parse(key), false));
   const { value, error, loading } = useScopedRead(true, read, tick);
   useEffect(() => subscribeDebug(key, (e) => record((old) => [...old.slice(-99), e])), [key]);
-  const panels = m.items.filter((i) => i.kind === 'panels');
-  const item = panels.find((i) => i.id === panel);
+  const panels = featureItems(m)
+    .filter(({ kind, item }) => install.enabled && item.kind === 'panels' && featureEnabled(install, kind, item.id))
+    .map(({ kind, item, title }) => ({ value: kind + '/' + item.id, label: title + ' · ' + pluginKinds[kind], item, kind }));
+  const preview = panels.find((p) => p.value === panel);
   const logs = snapshot.logs.filter((l) => l.key === m.key).slice(-30);
   const issues = [...new Set([...m.problems, ...(value?.problems ?? [])])];
   async function action(fn: () => Promise<string>) {
@@ -101,13 +103,13 @@ export default function Debug({ snapshot, install }: { snapshot: PluginSnapshot;
         </Button>
       </div>
       {message && <p role="status">{message}</p>}
-      {panels.length > 0 && install.enabled && (
+      {panels.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <SelectField
             label="独立预览"
             className="w-auto"
-            value={panel}
-            options={[{ label: '关闭预览', value: '' }, ...panels.map((p) => ({ value: p.id, label: p.title || p.id }))]}
+            value={preview?.value ?? ''}
+            options={[{ label: '关闭预览', value: '' }, ...panels]}
             change={select}
           />
           <SelectField
@@ -119,9 +121,15 @@ export default function Debug({ snapshot, install }: { snapshot: PluginSnapshot;
           />
         </div>
       )}
-      {item && (
+      {preview && (
         <div className="flex h-80 min-w-0 overflow-hidden rounded-lg border">
-          <PluginFrame key={panel + theme + tick} scope={scope} extension={{ manifest: m, item }} previewTheme={theme} />
+          <PluginFrame
+            key={panel + theme + tick}
+            scope={scope}
+            extension={{ manifest: m, item: preview.item }}
+            page={preview.kind === 'leftSidebar'}
+            previewTheme={theme}
+          />
         </div>
       )}
       <div className="max-h-48 overflow-auto break-all">

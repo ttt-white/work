@@ -161,6 +161,49 @@ test('未设置权限时四个智能体直接以完全访问发送，Pi 不显�
   }
 });
 
+test('桌面连续提问提供手机所需的可见历史和前一条回复标识', async (t) => {
+  const { page, enter } = await open(t);
+  await enter('第一轮是什么');
+  await page.getByText('测试完成', { exact: true }).first().waitFor();
+  await enter('继续上一个问题');
+  await page.waitForFunction(() => window.sent.length === 2);
+  const [first, next] = await page.evaluate(() => window.sent);
+  assert.ok(first.messageId);
+  assert.equal(next.previousMessageId, first.messageId);
+  assert.equal(next.tabId, first.tabId);
+  assert.equal(next.displayPrompt, '继续上一个问题');
+  assert.deepEqual(next.displayHistory, [
+    { role: 'user', text: '第一轮是什么' },
+    { role: 'assistant', text: '测试完成' },
+  ]);
+  assert.equal(next.history, undefined);
+  assert.equal(next.prompt.match(/第一轮是什么/g)?.length, 1);
+});
+
+test('桌面恢复原 Codex 线程时手机能看到历史，模型仅收到当前请求', async (t) => {
+  const codexResume = { threadId: '01945678-1234-7000-9000-123456789012', filePath: '/example/record.jsonl' };
+  const { page, enter } = await open(t, {
+    activeAgent: 'codex',
+    sourceSessionId: 'codex:' + codexResume.threadId,
+    codexResume,
+    messages: [
+      { id: 'user', role: 'user', markdown: '原会话问题', timestamp: Date.now() },
+      { id: 'reply', role: 'assistant', agent: 'codex', markdown: '已完成上一步', timestamp: Date.now() },
+    ],
+  });
+  await page.getByText('已完成上一步', { exact: true }).first().waitFor();
+  await enter('继续原线程');
+  await page.waitForFunction(() => window.sent.length === 1);
+  const [request] = await page.evaluate(() => window.sent);
+  assert.deepEqual(request.resume, codexResume);
+  assert.equal(request.history, undefined);
+  assert.equal(request.prompt, '继续原线程');
+  assert.deepEqual(request.displayHistory, [
+    { role: 'user', text: '原会话问题' },
+    { role: 'assistant', text: '已完成上一步' },
+  ]);
+});
+
 test('远程窗口恢复原智能体的权限，审批只回到原主机且不重发消息', async (t) => {
   const { page, url } = await previewPage(t);
   await page.addInitScript({
@@ -317,7 +360,6 @@ test('设置页与输入框提供相同的权限，新设置仅在新聊天中�
   const button = (name) => page.getByRole('button', { name, exact: true });
   await changeAgent('Codex');
   await page.locator('[data-app-rail-item="account"]').click();
-  await page.getByRole('menuitem', { name: /^设置/ }).first().click();
   await page.locator('[data-settings-nav="agents"]').click();
   assert.equal(await page.getByRole('combobox', { name: '新智能体权限' }).innerText(), '完全访问');
   assert.match(await page.getByRole('radiogroup', { name: '智能体打开方式' }).innerText(), /完全访问/);

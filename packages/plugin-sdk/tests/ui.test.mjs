@@ -181,6 +181,35 @@ test('菜单可以共享面板，也可以指向独立页面，缺失或重复�
   }
 });
 
+test('侧栏、菜单和聊天任务可分别设置初始开关，错误值不会覆盖已发布的版本', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  manifest.engines.work = '>=1.5.0';
+  manifest.contributes.panels[0].defaultEnabled = false;
+  manifest.leftSidebar = [{ panel: 'mini', title: '完整页面', defaultEnabled: true }];
+  manifest.commands = [{ id: 'mini', title: '起草', slash: 'mini', template: '{{input}}', defaultEnabled: false }];
+  writeFileSync(file, JSON.stringify(manifest));
+  const result = build();
+  assert.equal(result.status, 0, result.stderr);
+  const published = join(dir, 'dist', manifest.id, 'work-plugin.json');
+  assert.deepEqual(JSON.parse(readFileSync(published, 'utf8')), manifest);
+  for (const invalid of [
+    { commands: [{ ...manifest.commands[0], defaultEnabled: 'false' }] },
+    { leftSidebar: [{ ...manifest.leftSidebar[0], defaultEnabled: null }] },
+    { contributes: { panels: [{ ...manifest.contributes.panels[0], defaultEnabled: 1 }] } },
+    { settings: [{ key: 'note', defaultEnabled: true }] },
+    { contributes: { ...manifest.contributes, keybindings: [{ defaultEnabled: false }] } },
+    { automationActions: [{ defaultEnabled: {} }] },
+  ]) {
+    writeFileSync(file, JSON.stringify({ ...manifest, ...invalid }));
+    const rejected = build();
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /defaultEnabled/);
+    assert.deepEqual(JSON.parse(readFileSync(published, 'utf8')), manifest);
+  }
+});
+
 test('多入口构建传递相对路径，任一界面出错都不发布半成品', (t) => {
   const { dir, build } = sandbox(t);
   const first = build();

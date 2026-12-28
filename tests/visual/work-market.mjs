@@ -64,7 +64,6 @@ async function market(t, theme, { embedded = false, empty = false } = {}) {
   await page.goto(url);
   if (embedded) {
     await page.locator('[data-app-rail-item=account]').click();
-    await page.getByRole('menuitem', { name: /^设置/ }).click();
     await page.locator('[data-settings-nav=plugins]').click();
   } else await page.locator('[data-app-rail-item=plugins]').click();
   const root = page.locator(embedded ? '[data-settings-section=plugins]' : '[data-plugins-page]');
@@ -163,7 +162,12 @@ for (const theme of ['light', 'dark']) {
   test('Work 本地插件、菜单与安装来源 · ' + theme, async (t) => {
     const { page, root, capture } = await market(t, theme);
     await page.setViewportSize({ width: 527, height: 429 });
-    await root.getByRole('tab', { name: /已安装/ }).click();
+    await root.getByRole('button', { name: '筛选和排序' }).click();
+    const filters = page.getByRole('dialog', { name: '筛选和排序' });
+    await filters.getByRole('radio', { name: '已安装', exact: true }).click();
+    await capture('filters', filters);
+    await page.keyboard.press('Escape');
+    await filters.waitFor({ state: 'detached' });
     await capture('installed');
     await root.getByRole('button', { name: /的更多操作/ }).click();
     await capture('local-menu', page.getByRole('menu'));
@@ -197,7 +201,7 @@ for (const theme of ['light', 'dark']) {
 
   test('Work 设置页中的插件列表 · ' + theme, async (t) => {
     const { page, root, capture } = await market(t, theme, { embedded: true });
-    for (const width of [1440, 800, 527]) {
+    for (const width of [1440, 800, 527, 360]) {
       await page.setViewportSize({ width, height: 800 });
       await root.getByRole('textbox', { name: '搜索插件' }).scrollIntoViewIfNeeded();
       await capture('embedded-' + width);

@@ -23,8 +23,13 @@ type TurnSkill struct {
 
 type TurnRequest struct {
 	MessageID string `json:"messageId,omitempty"`
+	// The previous assistant message connects successive local turns, even
+	// when two unrelated conversations contain identical prompts.
+	PreviousMessageID string `json:"previousMessageId,omitempty"`
 	// Optional label for reconnecting clients. Never used as model input.
-	DisplayPrompt  string                  `json:"displayPrompt,omitempty"`
+	DisplayPrompt string `json:"displayPrompt,omitempty"`
+	// Text-only prior messages for a phone joining the conversation. Never sent to the provider.
+	DisplayHistory []SessionMessagePreview `json:"displayHistory,omitempty"`
 	Skills         []TurnSkill             `json:"skills,omitempty"`
 	TabID          string                  `json:"tabId,omitempty"`
 	Resume         *CodexResume            `json:"resume,omitempty"`
@@ -79,7 +84,7 @@ type TurnUpdate struct {
 }
 
 func (s *AppService) Chat(ctx context.Context, req TurnRequest, output *mygo.Channel[TurnUpdate]) (TurnResult, error) {
-	return s.workbenchTurn(ctx, req, output.Send)
+	return s.desktopChat(ctx, req, output.Send)
 }
 
 func StreamTurn(s *AppService, ctx context.Context, req TurnRequest, send func(TurnUpdate) error) (TurnResult, error) {
@@ -108,6 +113,8 @@ func RunTurn(s *AppService, ctx context.Context, req TurnRequest, send func(stri
 func runTurn(s *AppService, ctx context.Context, req TurnRequest, send func(string) error, onThread func(CodexResume) error, onCommands func(SlashCatalog) error) (TurnUsage, error) {
 	return runTargetTurn(s, ctx, req, send, onThread, onCommands, nil)
 }
+
+type reservedThreadKey struct{}
 
 func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send func(string) error, onThread func(CodexResume) error, onCommands func(SlashCatalog) error, target *automationTarget) (usage TurnUsage, err error) {
 	if err := req.resolvePermissions(target != nil); err != nil {
@@ -161,7 +168,7 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	if req.Agent == "codex" && req.Resume != nil {
+	if req.Agent == "codex" && req.Resume != nil && ctx.Value(reservedThreadKey{}) != req.Resume.ThreadID {
 		release, err := s.orchestration.acquireThread(ctx, req.Resume.ThreadID)
 		if err != nil {
 			return usage, err

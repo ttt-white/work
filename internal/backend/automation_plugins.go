@@ -28,6 +28,9 @@ func (s *PluginService) automationAction(c AutomationConfig) (string, plugins.Co
 	if err != nil {
 		return "", a, err
 	}
+	if !i.featureEnabled(a.Kind, id) {
+		return "", a, errPluginFeatureDisabled
+	}
 	if a.Action == "worklog.summarize" && (i.WorklogSince <= 0 || !i.has(worklogCapability)) {
 		return "", a, errWorklogDenied
 	}
@@ -66,7 +69,7 @@ func (s *PluginService) runSuccessAction(ctx context.Context, d AutomationRunDet
 		if err != nil {
 			return "", err
 		}
-		if !i.has("storage:own") || ctx.Err() != nil {
+		if !i.has("storage:own") || !i.featureEnabled(action.Kind, action.ID) || ctx.Err() != nil {
 			return "", errPluginChanged
 		}
 		_, err = s.dataLocked(i, "storage.set", "automation."+action.ID, raw)

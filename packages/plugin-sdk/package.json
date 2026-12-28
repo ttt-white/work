@@ -1,7 +1,7 @@
 {
   "name": "work-plugin",
-  "version": "1.4.0",
-  "description": "Work 插件开发公共包，含 shadcn/ui 组件、开发 Skill、TypeScript 接口和离线面板示例",
+  "version": "1.5.0",
+  "description": "Work 插件开发公共包，含独立开关的侧栏面板、菜单页面与任务示例、shadcn/ui 组件、开发 Skill 和 TypeScript 接口",
   "type": "module",
   "exports": "./src/sdk.ts",
   "files": [

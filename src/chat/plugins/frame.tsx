@@ -4,9 +4,9 @@ import { events, PluginService, type PluginDocument, type PluginRef, type Plugin
 import { useShell } from '../store';
 import { usePluginAppearance } from './appearance';
 import { frameHTML } from './frame-shell';
-import { getPlugins, pluginError, requestPlugin } from './client';
+import { getPlugins, pluginError, requestPlugin, usePlugins } from './client';
 import { openDraftMethod, panelDraft, supportsPanelTask, panelTask, panelTaskMethods } from './panel-task';
-import { resolvePluginPage, type Extension } from './model';
+import { enabledTasks, featureEnabled, resolvePluginPage, type Extension } from './model';
 import { useApproval } from './review';
 
 export type FrameActions = { flush: () => Promise<void> };
@@ -166,9 +166,24 @@ export default function PluginFrame({
   }, [shell.theme, theme, previewTheme]);
   const { key, hash, project, epoch, identity } = scope;
   const { kind, id } = item;
+  const surface = page ? 'leftSidebar' : kind;
   const extensions = JSON.stringify(item.extensions);
-  const allowPage = !page && !doc && kind === 'panels' && !!item.leftSidebarTitle;
-  const allowTask = !doc && supportsPanelTask(kind, manifest);
+  const { snapshot } = usePlugins();
+  const install = snapshot?.installed.find(
+    (i) => i.enabled && i.current.manifest.key === key && i.current.manifest.hash === hash,
+  );
+  const active = !!install && featureEnabled(install, surface, id);
+  const allowPage =
+    active && !page && !doc && kind === 'panels' && !!item.leftSidebarTitle && featureEnabled(install, 'leftSidebar', id);
+  const allowTask = active && !doc && supportsPanelTask(kind, { ...manifest, tasks: enabledTasks(install) });
+  // A change to a sibling feature must not reload the iframe or discard its draft.
+  const panelMethods = useEffectEvent(() => [
+    ...(allowTask ? [...panelTaskMethods, openDraftMethod] : []),
+    ...(allowPage ? ['work.openPage'] : []),
+  ]);
+  useEffect(() => {
+    if (ready && kind === 'panels') channel.current?.postMessage({ kind: 'panelMethods', methods: panelMethods() });
+  }, [allowTask, allowPage, ready, kind]);
   useEffect(() => {
     const debug = JSON.stringify({ key, hash, project, identity, epoch });
     const began = performance.now();
@@ -223,7 +238,7 @@ export default function PluginFrame({
       inflight++;
       try {
         let result: unknown;
-        if (method === 'work.openPage' && allowPage) {
+        if (method === 'work.openPage' && panelMethods().includes(method)) {
           // Never accept a path, plugin ID or destination from a sandbox. The
           // only target is this live, user-activated panel's own rail page.
           if (
@@ -239,7 +254,7 @@ export default function PluginFrame({
           if (!target) throw new Error('插件或项目已变化，请重新打开面板');
           requestPlugin({ kind: 'page', ...target });
           result = { opened: true };
-        } else if (allowTask && (panelTaskMethods.includes(method) || method === openDraftMethod) && methods.includes(method)) {
+        } else if ((panelTaskMethods.includes(method) || method === openDraftMethod) && panelMethods().includes(method)) {
           if (!node || document.hidden || document.activeElement !== node || !node.getClientRects().length)
             throw new Error('请在可见的插件面板中选择任务');
           const intent = method === openDraftMethod ? panelDraft : panelTask;
@@ -263,7 +278,7 @@ export default function PluginFrame({
           // immediate rail navigation. The backend still checks the frame,
           // grant, content hash and revision before saving it.
           const call = method === 'worklog.edit' ? PluginService.frameCall : PluginService.frameCall.with(opts);
-          const reply = await call({ key, hash, project, epoch, identity }, kind, nonce, method, raw);
+          const reply = await call({ key, hash, project, epoch, identity }, surface, nonce, method, raw);
           result = JSON.parse(reply);
           if (method === 'worklog.generate') {
             // Never pass the one-use review to the iframe. Only the trusted
@@ -346,26 +361,25 @@ export default function PluginFrame({
       }
     });
     void Promise.all([
-      PluginService.asset.with(opts)(key, hash, page ? 'leftSidebar' : kind, id),
-      PluginService.methods.with(opts)({ key, hash, project, epoch, identity }, kind, id, nonce),
+      PluginService.asset.with(opts)(key, hash, surface, id),
+      PluginService.methods.with(opts)({ key, hash, project, epoch, identity }, surface, id, nonce),
     ])
       .then(([html, list]) => {
         if (ctrl.signal.aborted) {
           void PluginService.detachFrame(nonce).catch(() => {});
           return;
         }
-        methods = allowTask ? [...list, ...panelTaskMethods, openDraftMethod] : list;
-        if (allowPage) methods = [...methods, 'work.openPage'];
-        node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel');
+        methods = list;
+        node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods());
       })
       .catch((e) => stop(pluginError(e)));
     return () => {
       off();
       stop();
     };
-  }, [key, hash, project, epoch, identity, kind, id, extensions, allowTask, allowPage, doc, page, actions, previewTheme]);
+  }, [key, hash, project, epoch, identity, surface, id, extensions, doc, page, actions, previewTheme]);
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={kind}>
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={surface}>
       {dialog}
       {!ready && !error && (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center p-4 text-xs" role="status">

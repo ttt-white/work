@@ -220,6 +220,11 @@ export interface AwakeStatus {
   mode: string;
   screen: boolean;
   active: boolean;
+  lidSupported: boolean;
+  lidEnabled: boolean;
+  lidActive: boolean;
+  lidPending: boolean;
+  lidError: string;
   revision: number;
 }
 
@@ -301,6 +306,7 @@ export interface ContinueInTerminalResult {
 }
 
 export interface Contribution {
+  defaultEnabled?: boolean;
   kind: string;
   id: string;
   title: string;
@@ -335,6 +341,7 @@ export interface Contribution {
   setting: string;
   leftSidebarTitle?: string;
   leftSidebarEntry?: string;
+  leftSidebarDefaultEnabled?: boolean;
 }
 
 /**
@@ -1133,6 +1140,7 @@ export interface PluginInstall {
   previous?: Release;
   update?: Release;
   enabled: boolean;
+  disabledFeatures?: Record<string, boolean>;
   trusted: boolean;
   running: boolean;
   grants: PluginGrant[];
@@ -1539,6 +1547,7 @@ export interface Status {
 }
 
 export interface TaskCommand {
+  defaultEnabled?: boolean;
   id: string;
   title: string;
   slash: string;
@@ -1628,8 +1637,15 @@ export interface TurnRejection {
 
 export interface TurnRequest {
   messageId?: string;
+  /**
+   * The previous assistant message connects successive local turns, even
+   * when two unrelated conversations contain identical prompts.
+   */
+  previousMessageId?: string;
   /** Optional label for reconnecting clients. Never used as model input. */
   displayPrompt?: string;
+  /** Text-only prior messages for a phone joining the conversation. Never sent to the provider. */
+  displayHistory?: SessionMessagePreview[];
   skills?: TurnSkill[];
   tabId?: string;
   resume?: CodexResume;
@@ -2450,6 +2466,7 @@ export const AppService = {
    * workspace is offline. Resuming never adopts a new directory at an old path.
    */
   setAutomationEnabled: bind<[string, number, boolean], Automation>("AppService.SetAutomationEnabled", (id: string, revision: number, enabled: boolean) => [id, revision, enabled]),
+  setAwakeLid: bind<[boolean], AwakeStatus>("AppService.SetAwakeLid", (enabled: boolean) => [enabled]),
   setAwakeMode: bind<[string, boolean], AwakeStatus>("AppService.SetAwakeMode", (mode: string, screen: boolean) => [mode, screen]),
   /** An empty repository disconnects this project without touching gh or Git. */
   setGitHubProject: bind<[string, string, string, boolean], void>("AppService.SetGitHubProject", (path: string, previous: string, repository: string, notifications: boolean) => [path, previous, repository, notifications]),
@@ -2659,6 +2676,7 @@ export const PluginService = {
   screenshot: bind<[string, string, Source, number], string>("PluginService.Screenshot", (key: string, hash: string, source: Source, index: number) => [key, hash, source, index]),
   select: bind<[string, string, string, string], void>("PluginService.Select", (key: string, hash: string, kind: string, id: string) => [key, hash, kind, id]),
   selectAppearance: bind<[PluginAppearanceChoice[]], PluginAppearanceChoice[]>("PluginService.SelectAppearance", (choices: PluginAppearanceChoice[]) => [choices]),
+  setFeatureEnabled: bind<[string, string, string, string, boolean], void>("PluginService.SetFeatureEnabled", (key: string, hash: string, kind: string, id: string, enabled: boolean) => [key, hash, kind, id, enabled]),
   setSetting: bind<[string, string, string, string, string], void>("PluginService.SetSetting", (key: string, hash: string, name: string, raw: string, expected: string) => [key, hash, name, raw, expected]),
   startWorker: bind<[PluginRef, string], void>("PluginService.StartWorker", (ref: PluginRef, token: string) => [ref, token]),
   stopWorker: bind<[string, string], void>("PluginService.StopWorker", (key: string, hash: string) => [key, hash]),

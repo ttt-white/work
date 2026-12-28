@@ -1,5 +1,5 @@
 import { Button } from '@/chat/ui/button';
-import { Coffee } from 'lucide-react';
+import { Coffee, Loader2 } from 'lucide-react';
 import { awakeChoices, useAwakeStatus } from '@/chat/lib/use-awake-status';
 import {
   DropdownMenu,
@@ -13,22 +13,28 @@ import {
 } from '@/chat/ui/dropdown-menu';
 
 export function AwakeStatusButton() {
-  const { mode, screen, active, available, busy, update } = useAwakeStatus();
+  const { mode, screen, active, available, busy, update, lid, lidActive, lidPending, lidError } = useAwakeStatus();
   const label = awakeChoices.find((choice) => choice.mode === mode)?.label ?? '关闭';
   const status = available ? `${label} · ${active ? '生效中' : '未生效'}` : '服务不可用';
   const modeStatus = mode === 'auto' ? (active ? '生效中' : '空闲') : label;
+  const lidStatus = lidPending ? '，正在调整合盖设置' : lidActive ? '，合盖保持联网' : '';
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="plain"
+        <Button
+          variant="plain"
           type="button"
-          tooltip={available ? `保持电脑唤醒：${modeStatus}` : '防休眠服务不可用'}
+          tooltip={available ? `保持电脑唤醒：${modeStatus}${lidStatus}` : '防休眠服务不可用'}
           data-awake-trigger=""
           data-awake-active={active}
           className="text-muted-foreground hover:bg-accent/70 hover:text-foreground inline-flex cursor-pointer items-center rounded px-1 py-0.5 transition-colors"
-          aria-label={`防止电脑休眠，${status}`}
+          aria-label={`防止电脑休眠，${status}${lidStatus}`}
         >
-          <Coffee className={active ? 'text-foreground size-3' : 'size-3'} />
+          {lidPending ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : (
+            <Coffee className={active ? 'text-foreground size-3' : 'size-3'} />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -65,6 +71,20 @@ export function AwakeStatusButton() {
             <span className="text-muted-foreground text-[11px] font-normal">不让屏幕关闭</span>
           </span>
         </DropdownMenuCheckboxItem>
+        {lid && (
+          <DropdownMenuCheckboxItem
+            checked={lid.checked}
+            disabled={lid.disabled}
+            onCheckedChange={(value) => lid.onChange(value === true)}
+          >
+            <span className="flex flex-col">
+              <span>{lid.label}</span>
+              <span className={`text-[11px] font-normal ${lidError ? 'text-destructive' : 'text-muted-foreground'}`}>
+                {lid.description}
+              </span>
+            </span>
+          </DropdownMenuCheckboxItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

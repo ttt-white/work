@@ -133,7 +133,7 @@ func (s *PluginService) watchJournal() {
 		case <-s.journal.wake:
 			s.mu.Lock()
 			for id, f := range s.frames {
-				if f.surface == "panels" && s.db.Installed[f.key].WorklogSince > 0 && s.db.Installed[f.key].has(worklogCapability) {
+				if isPanelSurface(f.surface) && s.db.Installed[f.key].WorklogSince > 0 && s.db.Installed[f.key].has(worklogCapability) {
 					s.sendFrameLocked(id, "worklog.changed", struct{}{})
 				}
 			}
