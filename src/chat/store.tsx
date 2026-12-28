@@ -5,7 +5,6 @@ import {
   getPlugins,
   hasSelectedPanel,
   localPlugins,
-  rememberPanel,
   runPluginSlash,
   selectPanel,
   subscribePlugins,
@@ -77,8 +76,6 @@ import {
   RIGHT_MAX,
   RIGHT_MIN,
   readSidebarLayout,
-  selectLeftView,
-  selectRightTool,
   type LeftSidebarView,
   type RightSidebarTab,
   type SidebarLayout,
@@ -1368,8 +1365,6 @@ function createChatStore() {
     rightSidebarOpen: !isCompactDesktop(),
     rightSidebarWidth: preferences.rightSidebarWidth,
     leftSidebarView: preferences.leftSidebarView,
-    explorerSide: preferences.explorerSide,
-    previousRightTab: preferences.previousRightTab,
     rightSidebarTab: preferences.rightSidebarTab,
     explorerRoute: null as ExplorerRoute | null,
     conversationPreview: null as ConversationPreview | null,
@@ -2099,9 +2094,7 @@ function createChatStore() {
       workspaceLocked: workspaceHasActivity(),
       anyChatActive: anyActivity(),
       ...fitSidebars(model, sidebarViewport, sidebarPriority),
-      leftSidebarView: model.workspace.path ? model.leftSidebarView : 'workspaces',
-      explorerSide: model.explorerSide,
-      previousRightTab: model.previousRightTab,
+      leftSidebarView: model.workspace.path || model.explorerRoute?.kind === 'linked' ? model.leftSidebarView : 'workspaces',
       rightSidebarTab: model.rightSidebarTab,
       explorerRoute: model.explorerRoute,
       conversationPreview: model.conversationPreview,
@@ -2301,8 +2294,6 @@ function createChatStore() {
       sidebarWidth: model.sidebarWidth,
       rightSidebarWidth: model.rightSidebarWidth,
       leftSidebarView: model.leftSidebarView,
-      explorerSide: model.explorerSide,
-      previousRightTab: model.previousRightTab,
       rightSidebarTab: model.rightSidebarTab,
       tabOrder: model.tabOrder,
       previewTabs: model.previewTabs,
@@ -2383,13 +2374,6 @@ function createChatStore() {
     return session.pendingSwitch ?? session.activeAgent;
   }
 
-  // Recall and undo can restore text from a different agent. Keep only its literal tokens.
-  function draftSkills(session: SessionState, skills: PickedSkill[] = []) {
-    const agent = targetAgent(session);
-    const matches = (skill: PickedSkill) => skill.agent === agent;
-    return skills.every(matches) ? skills : skills.filter(matches);
-  }
-
   const agentSnapshots = new WeakMap<
     SessionState,
     { catalog: ModelCatalog; selections: SessionState['selections']; agents: Record<AgentId, AgentDef> }
@@ -2420,10 +2404,7 @@ function createChatStore() {
       session.pendingSwitch && session.pendingSwitch !== activeAgent && model.available.includes(session.pendingSwitch)
         ? session.pendingSwitch
         : null;
-    if (targetAgent(session) !== (pendingSwitch ?? activeAgent)) {
-      session.pickedSkills = [];
-      session.usage = null;
-    }
+    if (targetAgent(session) !== (pendingSwitch ?? activeAgent)) session.usage = null;
     session.activeAgent = activeAgent;
     session.pendingSwitch = pendingSwitch;
   }
@@ -3019,7 +3000,6 @@ function createChatStore() {
     if (nextPending !== context.session.pendingSwitch) {
       if (context.session.loadingHistory) changedDuringReplay.add(context.session);
       context.session.pendingSwitch = nextPending;
-      context.session.pickedSkills = [];
       // Keep the chat's read-only plan even if the next agent has no /plan command.
       if (nextPending !== null) {
         context.session.usage = null;
@@ -3395,8 +3375,11 @@ function createChatStore() {
       failSession(session, '当前模型不支持图片，请移除图片或切换模型');
       return;
     }
+    // Keep all picks in the editable draft. Only the receiving agent gets its own skill references.
     const pickedSkills = fromDraft
-      ? retainedPicks(markdown.trim(), draftSkills(session, session.pickedSkills), markdown.trimStart().length - markdown.length)
+      ? retainedPicks(markdown.trim(), session.pickedSkills, markdown.trimStart().length - markdown.length).filter(
+          (skill) => skill.agent === agent,
+        )
       : [];
     const item: QueuedMessage = {
       ...(pickedSkills.length ? { pickedSkills } : {}),
@@ -3802,7 +3785,7 @@ function createChatStore() {
         restoreBeforeSend();
         if (restoreDraft) {
           session.draft = item.markdown;
-          session.pickedSkills = draftSkills(session, item.pickedSkills);
+          session.pickedSkills = item.pickedSkills ?? [];
           const held = queuedDrafts.get(item.id);
           if (held) {
             draftTargets.set(session, held);
@@ -3952,7 +3935,7 @@ function createChatStore() {
         if (!context) return;
         const starter = starterSessions.delete(context.session);
         context.session.draft = draft;
-        context.session.pickedSkills = draftSkills(context.session, skills);
+        context.session.pickedSkills = skills;
         draftOwner = context.tabId;
         drafts.schedule(draftTarget(context.session), draft);
         if (starter) commit();
@@ -3999,7 +3982,7 @@ function createChatStore() {
         session.draftVersion++;
         session.draft = target.markdown;
         saveWorkspaceDraft(session, session.draft);
-        session.pickedSkills = draftSkills(session, target.pickedSkills);
+        session.pickedSkills = target.pickedSkills ?? [];
         session.attachments = target.images ? [...target.images] : [];
         const quote = target.replyQuote;
         session.replyTarget = quote
@@ -6244,27 +6227,16 @@ function createChatStore() {
     session.draftVersion++;
     saveWorkspaceDraft(session, '');
   }
-  // Plugin panels are scoped to a live project installation, never to localStorage.
-  let restorePanel: ReturnType<typeof rememberPanel>;
   function chooseRightTool(tab: RightSidebarTab) {
-    if (tab !== 'files') restorePanel = undefined;
-    else if (hasSelectedPanel()) restorePanel = rememberPanel();
     selectPanel('');
-    Object.assign(model, selectRightTool(model, tab));
-    if (restorePanel) model.previousRightTab = 'ai-vault';
+    model.rightSidebarTab = tab;
   }
   function chooseLeftView(view: LeftSidebarView) {
     model.sidebarBody = 'workspaces';
-    Object.assign(model, selectLeftView(model, view));
-    if (view === 'files' && restorePanel) {
-      if (!hasSelectedPanel() && !restorePanel(model.workspace.path)) model.rightSidebarTab = 'ai-vault';
-      restorePanel = undefined;
-    }
+    model.leftSidebarView = view;
   }
-  function explorerVisible(layout: SidebarLayout & Pick<ShellState, 'sidebarBody' | 'sidebarOpen' | 'rightSidebarOpen'>) {
-    return layout.explorerSide === 'left'
-      ? layout.sidebarOpen && layout.sidebarBody === 'workspaces' && layout.leftSidebarView === 'files'
-      : layout.rightSidebarOpen && layout.rightSidebarTab === 'files' && !hasSelectedPanel();
+  function explorerVisible(layout: Pick<ShellState, 'sidebarBody' | 'sidebarOpen' | 'leftSidebarView'>) {
+    return layout.sidebarOpen && layout.sidebarBody === 'workspaces' && layout.leftSidebarView === 'files';
   }
   function showExplorer(route: ExplorerRoute | null = null) {
     fileRouteRequest++;
@@ -6274,13 +6246,8 @@ function createChatStore() {
       shellActions.setSidebarOpen(true);
       return;
     }
-    if (model.explorerSide === 'left' && model.workspace.path) {
-      chooseLeftView('files');
-      setSidebarVisibility('left', true);
-    } else {
-      chooseRightTool('files');
-      setSidebarVisibility('right', true);
-    }
+    chooseLeftView('files');
+    setSidebarVisibility('left', true);
     saveCurrentPreferences();
     commit();
   }
@@ -6288,8 +6255,7 @@ function createChatStore() {
     showExplorer,
     toggleExplorer: () => {
       if (!explorerVisible(shellSnapshot)) showExplorer(model.explorerRoute);
-      else if (model.explorerSide === 'left') shellActions.setSidebarOpen(false);
-      else shellActions.setRightSidebarOpen(false);
+      else shellActions.setSidebarOpen(false);
     },
     setLeftSidebarView: (view) => {
       if (!model.workspace.path && view === 'files') return;
@@ -7894,22 +7860,13 @@ function createChatStore() {
           action === 'show-search' ||
           action === 'show-search-panel'
         ) {
-          // Revealing a panel twice keeps it visible. Follow the current explorer dock.
           event.preventDefault();
-          const tab =
-            action === 'show-changes'
-              ? 'changes'
-              : action === 'show-history'
-                ? 'ai-vault'
-                : action === 'show-search-panel'
-                  ? 'search'
-                  : 'files';
-          if (tab === 'files') {
+          if (action === 'show-files' || action === 'show-search') {
             if (action === 'show-search') requestExplorerFind(model.workspace, event.target);
             showExplorer();
             return;
           }
-          shellActions.setRightSidebarTab(tab);
+          shellActions.setRightSidebarTab(action === 'show-changes' ? 'changes' : action === 'show-history' ? 'ai-vault' : 'search');
           if (!shellSnapshot.rightSidebarOpen) shellActions.setRightSidebarOpen(true);
         } else if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
           if (target && target !== document.body && !target.closest('[data-native-chat-root]')) return;

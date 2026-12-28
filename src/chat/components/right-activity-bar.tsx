@@ -1,4 +1,4 @@
-import { Check, Ellipsis, Files, GitBranch, Search } from 'lucide-react';
+import { Check, Ellipsis, GitBranch, Search } from 'lucide-react';
 import * as ContextMenu from 'radix-ui/context-menu';
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -19,7 +19,6 @@ import { cn } from '@/lib/class-names';
 import { AgentSessionHistoryIcon } from './agent-session-history-icon';
 
 const panels = {
-  files: { id: 'explorer', label: '资源管理器', icon: Files, shortcut: 'show-files' },
   'ai-vault': { id: 'ai-vault', label: '智能体会话历史', icon: AgentSessionHistoryIcon, shortcut: 'show-history' },
   changes: { id: 'changes', label: '源代码控制', icon: GitBranch, shortcut: 'show-changes' },
   search: { id: 'search', label: '搜索', icon: Search, shortcut: 'show-search-panel' },
@@ -48,7 +47,7 @@ function useActivityCapacity(side: boolean) {
 export function useActivityBar(panel?: Extension) {
   const [preferences, update] = useSidebarPreferences('work:activity-bar', activityPreferences);
   const { side } = preferences;
-  const { shell, actions } = useShellFields('rightSidebarTab', 'explorerSide', 'workspace');
+  const { shell, actions } = useShellFields('rightSidebarTab');
   const { labels } = useKeyboardBindings();
   const extensions = useRailPanels('right');
   const active: ActivityId = panel ? `panel:${contributionKey(panel.manifest, panel.item)}` : shell.rightSidebarTab;
@@ -71,8 +70,7 @@ export function useActivityBar(panel?: Extension) {
   function describe(tab: ActivityId) {
     if (builtIn(tab)) {
       const item = panels[tab];
-      const dockedLeft = tab === 'files' && shell.explorerSide === 'left' && !!shell.workspace.path;
-      return { ...item, name: item.label, shortcut: dockedLeft ? undefined : item.shortcut };
+      return { ...item, name: item.label };
     }
     const { panel: { manifest, item }, label } = plugins.get(tab)!;
     const prefix = manifest.name.trim() || manifest.key;

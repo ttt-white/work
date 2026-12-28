@@ -9,6 +9,13 @@
 @source not '../chat/mobile';
 @source '../../index.html';
 
+/* Keep focus behavior and non-border states (e.g. revealing controls) intact.
+   Exclude focus decorations at build time so the normal border, validation
+   color and shadow of each control continue to come from its own utilities. */
+@source not inline("{focus,focus-visible,focus-within,group-focus-visible}:ring-{0,1,2,[3px],inset,ring,ring/30,ring/40,ring/50,sidebar-ring,chat-foreground-strong}");
+@source not inline("{focus,focus-visible,focus-within}:border-{0,ring,ring/70,border,foreground,primary,primary/50}");
+@source not inline("{focus-visible,has-focus-visible}:outline-{2,[1.5px],solid,offset-2,ring,foreground/45}");
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -101,7 +108,10 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+  }
+  :focus-visible {
+    @apply outline-none;
   }
   body {
     @apply bg-background text-foreground;
@@ -140,10 +150,6 @@
   .work-search {
     @apply text-muted-foreground focus-within:text-foreground flex h-7 min-w-0 items-center gap-2 rounded-md border border-transparent px-2 text-xs transition-colors;
     background: var(--work-field);
-  }
-
-  .work-search:focus-within {
-    @apply bg-background border-ring;
   }
 
   .work-segment[data-slot='toggle-group-item'] {

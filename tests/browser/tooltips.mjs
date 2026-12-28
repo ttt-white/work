@@ -184,7 +184,7 @@ test('force push risk and navigation shortcuts remain discoverable', async (t) =
 
 test('the explorer only reveals a title when clipped and keeps search shortcuts', async (t) => {
   const { page } = await openWorkspace(t);
-  await page.locator('[data-activity-item-id="explorer"]').click();
+  await page.locator('[data-left-view="files"]').click();
   const toolbar = page.locator('[data-explorer-toolbar]');
   const title = toolbar.getByText('project', { exact: true });
   await expectTitle(title);
@@ -248,7 +248,7 @@ test('long branch names truncate without covering the counts or dropdown arrow',
 
 test('clipped grid values can still be selected and edited with the keyboard', async (t) => {
   const { page } = await openWorkspace(t);
-  await page.locator('[data-activity-item-id="explorer"]').click();
+  await page.locator('[data-left-view="files"]').click();
   await page.locator('[data-tree-file="table.csv"]').click();
   const grid = page.getByRole('grid', { name: '数据表格' });
   await expectTitle(grid.getByText('short'));
@@ -359,7 +359,7 @@ test('context usage hides the hover hint when opening details and recovers on th
 
 test('inline and status bar blame show plain text for the active line', async (t) => {
   const { page } = await openWorkspace(t);
-  await page.locator('[data-activity-item-id="explorer"]').click();
+  await page.locator('[data-left-view="files"]').click();
   await page.locator('[data-tree-file="main.ts"]').click();
   const inline = page.locator('.work-inline-blame');
   const status = page.locator('[data-line-attribution]');
@@ -388,6 +388,6 @@ test('terminal titles follow file links and explicit links and clear on leave', 
   await hoverLink('Docs');
   await page.locator('.xterm[data-terminal-osc-link]').waitFor();
   assert.equal(await terminal.getAttribute('title'), 'https://example.test/doc');
-  await page.locator('[data-activity-item-id="explorer"]').hover();
+  await page.locator('[data-left-view="files"]').hover();
   assert.equal(await terminal.getAttribute('title'), null);
 });

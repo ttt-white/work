@@ -30,25 +30,6 @@ export function selectPanel(key: string) {
   listeners.forEach((fn) => fn());
   return true;
 }
-// The explorer can temporarily occupy a plugin's slot. Only resume the same live installation.
-export function rememberPanel() {
-  const { panel, snapshot } = state;
-  if (!panel || !snapshot) return;
-  const { project, epoch, identity } = snapshot;
-  const key = contributionKey(panel.manifest, panel.item);
-  const hash = panel.manifest.hash;
-  return (activePath: string) => {
-    const current = state.snapshot;
-    if (!current || current.project !== activePath || current.project !== project || current.epoch !== epoch || current.identity !== identity)
-      return false;
-    const entry = contributions(current, 'panels').find(
-      (p) => p.manifest.hash === hash && contributionKey(p.manifest, p.item) === key,
-    );
-    if (!entry) return false;
-    if (entry.manifest.main && !current.installed.some((i) => i.current.manifest === entry.manifest && i.running)) return false;
-    return selectPanel(key);
-  };
-}
 export const hasSelectedPanel = () => !!state.panel;
 let state: State = { snapshot: null, error: '' },
   generation = 0;

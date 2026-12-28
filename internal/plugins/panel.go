@@ -172,3 +172,36 @@ func (t *Tree) panelHTML(entry string) (string, error) {
 	out.WriteString(source[start:])
 	return out.String(), nil
 }
+
+// React entries are prebuilt modules, never HTML from the sandboxed path.
+func (m Manifest) validatePanelEntry(t *Tree, entry, frame string) error {
+	if !safePath(entry) {
+		return errors.New("面板入口必须是插件包内的相对路径")
+	}
+	switch frame {
+	case "", "iframe":
+		if !strings.HasSuffix(entry, ".html") {
+			return errors.New("iframe 面板入口必须是 HTML 文件")
+		}
+	case "react":
+		if m.Execution != "trusted-ui" && m.Execution != "trusted-worker" {
+			return errors.New("React 面板须声明 trusted-ui 或 trusted-worker，运行前需单独信任界面代码")
+		}
+		if !strings.HasSuffix(entry, ".js") && !strings.HasSuffix(entry, ".mjs") {
+			return errors.New("React 面板入口必须是编译后的 JS 模块")
+		}
+	default:
+		return errors.New("面板仅支持 iframe 或 react")
+	}
+	_, err := t.text(entry, maxPanelBytes)
+	return err
+}
+
+// ReactModule returns only the exact panel entry selected by this verified release.
+func (t *Tree) ReactModule(m Manifest, surface, id string) (string, error) {
+	c, err := m.FindAsset(surface, id)
+	if err != nil || c.Kind != "panels" || c.Frame != "react" || m.Hash != t.Hash {
+		return "", errors.New("未找到已声明的 React 面板入口")
+	}
+	return t.text(c.Entry, maxPanelBytes)
+}

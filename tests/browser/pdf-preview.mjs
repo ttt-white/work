@@ -55,7 +55,7 @@ test('local PDF maps survive repeated offline open, Chinese search and close', a
     };
   }, chineseDocument());
   await page.goto(url);
-  await page.locator('[data-activity-item-id="explorer"]').click();
+  await page.locator('[data-left-view="files"]').click();
   const file = page.locator('[data-tree-file="sample.pdf"]');
   const preview = page.locator('[data-pdf-preview]');
   await file.waitFor();

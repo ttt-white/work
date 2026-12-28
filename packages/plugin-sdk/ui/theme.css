@@ -12,8 +12,9 @@
   src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
 }
 
-/* Work provides these values on <html> and refreshes them on theme changes. */
-:root {
+/* Work provides these values on <html> or the React shadow host and refreshes them on theme changes. */
+:root,
+:host {
   --radius: var(--work-radius, 0.625rem);
   --background: var(--work-background, Canvas);
   --foreground: var(--work-foreground, CanvasText);
@@ -83,7 +84,8 @@
   * {
     @apply border-border outline-ring/50;
   }
-  body {
+  body,
+  [data-work-react-root] {
     @apply bg-background text-foreground m-0 font-sans text-sm tracking-[0.01em] antialiased;
   }
   #root {

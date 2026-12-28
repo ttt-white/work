@@ -43,11 +43,12 @@ func (s *PluginService) DownloadSDK(ctx context.Context) (string, error) {
 }
 
 type PluginScaffold struct {
-	Project  string `json:"project"`
-	Identity string `json:"identity"`
-	Epoch    string `json:"epoch"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	Project   string `json:"project"`
+	Identity  string `json:"identity"`
+	Epoch     string `json:"epoch"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	MenuFrame string `json:"menuFrame,omitempty"`
 }
 
 // CreatePlugin only creates source files. Loading them still requires Inspect
@@ -61,7 +62,7 @@ func (s *PluginService) CreatePlugin(ctx context.Context, input PluginScaffold) 
 }
 
 func (p *ProjectStore) createPlugin(ctx context.Context, window int, input PluginScaffold) (string, error) {
-	files, err := plugins.StarterFiles(input.ID, strings.TrimSpace(input.Name))
+	files, err := plugins.StarterFiles(input.ID, strings.TrimSpace(input.Name), input.MenuFrame)
 	if err != nil {
 		return "", err
 	}

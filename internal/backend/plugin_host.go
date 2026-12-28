@@ -108,7 +108,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 	instance := entry
 	if caller == nil {
 		frame, ok := s.frames[entry]
-		if !ok || frame.scope != scope || frame.surface != surface || frame.key != key || frame.hash != hash {
+		if !ok || frame.scope != scope || frame.surface != surface || frame.key != key || frame.hash != hash || frame.react && !i.trustsReact() {
 			s.mu.Unlock()
 			return nil, errPluginChanged
 		}

@@ -102,3 +102,59 @@ func TestPanelFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestReactPanelEntries(t *testing.T) {
+	const mixed = `{"manifestVersion":2,"id":"notes","name":"Notes","version":"1.0.0","execution":"trusted-ui","engines":{"work":">=1.6.0"},"contributes":{"panels":[{"id":"note","title":"Note","frame":"iframe","entry":"panel.html"}]},"leftSidebar":[{"panel":"note","title":"Notes","frame":"react","entry":"page.mjs"}]}`
+	tree := Tree{Hash: "snapshot", Files: map[string][]byte{"panel.html": []byte("<main>panel</main>"), "page.mjs": []byte("export default function create(){}"), "second.js": []byte("export default function other(){}")}}
+	parse := func(text string) (Manifest, error) {
+		tree.Files["work-plugin.json"] = []byte(text)
+		return Parse(&tree, "")
+	}
+	panelReact := strings.Replace(mixed, `"frame":"iframe","entry":"panel.html"`, `"frame":"react","entry":"second.js"`, 1)
+	for _, tc := range []struct{ manifest, right, left string }{
+		{mixed, "panel.html", "page.mjs"},
+		{panelReact, "second.js", "page.mjs"},
+		{strings.Replace(panelReact, `,"frame":"react","entry":"page.mjs"`, "", 1), "second.js", "second.js"},
+		{strings.Replace(panelReact, `"frame":"react","entry":"page.mjs"`, `"frame":"iframe","entry":"panel.html"`, 1), "second.js", "panel.html"},
+	} {
+		m, err := parse(tc.manifest)
+		if err != nil || len(m.Problems) > 0 {
+			t.Fatalf("%s: %v %v", tc.manifest, err, m.Problems)
+		}
+		for surface, entry := range map[string]string{"panels": tc.right, "leftSidebar": tc.left} {
+			c, err := m.FindAsset(surface, "note")
+			if err != nil || c.Entry != entry {
+				t.Fatal(surface, c, err)
+			}
+			html, htmlErr := tree.Asset(c)
+			js, jsErr := tree.ReactModule(m, surface, "note")
+			if entry == "panel.html" {
+				if htmlErr != nil || html == "" || jsErr == nil || js != "" {
+					t.Fatal("expected iframe", htmlErr, jsErr)
+				}
+			} else if c.Frame != "react" || htmlErr == nil || html != "" || jsErr != nil || js != string(tree.Files[entry]) {
+				t.Fatal("expected React only", c, htmlErr, jsErr)
+			}
+		}
+		m.Hash = "different"
+		if _, err := tree.ReactModule(m, "leftSidebar", "note"); err == nil {
+			t.Fatal("stale snapshot accepted")
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(mixed, "trusted-ui", "sandboxed-ui", 1),
+		strings.Replace(mixed, "trusted-ui", "trusted-worker", 1),
+		strings.Replace(mixed, "page.mjs", "panel.html", 1),
+		strings.Replace(mixed, "page.mjs", "missing.mjs", 1),
+		strings.Replace(mixed, "page.mjs", "../page.mjs", 1),
+		strings.Replace(mixed, "page.mjs", "https://example.org/page.mjs", 1),
+		strings.Replace(mixed, `"react"`, `"unknown"`, 1),
+		strings.Replace(mixed, `"iframe"`, `"react"`, 1),
+		strings.Replace(mixed, `"panels"`, `"customEditors"`, 1),
+		strings.Replace(mixed, `"contributes"`, `"capabilities":["worklog:manage"],"contributes"`, 1),
+	} {
+		if _, err := parse(invalid); err == nil {
+			t.Fatalf("invalid React manifest accepted: %s", invalid)
+		}
+	}
+}

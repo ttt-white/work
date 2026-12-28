@@ -51,7 +51,7 @@
 
 从「添加插件 → 插件开发公共包」进入，也可以在「插件设置 → 开发文件夹」打开。点「下载公共包」保存离线 ZIP。解压后可直接将 `src/` 添加为开发文件夹，或运行 `node build.mjs --project "/path/to/project"` 生成到目标项目。完整用法见[公共包开发指南](../packages/plugin-sdk/README.md)。
 
-公共包 `work-plugin` 1.5.0 随源码分发 [work-plugin-ui](../packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)。生成的 `plugins/<id>/` 中也包含这个 Skill。侧栏和菜单页面分别从 `ui/panel.tsx`、`ui/page.tsx` 开始，使用随包的 shadcn/ui 组件、Work 主题和 Lucide 图标。运行 `pnpm check:ui` 检查原生控件和硬编码配色，`pnpm build` 生成离线资源。审核时加载 `plugins/<id>/src/`，安装交付使用 `dist/<id>/`。
+公共包 `work-plugin` 1.6.0 随源码分发 [work-plugin-ui](../packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)。生成的 `plugins/<id>/` 中也包含这个 Skill。侧栏从 `ui/panel.tsx` 开始，菜单页可选择 `ui/page.tsx`（iframe）或 `ui/notebook.react.tsx`（宿主 React），使用随包的 shadcn/ui 组件、Work 主题和 Lucide 图标。运行 `pnpm check:ui` 检查原生控件和硬编码配色，`pnpm build` 生成离线资源。审核时加载 `plugins/<id>/src/`，安装交付使用 `dist/<id>/`。
 
 已有本机项目时，填好名称和 ID 后点「生成到当前项目」，即可在 `plugins/<id>/` 获得相同的可编辑源码。现有同名目录会保留。生成后可复制路径、显示文件夹或点「审核并加载」。安装和项目授权仍需分别确认。若只需要分发成品，请交付含清单的插件目录。
 
@@ -87,7 +87,7 @@
 
 ## 权限和运行环境
 
-插件仅供本机 macOS、Windows 和 Linux 桌面端使用。Go 由 MyGo 取得调用窗口，拒绝来自远程工作区、浏览器和手机的本机插件操作。插件不能订阅全部聊天，也没有后台派发任务或自动发送消息的宿主接口。
+插件仅供本机 macOS、Windows 和 Linux 桌面端使用。Go 由 MyGo 取得调用窗口，拒绝来自远程工作区、浏览器和手机的本机插件操作。插件 SDK 不提供订阅全部聊天或后台自动发送消息的接口。完全信任的 React 代码和原生 Worker 可直接访问宿主环境，应先审核代码。
 
 | 能力 | 允许的范围 |
 | --- | --- |
@@ -102,7 +102,7 @@
 
 ### 面板与文档
 
-`contributes.panels` 注册右侧的「侧栏面板」。顶层 `leftSidebar` 为它增加左侧的「菜单面板」。每个菜单项通过 `panel` 引用本插件的面板 ID，同一面板只可引用一次。`title` 是菜单和页面名称。`entry` 可指向独立 HTML，省略时复用面板的 HTML。两处共用 Worker、权限和存储。完整页面支持后退、前进和关闭。
+`contributes.panels` 注册右侧的「侧栏面板」。顶层 `leftSidebar` 为它增加左侧的「菜单面板」。每个菜单项通过 `panel` 引用本插件的面板 ID，同一面板只可引用一次。`title` 是菜单和页面名称。`entry` 和 `frame` 可以单独指定，省略的字段沿用面板的值。两处共用 Worker、权限和存储。完整页面支持后退、前进和关闭。
 
 下面的清单片段让用户初次安装时只看到左侧菜单。用户仍可在详情中启用右侧面板。
 
@@ -117,11 +117,19 @@
 
 插件接口 1.5 支持可选布尔字段 `defaultEnabled`。首次安装或增加新功能时，省略该字段会默认开启。旧版 v2 插件无需更改即可使用详情开关。顶层 `commands`、`automationActions` 和可独立开关的贡献项都支持该字段。设置有自己的值，快捷键跟随对应命令，二者不接受该字段。
 
-界面用 `getPanelAPI().surface` 区分 `panel` 与 `page`。用户点击侧栏按钮时，先检查 `host.has('work.openPage')`，再用 `host.call('work.openPage')` 打开本面板对应的整页。监听 `host.methodsChanged` 可在可用方法变化时重新检查按钮状态。Worker 处理请求时可读取 `context.panel.view` 识别界面，原有的 `context.panel.surface` 仍为贡献类型。
+iframe 用 `getPanelAPI().surface`，宿主 React 用 `work.surface` 区分 `panel` 与 `page`。用户点击侧栏按钮时，先检查 `host.has('work.openPage')`，再用 `host.call('work.openPage')` 打开本面板对应的整页。监听 `host.methodsChanged` 可在可用方法变化时重新检查按钮状态。Worker 处理请求时可读取 `context.panel.view` 识别界面，原有的 `context.panel.surface` 仍为贡献类型。
 
-普通面板和编辑器使用受限 iframe，通过 `window.work` 访问宿主，主题变量使用 `--work-*` 前缀。插件与宿主之间只通过限定接口传递消息。用户确认打开指定文档后，插件收到该文档的内容。文本须为 2 MiB 以内的 UTF-8，二进制文件上限 8 MiB。新建文件须符合清单声明。保存前会检查磁盘版本，遇到冲突时保留草稿，可以另存副本后重新打开。停用后，未保存的内容仍可另存。
+默认面板和普通编辑器使用受限 iframe，通过 `window.work` 访问宿主，主题变量使用 `--work-*` 前缀。插件与宿主之间只通过限定接口传递消息。用户确认打开指定文档后，插件收到该文档的内容。文本须为 2 MiB 以内的 UTF-8，二进制文件上限 8 MiB。新建文件须符合清单声明。保存前会检查磁盘版本，遇到冲突时保留草稿，可以另存副本后重新打开。停用后，未保存的内容仍可另存。
 
 声明 `frame: "isolated"` 的编辑器从工作台文件入口打开独立 MyGo 窗口，使用 `Untrusted` 页面和临时会话。只有本次应用运行期间通过本机隔离自检才会开放。自检失败时详情会展示原因，无法通过普通 iframe 打开该编辑器。相同工作台中重复打开同一版本的同一文档会复用窗口。最多同时打开 8 个独立编辑器，包含正在加载的窗口。
+
+### 菜单缓存和宿主 React
+
+在「添加插件 → 插件开发公共包 → 新建插件」选择菜单渲染方式。已有 HTML 插件默认保持 iframe 沙箱。两种模式都会复用当前工作区最近打开的 4 个已连接菜单页。返回工作区、切换菜单、后退或关闭整页后再次打开时，未被淘汰的页面仍保留输入内容和滚动位置。切换项目、停用功能、替换版本、撤销对应信任或超出容量时会释放页面。右侧面板仍在关闭时释放。隐藏的菜单页应监听 `visibility.changed` 暂停工作，恢复时同步存储。重要草稿请另行保存。
+
+插件接口 1.6 可在 `contributes.panels[]` 和 `leftSidebar[]` 分别配置 `frame: "iframe"`（包内 HTML）或 `frame: "react"`（包内 JS 模块）。宿主 React 对应 `execution: "trusted-ui"`，带 Worker 时使用 `trusted-worker`。组件默认导出，接收 `{ work, visible }`，支持 React hooks，复用宿主的 React 和 JSX 运行时。参见 [混合入口配置及 TSX 示例](../packages/plugin-sdk/README.md#选择-iframe-或宿主-react)。
+
+**React 界面代码在 Work 主窗口中执行，具有完整的工作台和本机接口访问能力。** 样式隔离无法限制代码权限。安装、启用和 Worker 信任都不会授予 React 信任。第一次打开或调试时需要单独勾选确认，授权绑定该插件的内容哈希，适用于本机所有项目。更新、回滚、开发目录内容变化和停用都会清除授权。可在「插件详情 → 权限 → 撤销 React 界面信任」关闭实例并阻止再次加载，已执行的操作无法撤回。工作日志仍限沙箱模式。
 
 ### 原生 Worker
 
@@ -147,7 +155,7 @@ go test -count=1 -timeout=5m ./...
 go test -race -count=1 ./internal/plugins ./internal/backend ./internal/pluginwindow
 ```
 
-运行 `node --test tests/browser/plugins.mjs` 可检查空市场、下载与生成、面板、消息操作、权限和文档保存。设置 `WORK_PREVIEW_BROWSER=chromium` 可用 Chromium 复测。
+运行 `node --test tests/browser/plugins.mjs` 可检查空市场、下载与生成、面板、消息操作、权限和文档保存。设置 `WORK_PREVIEW_BROWSER=chromium` 可用 Chromium 复测。运行 `WORK_PLUGIN_TIMINGS=1 node --test --test-name-pattern=菜单性能 tests/browser/plugins.mjs` 可用相同笔记组件比较重新加载和缓存返回。测试使用模拟存储，预热后每种路径各采样 12 次，统计从菜单点击到检测到编辑区可用的动画帧耗时。
 
 在有图形桌面的目标机器上继续运行原生自检和宿主测试。测试窗口使用临时会话，智能体采用本地模拟程序。交叉编译只验证构建，不能代替目标平台的 WebView 隔离自检。
 

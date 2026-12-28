@@ -2,23 +2,81 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { hostName, isRemote } from '../lib/remote-window';
 import { Folder, GitBranch, Server } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
-import { useState } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { retryableLazy } from './retryable-lazy';
 import { useChat } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
+import { PanelLoading } from '@/chat/ui/panel-loading';
 import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
 
-const BranchMenu = retryableLazy('分支菜单', async () => ({ default: (await import('./source-control-branch')).BranchMenu }));
+type Menu = 'project' | 'branch';
+type MenuProps = { close: () => void };
+const panelWidth = 'w-[min(23rem,var(--radix-popover-content-available-width))]';
 
-const loadProjects = () => import('./recent-project-menu');
-const ProjectMenu = retryableLazy('项目菜单', loadProjects);
-const preloadProjects = () => void loadProjects().catch(() => {});
+const BranchMenu = workspaceMenu('分支', async () => (await import('./source-control-branch')).BranchMenu);
+const ProjectMenu = workspaceMenu('项目', async () => (await import('./recent-project-menu')).default);
+
+function preloadMenus() {
+  ProjectMenu.preload();
+  BranchMenu.preload();
+}
+
+function workspaceMenu(label: string, load: () => Promise<ComponentType<MenuProps>>) {
+  const panel = (children: ReactNode) => (
+    <PopoverContent
+      aria-label={label + '菜单'}
+      tone="panel"
+      side="top"
+      align="start"
+      collisionPadding={8}
+      className={panelWidth}
+      onCloseAutoFocus={(event) => {
+        // Focus may already belong to the other menu when Radix runs this callback.
+        if (document.activeElement !== document.body) event.preventDefault();
+      }}
+    >
+      {children}
+    </PopoverContent>
+  );
+  // Mount the loaded popover at its own measured height. Expanding a short
+  // loading panel in place would cover the triggers until the next frame.
+  return retryableLazy<MenuProps>(
+    label + '菜单',
+    async () => {
+      const Contents = await load();
+      return { default: (props) => panel(<Contents {...props} />) };
+    },
+    { wrapError: panel },
+  );
+}
+
+function MenuLoading({ label }: { label: string }) {
+  return (
+    <PopoverContent
+      side="top"
+      align="start"
+      tone="panel"
+      collisionPadding={8}
+      className={panelWidth}
+      onCloseAutoFocus={(event) => event.preventDefault()}
+    >
+      <PanelLoading label={label} />
+    </PopoverContent>
+  );
+}
 
 export function WorkspaceBar() {
   const { state } = useChat();
   const { workspace, workspaceBusy } = state;
-  const [menu, setMenu] = useState<'project' | 'branch' | null>(null);
-  const close = () => setMenu(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  useEffect(() => {
+    if (!workspace.path || !('requestIdleCallback' in window)) return;
+    const task = window.requestIdleCallback(preloadMenus);
+    return () => window.cancelIdleCallback(task);
+  }, [workspace.path]);
+  function changeMenu(name: Menu, open: boolean) {
+    setMenu((active) => (open ? name : active === name ? null : active));
+  }
   const locked = state.workspaceLocked;
   const project =
     workspace.recent.find((row) => row.path === workspace.path)?.name ||
@@ -47,16 +105,16 @@ export function WorkspaceBar() {
           </span>
         )}
       </span>
-      <Popover open={menu === 'project'} onOpenChange={(open) => setMenu(open ? 'project' : null)}>
+      <Popover open={menu === 'project'} onOpenChange={(open) => changeMenu('project', open)}>
         <PopoverTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             size="xs"
-            onPointerEnter={preloadProjects}
-            onFocus={preloadProjects}
+            onPointerEnter={preloadMenus}
+            onFocus={preloadMenus}
             disabled={workspaceBusy}
-            className="h-5.5 max-w-56 min-w-0 shrink justify-start"
+            className="aria-expanded:bg-accent aria-expanded:text-foreground h-5.5 max-w-56 min-w-0 shrink justify-start"
             aria-label={`选择项目：${project}`}
             title={workspace.path || undefined}
           >
@@ -66,25 +124,22 @@ export function WorkspaceBar() {
             </span>
           </Button>
         </PopoverTrigger>
-        <PopoverContent
-          side="top"
-          align="start"
-          collisionPadding={8}
-          className="w-[min(22rem,var(--radix-popover-content-available-width))]"
-        >
-          <ProjectMenu close={close} />
-        </PopoverContent>
+        {menu === 'project' && (
+          <ProjectMenu loadingFallback={<MenuLoading label="项目" />} close={() => changeMenu('project', false)} />
+        )}
       </Popover>
       {workspace.path && (
-        <Popover open={menu === 'branch'} onOpenChange={(open) => setMenu(open ? 'branch' : null)}>
+        <Popover open={menu === 'branch'} onOpenChange={(open) => changeMenu('branch', open)}>
           <PopoverTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="xs"
+              onPointerEnter={preloadMenus}
+              onFocus={preloadMenus}
               disabled={locked || workspaceBusy || !!workspace.gitWarning}
               tooltip={locked ? '请等此工作区的对话完成后再切换分支' : workspace.gitWarning || false}
-              className="h-5.5 max-w-full min-w-0 shrink justify-start"
+              className="aria-expanded:bg-accent aria-expanded:text-foreground h-5.5 max-w-full min-w-0 shrink justify-start"
               aria-label={`切换分支：${branch}`}
             >
               <GitBranch className="size-3" aria-hidden />
@@ -96,14 +151,13 @@ export function WorkspaceBar() {
               </span>
             </Button>
           </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="start"
-            collisionPadding={8}
-            className="w-[min(21rem,var(--radix-popover-content-available-width))]"
-          >
-            <BranchMenu key={workspace.path} close={close} />
-          </PopoverContent>
+          {menu === 'branch' && (
+            <BranchMenu
+              key={workspace.path}
+              loadingFallback={<MenuLoading label="分支" />}
+              close={() => changeMenu('branch', false)}
+            />
+          )}
         </Popover>
       )}
     </div>

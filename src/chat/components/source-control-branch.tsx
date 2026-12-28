@@ -1,16 +1,18 @@
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
-import { Check, ChevronDown, GitBranch, Info, Loader2, RefreshCw, X } from 'lucide-react';
+import { Check, ChevronDown, Cloud, GitBranch, GitBranchPlus, Info, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useState, useMemo } from 'react';
 import * as Dialog from 'radix-ui/dialog';
 import { useShell } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
-import { Command, CommandInput, CommandItem, CommandList } from '@/chat/ui/command';
+import { CommandGroup, CommandItem } from '@/chat/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
 import { refLabel } from '@/chat/lib/git-review';
-import { searchBaseBranches, branchChoices, sourceLineTotals } from '@/chat/lib/source-control';
+import { searchBaseBranches, branchChoices, countFiles, sourceLineTotals } from '@/chat/lib/source-control';
 import type { Branch, GitComparison, WorkspaceBoard } from '@/mygo';
 import { useSavedBase } from '@/chat/lib/use-source-control-settings';
+
+import { WorkspaceMenu } from './workspace-menu';
 
 const number = (value: number) => value.toLocaleString('zh-CN');
 
@@ -18,66 +20,148 @@ export function BranchMenu({ close }: { close: () => void }) {
   const { shell, actions } = useShell();
   const { workspace } = shell;
   const [query, setQuery] = useState('');
-  const name = query.trim(),
-    branch = workspace.detached ? '' : workspace.branch;
-  const { choices, create } = branchChoices(workspace.branches, branch, name);
-  const count = new Set(workspace.changes.map((entry) => entry.path)).size;
-  const busy = shell.workspaceBusy || shell.workspaceDetailsBusy || shell.gitBusy;
+  const [draft, setDraft] = useState<string | null>(null);
+  const branch = workspace.detached ? '' : workspace.branch;
+  const name = (draft ?? query).trim();
+  const { choices, createIssue } = useMemo(
+    () => branchChoices(workspace.branches, branch, name),
+    [workspace.branches, branch, name],
+  );
+  const count = countFiles(workspace.changes);
   const blocker = shell.workspaceLocked
     ? '请等待智能体完成'
-    : busy
-      ? '切换前请先读取此工作树的更改'
-      : count
-        ? `切换分支前，请提交或放弃 ${count} 个已更改的文件`
+    : shell.workspaceBusy || shell.workspaceDetailsBusy || shell.gitBusy
+      ? '正在读取工作区状态…'
+      : workspace.changes.some((entry) => entry.conflict)
+        ? '请先解决文件冲突'
         : '';
+  const notice = blocker || (count ? `有 ${count} 个文件未提交，可保留更改新建分支。` : '');
   function select(value: string, kind: 'local' | 'remote' | 'create') {
-    if (busy || shell.workspaceLocked || (count && kind !== 'create')) return;
+    if (blocker || (kind === 'create' ? !value || createIssue : count)) return;
     close();
     void actions.switchBranch(value, kind);
   }
+  if (draft !== null) {
+    const error = name && createIssue;
+    return (
+      <form
+        className="flex flex-col gap-3 p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          select(name, 'create');
+        }}
+      >
+        <div className="flex items-center gap-2 text-sm">
+          <GitBranchPlus className="size-4 shrink-0" />
+          <span className="shrink-0 font-medium">新建分支</span>
+          <span className="text-muted-foreground ml-auto truncate text-xs" ref={titleOnOverflow(workspace.branch)}>
+            基于 <bdi className="font-mono">{workspace.branch}</bdi>
+          </span>
+        </div>
+        <Input
+          autoFocus
+          aria-label="新分支名称"
+          aria-invalid={!!error}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="新分支名称"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        {error ? (
+          <p role="alert" className="text-destructive text-xs">
+            {error}
+          </p>
+        ) : null}
+        {blocker || count ? (
+          <p role="status" className="text-muted-foreground text-xs">
+            {blocker || '未提交的更改会保留在新分支上。'}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>
+            取消
+          </Button>
+          <Button type="submit" size="sm" disabled={!!blocker || !name || !!error}>
+            创建并切换
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  const quickCreate = !!name && !createIssue;
   return (
-    <Command surface="inline" shouldFilter={false} label="切换分支">
-      <CommandInput autoFocus value={query} onValueChange={setQuery} placeholder="搜索分支" aria-label="搜索分支" />
-      {blocker && (
-        <p role="status" className="bg-muted/50 text-muted-foreground flex items-start gap-2 border-b px-3 py-2 text-xs">
-          <Info className="mt-px size-3.5 shrink-0" />
-          {blocker}
-        </p>
-      )}
-      <CommandList>
-        {choices.map((row) => {
-          const current = !row.remote && row.name === branch;
-          const kind = row.remote ? 'remote' : 'local';
-          return (
-            <CommandItem
-              key={kind + row.name}
-              value={kind + ':' + row.name}
-              disabled={current || !!blocker}
-              data-current={current || undefined}
-              onSelect={() => select(row.name, kind)}
-            >
-              <span className="min-w-0 flex-1 truncate">{row.name}</span>
-              {current ? (
-                <Check className="size-3" />
-              ) : row.remote ? (
-                <span className="text-muted-foreground text-xs">远程</span>
-              ) : null}
-            </CommandItem>
-          );
-        })}
-        {create && (
-          <CommandItem
-            value={'new:' + name}
-            disabled={busy || shell.workspaceLocked || workspace.changes.some((entry) => !!entry.conflict)}
-            onSelect={() => select(name, 'create')}
+    <WorkspaceMenu
+      label="切换分支"
+      listLabel="分支"
+      query={query}
+      onQueryChange={setQuery}
+      placeholder="搜索分支"
+      notice={
+        notice && (
+          <p
+            role="status"
+            className="bg-muted/50 text-muted-foreground flex shrink-0 items-start gap-2 border-b px-3 py-2 text-xs"
           >
-            <span className="truncate">
-              从 {workspace.branch} 创建分支 {name}
+            <Info className="mt-px size-3.5 shrink-0" />
+            {notice}
+          </p>
+        )
+      }
+      footer={
+        <CommandItem
+          value="new-branch"
+          disabled={!!blocker}
+          onSelect={() => (quickCreate ? select(name, 'create') : setDraft(name))}
+        >
+          <GitBranchPlus />
+          {quickCreate ? (
+            <span className="truncate" ref={titleOnOverflow(name)}>
+              创建并切换到 {name}
             </span>
-          </CommandItem>
-        )}
-      </CommandList>
-    </Command>
+          ) : (
+            <span className="shrink-0">新建分支</span>
+          )}
+          <span className="text-muted-foreground ml-auto max-w-1/2 truncate text-xs" ref={titleOnOverflow(workspace.branch)}>
+            基于 <bdi className="font-mono">{workspace.branch}</bdi>
+          </span>
+        </CommandItem>
+      }
+    >
+      {[false, true].map((remote) => {
+        const rows = choices.filter((row) => row.remote === remote);
+        if (!rows.length) return null;
+        const kind = remote ? 'remote' : 'local';
+        const Icon = remote ? Cloud : GitBranch;
+        return (
+          <CommandGroup key={kind} heading={remote ? '远程分支' : '本地分支'}>
+            {rows.map((row) => {
+              const current = !remote && row.name === branch;
+              return (
+                <CommandItem
+                  key={row.name}
+                  value={kind + ':' + row.name}
+                  disabled={current || !!notice}
+                  data-current={current || undefined}
+                  className="data-current:font-medium data-current:data-[disabled=true]:opacity-100"
+                  onSelect={() => select(row.name, kind)}
+                >
+                  <Icon className="text-muted-foreground" />
+                  <span dir="rtl" className="min-w-0 flex-1 truncate text-left" ref={titleOnOverflow(row.name)}>
+                    <bdi dir="ltr">{row.name}</bdi>
+                  </span>
+                  {current && <Check aria-label="当前分支" />}
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        );
+      })}
+      {!choices.length && !blocker && (
+        <p className="text-muted-foreground px-3 py-5 text-center text-xs">{name ? '未找到匹配分支' : '暂无分支'}</p>
+      )}
+    </WorkspaceMenu>
   );
 }
 
@@ -146,7 +230,7 @@ export function SourceBranchHeader({
                 variant="plain"
                 type="button"
                 aria-label={`切换分支：${workspace.branch}`}
-                className="text-foreground focus-visible:ring-ring inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1 py-1 font-mono text-xs font-medium outline-none hover:bg-(--work-hover) focus-visible:ring-1"
+                className="text-foreground inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1 py-1 font-mono text-xs font-medium outline-none hover:bg-(--work-hover)"
               >
                 <GitBranch className="size-3 shrink-0" />
                 <span className="min-w-0 truncate" ref={titleOnOverflow(workspace.branch)}>
@@ -155,7 +239,12 @@ export function SourceBranchHeader({
                 <ChevronDown className="size-3 shrink-0" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-80 p-0">
+            <PopoverContent
+              tone="panel"
+              align="start"
+              collisionPadding={8}
+              className="w-[min(23rem,var(--radix-popover-content-available-width))]"
+            >
               <BranchMenu close={() => setOpen(false)} />
             </PopoverContent>
           </Popover>
@@ -279,7 +368,7 @@ function BaseRefPicker({
       </div>
       <Input
         surface="plain"
-        className="border-input dark:bg-input/30 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full max-w-md rounded-md border bg-transparent px-2 text-[13px] outline-none focus-visible:ring-[3px]"
+        className="border-input dark:bg-input/30 placeholder:text-muted-foreground h-8 w-full max-w-md rounded-md border bg-transparent px-2 text-[13px] outline-none"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         aria-label="按名称搜索分支..."

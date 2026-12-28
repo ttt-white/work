@@ -129,7 +129,10 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 		}
 		for _, row := range p.Releases[:min(len(p.Releases), 32)] {
 			var r catalogVersion
-			if json.Unmarshal(row, &r) != nil || !validVersion(r.Version) || !commitPattern.MatchString(r.Commit) || !digestPattern.MatchString(r.ContentHash) || !slices.Contains(profiles, r.Execution) || !enginePattern.MatchString(">="+r.MinimumWork) || seen[p.ID+"@"+r.Version] {
+			if json.Unmarshal(row, &r) != nil {
+				continue
+			}
+			if _, known := profiles[r.Execution]; !known || !validVersion(r.Version) || !commitPattern.MatchString(r.Commit) || !digestPattern.MatchString(r.ContentHash) || !enginePattern.MatchString(">="+r.MinimumWork) || seen[p.ID+"@"+r.Version] {
 				continue
 			}
 			if r.Name == "" {

@@ -560,6 +560,7 @@ function QueuedMessageInlineEditor({
             </div>
           ) : null}
           <PromptEditor
+            agent={item.targetAgent}
             value={draft}
             pickedSkills={skills}
             onChange={(text, picks) => {

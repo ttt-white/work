@@ -4,7 +4,7 @@ import { Button } from '../ui/button';
 import { SelectField } from '../ui/select';
 import { useScopedRead } from '../lib/use-scoped-read';
 import { featureEnabled, featureItems, hasGrant, isRead, pluginKinds, pluginRef } from './model';
-import PluginFrame from './frame';
+import { PanelView } from './panel';
 import { subscribeDebug, diagnosticReport, type DebugEntry } from './debug-events';
 
 export default function Debug({ snapshot, install }: { snapshot: PluginSnapshot; install: PluginInstall }) {
@@ -123,7 +123,7 @@ export default function Debug({ snapshot, install }: { snapshot: PluginSnapshot;
       )}
       {preview && (
         <div className="flex h-80 min-w-0 overflow-hidden rounded-lg border">
-          <PluginFrame
+          <PanelView
             key={panel + theme + tick}
             scope={scope}
             extension={{ manifest: m, item: preview.item }}

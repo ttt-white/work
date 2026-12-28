@@ -229,9 +229,6 @@ export function EffortSlider({
           className={cn(
             'absolute inset-x-0 top-1.5 h-4 overflow-hidden rounded-full bg-primary/20 transition-colors duration-150 ease-out',
             !off && 'group-hover/effort:bg-primary/28',
-            unplaced &&
-              !off &&
-              'outline-ring/50 outline-offset-1 group-focus-visible/effort:outline-3 group-focus-visible/effort:ring-1 group-focus-visible/effort:ring-primary/65',
           )}
         >
           <span className={cn(GLIDE, unplaced && 'invisible')} style={glide}>
@@ -255,7 +252,7 @@ export function EffortSlider({
               'absolute left-0 top-0.75 size-5.5 rounded-full bg-primary-foreground shadow-sm ring-1 ring-primary/40 outline-ring/50 outline-offset-1',
               'transition-[box-shadow,outline-color] duration-180 ease-out motion-reduce:transition-none',
               !off &&
-                'group-hover/effort:shadow-md group-hover/effort:ring-primary/65 group-data-[dragging]/effort:shadow-md group-data-[dragging]/effort:ring-primary/65 group-focus-visible/effort:outline-3 group-focus-visible/effort:ring-primary/65',
+                'group-hover/effort:shadow-md group-hover/effort:ring-primary/65 group-data-[dragging]/effort:shadow-md group-data-[dragging]/effort:ring-primary/65',
             )}
           />
         </span>

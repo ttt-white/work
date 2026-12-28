@@ -187,7 +187,7 @@ export function usePromptDictation(editorRef: RefObject<Editor|null>,{scope,acti
       document.removeEventListener('visibilitychange', hidden);
     };
   }, []);
-  return { view, hold: voice.mode === 'hold', unavailable: view ? '' : unavailable, start, finish, toggle, cancel, send };
+  return { enabled: voice.enabled, view, hold: voice.mode === 'hold', unavailable: view ? '' : unavailable, start, finish, toggle, cancel, send };
 }
 
 export type ComposerDictation = ReturnType<typeof useComposerDictation>;

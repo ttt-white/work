@@ -255,8 +255,8 @@ test('source editor keeps editing commands, workbench shortcuts and custom word 
   await page.getByRole('tab', {name:'搜索', exact:true, selected:true}).waitFor();
   await hint(standalone,'搜索 (Ctrl+Shift+R)');
   await source.press('Control+Shift+f');
-  await page.getByRole('tab', {name:'资源管理器', selected:true}).waitFor();
-  await page.locator('[data-file-search-input]').waitFor();
+  await page.locator('[data-explorer-side=left] [data-file-search-input]').waitFor();
+  assert.equal(await standalone.getAttribute('aria-selected'), 'true');
 });
 
 test('unbound tab actions can be assigned, reorder the active tab and toggle the quick command list without running a command', async(t)=>{
@@ -460,21 +460,15 @@ test('copy context exports the selected code with its path and inclusive lines w
   assert.ok(await page.getByRole('button',{name:'保存文件',exact:true}).isDisabled());
 });
 
-test('the explorer shortcut follows the active dock and does not claim both file buttons',async(t)=>{
+test('the explorer shortcut only targets left files, including with an old right dock preference',async(t)=>{
   const page=await open(t);
   const left=page.locator('[data-left-view=files]');
-  const rightTab=page.locator('[data-activity-item-id=explorer]');
-  await hint(rightTab,'资源管理器 (⌘⇧E)');
-  assert.equal(await left.getAttribute('aria-keyshortcuts'),null);
-  await left.click();
+  assert.equal(await page.locator('[data-activity-item-id=explorer]').count(),0);
   await hint(left,'显示资源管理器 (⌘⇧E)');
   assert.equal(await left.getAttribute('aria-keyshortcuts'),'Meta+Shift+E');
-  assert.equal(await rightTab.getAttribute('aria-keyshortcuts'),null);
-  await hint(rightTab,'资源管理器');
-  await page.locator('[data-left-view=workspaces]').click();
+  await page.locator('[data-activity-item-id=changes]').click();
   await editor(page).press('Meta+Shift+e');
   await left.and(page.locator('[data-state=on]')).waitFor();
-  await rightTab.click();
-  await hint(rightTab,'资源管理器 (⌘⇧E)');
-  assert.equal(await left.getAttribute('aria-keyshortcuts'),null);
+  await page.locator('[data-explorer-side=left] [data-orca-explorer-shell]').waitFor();
+  await page.locator('[data-source-control-panel]').waitFor();
 });

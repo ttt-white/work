@@ -342,6 +342,7 @@ export interface Contribution {
   setting: string;
   leftSidebarTitle?: string;
   leftSidebarEntry?: string;
+  leftSidebarFrame?: string;
   leftSidebarDefaultEnabled?: boolean;
 }
 
@@ -1142,6 +1143,7 @@ export interface PluginInstall {
   update?: Release;
   enabled: boolean;
   disabledFeatures?: Record<string, boolean>;
+  reactTrustHash?: string;
   trusted: boolean;
   running: boolean;
   grants: PluginGrant[];
@@ -1160,6 +1162,7 @@ export interface PluginLog {
  * its one-use ID. There is no renderer-supplied replacement prompt or command.
  */
 export interface PluginOperation {
+  surface?: string;
   kind: string;
   command?: string;
   prompt?: string;
@@ -1207,6 +1210,7 @@ export interface PluginScaffold {
   epoch: string;
   id: string;
   name: string;
+  menuFrame?: string;
 }
 
 export interface PluginSignal {
@@ -1284,6 +1288,11 @@ export interface ProjectLocation {
   cloneParent: string;
   gitAvailable: boolean;
   enclosingRepo: string;
+}
+
+export interface ReactPanelModule {
+  source: string;
+  methods: string[];
 }
 
 export interface Release {
@@ -2668,6 +2677,12 @@ export const PluginService = {
   manage: bind<[string, string, string], void>("PluginService.Manage", (key: string, hash: string, action: string) => [key, hash, action]),
   methods: bind<[PluginRef, string, string, string], string[]>("PluginService.Methods", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
   openIsolated: bind<[string], void>("PluginService.OpenIsolated", (token: string) => [token]),
+  /**
+   * Never return executable host code through Asset. Verify the installed tree
+   * off the registry lock, then register a live instance only if the same review,
+   * workspace, feature and installation are still valid.
+   */
+  reactPanel: bind<[PluginRef, string, string, string], ReactPanelModule>("PluginService.ReactPanel", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
   /** A refresh from a source row never inspects an unrelated folder or Git install. */
   refreshCatalog: bind<[string], void>("PluginService.RefreshCatalog", (url: string) => [url]),
   review: bind<[PluginRef, PluginOperation], PluginRequest>("PluginService.Review", (ref: PluginRef, op: PluginOperation) => [ref, op]),
@@ -2681,6 +2696,7 @@ export const PluginService = {
   setSetting: bind<[string, string, string, string, string], void>("PluginService.SetSetting", (key: string, hash: string, name: string, raw: string, expected: string) => [key, hash, name, raw, expected]),
   startWorker: bind<[PluginRef, string], void>("PluginService.StartWorker", (ref: PluginRef, token: string) => [ref, token]),
   stopWorker: bind<[string, string], void>("PluginService.StopWorker", (key: string, hash: string) => [key, hash]),
+  trustReact: bind<[string], void>("PluginService.TrustReact", (token: string) => [token]),
 } as const;
 
 // ---- Events ----

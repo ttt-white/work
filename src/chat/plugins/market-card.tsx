@@ -41,8 +41,6 @@ export function MarketCard({
         '@container/row relative flex min-h-[76px] min-w-0 items-center gap-3 rounded-md px-3 py-2',
         embedded && 'px-1 @[28rem]/settings-section:min-h-16',
         selected ? 'bg-foreground/9' : open && 'hover:bg-(--work-hover)',
-        open &&
-          'has-[[data-plugin-row-name]:focus-visible]:ring-ring has-[[data-plugin-row-name]:focus-visible]:ring-2 has-[[data-plugin-row-name]:focus-visible]:ring-inset',
       )}
     >
       <div className="relative size-9 shrink-0 overflow-hidden rounded-md @max-[13rem]/row:hidden" aria-hidden>
@@ -65,7 +63,7 @@ export function MarketCard({
                 onClick={open}
                 aria-current={selected || undefined}
                 aria-label={[name, byline, state].filter(Boolean).join(', ')}
-                className="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-md focus-visible:ring-0"
+                className="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-md"
               >
                 {name}
               </Button>

@@ -66,9 +66,11 @@ Work 在提交前复查权限、审查和分支规则，并要求 GitHub 校验�
 
 打开「插件 → 添加插件 → 插件开发公共包」。点「下载公共包」可离线下载完整 ZIP，其中包含 [work-plugin-ui 开发 Skill](packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)、React 19 与 shadcn/ui 组件、TypeScript 接口、便签面板、聊天命令、构建脚本和[开发指南](packages/plugin-sdk/README.md)。
 
-`work-plugin` 1.5.0 将插件信息、权限、面板、菜单页面、命令和设置统一放在 [`src/work-plugin.json`](packages/plugin-sdk/src/work-plugin.json) 中。桌面端只接受这一份 v2 清单，不加载 Orca 插件或旧版双清单插件。
+`work-plugin` 1.6.0 将插件信息、权限、面板、菜单页面、命令和设置统一放在 [`src/work-plugin.json`](packages/plugin-sdk/src/work-plugin.json) 中。桌面端只接受这一份 v2 清单，不加载 Orca 插件或旧版双清单插件。
 
-在本机项目中，也可以填好插件名称和 ID，点「生成到当前项目」。Work 会新建 `plugins/<id>/` 并保留已有目录。点「审核并加载」确认安装后，打开「插件面板 → 随手记」或用 `/quick-note` 生成笔记草稿。在插件根目录可用 `$work-plugin-ui` 辅助开发。首次开发先运行 `pnpm install --frozen-lockfile`，再用 `pnpm dev` 监听右侧面板 `ui/panel.tsx` 和左侧菜单整页 `ui/page.tsx`。两处共用一份已保存的便签。移除 `leftSidebar[].entry` 可让两处共用同一文件。Work 从 `src/` 重载界面。
+在本机项目中，可以填好插件名称和 ID，选择「菜单渲染方式」，点「生成到当前项目」。Work 会新建 `plugins/<id>/` 并保留已有目录。默认使用沙箱 iframe。选择[宿主 React](packages/plugin-sdk/README.md#选择-iframe-或宿主-react) 后，菜单可直接使用宿主 React 和 hooks。插件代码能访问工作台数据和本机接口，只有单独确认完全信任该版本后才会运行。两种模式均复用当前项目最近打开的 4 个已连接菜单页，已有 iframe 插件无需改动。
+
+点「审核并加载」确认安装后，打开「插件面板 → 随手记」或用 `/quick-note` 生成笔记草稿。在插件根目录可用 `$work-plugin-ui` 辅助开发。首次开发先运行 `pnpm install --frozen-lockfile`，再用 `pnpm dev` 监听右侧面板 `ui/panel.tsx` 和左侧菜单整页 `ui/notebook.react.tsx`。默认 iframe 通过 `ui/page.tsx` 挂载相同的笔记组件。两处共用一份已保存的便签。Work 从 `src/` 重载界面。
 
 ```sh
 pnpm plugin:typecheck  # 检查 shadcn 组件规范、TypeScript 接口与示例

@@ -38,5 +38,5 @@
     "es2021": true
   },
   "globals": {},
-  "ignorePatterns": ["dist/**", "build/**", ".mygo/**", "src/mygo.ts", "packages/plugin-sdk/src/panel.js", "packages/plugin-sdk/src/page.js", "coverage/**", "vendor/**", "test/snapshots/**"]
+  "ignorePatterns": ["dist/**", "build/**", ".mygo/**", "src/mygo.ts", "packages/plugin-sdk/src/panel.js", "packages/plugin-sdk/src/page.js", "packages/plugin-sdk/src/notebook.react.mjs", "coverage/**", "vendor/**", "test/snapshots/**"]
 }

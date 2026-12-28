@@ -395,7 +395,7 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
       return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
     const inside = !!target && panel.current?.contains(target);
-    const dock = panel.current?.closest('[data-sidebar-content-shell], [data-right-sidebar-open]');
+    const dock = panel.current?.closest('[data-sidebar-content-shell]');
     const inDock = !!target && dock?.contains(target);
     if (!first && !inDock) return;
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey;

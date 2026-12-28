@@ -62,6 +62,18 @@ export const source = (kind: string, url = '', ref = '', path = ''): Source => (
   commit: '',
   catalog: '',
 });
+export function panelFrame(item: Contribution, page: boolean) {
+  return (page && item.leftSidebarFrame) || item.frame || 'iframe';
+}
+export function hasReactUI(manifest: Manifest) {
+  return (
+    manifest.execution === 'trusted-ui' ||
+    manifest.items.some((item) => item.kind === 'panels' && (item.frame === 'react' || item.leftSidebarFrame === 'react'))
+  );
+}
+export function trustsReact(install: PluginInstall) {
+  return !!install.reactTrustHash && install.reactTrustHash === install.current.manifest.hash;
+}
 export const versionKey = (m: Manifest) => m.key + '@' + m.hash;
 export const contributionKey = (m: Manifest, c: Contribution) => m.key + '/' + c.id;
 // A digest identifies the bytes, not the publisher or the update channel.

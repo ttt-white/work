@@ -526,7 +526,7 @@ export default function ActivityInbox() {
                 remember(row.id);
                 void row.open();
               }}
-              className="focus-visible:before:ring-sidebar-ring flex min-w-0 flex-1 flex-col text-left before:absolute before:inset-0 before:rounded-md focus-visible:before:ring-2"
+              className="flex min-w-0 flex-1 flex-col text-left before:absolute before:inset-0 before:rounded-md"
             >
               <span className="flex w-full items-center gap-1">
                 <span className={cn('min-w-0 truncate text-[13px]', row.unread ? 'font-semibold' : 'font-medium')}>

@@ -1,4 +1,5 @@
 import PLUGIN_FRAME_DOCUMENT_SCRIPT from '../../../internal/pluginwindow/bridge/document.js.txt?raw';
+import { panelAPIVersion } from './panel-host';
 
 // Executed only in the opaque-origin iframe, before any plugin markup. Hand
 // the parent a private port. The frame receives no MyGo bindings or host IDs.
@@ -43,7 +44,7 @@ const bridge = String.raw`
       try{post({kind:'req',id,method,params})}catch(e){done({error:e.message})}
     });
   }
-  const work={api:Object.freeze({major:1,minor:0}),locale:'zh-CN',surface:C.surface,on,
+  const work={api:Object.freeze(C.api),locale:'zh-CN',surface:C.surface,on,
     host:Object.freeze({call,has}),
     plugin:Object.freeze({
       request:async(name,input,options)=>(await call('plugin.request',{name,input},options)).output,
@@ -113,6 +114,7 @@ export function frameHTML(
   const csp =
     "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const config = {
+    api: surface === 'editor' ? { major: 1, minor: 0 } : panelAPIVersion,
     nonce,
     surface,
     panelMethods,

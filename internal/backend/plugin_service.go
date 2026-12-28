@@ -44,6 +44,7 @@ type PluginInstall struct {
 	Update           *plugins.Release  `json:"update,omitempty"`
 	Enabled          bool              `json:"enabled"`
 	DisabledFeatures map[string]bool   `json:"disabledFeatures,omitempty"`
+	ReactTrustHash   string            `json:"reactTrustHash,omitempty"`
 	Trusted          bool              `json:"trusted"`
 	Running          bool              `json:"running"`
 	Grants           []PluginGrant     `json:"grants"`
@@ -342,6 +343,7 @@ func (s *PluginService) openLocked() error {
 		if e != nil || r.Manifest.Key != key {
 			item.Enabled = false
 			item.Trusted = false
+			item.ReactTrustHash = ""
 			normalizeCachedManifest(&item.Current.Manifest)
 			item.Current.Manifest.Problems = []string{"已安装文件损坏，请卸载后重新安装或回滚"}
 			if errors.Is(e, plugins.ErrUnsupportedManifest) {
@@ -441,7 +443,8 @@ func (s *PluginService) commitLocked(db pluginState, key, message string, invali
 		s.revisions[key]++
 		s.stopEditorsLocked(func(r pluginPending) bool { return r.key == key })
 		s.invalidateFramesLocked(func(f pluginFrame) bool {
-			return f.key == key && (!db.Installed[key].Enabled || db.Installed[key].Current.Manifest.Hash != f.hash)
+			item := db.Installed[key]
+			return f.key == key && (!item.Enabled || item.Current.Manifest.Hash != f.hash || f.react && !item.trustsReact())
 		})
 		for id, r := range s.pending {
 			if r.key == key {
@@ -707,7 +710,21 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		message = "已启用"
 	case "disable":
 		item.Enabled = false
+		item.ReactTrustHash = ""
 		message = "已停用"
+	case "untrust-react":
+		item.ReactTrustHash = ""
+		db.Installed[key] = item
+		if err := s.commitLocked(db, key, "已撤销 React 界面信任", false); err != nil {
+			return err
+		}
+		s.invalidateFramesLocked(func(f pluginFrame) bool { return f.key == key && f.react })
+		for token, r := range s.pending {
+			if r.key == key && r.op.Kind == "react" {
+				s.retireLocked(token)
+			}
+		}
+		return nil
 	case "untrust":
 		item.Trusted = false
 		message = "已撤销原生 Worker 信任"
@@ -733,6 +750,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		item.Previous = &old
 		item.Update = nil
 		item.Trusted = false
+		item.ReactTrustHash = ""
 		item.Grants = []PluginGrant{}
 		item.WorklogSince = 0
 		item.Settings = retainSettings(prev.Manifest, item.Settings)

@@ -66,9 +66,37 @@ export function uiEntries() {
     .sort();
 }
 
+// Select local TSX entries matching a React declaration or *.react.tsx. Never
+// pass a manifest path directly to the compiler or the output writer.
+export function reactEntries() {
+  const file = join(root, 'src/work-plugin.json');
+  if (!lstatSync(file).isFile()) throw new Error('清单必须是普通文件');
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  const panels = manifest.contributes?.panels ?? [];
+  const entries = new Set(panels.filter((item) => item.frame === 'react').map((item) => item.entry));
+  for (const link of manifest.leftSidebar ?? []) {
+    const panel = panels.find((item) => item.id === link.panel);
+    if ((link.frame ?? panel?.frame) === 'react') entries.add(link.entry ?? panel?.entry);
+  }
+  const paths = filesIn('ui')
+    .filter((path) => path.endsWith('.tsx'))
+    .flatMap((path) => {
+      const name = path.slice(3, -4);
+      // Ship both offline choices in the starter, so the native generator does
+      // not need Node.js to switch the menu renderer.
+      if (name.endsWith('.react')) entries.add(name + '.mjs');
+      return [name + '.js', name + '.mjs'].filter((entry) => entries.has(entry));
+    });
+  for (const name of uiEntries()) {
+    if (entries.has(name + '.js')) throw new Error('React 与 iframe 不能共用 JS 产物 ' + name + '.js');
+  }
+  return paths.sort();
+}
+
 // Re-use the included offline build only while sources AND outputs still match.
 export function fingerprint() {
   const hash = createHash('sha256');
+  hash.update(JSON.stringify(reactEntries()));
   const paths = [
     'check-ui.mjs',
     'styles.mjs',
@@ -183,6 +211,7 @@ export async function checkSource(path, source) {
 export async function checkUI() {
   const errors = [];
   const compiled = new Set(uiEntries().flatMap((name) => ['src/' + name + '.js', 'src/' + name + '.css']));
+  for (const entry of reactEntries()) compiled.add('src/' + entry);
   for (const path of [...filesIn('ui'), ...filesIn('src')]) {
     if (compiled.has(path) || !(script.test(path) || /\.(?:css|html?)$/i.test(path))) continue;
     errors.push(...(await checkSource(path, readFileSync(join(root, path), 'utf8'))));

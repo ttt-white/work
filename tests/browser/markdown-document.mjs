@@ -33,7 +33,7 @@ async function markdown(t, content) {
     };
   }, content);
   await page.goto(url);
-  const toggle = page.locator('[data-activity-item-id="explorer"]');
+  const toggle = page.locator('[data-left-view="files"]');
   await toggle.waitFor();
   const tree = page.getByRole('tree', { name: '工作区文件' });
   if (!(await tree.isVisible())) await toggle.click();

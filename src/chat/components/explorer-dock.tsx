@@ -22,9 +22,9 @@ const ExplorerPanel = retryableLazy('文件列表', async () => ({
 }));
 const Dock = createContext<RefCallback<HTMLDivElement> | null>(null);
 
-export function ExplorerSlot({ side }: { side: 'left' | 'right' }) {
+export function ExplorerSlot() {
   const attach = useContext(Dock);
-  return <div data-explorer-side={side} ref={attach} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />;
+  return <div data-explorer-side="left" ref={attach} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />;
 }
 
 function ExplorerContents({ visible }: { visible: boolean }) {
@@ -77,7 +77,7 @@ export function ExplorerDock({ children }: { children: ReactNode }) {
       return () => {
         if (host.parentNode !== target) return;
         // WebViews reset scrollTop when a node is detached. Save both the tree and
-        // its overlaid search results before removal, even for a direct side swap.
+        // its overlaid search results when leaving the files view.
         offsets.current = Array.from(host.querySelectorAll<HTMLElement>('[data-explorer-scroll]'), (node) => [
           node,
           node.scrollTop,

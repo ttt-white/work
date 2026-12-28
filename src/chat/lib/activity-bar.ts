@@ -2,7 +2,7 @@ import type { RightSidebarTab } from '../store.tsx';
 
 export type ActivityId = RightSidebarTab | `panel:${string}`;
 export type ActivityPreferences = { side: boolean; order: ActivityId[] };
-export const defaultActivityOrder: readonly RightSidebarTab[] = ['files', 'ai-vault', 'changes', 'search'];
+export const defaultActivityOrder: readonly RightSidebarTab[] = ['ai-vault', 'changes', 'search'];
 
 export function activityPreferences(raw: unknown): ActivityPreferences {
   const saved = raw as Partial<ActivityPreferences> | null;

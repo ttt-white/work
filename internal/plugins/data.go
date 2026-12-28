@@ -222,6 +222,9 @@ func (m Manifest) FindAsset(kind, id string) (Contribution, error) {
 	if panel.LeftSidebarEntry != "" {
 		panel.Entry = panel.LeftSidebarEntry
 	}
+	if panel.LeftSidebarFrame != "" {
+		panel.Frame = panel.LeftSidebarFrame
+	}
 	return panel, nil
 }
 
@@ -250,7 +253,8 @@ func (t *Tree) Asset(c Contribution) (string, error) {
 		b, err := json.Marshal(d)
 		return string(b), err
 	case "panels":
-		if c.Frame != "isolated" {
+		// Host React code has a separate, explicitly trusted loading path.
+		if c.Frame == "" || c.Frame == "iframe" {
 			return t.panelHTML(c.Entry)
 		}
 	case "customEditors":

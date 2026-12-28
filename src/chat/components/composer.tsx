@@ -807,6 +807,7 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
             <ReplyStrip onDone={focusComposer} />
             {state.attachments.length > 0 && <ComposerAttachments />}
             <PromptEditor
+              agent={composerAgent}
               value={state.draft}
               pickedSkills={state.pickedSkills}
               onChange={actions.setDraft}

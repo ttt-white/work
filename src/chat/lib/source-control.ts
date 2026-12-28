@@ -1,4 +1,5 @@
 import type { FileChange, GitComparison, GitPathStat, WorkspaceCommit, Branch } from '../../mygo.ts';
+import { validGraphBranch } from './git-graph.ts';
 import { isGeneratedCodePath, isTestCodePath } from './git-code-paths.ts';
 
 export type ChangeScope = 'all' | 'uncommitted' | WorkspaceCommit;
@@ -37,26 +38,22 @@ export function branchChoices(branches: Branch[], branch: string, filter: string
   const name = filter.trim(),
     query = name.toLowerCase();
   const local = branches.filter((row) => !row.remote);
+  if (branch && !local.some((row) => row.name === branch)) local.unshift({ name: branch, remote: false });
   const localNames = new Set(local.map((row) => row.name));
   const remote = branches.filter((row) => row.remote);
   const rank = (label: string) => (label === branch ? 0 : label === name ? 1 : label.toLowerCase().startsWith(query) ? 2 : 3);
   const choices = local
-    .filter((row) => row.name === branch || row.name.toLowerCase().includes(query))
+    .filter((row) => row.name.toLowerCase().includes(query))
     .sort((a, b) => rank(a.name) - rank(b.name))
     .slice(0, 50);
   const short = (ref: string) => ref.slice(ref.indexOf('/') + 1);
-  const create =
-    !!name &&
-    !localNames.has(name) &&
-    !remote.some((row) => row.name === name || short(row.name) === name) &&
-    !/^(?:-|@\{|@($|\{)|HEAD$)|[\s~^:?*\[\\\x00-\x1F\x7F]|\.\.|@\{|\.$/u.test(name) &&
-    name.split('/').every((part) => part && !part.startsWith('.') && !part.endsWith('.lock'));
+  const duplicate = localNames.has(name) || remote.some((row) => row.name === name || short(row.name) === name);
   return {
     choices: [
       ...choices,
       ...remote.filter((row) => !localNames.has(short(row.name)) && row.name.toLowerCase().includes(query)),
-    ].slice(0, create ? 99 : 100),
-    create,
+    ].slice(0, 100),
+    createIssue: duplicate ? '分支已存在，请使用其他名称' : validGraphBranch(name) ? '' : '分支名称无效',
   };
 }
 

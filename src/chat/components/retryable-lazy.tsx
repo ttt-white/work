@@ -20,6 +20,10 @@ export function retryableLazy<P extends object>(
   const source = cachedModule(load);
   const view = () => options.preloaded?.() ?? source.cached?.default ?? lazy(source.load);
   return class LazyRegion extends Component<P & RecoveryProps> {
+    static preload() {
+      void source.load().catch(() => {});
+    }
+
     override state = { failed: false, View: view() };
 
     static getDerivedStateFromError() {

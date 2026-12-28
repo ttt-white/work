@@ -324,7 +324,6 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     return () => controller.abort();
   }, [needsProjectMap, projectListKey]);
   const scopedPath = scope === 'all' ? '' : activePath;
-  // Activity reruns layout effects when the explorer gives the right side back.
   // Keep the viewport if only visibility changed.
   const filterKey = JSON.stringify([scope, scopedPath, query, sortBy, view.agents, view.group, view.hideEmpty]);
   const lastFilter = useRef(filterKey);

@@ -58,7 +58,7 @@ function EmptyState() {
   const { state } = useChat();
   const name = agentLabel(state.pendingSwitch ?? state.activeAgent);
   return (
-    <div className="native-chat-empty-state has-[:focus-visible]:ring-ring h-full min-h-0 w-full overflow-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-inset">
+    <div className="native-chat-empty-state h-full min-h-0 w-full overflow-hidden">
       <div
         tabIndex={-1}
         className="scrollbar-sleek flex h-full min-h-0 w-full flex-col justify-center-safe overflow-y-auto focus-visible:outline-none"

@@ -7,7 +7,7 @@ import { cn } from '@/lib/class-names';
 const COMMAND_ITEM_BASE_CLASS =
   'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4';
 
-type CommandDensity = 'default' | 'menu' | 'model' | 'switcher' | 'card';
+type CommandDensity = 'default' | 'menu' | 'model' | 'switcher' | 'card' | 'workspace';
 type CommandSurface = 'default' | 'inline' | 'menu';
 
 function commandClassName(surface: CommandSurface = 'default', density: CommandDensity = 'default'): string {
@@ -17,6 +17,8 @@ function commandClassName(surface: CommandSurface = 'default', density: CommandD
     surface === 'inline' && 'bg-transparent text-foreground',
     surface === 'menu' && 'rounded-none bg-transparent text-foreground',
     density === 'menu' && '[&_[cmdk-item]]:py-[4px] [&_[cmdk-item]]:text-[12px]',
+    density === 'workspace' &&
+      'h-auto max-h-(--radix-popover-content-available-height) [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-8 [&_[cmdk-group-heading]]:snap-start [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-item]]:min-h-8 [&_[cmdk-item]]:snap-start [&_[cmdk-item]]:cursor-pointer [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:text-[13px]',
     density === 'model' &&
       '[&_[cmdk-group]]:p-1 [&_[cmdk-item]]:h-8 [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-0 [&_[cmdk-item]]:text-[13px]',
     density === 'switcher' &&

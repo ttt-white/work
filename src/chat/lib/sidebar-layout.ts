@@ -1,52 +1,17 @@
-export type RightTool = 'ai-vault' | 'changes' | 'search';
-export type RightSidebarTab = 'files' | RightTool;
+export type RightSidebarTab = 'ai-vault' | 'changes' | 'search';
 export type LeftSidebarView = 'workspaces' | 'files';
 export type SidebarLayout = {
   leftSidebarView: LeftSidebarView;
-  explorerSide: 'left' | 'right';
   rightSidebarTab: RightSidebarTab;
-  previousRightTab: RightTool;
 };
 
-function tool(value: unknown): RightTool {
-  return value === 'changes' || value === 'search' ? value : 'ai-vault';
-}
-
-// A saved right-hand explorer predates left-hand files. Do not show a second copy on upgrade.
 export function readSidebarLayout(record: Record<string, unknown> = {}): SidebarLayout {
-  const rightSidebarTab = record['rightSidebarTab'] === 'files' ? 'files' : tool(record['rightSidebarTab']);
-  const leftSidebarView = rightSidebarTab === 'files' || record['leftSidebarView'] === 'workspaces' ? 'workspaces' : 'files';
-  const explorerSide =
-    rightSidebarTab === 'files' || (leftSidebarView === 'workspaces' && record['explorerSide'] === 'right') ? 'right' : 'left';
+  // Move a saved right-hand file tree to the left and restore the tool it displaced.
+  const movedFiles = record['rightSidebarTab'] === 'files';
+  const tab = movedFiles ? record['previousRightTab'] : record['rightSidebarTab'];
   return {
-    leftSidebarView,
-    explorerSide,
-    rightSidebarTab,
-    previousRightTab: rightSidebarTab === 'files' ? tool(record['previousRightTab']) : rightSidebarTab,
-  };
-}
-
-export function selectRightTool(current: SidebarLayout, tab: RightSidebarTab): SidebarLayout {
-  // Only return layout fields. The caller can be the whole shell model.
-  const { leftSidebarView, explorerSide, rightSidebarTab, previousRightTab } = current;
-  if (tab === 'files') {
-    return {
-      leftSidebarView: 'workspaces',
-      explorerSide: 'right',
-      rightSidebarTab: tab,
-      previousRightTab: rightSidebarTab === 'files' ? previousRightTab : rightSidebarTab,
-    };
-  }
-  return { leftSidebarView, explorerSide, rightSidebarTab: tab, previousRightTab: tab };
-}
-
-export function selectLeftView(current: SidebarLayout, view: LeftSidebarView): SidebarLayout {
-  const { explorerSide, rightSidebarTab, previousRightTab } = current;
-  return {
-    leftSidebarView: view,
-    explorerSide: view === 'files' ? 'left' : explorerSide,
-    rightSidebarTab: view === 'files' && rightSidebarTab === 'files' ? previousRightTab : rightSidebarTab,
-    previousRightTab,
+    leftSidebarView: !movedFiles && record['leftSidebarView'] === 'workspaces' ? 'workspaces' : 'files',
+    rightSidebarTab: tab === 'changes' || tab === 'search' ? tab : 'ai-vault',
   };
 }
 

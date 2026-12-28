@@ -1,21 +1,24 @@
 import { tracePlugin } from './debug-events';
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import { events, PluginService, type PluginDocument, type PluginRef, type PluginRequest } from '../../mygo';
-import { useShell } from '../store';
+import { PluginService, type PluginDocument, type PluginRef, type PluginRequest } from '../../mygo';
+import { useShellFields } from '../store';
+import { Button } from '../ui/button';
+import { usePageRetention, type PageLifecycle } from './page-lifecycle';
 import { usePluginAppearance } from './appearance';
 import { frameHTML } from './frame-shell';
-import { getPlugins, pluginError, requestPlugin, usePlugins } from './client';
-import { openDraftMethod, panelDraft, supportsPanelTask, panelTask, panelTaskMethods } from './panel-task';
-import { enabledTasks, featureEnabled, resolvePluginPage, type Extension } from './model';
+import { pluginError } from './client';
+import type { Extension } from './model';
+import { designTokens, usePanelEvents, usePanelMethods, subscribePanel, callPanel, panelAction } from './panel-host';
 import { useApproval } from './review';
 
 export type FrameActions = { flush: () => Promise<void> };
 type Handlers = { edit?: (data: string) => void; save?: () => void };
 type Props = {
-  previewTheme?: string;
+  previewTheme?: string | undefined;
   scope: PluginRef;
   extension: Extension;
   page?: boolean;
+  lifecycle?: PageLifecycle | undefined;
   doc?: PluginDocument;
   ref?: Ref<FrameActions>;
 } & Handlers;
@@ -48,79 +51,25 @@ function serializeEdit(bytes: boolean, input: unknown) {
   }
   throw new Error('文档格式不匹配或内容过大');
 }
-function designTokens(preview?: string) {
-  const node = document.documentElement,
-    styles = getComputedStyle(node);
-  const tokens: Record<string, string> = {};
-  for (const name of [
-    'background',
-    'foreground',
-    'border',
-    'input',
-    'card',
-    'card-foreground',
-    'primary',
-    'primary-foreground',
-    'accent',
-    'accent-foreground',
-    'muted',
-    'muted-foreground',
-    'popover',
-    'popover-foreground',
-    'floating-surface',
-    'floating-border',
-    'floating-border-default',
-    'panel-surface',
-    'panel-border-default',
-    'menu-border-default',
-    'menu-separator',
-    'menu-separator-default',
-    'ring',
-    'destructive',
-    'secondary',
-    'secondary-foreground',
-    'status-success',
-    'status-warning',
-    'status-warning-text',
-    'sidebar',
-    'sidebar-foreground',
-    'sidebar-border',
-    'sidebar-accent',
-    'sidebar-accent-foreground',
-    'sidebar-ring',
-  ]) {
-    const value = styles.getPropertyValue('--' + name).trim();
-    if (value && CSS.supports('color', value)) tokens['--work-' + name] = value;
-  }
-  const radius = styles.getPropertyValue('--radius').trim();
-  if (radius && CSS.supports('border-radius', radius)) tokens['--work-radius'] = radius;
-  if (preview) {
-    const dark = preview === 'dark';
-    for (const k of ['background', 'card', 'popover', 'panel-surface', 'floating-surface'])
-      tokens['--work-' + k] = dark ? '#18181b' : '#ffffff';
-    for (const k of ['foreground', 'card-foreground', 'popover-foreground', 'primary'])
-      tokens['--work-' + k] = dark ? '#fafafa' : '#18181b';
-    tokens['--work-primary-foreground'] = dark ? '#18181b' : '#fafafa';
-    tokens['--work-muted'] = dark ? '#27272a' : '#f4f4f5';
-    tokens['--work-muted-foreground'] = dark ? '#a1a1aa' : '#52525b';
-    tokens['--work-border'] = dark ? '#3f3f46' : '#e4e4e7';
-    return { colorScheme: preview, tokens };
-  }
-  return { colorScheme: node.classList.contains('dark') ? 'dark' : 'light', tokens };
-}
 export default function PluginFrame({
   previewTheme,
   scope,
   extension: { manifest, item },
   page = false,
+  lifecycle,
   doc,
   ref,
   edit,
   save,
 }: Props) {
-  const { shell, actions } = useShell();
+  const { shell, actions } = useShellFields('theme');
   const { theme } = usePluginAppearance();
-  const { approve, dialog } = useApproval();
+  const [error, fail] = useState('');
+  const [attempt, retry] = useState(0);
+  const [ready, mark] = useState(false);
+  const visible = usePageRetention(lifecycle, ready && !error);
+  const isVisible = useEffectEvent(() => visible);
+  const { approve, dialog } = useApproval(visible);
   const reviewWorklog = useEffectEvent((request: PluginRequest) => {
     if (!request.id || request.operation.kind !== 'worklog.generate' || !request.operation.worklog)
       throw new Error('工作日志确认已失效，请重新打开插件');
@@ -130,8 +79,6 @@ export default function PluginFrame({
   const channel = useRef<MessagePort | null>(null);
   const flushing = useRef<{ id: number; finish: (error?: string) => void } | null>(null);
   const callbacks = useRef<Handlers>({});
-  const [error, fail] = useState('');
-  const [ready, mark] = useState(false);
   const sequence = useRef(0);
   useLayoutEffect(() => {
     callbacks.current = { ...(edit && { edit }), ...(save && { save }) };
@@ -168,24 +115,15 @@ export default function PluginFrame({
   const { kind, id } = item;
   const surface = page ? 'leftSidebar' : kind;
   const extensions = JSON.stringify(item.extensions);
-  const { snapshot } = usePlugins();
-  const install = snapshot?.installed.find(
-    (i) => i.enabled && i.current.manifest.key === key && i.current.manifest.hash === hash,
-  );
-  const active = !!install && featureEnabled(install, surface, id);
-  const allowPage =
-    active && !page && !doc && kind === 'panels' && !!item.leftSidebarTitle && featureEnabled(install, 'leftSidebar', id);
-  const allowTask = active && !doc && supportsPanelTask(kind, { ...manifest, tasks: enabledTasks(install) });
-  // A change to a sibling feature must not reload the iframe or discard its draft.
-  const panelMethods = useEffectEvent(() => [
-    ...(allowTask ? [...panelTaskMethods, openDraftMethod] : []),
-    ...(allowPage ? ['work.openPage'] : []),
-  ]);
+  const extraMethods = usePanelMethods({ manifest, item }, page);
+  const panelMethods = useEffectEvent(() => extraMethods);
+  const emit = usePanelEvents(visible, (event, payload) => channel.current?.postMessage({ kind: 'evt', event, payload }));
   useEffect(() => {
-    if (ready && kind === 'panels') channel.current?.postMessage({ kind: 'panelMethods', methods: panelMethods() });
-  }, [allowTask, allowPage, ready, kind]);
+    if (ready && kind === 'panels') channel.current?.postMessage({ kind: 'panelMethods', methods: extraMethods });
+  }, [extraMethods, ready, kind]);
   useEffect(() => {
-    const debug = JSON.stringify({ key, hash, project, identity, epoch });
+    const current = { key, hash, project, identity, epoch };
+    const debug = JSON.stringify(current);
     const began = performance.now();
     const node = frame.current;
     if (!node) return;
@@ -237,29 +175,10 @@ export default function PluginFrame({
       if (data.kind !== 'req' || typeof method !== 'string' || method.length > 128) return;
       inflight++;
       try {
+        if (!isVisible()) throw new Error('请在可见的插件页面中操作');
         let result: unknown;
-        if (method === 'work.openPage' && panelMethods().includes(method)) {
-          // Never accept a path, plugin ID or destination from a sandbox. The
-          // only target is this live, user-activated panel's own rail page.
-          if (
-            !node ||
-            document.hidden ||
-            document.activeElement !== node ||
-            !node.getClientRects().length ||
-            !('userActivation' in navigator) ||
-            !navigator.userActivation.isActive
-          )
-            throw new Error('请在可见的插件面板中点击打开页面');
-          const target = resolvePluginPage(getPlugins(), { scope: { key, hash, project, epoch, identity }, panel: id });
-          if (!target) throw new Error('插件或项目已变化，请重新打开面板');
-          requestPlugin({ kind: 'page', ...target });
-          result = { opened: true };
-        } else if ((panelTaskMethods.includes(method) || method === openDraftMethod) && panelMethods().includes(method)) {
-          if (!node || document.hidden || document.activeElement !== node || !node.getClientRects().length)
-            throw new Error('请在可见的插件面板中选择任务');
-          const intent = method === openDraftMethod ? panelDraft : panelTask;
-          requestPlugin(intent(getPlugins(), { key, hash, project, epoch, identity }, params));
-          result = { opened: true };
+        if (node && panelMethods().includes(method)) {
+          result = panelAction(node, current, id, method, params);
         } else if (doc && method === 'editor.applyEdit') {
           const value = serializeEdit(doc.bytes, params);
           callbacks.current.edit?.(value);
@@ -271,28 +190,23 @@ export default function PluginFrame({
             (!node || document.hidden || document.activeElement !== node || !node.getClientRects().length)
           )
             throw new Error('请在可见的工作日志面板中操作');
-          const raw = JSON.stringify(params ?? {});
-          if (!raw || raw.length > (method === 'plugin.request' || method === 'storage.set' ? (256 << 10) + 1024 : 128 << 10))
-            throw new Error('插件请求过大');
-          // A write already submitted by the focused editor must survive
-          // immediate rail navigation. The backend still checks the frame,
-          // grant, content hash and revision before saving it.
-          const call = method === 'worklog.edit' ? PluginService.frameCall : PluginService.frameCall.with(opts);
-          const reply = await call({ key, hash, project, epoch, identity }, surface, nonce, method, raw);
-          result = JSON.parse(reply);
+          result = await callPanel(current, surface, nonce, method, params, ctrl.signal);
           if (method === 'worklog.generate') {
             // Never pass the one-use review to the iframe. Only the trusted
             // Work dialog can confirm the model, date and task count.
-            if (channel.current !== port) return;
+            if (channel.current !== port || !isVisible()) {
+              await PluginService.cancel((result as PluginRequest).id);
+              throw new Error('已取消生成');
+            }
             const request = await reviewWorklog(result as PluginRequest);
             if (!request) throw new Error('已取消生成');
-            if (channel.current !== port || document.hidden) {
+            if (channel.current !== port || !isVisible() || document.hidden) {
               await PluginService.cancel(request.id);
               throw new Error('请在可见的工作日志面板中操作');
             }
             result = JSON.parse(await PluginService.generateWorklog.with(opts)(request.id));
           } else if (method === 'worklog.openSource') {
-            if (channel.current !== port) return;
+            if (channel.current !== port || !isVisible()) throw new Error('请在可见的工作日志面板中操作');
             await actions.openWorklogSource(result as Parameters<typeof actions.openWorklogSource>[0]);
             result = { opened: true };
           }
@@ -331,38 +245,12 @@ export default function PluginFrame({
       mark(true);
     }
     window.addEventListener('message', connect, opts);
-    const off = events.pluginSignaled.on((signal) => {
-      if (
-        ctrl.signal.aborted ||
-        signal.key !== key ||
-        signal.hash !== hash ||
-        signal.identity !== identity ||
-        signal.epoch !== epoch ||
-        (signal.instance && signal.instance !== nonce) ||
-        !channel.current
-      )
-        return;
-      tracePlugin(debug, '事件', signal.type);
-      if (signal.type === 'panel.post') {
-        const post = JSON.parse(signal.data);
-        if (typeof post.event !== 'string' || (post.panel && post.panel !== id && post.panel.id !== id)) return;
-        channel.current.postMessage({ kind: 'evt', event: 'post:' + post.event, payload: post.payload });
-      } else if (
-        [
-          'storage.changed',
-          'settings.changed',
-          'worklog.changed',
-          'workspace.changed',
-          'agent.status.changed',
-          'editor.typography.changed',
-        ].includes(signal.type)
-      ) {
-        channel.current.postMessage({ kind: 'evt', event: signal.type, payload: JSON.parse(signal.data) });
-      }
+    const off = subscribePanel(current, id, nonce, (event, payload) => {
+      if (!ctrl.signal.aborted && channel.current) emit(event, payload);
     });
     void Promise.all([
       PluginService.asset.with(opts)(key, hash, surface, id),
-      PluginService.methods.with(opts)({ key, hash, project, epoch, identity }, surface, id, nonce),
+      PluginService.methods.with(opts)(current, surface, id, nonce),
     ])
       .then(([html, list]) => {
         if (ctrl.signal.aborted) {
@@ -377,9 +265,9 @@ export default function PluginFrame({
       off();
       stop();
     };
-  }, [key, hash, project, epoch, identity, surface, id, extensions, doc, page, actions, previewTheme]);
+  }, [key, hash, project, epoch, identity, surface, id, extensions, doc, page, actions, previewTheme, emit, attempt]);
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={surface}>
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={surface} data-plugin-renderer="iframe">
       {dialog}
       {!ready && !error && (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center p-4 text-xs" role="status">
@@ -387,9 +275,22 @@ export default function PluginFrame({
         </p>
       )}
       {error ? (
-        <p className="text-destructive p-4 text-sm wrap-anywhere" role="alert">
-          {error}
-        </p>
+        <div role="alert" className="m-auto space-y-3 p-4 text-sm wrap-anywhere">
+          <p className="text-destructive">{error}</p>
+          {!doc && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                mark(false);
+                fail('');
+                retry((n) => n + 1);
+              }}
+            >
+              重试
+            </Button>
+          )}
+        </div>
       ) : (
         <iframe
           ref={frame}

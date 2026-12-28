@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlugins } from './client';
-import { activePlugins, featureEnabled } from './model';
+import { activePlugins, featureEnabled, sourceName } from './model';
 import { PluginService, type Manifest, type PluginOperation, type PluginRef, type PluginRequest } from '@/mygo';
 import { Confirm, type Review } from './approval-dialog';
 
@@ -15,7 +15,7 @@ const featureKinds: Record<string, string> = {
 
 // Keep the approval owned by the initiating surface. Dismissing or unmounting
 // the surface always retires the host's pending operation.
-export function useApproval() {
+export function useApproval(visible = true) {
   const [review, setReview] = useState<Review | null>(null);
   const { snapshot } = usePlugins();
   const active = useRef<Review | null>(null);
@@ -34,8 +34,9 @@ export function useApproval() {
       (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
     );
     const { kind, command } = request.operation;
-    const feature = featureKinds[kind];
+    const feature = kind === 'react' ? request.operation.surface : featureKinds[kind];
     if (
+      !visible ||
       snapshot?.project !== scope.project ||
       snapshot.identity !== scope.identity ||
       snapshot.epoch !== scope.epoch ||
@@ -43,7 +44,7 @@ export function useApproval() {
       (feature && command && !featureEnabled(install, feature, command))
     )
       review.finish(false);
-  }, [snapshot, review]);
+  }, [snapshot, review, visible]);
   useEffect(() => {
     if (!review) return;
     const timeout = window.setTimeout(() => review.finish(false), review.request.operation.worklog ? 120000 : 300000);
@@ -84,5 +85,16 @@ export function useApproval() {
       setReview(next);
     });
   }
-  return { approve, dismiss, dialog: review ? <Confirm key={review.request.id} review={review} /> : null };
+  const source =
+    review?.request.operation.kind === 'react'
+      ? snapshot?.installed.find(
+          ({ current }) => current.manifest.key === review.scope.key && current.manifest.hash === review.scope.hash,
+        )?.current.source
+      : undefined;
+  const origin = source ? [sourceName(source), source.url, source.path, source.commit].filter(Boolean).join(' · ') : '';
+  return {
+    approve,
+    dismiss,
+    dialog: visible && review ? <Confirm key={review.request.id} review={review} origin={origin} /> : null,
+  };
 }

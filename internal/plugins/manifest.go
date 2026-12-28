@@ -13,7 +13,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const supportedWorkVersion = "v1.5.0" // Plugin interface, independent of the desktop app version.
+const supportedWorkVersion = "v1.6.0" // Plugin interface, independent of the desktop app version.
 
 var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
 
@@ -83,6 +83,7 @@ type Contribution struct {
 	// A second, opt-in entry for a panel, supplied only by work-plugin.json.
 	LeftSidebarTitle          string `json:"leftSidebarTitle,omitempty"`
 	LeftSidebarEntry          string `json:"leftSidebarEntry,omitempty"`
+	LeftSidebarFrame          string `json:"leftSidebarFrame,omitempty"`
 	LeftSidebarDefaultEnabled *bool  `json:"leftSidebarDefaultEnabled,omitempty"`
 }
 type FontFace struct {
@@ -126,9 +127,9 @@ type workManifest struct {
 	Capabilities []string
 	Settings     []json.RawMessage
 	LeftSidebar  []struct {
-		Panel, Title   string
-		Entry          json.RawMessage
-		DefaultEnabled featureDefault
+		Panel, Title, Frame string
+		Entry               json.RawMessage
+		DefaultEnabled      featureDefault
 	}
 	AutomationActions []struct {
 		ID, Title, Handler string
@@ -141,7 +142,7 @@ var (
 	commandPattern   = regexp.MustCompile(`^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$`)
 	enginePattern    = regexp.MustCompile(`^>=\d+\.\d+\.\d+$`)
 	extensionPattern = regexp.MustCompile(`^\.[A-Za-z0-9+_-][A-Za-z0-9+_.-]*$`)
-	profiles         = []string{"data", "declarative", "sandboxed-ui", "trusted-worker"}
+	profiles         = map[string]int{"data": 0, "declarative": 1, "sandboxed-ui": 2, "trusted-ui": 2, "trusted-worker": 3}
 	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "settings": 2, "events": 3, "hooks": 3}
 	SupportedActions = []string{"worktree.history.back", "worktree.history.forward", "sidebar.left.toggle", "workspace.openBoard", "view.tasks", "sidebar.right.toggle", "sidebar.explorer.toggle", "sidebar.search.toggle", "sidebar.sourceControl.toggle"}
 )
@@ -236,7 +237,8 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), supportedWorkVersion) > 0 {
 		add(&m.Problems, "需要更新的 Work 接口 "+m.Engine)
 	}
-	if slices.Index(profiles, m.Execution) < 0 || (m.Execution == "trusted-worker") != (m.Main != "") {
+	level, known := profiles[m.Execution]
+	if !known || (m.Execution == "trusted-worker") != (m.Main != "") {
 		return m, errors.New("执行类型和 Worker 入口不匹配")
 	}
 	if m.Main != "" {
@@ -291,7 +293,7 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		if len(rows) > 256 {
 			return m, fmt.Errorf("%s 数量过多", kind)
 		}
-		if levels[kind] > slices.Index(profiles, m.Execution) {
+		if levels[kind] > level {
 			return m, fmt.Errorf("%s 超出执行类型 %s", kind, m.Execution)
 		}
 		seen := map[string]bool{}
@@ -333,26 +335,27 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		})
 	}
 	// Only existing panels may gain a second entry on Work's application rail.
-	// An optional HTML entry changes only the asset, never the panel's ID,
-	// sandbox, handlers, storage or permissions.
+	// The two surfaces can select their own renderer but share the install.
+	// Omitting the menu entry inherits the panel asset and its renderer.
 	for _, link := range src.LeftSidebar {
 		i := slices.IndexFunc(m.Items, func(c Contribution) bool { return c.Kind == "panels" && c.ID == link.Panel })
 		if i < 0 || m.Items[i].LeftSidebarTitle != "" || !validTitle(link.Title) {
 			return m, errors.New("左侧菜单需提供有效的标题，并指向本插件中未重复指定的面板")
 		}
+		entry, frame := m.Items[i].Entry, m.Items[i].Frame
 		if link.Entry != nil {
-			var entry string
-			if err := json.Unmarshal(link.Entry, &entry); err != nil {
-				return m, errors.New("左侧菜单入口必须是插件包内的 HTML 文件")
+			if err := json.Unmarshal(link.Entry, &entry); err != nil || string(link.Entry) == "null" {
+				return m, errors.New("左侧菜单入口必须是插件包内的文件")
 			}
 			entry = normalize(entry)
-			if !safePath(entry) || !strings.HasSuffix(entry, ".html") {
-				return m, errors.New("左侧菜单入口必须是插件包内的 HTML 文件")
-			}
-			if _, err := t.text(entry, maxPanelBytes); err != nil {
-				return m, fmt.Errorf("左侧菜单入口无效: %w", err)
-			}
 			m.Items[i].LeftSidebarEntry = entry
+		}
+		if link.Frame != "" {
+			frame = link.Frame
+			m.Items[i].LeftSidebarFrame = frame
+		}
+		if err := m.validatePanelEntry(t, entry, frame); err != nil {
+			return m, fmt.Errorf("左侧菜单入口无效: %w", err)
 		}
 		m.Items[i].LeftSidebarTitle = strings.TrimSpace(link.Title)
 		m.Items[i].LeftSidebarDefaultEnabled = link.DefaultEnabled.value
@@ -412,6 +415,7 @@ func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Cont
 	c.Kind = kind
 	c.LeftSidebarTitle = ""
 	c.LeftSidebarEntry = ""
+	c.LeftSidebarFrame = ""
 	c.LeftSidebarDefaultEnabled = nil
 	c.ThemeMode = ""
 	c.Setting = ""
@@ -476,6 +480,9 @@ func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Cont
 		}
 		switch kind {
 		case "panels", "customEditors":
+			if kind == "panels" && c.Frame == "react" {
+				return c, m.validatePanelEntry(t, c.Entry, c.Frame)
+			}
 			if c.Frame == "isolated" {
 				if kind == "customEditors" {
 					m.RequiresIsolation = true

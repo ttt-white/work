@@ -187,7 +187,33 @@ test('inserting a skill mid-sentence preserves the suffix and copies the origina
   assert.equal(await page.evaluate(() => window.requests[0].prompt), copied);
 });
 
-test('changing agents retains the text without bringing back the previous skill on undo', async (t) => {
+async function selectAgent(page, name) {
+  await page.getByRole('tab', { name, exact: true }).click();
+  await page.locator('[data-agent-launch-picker] [cmdk-item]').first().click();
+}
+
+test('switching back in the model picker keeps the selected plugin skill and its path', async (t) => {
+  const { page, editor, pick } = await open(t);
+  await pick('$work');
+  const pill = editor.locator('[data-native-chat-skill="$work-pets:create_pet"]');
+  await pill.waitFor();
+  await page.locator('[data-native-chat-model-picker]:visible').click();
+  await selectAgent(page, 'Claude');
+  assert.equal(await pill.getAttribute('data-inactive'), 'true');
+  await selectAgent(page, 'Codex');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-agent-launch-picker]').waitFor({ state: 'hidden' });
+  assert.equal(await pill.count(), 1);
+  assert.equal(await pill.getAttribute('data-inactive'), null);
+  await editor.press('Enter');
+  await page.waitForFunction(() => window.requests.length === 1);
+  const [request] = await page.evaluate(() => window.requests);
+  assert.equal(request.agent, 'codex');
+  assert.equal(request.prompt, '$work-pets:create_pet');
+  assert.deepEqual(request.skills, [{ name: 'work-pets:create_pet', path: '/skills/work-pets:create_pet/SKILL.md' }]);
+});
+
+test('undo after switching keeps the skill inactive and sends only its token to the other agent', async (t) => {
   const { page, editor, pick } = await open(t);
   await editor.fill('请用 ');
   await pick('$orch');
@@ -195,14 +221,44 @@ test('changing agents retains the text without bringing back the previous skill 
   await pill.waitFor();
   await page.keyboard.insertText('测试');
   await page.locator('[data-native-chat-model-picker]:visible').click();
-  await page.getByRole('tab', { name: 'Claude', exact: true }).click();
-  await page.locator('[data-agent-launch-picker] [cmdk-item]').first().click();
+  await selectAgent(page, 'Claude');
   await page.keyboard.press('Escape');
   await page.locator('[data-agent-launch-picker]').waitFor({ state: 'hidden' });
-  await pill.waitFor({ state: 'detached' });
-  assert.equal(await editor.innerText(), '请用 $orchestration 测试');
+  assert.equal(await pill.getAttribute('data-inactive'), 'true');
   await editor.press('ControlOrMeta+z');
-  assert.equal(await pill.count(), 0);
+  assert.equal(await pill.getAttribute('data-inactive'), 'true');
+  await editor.press('Enter');
+  await page.waitForFunction(() => window.requests.length === 1);
+  const [request] = await page.evaluate(() => window.requests);
+  assert.equal(request.agent, 'claude');
+  assert.equal(request.displayPrompt, '请用 $orchestration');
+  assert.equal(request.skills, undefined);
+});
+
+test('canceling a switch keeps edits and the exact skill path without tagging identical typed text', async (t) => {
+  const { page, editor } = await open(t);
+  await editor.fill('示例 $audit 和 $au');
+  await page.getByRole('option').filter({ hasText: '/home/audit/SKILL.md' }).click();
+  const picker = page.locator('[data-native-chat-model-picker]:visible');
+  await picker.click();
+  await selectAgent(page, 'Claude');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-agent-launch-picker]').waitFor({ state: 'hidden' });
+  await editor.press('ControlOrMeta+a');
+  await editor.press('ArrowLeft');
+  await page.keyboard.insertText('前缀 ');
+  await picker.click();
+  await page.locator('[data-agent-launch-picker]').getByRole('button', { name: '取消' }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-agent-launch-picker]').waitFor({ state: 'hidden' });
+  const pill = editor.locator('[data-native-chat-skill="$audit"]');
+  assert.equal(await pill.count(), 1);
+  assert.equal(await pill.getAttribute('data-inactive'), null);
+  await editor.press('Enter');
+  await page.waitForFunction(() => window.requests.length === 1);
+  const [request] = await page.evaluate(() => window.requests);
+  assert.equal(request.prompt, '前缀 示例 $audit 和 $audit');
+  assert.deepEqual(request.skills, [{ name: 'audit', path: '/home/audit/SKILL.md' }]);
 });
 
 test('a Pi skill survives a Markdown list edit, file completion and recall', async (t) => {

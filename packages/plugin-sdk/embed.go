@@ -18,7 +18,7 @@ import (
 //go:embed AGENTS.md README.md package.json pnpm-lock.yaml tsconfig.json components.json build.mjs styles.mjs check-ui.mjs ui-build.json
 //go:embed .agents/skills/work-plugin-ui/SKILL.md .agents/skills/work-plugin-ui/agents/openai.yaml
 //go:embed src/work-plugin.json src/panel.html src/panel.css src/panel.js src/sdk.ts
-//go:embed src/page.html src/page.js src/page.css ui/page.tsx ui/use-note.ts
+//go:embed src/page.html src/page.js src/page.css src/notebook.react.mjs ui/page.tsx ui/notebook.react.tsx ui/use-note.ts
 //go:embed src/THIRD-PARTY.md src/SHADCN-LICENSE.md src/GEIST-LICENSE.txt
 //go:embed tests/ui.test.mjs ui/panel.tsx ui/env.d.ts ui/theme.css ui/lib/class-names.ts
 //go:embed ui/components/ui/alert.tsx ui/components/ui/badge.tsx ui/components/ui/button.tsx ui/components/ui/card.tsx

@@ -6,7 +6,8 @@ import { retryableDialog, retryableLazy } from './retryable-lazy';
 import {usePlugins} from '../plugins/client';
 import { AppearanceContext, usePluginResources } from '../plugins/appearance';
 import {localPlugins} from '../plugins/client';
-import { railTarget, resolvePluginPage, type PluginPageTarget } from '../plugins/model';
+import { railTarget } from '../plugins/model';
+import { PluginPages } from '../plugins/pages';
 import {PluginRuntime, PluginStatus} from '../plugins/runtime';
 import { AgentCLIUpdates } from './agent-cli-updates';
 import { GitHubProvider } from './github-pulls';
@@ -17,7 +18,7 @@ import { ProjectAdmissionProvider } from './add-project-menu';
 import { Button } from '@/chat/ui/button';
 import { PanelLoading } from '@/chat/ui/panel-loading';
 import { Activity, Suspense } from 'react';
-import { automationPageHeader, ClosePageButton, PageHeader, pageSurface } from './page-layout';
+import { automationPageHeader, PageHeader, pageSurface } from './page-layout';
 import { useWorkerReports } from '@/chat/lib/use-worker-feed';
 import { useAutomationTerminals } from '@/chat/lib/use-automation-terminals';
 import { ReviewNotesContext, useReviewNotesState } from '@/chat/lib/use-review-notes';
@@ -26,7 +27,7 @@ import { MarkdownCommands } from './markdown-commands';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { AwakeStatusButton } from './awake-status';
 
-import { ExplorerDock, ExplorerSlot } from './explorer-dock';
+import { ExplorerDock } from './explorer-dock';
 import { ExplorerConfirmation } from './explorer-confirmation';
 import { OrchestrationStatus } from './orchestration/status';
 import { ResourceManager } from './resource-manager';
@@ -52,7 +53,7 @@ import { WorkbenchSurface } from '@/chat/components/workbench';
 import { WorkspaceLanding } from '@/chat/components/workspace-landing';
 import { WorktreeCatalogContext, useWorktreeCatalog, type WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import { AGENT_NAMES } from '@/chat/data';
-import { useShellFields, useShell, type ChatTabState, type RightSidebarTab, type WorkbenchGroup, type WorkbenchNode } from '@/chat/store';
+import { useShellFields, useShell, type ChatTabState, type WorkbenchGroup, type WorkbenchNode } from '@/chat/store';
 import { cn } from '@/lib/class-names';
 import * as StatusMenu from 'radix-ui/context-menu';
 import { Check } from 'lucide-react';
@@ -324,8 +325,8 @@ function findGroupById(node: WorkbenchNode, groupId: string): WorkbenchGroup | n
 }
 
 function RightSidebar({ repository }: { repository: string }) {
-  const { shell, actions } = useShellFields('rightSidebarTab', 'previousRightTab', 'rightSidebarWidth', 'rightSidebarMaxWidth', 'workspace');
-  const tab: RightSidebarTab = shell.rightSidebarTab;
+  const { shell, actions } = useShellFields('rightSidebarTab', 'rightSidebarWidth', 'rightSidebarMaxWidth', 'workspace');
+  const tab = shell.rightSidebarTab;
   const { panel } = usePlugins();
   const activity = useActivityBar(panel);
   const sideWidth = activity.side ? 40 : 0;
@@ -371,32 +372,24 @@ function RightSidebar({ repository }: { repository: string }) {
           className="app-right-panel-card"
           data-right-sidebar-panel-card=""
         >
-          {panel ? (
-            <Suspense fallback={null}>
+          <Suspense fallback={null}>
+            {panel ? (
               <PluginPanel panel={panel} />
-            </Suspense>
-          ) : (
-            <>
-              {tab === 'files' && <ExplorerSlot side="right" />}
-              {/* Suspend the displaced tool's listeners but retain its search, filters and draft. */}
-              <Activity mode={tab === 'files' ? 'hidden' : 'visible'}>
-                <Suspense fallback={null}>
-                  {shell.previousRightTab === 'search' && <SearchPanel />}
-                  {shell.previousRightTab === 'changes' && (
-                    <RightSourceControlPanel
-                      loadingFallback={<PanelLoading label="源代码管理" />}
-                      repository={repository}
-                      scope={scope}
-                      setScope={setScope}
-                      reveal={actions.revealInExplorer}
-                      key={JSON.stringify([shell.workspace.path, shell.workspace.branch, repository])}
-                    />
-                  )}
-                  {shell.previousRightTab === 'ai-vault' && <RightAiVaultPanel />}
-                </Suspense>
-              </Activity>
-            </>
-          )}
+            ) : tab === 'search' ? (
+              <SearchPanel />
+            ) : tab === 'changes' ? (
+              <RightSourceControlPanel
+                loadingFallback={<PanelLoading label="源代码管理" />}
+                repository={repository}
+                scope={scope}
+                setScope={setScope}
+                reveal={actions.revealInExplorer}
+                key={JSON.stringify([shell.workspace.path, shell.workspace.branch, repository])}
+              />
+            ) : (
+              <RightAiVaultPanel />
+            )}
+          </Suspense>
         </div>
       </div>
       {activity.side ? activity.bar : null}
@@ -641,48 +634,12 @@ export function AppShell() {
 
 const OrchestrationDialog = retryableDialog('任务编排', () => import('./orchestration/dialog'));
 const AutomationsPage = retryableLazy('自动化', () => import('./automations/page'));
-function PluginPage({ target }: { target: PluginPageTarget }) {
-  const { snapshot } = usePlugins();
-  const { actions } = useShellFields('pluginPage');
-  const page = resolvePluginPage(snapshot, target);
-  const root = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    root.current?.focus({ preventScroll: true });
-  }, [target]);
-  if (!page) return null;
-  const label = page.item.leftSidebarTitle;
-  return (
-    <>
-      <div className="flex h-(--app-header-height) shrink-0 items-center justify-end pr-[calc(4px+var(--mygo-titlebar-inset-right,0px))] select-none [--app-region:drag]">
-        <span className="text-muted-foreground absolute left-1/2 max-w-1/3 -translate-x-1/2 truncate text-[13px] font-medium max-[680px]:hidden" title={label}>
-          {label}
-        </span>
-        <div className="[--app-region:no-drag]">
-          <ClosePageButton label={'关闭 ' + label} close={actions.closePluginPage} />
-        </div>
-      </div>
-      <main
-        ref={root}
-        id="plugin-page"
-        data-rail-page=""
-        data-plugin-page={page.manifest.key + '/' + page.item.id}
-        aria-label={label}
-        tabIndex={-1}
-        className={cn(pageSurface, 'outline-none')}
-      >
-        <PluginPanel panel={page} page />
-      </main>
-    </>
-  );
-}
 function RailPage({ catalog }: { catalog: WorktreeCatalog }) {
-  const { shell, actions } = useShellFields('settingsOpen', 'settingsSection', 'settingsTarget', 'automationPage', 'pluginPage');
+  const { shell, actions } = useShellFields('settingsOpen', 'settingsSection', 'settingsTarget', 'automationPage');
   return (
     <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-clip" data-app-page-column="">
-      {!shell.pluginPage && <div className="h-(--app-header-height) shrink-0 select-none [--app-region:drag]" />}
-      {shell.pluginPage ? (
-        <PluginPage target={shell.pluginPage} />
-      ) : shell.settingsOpen && shell.settingsSection==='plugins' && shell.settingsTarget===railTarget && localPlugins() ? (
+      <div className="h-(--app-header-height) shrink-0 select-none [--app-region:drag]" />
+      {shell.settingsOpen && shell.settingsSection==='plugins' && shell.settingsTarget===railTarget && localPlugins() ? (
         <PluginCenter />
       ) : shell.automationPage ? (
         <AutomationsPage
@@ -731,7 +688,8 @@ function AppFrame() {
                 <div className="app-shell-main">
                   <div className="app-shell-row">
                     <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
-                    {pageOpen ? <RailPage catalog={catalog} /> : <WorkspaceContent catalog={catalog} />}
+                    {localPlugins() && <PluginPages key={shell.workspace.path} target={shell.pluginPage} />}
+                    {!shell.pluginPage && (pageOpen ? <RailPage catalog={catalog} /> : <WorkspaceContent catalog={catalog} />)}
                   </div>
                 </div>
                 {!pageOpen && <ClearReviewNotes />}

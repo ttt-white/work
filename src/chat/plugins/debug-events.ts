@@ -2,6 +2,7 @@ export type DebugEntry = { at: number; kind: '加载' | '调用' | '事件' | '�
 const listeners = new Map<string, Set<(entry: DebugEntry) => void>>();
 const names = new Set([
   'frame',
+  'react',
   'hello',
   'storage.get',
   'storage.set',

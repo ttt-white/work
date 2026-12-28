@@ -276,7 +276,7 @@ function Development({ ops, snapshot }: Props) {
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">开发文件夹</DialogTitle>
         <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-          直接从本地文件夹加载插件。更改文件后会自动重载，同时清除项目授权和 Worker 信任。
+          直接从本地文件夹加载插件。更改文件后会自动重载，同时清除项目授权、React 界面和 Worker 信任。
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-3">
@@ -414,10 +414,10 @@ export function MarketDialogs({ ops, snapshot }: Props) {
             </div>
             <Permissions manifest={review.release.manifest} />
             {review.release.source.kind === 'development' && (
-              <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除项目授权和 Worker 信任。</p>
+              <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除项目授权、React 界面和 Worker 信任。</p>
             )}
             {review.replaces && (
-              <p className="text-muted-foreground text-xs">更新会清除项目授权和 Worker 信任，并保留上一版本。</p>
+              <p className="text-muted-foreground text-xs">更新会清除项目授权、React 界面和 Worker 信任，并保留上一版本。</p>
             )}
             <ErrorLine error={error || review.release.manifest.problems.join('，')} />
             <DialogFooter className="flex-wrap">

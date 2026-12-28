@@ -113,6 +113,8 @@ func (s *PluginService) setFeatureEnabledLocked(key, hash, kind, id string, enab
 
 func (op PluginOperation) featureKind() string {
 	switch op.Kind {
+	case "react":
+		return op.Surface
 	case "agent", "automation":
 		return "chat"
 	case "command":

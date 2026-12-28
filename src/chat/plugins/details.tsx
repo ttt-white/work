@@ -18,13 +18,24 @@ import { catalogSourceLabel, pluginInstallCountLabel, type PluginAuthor, type Pl
 import { Section, PluginInfo, RelatedPlugins, ReleaseNotes } from './detail-sections';
 import { PluginMark } from './market-artwork';
 import { MarketGallery } from './market-gallery';
-import { contributionKey, hasGrant, isRead, permissions, featureEnabled, pluginRef, sourceName, releaseKey } from './model';
+import {
+  contributionKey,
+  hasGrant,
+  isRead,
+  permissions,
+  featureEnabled,
+  pluginRef,
+  sourceName,
+  releaseKey,
+  hasReactUI,
+  trustsReact,
+} from './model';
 
 export type Run = (work: () => Promise<unknown>) => void;
 export function Permissions({ manifest: m }: { manifest: Manifest }) {
   return (
     <div className="flex flex-col gap-2 text-xs">
-      {m.capabilities.length === 0 && <p className="text-muted-foreground">未申请额外的宿主权限。</p>}
+      {m.capabilities.length === 0 && !hasReactUI(m) && <p className="text-muted-foreground">未申请额外的宿主权限。</p>}
       {m.capabilities.map((c) => (
         <p key={c} className="flex items-center justify-between gap-2">
           <span>{permissions[c] ?? c}</span>
@@ -41,6 +52,12 @@ export function Permissions({ manifest: m }: { manifest: Manifest }) {
           </span>
         </p>
       ))}
+      {hasReactUI(m) && (
+        <p className="bg-status-warning/10 text-status-warning-text rounded-md p-3 leading-5">
+          React 界面默认关闭。完全信任后，插件代码在 Work
+          主窗口内运行，可读取工作台数据、调用本机接口，权限不受清单限制。仅信任已核实的来源。
+        </p>
+      )}
       {m.main && (
         <p className="bg-status-warning/10 text-status-warning-text rounded-md p-3">
           原生 Worker 默认关闭。完全信任后，它可以使用当前系统账户直接读取文件、运行命令，宿主无法限制这些直接操作。
@@ -146,7 +163,7 @@ export function Details({
     .join(' · ');
   const summary = entry.listing?.contributes ?? [];
   const actionLabel = m.execution === 'data' ? '安装' : '审核并安装';
-  const showPermissions = !!i || !!m.capabilities.length || !!m.main;
+  const showPermissions = !!i || !!m.capabilities.length || !!m.main || hasReactUI(m);
   const sections = [
     { id: 'details', title: '详情' },
     ...(showPermissions ? [{ id: 'permissions', title: '权限' }] : []),
@@ -416,11 +433,25 @@ export function Details({
           </aside>
         </TabsContent>
         <TabsContent value="permissions" className={panelClass}>
-          {(i || m.capabilities.length > 0 || m.main) && (
+          {showPermissions && (
             <Section title="可访问">
               <div className="py-3">
                 <Permissions manifest={m} />
               </div>
+              {i && !readOnly && hasReactUI(m) && (
+                <div className={rowClass}>
+                  <span className="text-muted-foreground min-w-40 flex-1 text-xs leading-5">
+                    {trustsReact(i)
+                      ? '已信任此版本的所有 React 界面。撤销将关闭这些界面，已执行的操作无法撤回。'
+                      : '尚未信任。首次打开 React 界面时可审查并授权。'}
+                  </span>
+                  {trustsReact(i) && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => manage('untrust-react')}>
+                      撤销 React 界面信任
+                    </Button>
+                  )}
+                </div>
+              )}
               {i && !readOnly && m.capabilities.includes('worklog:manage') && (
                 <div className={rowClass}>
                   <span className="text-muted-foreground min-w-40 flex-1 text-xs leading-5">

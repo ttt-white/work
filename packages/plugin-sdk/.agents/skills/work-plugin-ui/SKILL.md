@@ -5,7 +5,7 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 
 # Work 插件界面开发
 
-从本目录向上三级找到插件根目录。先读 `README.md`、`src/work-plugin.json` 及其对应的界面入口。Work v2 在这一份清单中声明 `engines.work`、入口、命令、设置与权限，`capabilities` 使用字符串数组。确认入口是侧面板、左侧全页还是编辑器，沿用已有清单 ID、数据结构、权限与用户编辑。用 `src/sdk.ts` 的类型和 `getPanelAPI()` 访问宿主。
+从本目录向上三级找到插件根目录。先读 `README.md`、`src/work-plugin.json` 及其对应的界面入口。Work v2 在这一份清单中声明 `engines.work`、入口、命令、设置与权限，`capabilities` 使用字符串数组。确认入口是侧面板、左侧全页还是编辑器，沿用已有清单 ID、数据结构、权限与用户编辑。使用 `src/sdk.ts` 的类型。iframe 用 `getPanelAPI()` 访问宿主，宿主 React 用组件参数 `work`。
 
 ## 选择界面入口
 
@@ -16,6 +16,12 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 - 需要共用页面时省略 `leftSidebar[].entry`。可用 `getPanelAPI().surface` 区分 `panel` 和 `page`。在用户点击右侧面板按钮时可以检查 `host.has('work.openPage')`，保存草稿后调用 `host.call('work.openPage')` 打开本面板的整页。
 - 工作台面板优先展示当天内容和高频操作。整页为编辑和回看留出空间，按实际任务选择布局。用 `pnpm dev` 监听源码，分别验证两个入口、共享数据、切换时保存和错误恢复。
 
+## 宿主 React 与菜单缓存
+
+- 保持已有插件的渲染选择。默认使用 iframe。明确要在宿主运行时，用插件接口 1.6 和 `trusted-ui`（有 Worker 时为 `trusted-worker`），对应入口声明 `frame: "react"` 和编译后的 JS 模块。菜单未声明的 `entry`、`frame` 各自继承面板配置。工作日志保持 `sandboxed-ui`。
+- 参考 `ui/notebook.react.tsx` 默认导出接收 `ReactPanelProps` 的组件，引入 `./theme.css`。直接导入 React 和 hooks，使用 `work`、`visible`，由宿主负责挂载。不要调用 `createRoot` 或写入宿主全局。禁止将沙箱插件静默升级为宿主代码。宿主 React 具备完整工作台和本机接口访问能力，用户需独立审核该版本。
+- 最近 4 个菜单页可在后台保留，宿主调用需在可见时发起。用 `visible` 或 `visibility.changed` 暂停轮询，监听存储更新，恢复时避免覆盖本地草稿。检查切回、缓存淘汰、撤销信任、切换项目及版本变更时的清理。
+
 ## 用项目组件搭界面
 
 业务控件全部从 `@/components/ui/*` 导入。先查 `ui/components/ui/` 和 `components.json`。已提供的组件与 Work 工作台同源，使用 React 19、Radix 和 Lucide。缺少组件时，在插件根目录用 `pnpm dlx shadcn@latest add <组件名>` 补齐匹配的 shadcn/ui 源码，检查新增依赖、导入路径与主题。确认 `cn` 来自 `@/lib/class-names`，保留已有组件的定制和输入法处理。
@@ -23,14 +29,14 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 - 操作用 `Button`。工具栏优先 `size="toolbar"`、`size="icon-toolbar"` 和 `variant="ghost"` 或 `outline`。每组只突出主操作。图标按钮提供中文 `aria-label`，按钮内图标标注 `data-icon`。
 - 表单用 `FieldGroup`、`Field`、`FieldLabel` 和 `Input`、`Textarea`、`Switch`、`Checkbox`。`SelectItem` 放在 `SelectGroup` 内。保留输入法组合事件，提交、切换和关闭前处理未保存草稿。
 - 卡片用 `Card` 及其 Header、Title、Content、Footer，数量与状态用 `Badge`。加载、空数据、出错分别用 `Spinner` 或 `Skeleton`、`Empty`、`Alert`。错误需给出可操作的恢复方式。
-- 模态框、侧抽屉、选单用 `Dialog`、`Sheet`、`DropdownMenu` 或 `Popover`。触发器用 `asChild` 组合 `Button`，提供标题、描述、Esc 关闭和焦点恢复。让浮层留在插件 iframe 内。
+- 模态框、侧抽屉、选单用 `Dialog`、`Sheet`、`DropdownMenu` 或 `Popover`。触发器用 `asChild` 组合 `Button`，提供标题、描述、Esc 关闭和焦点恢复。让浮层留在当前插件的 iframe 或 React 样式容器内。
 - 禁止在业务 TSX、HTML 或 JS 中直接使用原生交互控件、浏览器 `alert/confirm/prompt`、可点击的 div 或原始 Radix 控件。不要通过拼接 HTML、手写 DOM、覆盖基础组件或引入另一套 UI 库规避规范。原生控件只用于 shadcn 底层实现。语义布局与文本可用 `main`、`section`、`header`、`p`、`span` 等标签。
 
 ## 对齐工作台
 
 沿用 `ui/theme.css` 的宿主变量映射和圆角，使用 `bg-background`、`bg-card`、`text-foreground`、`text-muted-foreground`、`border-border`、`ring-ring` 等语义类。用组件 variant 表达状态，`cn()` 组合条件类。避免硬编码配色、独立深色主题、额外字体和手工层级。使用紧凑留白、`gap-*` 和 `min-w-0`。长文本需可换行或能查看全文，状态不能只靠颜色传达。
 
-## 在沙箱中交付
+## 构建和验证
 
 - 只声明实际需要的能力，调用前检查 `host.has`。监听器用返回的 `dispose()` 释放。由宿主负责权限审核和系统文件选择。禁止在面板中模拟授权、自动提交任务或使用浏览器原生弹窗代替 shadcn 对话框。
 - 将宿主集成写入 `src/work-plugin.json`。左侧入口用 `leftSidebar` 引用已注册的面板。任务草稿用 `work.openTask` 或 `task.openDraft`。已有自动化的成功动作通过 `automationActions` 声明，由用户在自动化编辑器选择，插件无需创建计时器。

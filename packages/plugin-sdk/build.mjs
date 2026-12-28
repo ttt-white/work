@@ -133,7 +133,7 @@ async function build() {
     }
   }
   let files = readSource(join(root, 'src'));
-  const { id, name, contributes, main, leftSidebar = [] } = manifest(files);
+  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [] } = manifest(files);
   if (
     typeof id !== 'string' ||
     id.length > 64 ||
@@ -146,22 +146,28 @@ async function build() {
   if (typeof name !== 'string' || !name.trim() || Buffer.byteLength(name) > 1024 || /[\p{Cc}\p{Cf}]/u.test(name)) {
     throw new Error('请输入有效的插件名称');
   }
+  function validateView(label, entry, frame = 'iframe') {
+    if (frame === 'react') {
+      if (!['trusted-ui', 'trusted-worker'].includes(execution))
+        throw new Error(label + '使用 React 需声明 trusted-ui 或 trusted-worker');
+      if (capabilities.includes('worklog:manage')) throw new Error('工作日志仅可由沙箱面板使用');
+      if (typeof entry !== 'string' || !/\.m?js$/.test(entry) || !files.has(entry))
+        throw new Error(label + '入口必须是包内已有的 JS 模块 ' + entry);
+    } else if (frame !== 'iframe' || typeof entry !== 'string' || !entry.endsWith('.html') || !files.has(entry)) {
+      throw new Error(label + '入口必须是包内已有的 HTML 文件 ' + entry);
+    }
+  }
+  for (const panel of contributes?.panels ?? []) validateView('侧栏面板', panel.entry, panel.frame);
   const links = new Set();
-  for (const { panel, title, entry } of leftSidebar) {
-    if (
-      !contributes?.panels?.some((item) => item.id === panel) ||
-      links.has(panel) ||
-      typeof title !== 'string' ||
-      !title.trim()
-    ) {
+  for (const { panel, title, entry, frame } of leftSidebar) {
+    const linked = contributes?.panels?.find((item) => item.id === panel);
+    if (!linked || links.has(panel) || typeof title !== 'string' || !title.trim()) {
       throw new Error('左侧菜单需提供标题并绑定未重复使用的面板 ID');
     }
     links.add(panel);
-    if (entry !== undefined && (typeof entry !== 'string' || !entry.endsWith('.html') || !files.has(entry))) {
-      throw new Error('左侧菜单入口必须是包内已有的 HTML 文件 ' + entry);
-    }
+    validateView('左侧菜单', entry === undefined ? linked.entry : entry, frame === undefined ? linked.frame : frame);
   }
-  const pages = [...(contributes?.panels ?? []), ...(contributes?.customEditors ?? [])];
+  const pages = contributes?.customEditors ?? [];
   for (const path of [...pages.map((page) => page.entry), ...(main ? [main] : [])]) {
     if (!files.has(path)) throw new Error('缺少插件入口 ' + path);
   }

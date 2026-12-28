@@ -158,7 +158,7 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-test('moving the same expanded tree preserves multiselection, scroll, search and the last right tool', async (t) => {
+test('switching left views preserves multiselection, scroll, search and the last right tool', async (t) => {
   const page = await open(t);
   const tree = page.getByRole('tree', { name: '工作区文件' });
   const file = (n) => tree.locator('[data-tree-file="src/item-' + n + '.ts"]');
@@ -173,8 +173,8 @@ test('moving the same expanded tree preserves multiselection, scroll, search and
   await file('0505').click({ modifiers: ['Meta'] });
   await file('0506').click({ modifiers: ['Meta'] });
   const position = await tree.evaluate((node) => node.scrollTop);
-  const verify = async (where) => {
-    await side(page, where).locator('[role=tree]').waitFor();
+  const verify = async () => {
+    await side(page, 'left').locator('[role=tree]').waitFor();
     assert.equal(await page.locator('[role=tree]').count(), 1);
     assert.equal(await tree.evaluate((node) => window.originalTree === node), true);
     assert.equal(await tree.evaluate((node) => node.scrollTop), position);
@@ -182,15 +182,15 @@ test('moving the same expanded tree preserves multiselection, scroll, search and
     assert.ok((await tree.getByRole('treeitem').count()) < 70);
     assert.equal(await editor.textContent(), '未发送的聊天草稿');
   };
-  await verify('left');
+  await verify();
   await tab(page, 'changes').click();
   await page.locator('[data-source-control-panel]').waitFor();
   const reads = await page.evaluate(() => window.listed.length);
-  await tab(page, 'explorer').click();
-  await verify('right');
+  await left(page, 'workspaces').click();
+  await tree.waitFor({ state: 'detached' });
   await page.locator('[data-sidebar-row-path="/alpha"]').waitFor();
   await left(page, 'files').click();
-  await verify('left');
+  await verify();
   await page.locator('[data-source-control-panel]').waitFor();
   assert.equal(await page.evaluate(() => window.listed.length), reads);
   await tab(page, 'search').click();
@@ -216,20 +216,19 @@ test('moving the same expanded tree preserves multiselection, scroll, search and
   assert.notEqual(await local.getAttribute('aria-controls'), await global.getAttribute('aria-controls'));
   await local.press('ArrowDown');
   assert.equal(await global.inputValue(), 'item-01');
-  await tab(page, 'explorer').click();
-  await side(page, 'right').waitFor();
-  assert.equal(await local.inputValue(), 'item-02');
+  await left(page, 'workspaces').click();
+  await local.waitFor({ state: 'detached' });
   await left(page, 'files').click();
   await global.waitFor();
   assert.equal(await global.inputValue(), 'item-01');
   assert.equal(await local.inputValue(), 'item-02');
   await local.press('Escape');
   await local.press('Escape');
-  await verify('left');
+  await verify();
   await left(page, 'workspaces').click();
   await tree.waitFor({ state: 'detached' });
   await left(page, 'files').click();
-  await verify('left');
+  await verify();
 });
 
 test('returning the explorer keeps the history query, expansion and virtual scroll', async (t) => {
@@ -246,8 +245,7 @@ test('returning the explorer keeps the history query, expansion and virtual scro
   await tick(page);
   const top = await list.evaluate((node) => node.scrollTop);
   assert.ok(top > 6000);
-  await tab(page, 'explorer').click();
-  await side(page, 'right').waitFor();
+  await left(page, 'workspaces').click();
   await left(page, 'files').click();
   await input.waitFor();
   await tick(page);
@@ -256,7 +254,7 @@ test('returning the explorer keeps the history query, expansion and virtual scro
   await row.locator('[data-vault-detail-account]').waitFor();
 });
 
-test('file moves, undo, and workspace row density survive switching sides', async (t) => {
+test('file moves, undo, and workspace row density survive switching left views', async (t) => {
   const page = await open(t);
   const tree = page.getByRole('tree');
   await left(page, 'workspaces').click();
@@ -271,8 +269,8 @@ test('file moves, undo, and workspace row density survive switching sides', asyn
   const destination = tree.locator('[data-tree-dir="docs"]');
   await original.dragTo(destination);
   await page.waitForFunction(() => window.edits.length > 0);
-  await tab(page, 'explorer').click();
-  await side(page, 'right').waitFor();
+  await left(page, 'workspaces').click();
+  await left(page, 'files').click();
   await tree.press('Meta+z');
   await original.waitFor();
   assert.deepEqual(await page.evaluate(() => window.edits.map((op) => [op.path, op.target])), [
@@ -289,7 +287,7 @@ test('manual sidebar changes preserve an unsaved file, a terminal and the chat d
   const term = page.locator('[data-terminal-pane][data-terminal-status=running] .xterm-helper-textarea');
   await term.waitFor({ state: 'attached' });
   await term.evaluate((node) => (window.activeTerminal = node));
-  await tab(page, 'explorer').click();
+  await left(page, 'workspaces').click();
   await left(page, 'files').click();
   assert.ok(await term.evaluate((node) => window.activeTerminal === node));
   await term.press('a');
@@ -303,7 +301,6 @@ test('manual sidebar changes preserve an unsaved file, a terminal and the chat d
   const fileTab = page.locator('[data-tab-id][data-unsaved]');
   await fileTab.waitFor();
   await left(page, 'workspaces').click();
-  await tab(page, 'explorer').click();
   await left(page, 'files').click();
   assert.match(await code.innerText(), /pending/);
   assert.ok(await fileTab.isVisible());
@@ -320,22 +317,19 @@ test('sparse root and linked conversation directory follow the explorer and retu
   assert.match(await root.innerText(), /src/);
   const tree = page.getByRole('tree');
   await tree.locator('[data-tree-file="src/item-0000.ts"]').waitFor();
-  await tab(page, 'explorer').click();
-  await side(page, 'right').waitFor();
   await root.click();
   await page.getByRole('menuitemradio', { name: '仓库根目录' }).click();
   await tree.locator('[data-tree-dir="docs"]').waitFor();
   const prompt = page.locator('[data-native-chat-prompt-editor]').first();
+  await left(page, 'workspaces').click();
   await prompt.fill('请查看输出目录');
   await prompt.press('Enter');
   await page
     .locator('[data-file-action-link]')
     .filter({ hasText: '关联目录' })
     .click({ modifiers: ['Meta'] });
-  await side(page, 'right').locator('[data-linked-folder="output"]').waitFor();
+  await side(page, 'left').locator('[data-linked-folder="output"]').waitFor();
   await page.getByText('build', { exact: true }).first().click();
-  await side(page, 'right').locator('[data-linked-folder="output/build"]').waitFor();
-  await left(page, 'files').click();
   await side(page, 'left').locator('[data-linked-folder="output/build"]').waitFor();
   await page.getByRole('button', { name: '上级文件夹' }).click();
   await side(page, 'left').getByRole('button', { name: '返回', exact: true }).click();
@@ -363,7 +357,9 @@ test('no project shows workspaces while stored right preferences and manual choi
   await empty.getByText('还没有最近项目').waitFor();
   assert.ok(await left(empty, 'files').isDisabled());
   assert.equal(await empty.locator('[data-explorer-side]').count(), 0);
-  const page = await open(t, { preferences: { rightSidebarTab: 'changes' } });
+  const page = await open(t, {
+    preferences: { leftSidebarView: 'workspaces', explorerSide: 'right', rightSidebarTab: 'files', previousRightTab: 'changes' },
+  });
   await page.locator('[data-source-control-panel]').waitFor();
   await side(page, 'left').waitFor();
   const reload = async () => {
@@ -375,10 +371,10 @@ test('no project shows workspaces while stored right preferences and manual choi
   await page.locator('[data-sidebar-worktree-id="gamma"]').waitFor();
   await page.locator('[data-native-chat-prompt-editor]').first().press('Meta+Shift+e');
   await side(page, 'left').waitFor();
-  await tab(page, 'explorer').click();
   await reload();
-  await side(page, 'right').waitFor();
-  await left(page, 'files').click();
+  await side(page, 'left').waitFor();
+  assert.equal(await tab(page, 'explorer').count(), 0);
+  assert.equal(await side(page, 'right').count(), 0);
   await page.locator('[data-source-control-panel]').waitFor();
   await page.locator('[data-native-chat-prompt-editor]').first().press('Meta+Shift+0');
   await page.locator('[data-sidebar-active-path="/alpha"]:focus').waitFor();
@@ -435,7 +431,7 @@ test('minimum widths, long labels and both responsive breakpoints keep navigatio
   assert.ok(!(await header.isVisible()));
 });
 
-test('rename handles IME, then undo on the opposite side and keyboard context menus use the same selection', async (t) => {
+test('rename handles IME, then undo after reopening files and keyboard context menus use the same selection', async (t) => {
   const page = await open(t);
   const tree = page.getByRole('tree');
   await tree.locator('[data-tree-dir="src"]').click();
@@ -450,8 +446,8 @@ test('rename handles IME, then undo on the opposite side and keyboard context me
   assert.equal(await page.evaluate(() => window.edits.length), 0);
   await input.press('Enter');
   await tree.locator('[data-tree-file="src/000更新.ts"]').waitFor();
-  await tab(page, 'explorer').click();
-  await side(page, 'right').waitFor();
+  await left(page, 'workspaces').click();
+  await left(page, 'files').click();
   await tree.press('Meta+z');
   await original.waitFor();
   const moves = await page.evaluate(() => window.edits.map(({ path, target }) => [path, target]));

@@ -36,7 +36,7 @@ func unpack(t *testing.T) string {
 		".agents/skills/work-plugin-ui/SKILL.md", ".agents/skills/work-plugin-ui/agents/openai.yaml",
 		"AGENTS.md", "README.md", "build.mjs", "check-ui.mjs", "components.json", "package.json", "pnpm-lock.yaml", "styles.mjs", "tsconfig.json", "ui-build.json",
 		"src/panel.css", "src/panel.html", "src/panel.js", "src/sdk.ts", "src/work-plugin.json",
-		"src/page.html", "src/page.js", "src/page.css", "ui/page.tsx", "ui/use-note.ts",
+		"src/page.html", "src/page.js", "src/page.css", "src/notebook.react.mjs", "ui/page.tsx", "ui/notebook.react.tsx", "ui/use-note.ts",
 		"src/GEIST-LICENSE.txt", "src/SHADCN-LICENSE.md", "src/THIRD-PARTY.md",
 		"tests/ui.test.mjs", "ui/panel.tsx", "ui/env.d.ts", "ui/theme.css", "ui/lib/class-names.ts", "ui/components/ui/use-ime-text-field.ts",
 	}
@@ -79,7 +79,7 @@ func TestPluginSDKArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := plugins.StarterFiles("quick-note", "随手记")
+	files, err := plugins.StarterFiles("quick-note", "随手记", "")
 	if err != nil || len(files) != len(tree.Files) {
 		t.Fatal("different source trees", err)
 	}

@@ -5,6 +5,7 @@ import { absoluteFilePath } from '../lib/workspace-drag';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { SelectField } from '../ui/select';
 import { source } from './model';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import type { useMarketOperations } from './use-market-operations';
@@ -21,6 +22,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
   } = ops;
   const [id, setID] = useState('quick-note');
   const [name, setName] = useState('随手记');
+  const [menuFrame, setMenuFrame] = useState('iframe');
   const [saved, setSaved] = useState('');
   const [folder, setFolder] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -89,8 +91,9 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
             </Button>
           </div>
           <p className="text-muted-foreground text-xs leading-5">
-            用 <code>$work-plugin-ui</code> 开发右侧面板 <code>ui/panel.tsx</code> 和左侧菜单页 <code>ui/page.tsx</code>。
-            首次运行 <code>pnpm install</code>，再用 <code>pnpm dev</code> 监听修改。审核后会自动重载 <code>src/</code>。
+            用 <code>$work-plugin-ui</code> 开发右侧面板 <code>ui/panel.tsx</code> 和左侧菜单页{' '}
+            <code>{menuFrame === 'react' ? 'ui/notebook.react.tsx' : 'ui/page.tsx'}</code>。 首次运行 <code>pnpm install</code>
+            ，再用 <code>pnpm dev</code> 监听修改。审核后会自动重载 <code>src/</code>。
           </p>
         </div>
       ) : canCreate ? (
@@ -100,7 +103,18 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
           onSubmit={(event) => {
             event.preventDefault();
             if (!valid || !name.trim()) return;
-            run(async () => setFolder(await PluginService.createPlugin({ project, identity, epoch, id, name: name.trim() })));
+            run(async () =>
+              setFolder(
+                await PluginService.createPlugin({
+                  project,
+                  identity,
+                  epoch,
+                  id,
+                  name: name.trim(),
+                  ...(menuFrame === 'react' && { menuFrame }),
+                }),
+              ),
+            );
           }}
         >
           <div>
@@ -133,6 +147,22 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
           <p id="plugin-id-hint" className={valid ? 'text-muted-foreground text-xs' : 'text-destructive text-xs'}>
             {reserved ? '此 ID 是保留名称，请换一个。' : 'ID 使用小写字母或数字，可用单个连字符分隔，最多 64 位。'}
           </p>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="plugin-sdk-frame">菜单渲染方式</Label>
+            <SelectField
+              id="plugin-sdk-frame"
+              label="菜单渲染方式"
+              value={menuFrame}
+              disabled={busy}
+              change={setMenuFrame}
+              options={{ iframe: 'iframe · 沙箱隔离', react: 'React · 共享宿主运行时' }}
+            />
+            <p className="text-muted-foreground text-xs leading-5">
+              {menuFrame === 'react'
+                ? '菜单可直接使用 React 和 hooks，首次运行需单独完全信任。右侧面板仍使用 iframe。'
+                : '菜单和右侧面板都在沙箱内运行。两种渲染方式都会保留最近打开的菜单页。'}
+            </p>
+          </div>
           <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">
             将创建 <code className="text-foreground">{absoluteFilePath(project, relative)}</code>，已有目录不会被覆盖。
           </p>

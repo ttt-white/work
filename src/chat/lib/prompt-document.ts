@@ -18,7 +18,7 @@ export function skillLabel(token: string) {
   return colon > 0 ? `${titleWords(name.slice(colon + 1))} (${titleWords(name.slice(0, colon))})` : titleWords(name) || name;
 }
 
-function nodeSkill(node: ProseMirrorNode): PickedSkill | null {
+export function nodeSkill(node: ProseMirrorNode): PickedSkill | null {
   if (node.type.name !== SKILL_NODE) return null;
   const skill: PickedSkill | null = node.attrs['skill'];
   return typeof skill?.token === 'string' && skill.token.length > 0 ? skill : null;

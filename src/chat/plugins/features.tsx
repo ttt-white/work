@@ -23,7 +23,7 @@ import { requestPlugin } from './client';
 import { DetailRow, Section } from './detail-sections';
 import type { PluginListEntry } from './market';
 import { ThemeColorSwatch } from './market-artwork';
-import { contributionKey, featureEnabled, featureItems, pluginKinds } from './model';
+import { contributionKey, featureEnabled, featureItems, panelFrame, pluginKinds } from './model';
 
 const glyphs: Record<string, typeof Puzzle> = {
   chat: MessagesSquare,
@@ -143,6 +143,7 @@ export function PluginFeatures({
           action = { label: '运行命令', run: () => requestPlugin({ kind: 'command', manifest, item }) };
         } else if (kind === 'panels' || kind === 'leftSidebar') {
           const page = kind === 'leftSidebar';
+          description = panelFrame(item, page) === 'react' ? 'React · 需完全信任' : 'iframe · 沙箱';
           action = {
             label: page ? '打开页面' : '打开面板',
             run: () => requestPlugin({ kind: page ? 'page' : 'panel', manifest, item }),

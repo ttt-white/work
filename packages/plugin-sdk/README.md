@@ -1,6 +1,6 @@
 # Work 插件开发公共包
 
-`work-plugin` 是可独立分发的 Work 插件开发包。随包提供 React 19、shadcn/ui、Tailwind CSS v4 的示例源码、宿主接口、开发 Skill 和已构建好的「随手记」面板与独立整页。预览示例需要支持 Work 插件接口 1.5 的桌面端。修改代码使用 Node.js 24 和 pnpm，无需 Work 源码、Go 或 MyGo。
+`work-plugin` 是可独立分发的 Work 插件开发包。随包提供 React 19、shadcn/ui、Tailwind CSS v4 的示例源码、宿主接口、开发 Skill 和已构建好的「随手记」面板与独立整页。默认示例需要 Work 插件接口 1.5，宿主 React 模式需要 1.6。修改代码使用 Node.js 24 和 pnpm，无需 Work 源码、Go 或 MyGo。
 
 ## 使用开发 Skill
 
@@ -30,31 +30,80 @@
 | --- | --- |
 | [`src/work-plugin.json`](src/work-plugin.json) | 唯一的插件清单。设置标识、版本、入口、权限、斜杠命令、消息菜单和参数 |
 | `ui/panel.tsx` | 工作台右侧速记面板 |
-| `ui/page.tsx` | 左侧菜单打开的完整笔记页 |
+| `ui/page.tsx` | 默认 iframe 菜单页的挂载入口 |
+| `ui/notebook.react.tsx` | 可直接在宿主 React 中运行的完整笔记组件，iframe 也复用它 |
 | `ui/use-note.ts` | 两处共用的便签读写逻辑 |
 | `ui/components/ui/`、`ui/lib/class-names.ts` | 可离线阅读和复用的组件源码与 `cn()` |
 | `ui/theme.css`、`components.json` | Tailwind v4 主题与组件配置，`@/` 映射到 `ui/` |
 | `src/sdk.ts` | 导出 `getPanelAPI()`、`PanelAPI` 和 `WorkerAPI`，提供宿主方法和类型提示 |
 | `src/panel.html`、`src/page.html` | 两个独立文档，各自挂载 React 根节点并引用同名本地脚本和样式 |
-| `src/panel.{js,css}`、`src/page.{js,css}`、`src/THIRD-PARTY.md`、`ui-build.json` | 离线构建产物、依赖许可与源码校验信息，随构建更新 |
+| `src/panel.{js,css}`、`src/page.{js,css}`、`src/notebook.react.mjs`、`src/THIRD-PARTY.md`、`ui-build.json` | 离线构建产物、依赖许可与源码校验信息，随构建更新 |
 
 为新插件选择唯一 ID，使用 1 至 64 位小写字母、数字或单连字符，连字符只能位于字母或数字之间。避开 `constructor`、`prototype` 和系统保留名称（如 `aux`、`com1`）。同步更改 `commands[].slash` 以免与示例冲突。本地安装标识为 `local.<id>`，通过 Git 安装时使用仓库所有者作为发布者。首次加载前确定 ID，已加载的插件改 ID 后要重新添加。
 
 ## Work 插件清单
 
-公共包 1.5.0 使用 `work-plugin.json` v2。`engines.work` 表示最低 Work 插件接口版本，示例使用 `">=1.5.0"`。`capabilities` 是权限名称的字符串数组。只做便签面板时，可删除 `commands` 和 `settings`，将权限缩减为 `["storage:own"]`。
+公共包 1.6.0 使用 `work-plugin.json` v2。`engines.work` 表示最低 Work 插件接口版本，示例使用 `">=1.5.0"`。`capabilities` 是权限名称的字符串数组。只做便签面板时，可删除 `commands` 和 `settings`，将权限缩减为 `["storage:own"]`。
 
-宿主只接受这一份 v2 清单。旧格式和混合清单无法安装。面板通过 `getPanelAPI()` 访问宿主注入的 `window.work`，主题使用 `--work-*` 变量。修改界面、权限或命令后重新构建并在 Work 中审核新版本。
+宿主只接受这一份 v2 清单。旧格式和混合清单无法安装。iframe 通过 `getPanelAPI()` 访问注入的 `window.work`，宿主 React 使用组件参数 `work`，主题使用 `--work-*` 变量。修改界面、权限或命令后重新构建并在 Work 中审核新版本。
+
+## 选择 iframe 或宿主 React
+
+新建插件时可在「菜单渲染方式」中选择。默认的 iframe 在沙箱中运行，仍可用 React 编写界面。宿主 React 直接在 Work 窗口中渲染，需要 Work 插件接口 1.6 和用户单独授权。两个入口可以采用不同模式。
+
+要将随手记切换为右侧 iframe、左侧 React，可将下面的字段合并到 `src/work-plugin.json`。公共包已含编译好的 `notebook.react.mjs`。
+
+```json
+{
+  "execution": "trusted-ui",
+  "engines": { "work": ">=1.6.0" },
+  "contributes": {
+    "panels": [{ "id": "notes", "title": "随手记", "frame": "iframe", "entry": "panel.html" }]
+  },
+  "leftSidebar": [{ "panel": "notes", "title": "随手记", "frame": "react", "entry": "notebook.react.mjs" }]
+}
+```
+
+- 右侧面板的 `frame` 默认是 `iframe`。菜单省略的 `frame` 和 `entry` 分别沿用面板的值。两处都使用 React 时，在面板上指定 `"frame": "react"` 和 JS 入口，菜单只需保留 `panel` 与 `title`。用 `work.surface` 区分实例。
+- `frame: "react"` 接收包内的 `.js` 或 `.mjs` 模块。与清单路径同名的 `ui/<名称>.tsx` 由 `pnpm build` 编译，样式和组件依赖随模块交付。`ui/<名称>.react.tsx` 也会自动生成 `src/<名称>.react.mjs`，方便随包提供离线选项。不要让两种入口覆盖同一 JS 文件。
+- 默认导出组件，使用传入的 `work`，不要调用 `createRoot`、`getPanelAPI()` 或依赖 `window.work`。构建会复用宿主的 `react`、`react-dom` 与 `react/jsx-runtime`。可使用完整 React、hooks、事件和上下文。宿主用 Shadow DOM 隔离样式，插件仍具有主窗口权限。
+
+```tsx
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import type { ReactPanelProps } from '../src/sdk.ts';
+import './theme.css';
+
+export default function Counter({ work, visible }: ReactPanelProps) {
+  const [count, setCount] = useState(0);
+  return (
+    <main className="flex items-center gap-3 p-4">
+      <span>{work.surface === 'page' ? '整页' : '侧栏'}</span>
+      <Button disabled={!visible} onClick={() => setCount((n) => n + 1)}>
+        已点击 {count} 次
+      </Button>
+    </main>
+  );
+}
+```
+
+**仅为完全信任的插件启用宿主 React。** 插件可以直接访问工作台数据和本机接口，清单权限仅约束通过 SDK 发起的调用。安装、启用、信任 Worker 都不会授权 React。首次运行或调试预览时需要核实来源、版本和内容哈希。授权覆盖本机所有项目中该版本的全部 React 入口。用户可在插件详情的「权限」中撤销。更新、回滚、停用或开发目录内容变化后需要重新授权。卸载组件无法撤回已执行的操作。带原生 Worker 的插件用 `trusted-worker`，两种信任分别处理。`worklog:manage` 仍限 `sandboxed-ui`。
+
+### 菜单切换与数据同步
+
+Work 为当前工作区保留最近使用的 4 个已连接菜单页。两种模式都会保留草稿、滚动和组件状态，关闭整页再打开也能复用。右侧面板关闭后会释放。切换项目、关闭功能、停用或替换插件、撤销相应信任以及超出缓存容量时会卸载对应界面。需要长期保存的草稿仍应写入存储。
+
+隐藏时暂停轮询和动画，停止调用宿主。React 组件可在 `useEffect` 中检查 `visible` 并返回清理函数。两种模式都可订阅 `work.on('visibility.changed', ({ visible }) => …)`。宿主在返回时转交暂存的通知，同一键的多次变更会合并，最多暂存 64 条。用 `storage.onDidChange` 重新读取对应值，避免覆盖未保存的编辑。参见 [笔记组件](ui/notebook.react.tsx) 和 [共享存储逻辑](ui/use-note.ts)。
 
 ## 配置独立开关
 
 Work 在已安装插件的「插件功能」中提供 Switch。清单负责声明初始值，用户在宿主中决定后续开关状态。
 
-| 清单项 | 功能与入口 | 界面识别 |
-| --- | --- | --- |
-| `contributes.panels[]` | 侧栏面板，点「打开面板」进入工作台右侧 | `getPanelAPI().surface === 'panel'` |
-| `leftSidebar[]` | 菜单面板，点左侧菜单或「打开页面」进入完整页面 | `getPanelAPI().surface === 'page'` |
-| 顶层 `commands[]` | 聊天任务，点「打开草稿」、输入斜杠命令或选择消息操作 | 同一任务的入口共用一个开关 |
+| 清单项                 | 功能与入口                                           | 界面识别                   |
+| ---------------------- | ---------------------------------------------------- | -------------------------- |
+| `contributes.panels[]` | 侧栏面板，点「打开面板」进入工作台右侧               | `work.surface === 'panel'` |
+| `leftSidebar[]`        | 菜单面板，点左侧菜单或「打开页面」进入完整页面       | `work.surface === 'page'`  |
+| 顶层 `commands[]`      | 聊天任务，点「打开草稿」、输入斜杠命令或选择消息操作 | 同一任务的入口共用一个开关 |
 
 `defaultEnabled` 可设为 `true` 或 `false`，省略时默认开启。旧版 v2 清单无需修改即可使用开关。使用该字段时请将 `engines.work` 设为 `">=1.5.0"`。`automationActions[]`、声明式命令和其他独立功能也支持该字段。快捷键跟随对应命令，设置使用自己的值，二者均不支持 `defaultEnabled`。
 
@@ -76,11 +125,11 @@ Work 在已安装插件的「插件功能」中提供 Switch。清单负责声�
 }
 ```
 
-- **两套界面**。右侧使用 `ui/panel.tsx`，整页使用 `ui/page.tsx`。每个 `src/<名称>.html` 有同名 `ui/<名称>.tsx` 时，构建会分别输出 `src/<名称>.js` 和 `src/<名称>.css`。可以改成其他名字或子目录，保持 HTML、TSX 与资源引用相符。每个入口都要引入主题文件。宿主只加载已声明的包内 HTML。
+- **两套界面**。右侧使用 `ui/panel.tsx`，整页使用 `ui/page.tsx`。每个 `src/<名称>.html` 有同名 `ui/<名称>.tsx` 时，构建会分别输出 `src/<名称>.js` 和 `src/<名称>.css`。可以改成其他名字或子目录，保持 HTML、TSX 与资源引用相符。每个入口都要引入主题文件。iframe 只加载已声明的包内 HTML。
 - **共用同一文件**。省略 `leftSidebar[].entry`，两处都会打开 `panel.html`。需要局部差异时用 `getPanelAPI().surface` 判断 `'page'` 或 `'panel'`。无需按窗口宽度猜测入口。
 - **只用右侧面板**。移除 `leftSidebar` 即可。若不需要整页示例，可以一起移除 `ui/page.tsx` 和 `src/page.html`、`src/page.js`、`src/page.css`。
 - **默认只显示菜单**。保留面板声明，将 `contributes.panels[]` 中对应项的 `defaultEnabled` 设为 `false`。菜单仍可使用同一个 ID，用户可单独开启侧栏。
-- **共享数据**。两个界面拥有独立的 React 状态和沙箱，共用一个插件标识、权限、设置和存储。示例通过 `ui/use-note.ts` 读写同一个 `note`。切换入口前保存修改，需要实时刷新时订阅 `storage.onDidChange`，卸载组件时释放订阅。
+- **共享数据**。两个界面拥有独立的 React 状态，共用一个插件标识、权限、设置和存储。示例通过 `ui/use-note.ts` 读写同一个 `note`。切换入口前保存修改，需要实时刷新时订阅 `storage.onDidChange`，卸载组件时释放订阅。
 - **从右侧进入整页**。在可见面板的按钮点击事件里检查 `host.has('work.openPage')` 后调用 `await host.call('work.openPage')`。宿主只会打开该面板自己声明的菜单页。不传路径或目标插件 ID。调用前保存草稿，失败时在原面板提示用户。
 
 ### 让已打开的界面跟随开关更新
@@ -146,7 +195,7 @@ if (host.has('storage.set')) {
 }
 ```
 
-- 面板在受限 iframe 中运行。TSX 可以导入依赖，构建会将其打包。交付的 HTML 只用相对路径引用包内文件。运行时无法加载宿主源码、CDN 或 `node_modules`。
+- 默认面板在受限 iframe 中运行。TSX 可以导入依赖，构建会将其打包。交付的 HTML 只用相对路径引用包内文件。运行时无法加载宿主源码、CDN 或 `node_modules`。
 - `storage:own` 允许读写插件私有数据。每个值最多 256 KiB，总计 5 MiB。调用前可用 `host.has()` 检查方法是否可用。项目授权和操作确认仍由宿主检查，调用失败时应提示用户。
 - `{{input}}` 代表本次参数或用户选中的内容，`{{setting.instruction}}` 读取插件设置。消息操作需要 `chat:read`，发送草稿需要 `agent:launch`。使用 `{{workspace}}` 或 `{{branch}}` 要声明 `workspace:read` 并获得项目授权。
 - 示例不启动原生进程。如确实需要原生 Worker，请在清单中选择 `trusted-worker` 并指定 `main`，入口导出 `activate(work: WorkerAPI)`。Worker 拥有当前系统用户的权限，需单独审查与信任。仅声明实际需要的能力。

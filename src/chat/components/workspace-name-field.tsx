@@ -68,7 +68,7 @@ export function WorkspaceNameField({
             tabIndex={0}
             role="group"
             aria-label="已选分支"
-            className="border-input bg-background focus-within:border-ring focus-within:ring-ring/50 flex h-9 w-full min-w-0 items-center gap-2 rounded-md border px-2.5 text-sm shadow-xs outline-none focus-within:ring-[3px]"
+            className="border-input bg-background flex h-9 w-full min-w-0 items-center gap-2 rounded-md border px-2.5 text-sm shadow-xs outline-none"
             onKeyDown={(event) => {
               if (
                 disabled ||
@@ -131,7 +131,7 @@ export function WorkspaceNameField({
                       autoFocus
                       autoCapitalize="none"
                       spellCheck={false}
-                      className="border-input bg-background focus-visible:ring-ring/50 mt-1 h-9 w-full rounded-md border px-3 font-mono text-sm font-normal shadow-xs outline-none focus-visible:ring-[3px]"
+                      className="border-input bg-background mt-1 h-9 w-full rounded-md border px-3 font-mono text-sm font-normal shadow-xs outline-none"
                       placeholder="自动命名"
                       value={pick.override}
                       onChange={(event) => onPick({ ...pick, override: event.target.value })}
@@ -156,7 +156,7 @@ export function WorkspaceNameField({
             aria-autocomplete="list"
             value={value}
             disabled={disabled}
-            className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border pr-2.5 pl-8 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+            className="border-input bg-background h-9 w-full rounded-md border pr-2.5 pl-8 text-sm shadow-xs outline-none"
             placeholder="输入名称或搜索分支"
             autoComplete="off"
             spellCheck={false}

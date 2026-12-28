@@ -35,7 +35,7 @@
     @apply opacity-65;
   }
   :focus-visible {
-    @apply outline-accent outline-2 outline-offset-2;
+    @apply outline-none;
   }
   svg {
     @apply shrink-0;

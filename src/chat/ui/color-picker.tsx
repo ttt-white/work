@@ -100,7 +100,7 @@ export function ColorPicker({
             color={swatchColor}
             onChange={updateColor}
             aria-label={label + '选择器'}
-            className="[&_.react-colorful__interactive:focus_.react-colorful__pointer]:ring-ring/50 [&_.react-colorful__pointer]:border-popover [&_.react-colorful__hue]:rounded-b-md [&_.react-colorful__interactive:focus_.react-colorful__pointer]:ring-[3px]"
+            className="[&_.react-colorful__pointer]:border-popover [&_.react-colorful__hue]:rounded-b-md"
             style={{ width: '100%', height: 180 }}
           />
           <div className="flex items-center justify-between gap-3">

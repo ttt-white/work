@@ -7,6 +7,7 @@
 /src/mygo.ts
 /packages/plugin-sdk/src/panel.js
 /packages/plugin-sdk/src/panel.css
+/packages/plugin-sdk/src/notebook.react.mjs
 /packages/plugin-sdk/src/page.js
 /packages/plugin-sdk/src/page.css
 /packages/plugin-sdk/src/*-LICENSE.*

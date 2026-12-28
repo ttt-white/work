@@ -18,7 +18,7 @@ func TestPluginSDKCreateAndLoad(t *testing.T) {
 	if snapshot.SDKFile == "" || snapshot.SDKFile != pluginsdk.Filename() {
 		t.Fatal("market does not advertise the embedded SDK")
 	}
-	input := PluginScaffold{snapshot.Project, snapshot.Identity, snapshot.Epoch, "team-notes", `周报 "研发" & 笔记`}
+	input := PluginScaffold{snapshot.Project, snapshot.Identity, snapshot.Epoch, "team-notes", `周报 "研发" & 笔记`, ""}
 	ctx := t.Context()
 	if _, err := s.DownloadSDK(ctx); !errors.Is(err, errPluginDesktop) {
 		t.Fatal("non-workbench caller opened the save dialog", err)
@@ -96,7 +96,7 @@ func TestPluginSDKProjectBoundary(t *testing.T) {
 	s := pluginTestService(t)
 	p := s.app.Projects
 	scope := s.scope(1)
-	input := PluginScaffold{scope.path, scope.identity, scope.epoch, "notes", "记事本"}
+	input := PluginScaffold{scope.path, scope.identity, scope.epoch, "notes", "记事本", ""}
 	for _, id := range []string{"", "../other", "dir/sub", `dir\sub`, "Bad", "aux", "com1", "-start", "end-", "two--parts", "constructor", strings.Repeat("x", 65)} {
 		bad := input
 		bad.ID = id
@@ -117,9 +117,9 @@ func TestPluginSDKProjectBoundary(t *testing.T) {
 		t.Fatal("ignored canceled request", err)
 	}
 	for _, bad := range []PluginScaffold{
-		{p.Paths[1], input.Identity, input.Epoch, input.ID, input.Name},
-		{input.Project, "old", input.Epoch, input.ID, input.Name},
-		{input.Project, input.Identity, "old", input.ID, input.Name},
+		{p.Paths[1], input.Identity, input.Epoch, input.ID, input.Name, ""},
+		{input.Project, "old", input.Epoch, input.ID, input.Name, ""},
+		{input.Project, input.Identity, "old", input.ID, input.Name, ""},
 	} {
 		if _, err := p.createPlugin(t.Context(), 1, bad); !errors.Is(err, errPluginChanged) {
 			t.Fatal("accepted stale scope", err)
@@ -147,5 +147,43 @@ func TestPluginSDKProjectBoundary(t *testing.T) {
 	}
 	if rows, err := os.ReadDir(outside); err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)
+	}
+}
+
+func TestPluginSDKReactMenu(t *testing.T) {
+	s := pluginTestService(t)
+	scope := s.scope(1)
+	input := PluginScaffold{Project: scope.path, Identity: scope.identity, Epoch: scope.epoch, ID: "react-notes", Name: "React 便签", MenuFrame: "unknown"}
+	if _, err := s.app.Projects.createPlugin(t.Context(), 1, input); err == nil {
+		t.Fatal("unknown menu renderer")
+	}
+	input.MenuFrame = "react"
+	dir, err := s.app.Projects.createPlugin(t.Context(), 1, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: filepath.Join(dir, "src")}).Manifest
+	if m.Engine != ">=1.6.0" || m.Execution != "trusted-ui" || s.db.Installed[m.Key].trustsReact() {
+		t.Fatal("unexpected generated trust or manifest", m)
+	}
+	panel, err := m.FindAsset("panels", "notes")
+	if err != nil || panel.Frame != "iframe" || panel.Entry != "panel.html" {
+		t.Fatal(panel, err)
+	}
+	page, err := m.FindAsset("leftSidebar", "notes")
+	if err != nil || page.Frame != "react" || page.Entry != "notebook.react.mjs" || page.LeftSidebarTitle != input.Name {
+		t.Fatal(page, err)
+	}
+	ref := pluginTestRef(s, 1, m.Key)
+	req, err := s.reviewLocked(1, ref, PluginOperation{Kind: "react", Surface: "leftSidebar", Command: "notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.trustReactLocked(1, req.ID); err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := s.reactPanel(t.Context(), 1, ref, "leftSidebar", "notes", "sdk-react-instance")
+	if err != nil || !strings.Contains(bundle.Source, "export default function") || !strings.Contains(bundle.Source, "--work-foreground") || !strings.Contains(bundle.Source, "storage.set") {
+		t.Fatal("could not load prebuilt React menu", err)
 	}
 }

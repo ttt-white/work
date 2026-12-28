@@ -212,7 +212,7 @@ for (const [component, trigger, loaded] of [
   ['terminal-tab', '[aria-label="新标签页"]', '.xterm'],
   ['model-picker', '[data-native-chat-model-picker]:visible', '[data-agent-launch-picker]'],
   ['recent-project-menu', '[aria-label="选择项目：alpha"]', '[aria-label="搜索最近项目"]'],
-  ['right-sidebar-explorer', '[data-activity-item-id="explorer"]', '[data-orca-explorer-shell]'],
+  ['right-sidebar-explorer', '[data-left-view="files"]', '[data-orca-explorer-shell]'],
   ['right-sidebar-search', '[data-activity-item-id="search"]', '[data-search-panel]'],
   ['right-sidebar-source-control', '[data-activity-item-id="changes"]', '[data-source-control-panel]'],
   ['source-control-branch', '[aria-label="切换分支：main"]', '[aria-label="搜索分支"]'],

@@ -121,7 +121,6 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   const { shell, actions } = useShell();
   const { workspace } = shell;
   const { aria, hints } = useKeyboardBindings();
-  const filesShortcut = workspace.path && shell.explorerSide === 'left' ? 'show-files' : undefined;
   const [layout, setLayout] = useSidebarPreferences(sidebarLayoutKey, sidebarPreferences);
   const [{ showActivity, showPlugins }] = useRailPreferences();
   const { visible } = useRailPanels();
@@ -898,14 +897,14 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
               <Tooltip>
                 <ToggleGroupItem asChild data-left-view="files" value="files" disabled={!workspace.path}
                   className="work-segment disabled:pointer-events-auto disabled:cursor-default">
-                  <TooltipTrigger type="button" aria-keyshortcuts={filesShortcut && aria[filesShortcut]}>文件</TooltipTrigger>
+                  <TooltipTrigger type="button" aria-keyshortcuts={workspace.path ? aria['show-files'] : undefined}>文件</TooltipTrigger>
                 </ToggleGroupItem>
                 <TooltipContent side="bottom" sideOffset={6}>
-                  {!workspace.path ? '请先打开工作区' : filesShortcut ? withShortcut('显示资源管理器', hints[filesShortcut]) : '将资源管理器移到左侧'}
+                  {workspace.path ? withShortcut('显示资源管理器', hints['show-files']) : '请先打开工作区'}
                 </TooltipContent>
               </Tooltip>
             </ToggleGroup>
-            {files && shell.sidebarOpen && <ExplorerSlot side="left" />}
+            {files && shell.sidebarOpen && <ExplorerSlot />}
             <div className="flex min-h-0 flex-1 flex-col" hidden={files}>
               <SidebarSearch open={() => setJumpOpen(true)} />
               <div className="app-sidebar-header" data-sidebar-section-header="projects">

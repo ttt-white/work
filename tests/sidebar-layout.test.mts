@@ -1,48 +1,28 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  fitSidebars,
-  readSidebarLayout,
-  selectLeftView,
-  selectRightTool,
-  type RightTool,
-} from '../src/chat/lib/sidebar-layout.ts';
+import { fitSidebars, readSidebarLayout } from '../src/chat/lib/sidebar-layout.ts';
 
-test('default layout and legacy preferences have just one file tree', () => {
-  assert.deepEqual(readSidebarLayout(), {
-    leftSidebarView: 'files',
-    explorerSide: 'left',
-    rightSidebarTab: 'ai-vault',
-    previousRightTab: 'ai-vault',
-  });
-  assert.deepEqual(readSidebarLayout({ rightSidebarTab: 'files' }), {
-    leftSidebarView: 'workspaces',
-    explorerSide: 'right',
-    rightSidebarTab: 'files',
-    previousRightTab: 'ai-vault',
-  });
-  assert.equal(readSidebarLayout({ rightSidebarTab: 'changes' }).rightSidebarTab, 'changes');
-  assert.equal(readSidebarLayout({ leftSidebarView: 'workspaces' }).leftSidebarView, 'workspaces');
-  assert.deepEqual(
-    readSidebarLayout({ explorerSide: 'right', leftSidebarView: 'files', rightSidebarTab: [], previousRightTab: 'files' }),
-    readSidebarLayout(),
-  );
+test('files stay on the left while each sidebar retains its selected view', () => {
+  assert.deepEqual(readSidebarLayout(), { leftSidebarView: 'files', rightSidebarTab: 'ai-vault' });
+  for (const leftSidebarView of ['files', 'workspaces']) {
+    for (const rightSidebarTab of ['changes', 'search', 'ai-vault']) {
+      const layout = { leftSidebarView, rightSidebarTab };
+      assert.deepEqual(readSidebarLayout({ ...layout, explorerSide: 'right' }), layout);
+    }
+  }
+  assert.deepEqual(readSidebarLayout({ rightSidebarTab: [] }), readSidebarLayout());
 });
 
-for (const tab of ['changes', 'search', 'ai-vault'] as RightTool[]) {
-  test('moving the explorer twice preserves the last ' + tab + ' selection even across reloads', () => {
-    const original = selectRightTool(readSidebarLayout(), tab);
-    const right = selectRightTool(original, 'files');
-    assert.equal(right.previousRightTab, tab);
-    assert.equal(right.leftSidebarView, 'workspaces');
-    assert.deepEqual(selectRightTool(right, 'files'), right);
-    assert.deepEqual(selectLeftView(readSidebarLayout(right), 'files'), original);
-    const hidden = selectRightTool(right, tab);
-    assert.equal(readSidebarLayout(hidden).explorerSide, 'right');
-    assert.deepEqual(selectLeftView(hidden, 'files'), original);
-    assert.deepEqual(selectLeftView(selectLeftView(original, 'workspaces'), 'files'), original);
-  });
-}
+test('legacy right-hand files move left and restore the previous built-in tool', () => {
+  for (const previousRightTab of ['changes', 'search', 'ai-vault', 'files', undefined]) {
+    const layout = readSidebarLayout({ leftSidebarView: 'workspaces', rightSidebarTab: 'files', previousRightTab });
+    assert.deepEqual(layout, {
+      leftSidebarView: 'files',
+      rightSidebarTab: previousRightTab === 'changes' || previousRightTab === 'search' ? previousRightTab : 'ai-vault',
+    });
+    assert.deepEqual(readSidebarLayout(layout), layout);
+  }
+});
 
 const wide = { sidebarOpen: true, sidebarWidth: 420, rightSidebarOpen: true, rightSidebarWidth: 350 };
 

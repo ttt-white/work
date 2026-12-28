@@ -205,6 +205,7 @@ test('插件目录只读副本保留条目且不携带项目、授权、设置�
   live.installed[0] = {
     ...install(current),
     trusted: true,
+    reactTrustHash: current.manifest.hash,
     running: true,
     status: [{ id: 'active' }],
     settings: { instruction: 'private' },

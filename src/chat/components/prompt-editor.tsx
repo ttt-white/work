@@ -12,10 +12,11 @@ import { Slice } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
 
 import { ComposerMarkdown } from '@/chat/components/composer-markdown';
-import { PromptSkill } from '@/chat/components/prompt-skill';
+import { PromptAgentContext, PromptSkill } from '@/chat/components/prompt-skill';
 import { markdownKeyEdit, type MarkdownKey } from '@/chat/lib/markdown-line-edits';
 import { promptDocument, promptLeafText, promptSkills, promptTextPosition, SKILL_NODE } from '@/chat/lib/prompt-document';
 import type { PickedSkill } from '@/chat/lib/slash-picker';
+import type { AgentId } from '@/chat/types';
 import { cn } from '@/lib/class-names';
 
 const getEditorText = (editor: Editor): string =>
@@ -61,6 +62,7 @@ const EDITOR_CLASS =
   'w-full bg-transparent px-2 py-1 text-sm outline-none text-chat-foreground-strong placeholder:text-chat-foreground-faint overflow-y-auto scrollbar-sleek [&[contenteditable=false]]:cursor-not-allowed [&[contenteditable=false]]:opacity-50 [&_p.is-editor-empty:only-child]:before:float-start [&_p.is-editor-empty:only-child]:before:h-0 [&_p.is-editor-empty:only-child]:before:pointer-events-none [&_p.is-editor-empty:only-child]:before:content-[attr(data-placeholder)] [&_p.is-editor-empty:only-child]:before:text-chat-foreground-faint whitespace-pre-wrap break-words [&_p]:m-0';
 
 export type PromptEditorProps = {
+  agent: AgentId;
   value: string;
   pickedSkills: readonly PickedSkill[];
   onChange: (value: string, skills: PickedSkill[]) => void;
@@ -78,6 +80,7 @@ export type PromptEditorProps = {
 };
 
 export function PromptEditor({
+  agent,
   value,
   pickedSkills,
   onChange,
@@ -173,7 +176,7 @@ export function PromptEditor({
     };
   }, [editor, editorRef]);
 
-  // An agent change can clear skill metadata without changing the visible draft string.
+  // A recalled prompt can have the same text but different skill picks.
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) {
       return;
@@ -186,7 +189,6 @@ export function PromptEditor({
       return;
     }
     lastSkills.current = pickedSkills;
-    // Switching agents may turn a pill back into its token. Undo must not resurrect the old agent's path.
     editor
       .chain()
       .setContent(promptDocument(value, pickedSkills), { emitUpdate: false })
@@ -268,11 +270,13 @@ export function PromptEditor({
         composingRef.current = false;
       }}
     >
-      <EditorContent
-        editor={editor}
-        data-disabled={disabled || undefined}
-        className="data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
-      />
+      <PromptAgentContext value={agent}>
+        <EditorContent
+          editor={editor}
+          data-disabled={disabled || undefined}
+          className="data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+        />
+      </PromptAgentContext>
       {children}
     </div>
   );

@@ -12,6 +12,7 @@ import (
 // A fresh port gets a new instance ID. Disposing the port also disposes its
 // event subscriptions. No conversation, prompt or agent output is broadcast.
 type pluginFrame struct {
+	react                     bool
 	key, hash, entry, surface string
 	scope                     pluginScope
 	events                    map[string]bool
@@ -41,6 +42,10 @@ func (s *PluginService) Methods(ctx context.Context, ref PluginRef, surface, ent
 }
 
 func (s *PluginService) methodsLocked(id int, ref PluginRef, surface, entry, instance string) ([]string, error) {
+	return s.registerFrameLocked(id, ref, surface, entry, instance, false)
+}
+
+func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entry, instance string, react bool) ([]string, error) {
 	scope, i, err := s.resolveLocked(id, ref)
 	if err != nil {
 		return nil, err
@@ -52,10 +57,10 @@ func (s *PluginService) methodsLocked(id int, ref PluginRef, surface, entry, ins
 		return nil, errPluginFeatureDisabled
 	}
 	c, err := i.Current.Manifest.FindAsset(surface, entry)
-	if err != nil || c.Frame == "isolated" {
+	if err != nil || c.Frame == "isolated" || (c.Frame == "react") != react || react && !i.trustsReact() {
 		return nil, errPluginChanged
 	}
-	s.frames[instance] = pluginFrame{key: ref.Key, hash: ref.Hash, scope: scope, entry: entry, surface: surface, events: map[string]bool{}}
+	s.frames[instance] = pluginFrame{react: react, key: ref.Key, hash: ref.Hash, scope: scope, entry: entry, surface: surface, events: map[string]bool{}}
 	return availableMethods(surface, i), nil
 }
 func (s *PluginService) DetachFrame(ctx context.Context, instance string) error {
@@ -80,7 +85,7 @@ func (s *PluginService) sendFrameLocked(instance, name string, payload any) {
 		return
 	}
 	i, ok := s.db.Installed[f.key]
-	if !ok || !i.Enabled || i.Current.Manifest.Hash != f.hash {
+	if !ok || !i.Enabled || i.Current.Manifest.Hash != f.hash || f.react && !i.trustsReact() {
 		return
 	}
 	if cap, known := pluginEventGrants[name]; known && (!f.events[name] || cap != "" && !i.granted(f.scope, cap)) {

@@ -382,7 +382,7 @@ func (s *PluginService) reloadLocked(item PluginInstall, r plugins.Release, t *p
 	if len(r.Manifest.Problems) > 0 {
 		return errors.New(strings.Join(r.Manifest.Problems, "；"))
 	}
-	// Changes never inherit Worker trust or project grants, even on the same semver.
+	// Changes never inherit React or Worker trust or project grants, even on the same semver.
 	if err := t.Publish(s.versions); err != nil {
 		return err
 	}

@@ -6,9 +6,11 @@ import { PanelLoading } from '../ui/panel-loading';
 import { usePlugins, requestPlugin, selectPanel, useWorkerStarting } from './client';
 import { PanelIcon, PluginsIcon } from './icons';
 import { WorklogConsent } from './worklog-consent';
-import { contributionKey, pluginRef, versionKey, type Extension } from './model';
+import { contributionKey, panelFrame, pluginRef, versionKey, type Extension } from './model';
+import type { PageLifecycle } from './page-lifecycle';
 import type { useRailPanels } from './rail';
 import { cn } from '@/lib/class-names';
+const ReactPanel = retryableLazy('插件 React 界面', () => import('./react-panel'));
 const Frame = retryableLazy('插件面板', () => import('./frame'));
 export function PanelButton({ panel, extensions }: { panel: Extension | undefined; extensions: ReturnType<typeof useRailPanels> }) {
   const { panels, hidden, toggle } = extensions;
@@ -80,7 +82,7 @@ export function PanelButton({ panel, extensions }: { panel: Extension | undefine
     </DropdownMenu>
   );
 }
-export function PluginPanel({ panel, page = false }: { panel: Extension; page?: boolean }) {
+export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLifecycle }) {
   const { snapshot } = usePlugins();
   const ref = snapshot && pluginRef(snapshot, panel.manifest);
   const starting = useWorkerStarting(ref);
@@ -102,13 +104,24 @@ export function PluginPanel({ panel, page = false }: { panel: Extension; page?: 
     );
   if (panel.manifest.capabilities.includes('worklog:manage') && !install?.worklogSince)
     return <WorklogConsent scope={ref} name={panel.manifest.name} />;
-  return (
-    <Frame
-      key={versionKey(panel.manifest) + panel.item.id + ref.epoch + (page ? '/page' : '/panel')}
-      scope={ref}
-      extension={panel}
-      page={page}
-      loadingFallback={loading}
-    />
-  );
+  return <PanelView scope={ref} extension={panel} page={!!page} lifecycle={page} />;
+}
+
+export function PanelView({
+  scope,
+  extension,
+  page,
+  lifecycle,
+  previewTheme,
+}: {
+  scope: ReturnType<typeof pluginRef>;
+  extension: Extension;
+  page: boolean;
+  lifecycle?: PageLifecycle | undefined;
+  previewTheme?: string;
+}) {
+  const key = JSON.stringify([scope, extension.item.id, page]);
+  const title = (page && extension.item.leftSidebarTitle) || extension.item.title;
+  const props = { scope, extension, page, lifecycle, previewTheme, loadingFallback: <PanelLoading label={title} /> };
+  return panelFrame(extension.item, page) === 'react' ? <ReactPanel key={key} {...props} /> : <Frame key={key} {...props} />;
 }

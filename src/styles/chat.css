@@ -340,10 +340,6 @@
   @apply border-chat-composer-border bg-chat-composer-surface rounded-xl border p-1.5 transition-colors [contain:paint];
 }
 
-.native-chat-input:focus-within {
-  border-color: color-mix(in srgb, var(--chat-source-foreground) 26%, transparent);
-}
-
 /* ---- Markdown (transcript) ---- */
 .native-chat-markdown {
   line-height: var(--chat-prose-line-height, var(--chat-line-height, 1.5));
@@ -944,7 +940,7 @@
   box-shadow: 0 0 0 2px var(--chat-focus-ring, var(--ring));
   opacity: 0;
 }
-[data-native-chat-message-id]:is([data-native-chat-reply-landed], [data-native-chat-row-landing], :focus-visible)::after {
+[data-native-chat-message-id]:is([data-native-chat-reply-landed], [data-native-chat-row-landing])::after {
   opacity: 1;
 }
 [data-native-chat-message-id]:focus-visible {

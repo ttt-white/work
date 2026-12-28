@@ -73,7 +73,7 @@ async function openExplorer(t, nested = false) {
   const { page, url } = await previewPage(t);
   await page.addInitScript(desktop, { nested });
   await page.goto(url);
-  const toggle = page.locator('[data-activity-item-id="explorer"]');
+  const toggle = page.locator('[data-left-view="files"]');
   await toggle.waitFor();
   const tree = page.getByRole('tree', { name: '工作区文件' });
   if (!(await tree.isVisible())) await toggle.click();
@@ -83,7 +83,8 @@ async function openExplorer(t, nested = false) {
 }
 
 test('suppress the WebView menu while keeping editing and app context menus', async (t) => {
-  const { page, toggle, tree } = await openExplorer(t);
+  const { page, tree } = await openExplorer(t);
+  const toggle = page.locator('[data-activity-item-id=changes]');
   const canceled = (target) =>
     target.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
   const divider = page.getByRole('separator', { name: '调整右侧边栏宽度' });
@@ -169,7 +170,7 @@ test('dragging near either edge scrolls a virtual tree, stops on dragend and res
   await tree.evaluate((el) => el.scrollTo({ top: 13000, behavior: 'instant' }));
   const target = tree.locator('[data-tree-file="file-500.ts"]');
   await target.waitFor();
-  await page.locator('[data-activity-item-id="changes"]').click();
+  await page.locator('[data-left-view="workspaces"]').click();
   await tree.waitFor({ state: 'detached' });
   await toggle.click();
   await target.waitFor();
@@ -183,7 +184,7 @@ test('scroll restoration waits for an expanded directory whose children arrive a
   const target = tree.locator('[data-tree-file="src/file-500.ts"]');
   await tree.evaluate((el) => el.scrollTo({ top: 13026, behavior: 'instant' }));
   await target.waitFor();
-  await page.locator('[data-activity-item-id="search"]').click();
+  await page.locator('[data-left-view="workspaces"]').click();
   await tree.waitFor({ state: 'detached' });
   await toggle.click();
   await page.waitForFunction(() => document.querySelector('[role=tree]')?.scrollHeight >= 800 * 26);

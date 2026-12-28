@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkSource, checkUI, fingerprint, uiEntries } from '../check-ui.mjs';
+import { checkSource, checkUI, fingerprint, reactEntries, uiEntries } from '../check-ui.mjs';
 
 test('业务控件必须使用 shadcn，定位到具体文件和行号', async () => {
   for (const [source, suggestion] of [
@@ -68,7 +68,13 @@ test('离线面板与当前源码匹配，未引入外部样式或脚本', async
   const read = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
   assert.equal(JSON.parse(read('ui-build.json')).fingerprint, fingerprint(), '请先运行 pnpm styles');
   const names = uiEntries();
-  assert.ok(names.length > 0, '至少需要一个离线入口');
+  const modules = reactEntries();
+  assert.ok(names.length + modules.length > 0, '至少需要一个离线入口');
+  for (const path of modules) {
+    const source = read('src/' + path);
+    assert.ok(source.startsWith('export default function({React,ReactDOM,jsxRuntime})'), path);
+    assert.doesNotMatch(source, /react-dom-client\.production|ReactCurrentDispatcher/);
+  }
   for (const name of names) {
     const file = name.split('/').at(-1);
     const html = read('src/' + name + '.html');
@@ -246,4 +252,58 @@ test('多入口构建传递相对路径，任一界面出错都不发布半成�
   assert.match(readFileSync(page + '.js', 'utf8'), /wide-ready/);
   assert.match(readFileSync(page + '.css', 'utf8'), /--work-background/);
   assert.doesNotMatch(readFileSync(panel, 'utf8'), /wide-ready/);
+});
+
+test('React 入口复用注入的 hooks 与 JSX，支持双入口和独立菜单，拒绝未声明信任的构建', async (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  const menu = { panel: 'mini', title: '菜单', frame: 'react', entry: 'views/note.mjs' };
+  const entry = join(dir, 'ui/views/note.tsx');
+  writeFileSync(
+    entry,
+    `import {useState} from 'react'; import '../theme.css';
+    export default function Page({work,visible}) { const [v]=useState('draft'); return <p>{work.surface} {String(visible)} {v}</p> }`,
+  );
+  const write = (m) => writeFileSync(file, JSON.stringify(m));
+  const mixed = { ...manifest, execution: 'trusted-ui', engines: { work: '>=1.6.0' }, leftSidebar: [menu] };
+  write(mixed);
+  const first = build();
+  assert.equal(first.status, 0, first.stderr);
+  const artifact = join(dir, 'dist/test-plugin/views/note.mjs');
+  const before = readFileSync(artifact, 'utf8');
+  assert.doesNotMatch(before, /react-dom-client\.production|ReactCurrentDispatcher|createRoot\(/);
+  const { default: create } = await import(artifact);
+  const jsx = (tag, props) => ({ tag, props });
+  const { Component, css } = create({ React: { useState: (v) => ['host-' + v] }, ReactDOM: {}, jsxRuntime: { jsx, jsxs: jsx } });
+  assert.match(css, /--work-background/);
+  const view = Component({ work: { surface: 'page' }, visible: true });
+  assert.equal(view.props.children.join(''), 'page true host-draft');
+  const panel = { id: 'mini', title: '侧栏', entry: menu.entry, frame: 'react' };
+  for (const link of [
+    { panel: 'mini', title: '菜单' },
+    { panel: 'mini', title: '菜单', entry: 'mini.html', frame: 'iframe' },
+  ]) {
+    write({ ...mixed, contributes: { panels: [panel] }, leftSidebar: [link] });
+    const result = build();
+    assert.equal(result.status, 0, result.stderr);
+  }
+  for (const bad of [
+    { ...mixed, execution: 'sandboxed-ui' },
+    { ...mixed, leftSidebar: [{ ...menu, entry: 'mini.html' }] },
+    { ...mixed, leftSidebar: [{ ...menu, entry: 'mini.js' }] },
+    { ...mixed, leftSidebar: [{ ...menu, frame: 'unsupported' }] },
+    { ...mixed, capabilities: ['worklog:manage'] },
+    { ...mixed, contributes: { panels: [{ ...panel, entry: 'missing.mjs' }] } },
+  ]) {
+    write(bad);
+    const result = build();
+    assert.equal(result.status, 1, JSON.stringify(bad));
+    assert.equal(readFileSync(artifact, 'utf8'), before);
+  }
+  write(mixed);
+  writeFileSync(entry, `import {createRoot} from 'react-dom/client'; createRoot(document.body);`);
+  const invalid = build();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /createRoot/);
 });

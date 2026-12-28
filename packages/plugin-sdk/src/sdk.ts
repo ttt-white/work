@@ -1,10 +1,13 @@
 /** Work 1.5 起，首次安装或新增功能时默认开启。用户可在插件详情中逐项更改。 */
 export type FeatureOptions = { defaultEnabled?: boolean };
 export type PanelSurface = 'panel' | 'page' | 'editor';
+export type PanelFrame = 'iframe' | 'react';
+/** React 模式的默认导出组件接收实例专属的接口和当前可见性。 */
+export type ReactPanelProps = { readonly work: PanelAPI; readonly visible: boolean };
 /** contributes.panels 注册右侧的侧栏面板。 */
-export type PanelContribution = FeatureOptions & { id: string; title: string; entry: string; frame?: 'iframe'; icon?: string };
-/** leftSidebar 注册独立开关的菜单页面。省略 entry 时沿用对应面板的 HTML。 */
-export type LeftSidebarLink = FeatureOptions & { panel: string; title: string; entry?: string };
+export type PanelContribution = FeatureOptions & { id: string; title: string; entry: string; frame?: PanelFrame; icon?: string };
+/** leftSidebar 注册独立开关的菜单页面。省略的 entry 和 frame 沿用对应侧栏面板的值。 */
+export type LeftSidebarLink = FeatureOptions & { panel: string; title: string; entry?: string; frame?: PanelFrame };
 /** 顶层 commands 的斜杠命令和消息操作共用一个任务开关。 */
 export type TaskCommand = FeatureOptions & {
   id: string;
@@ -103,6 +106,8 @@ export interface PanelAPI extends PluginAPI {
   readonly locale: string;
   /** 功能开关改变可用方法时触发。用 host.has 重新检查当前可用的入口。 */
   on(event: 'host.methodsChanged', listener: () => void): Disposable;
+  /** 缓存的菜单页切换时触发。隐藏时暂停轮询，恢复时按需同步数据。 */
+  on(event: 'visibility.changed', listener: Listener<{ visible: boolean }>): Disposable;
   on(event: 'theme', listener: Listener<{ colorScheme: 'light' | 'dark' }>): Disposable;
   on(event: string, listener: Listener<unknown>): Disposable;
   readonly plugin: {

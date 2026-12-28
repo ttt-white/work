@@ -21,7 +21,7 @@ import (
 type nativeMarketShell struct{}
 
 func (nativeMarketShell) Workspace(string) Workspace {
-	return Workspace{Files: []string{}, Changes: []FileChange{}, Recent: []Project{}, Branches: []Branch{}}
+	return Workspace{Path: nativePlugins.app.Projects.Current, Files: []string{}, Changes: []FileChange{}, Recent: []Project{}, Branches: []Branch{}}
 }
 func (s nativeMarketShell) SelectWorkspace(p string) Workspace             { return s.Workspace(p) }
 func (s nativeMarketShell) WorkspaceDetails(p, _ string, _ bool) Workspace { return s.Workspace(p) }
@@ -269,6 +269,42 @@ func TestPluginNativeMarket(t *testing.T) {
  `)
 	shot("features")
 	t.Log("verified independent menu, sidebar and task switches through the desktop registry")
+	t.Log(run(`
+   const {project,identity,epoch} = await mygo.call('PluginService.List');
+   const path = await mygo.call('PluginService.CreatePlugin',{project,identity,epoch,id:'react-note',name:'React 便签',menuFrame:'react'});
+   const stage = await mygo.call('PluginService.Inspect',{kind:'folder',path:path+'/src'},'','');
+   await mygo.call('PluginService.Install',stage.id,true);
+   const {key,hash}=stage.release.manifest;
+   const menu = () => $('[data-app-rail-item="panel:local.react-note/notes"]');
+   await until(menu);
+   menu().click();
+   const button = name => [...document.querySelectorAll('button')].find(b=>b.textContent===name);
+   await until(()=>button('审查 React 界面'));
+   if ($('[data-plugin-renderer="react"]')) throw Error('React loaded before approval');
+   button('审查 React 界面').click();
+   const approve=()=>button('信任此版本并加载');
+   await until(approve);
+   if (!approve().disabled) throw Error('missing acknowledgement');
+   $('[data-plugin-review="react"] [role="checkbox"]').click();
+   await until(()=>!approve().disabled);
+   approve().click();
+   const note=()=>$('[data-plugin-renderer="react"] > div')?.shadowRoot?.querySelector('textarea');
+   await until(()=>note() && !note().disabled);
+   const initial=note();
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(initial,'保留 React 草稿');
+   initial.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
+   await until(()=>initial.getRootNode().textContent.includes('尚未保存'));
+   $('[aria-label="关闭 React 便签"]').click();
+   await until(()=>!$('#plugin-page'));
+   menu().click();
+   await until(()=>$('#plugin-page'));
+   if(note()!==initial || note().value!=='保留 React 草稿' || $('#plugin-page iframe')) throw Error('React page was remounted');
+   await mygo.call('PluginService.Manage',key,hash,'untrust-react');
+   await until(()=>button('审查 React 界面'));
+   if (initial.isConnected || issues.length) throw Error('React teardown: '+JSON.stringify(issues));
+   await mygo.call('PluginService.Manage',key,hash,'uninstall');
+   return 'verified native React review, hooks, cached draft and revocation';
+ `))
 	if calls := offline.requests.Load(); calls != 0 {
 		t.Fatalf("unexpected HTTP requests: %d", calls)
 	}

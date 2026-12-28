@@ -9,6 +9,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Label } from '../ui/label';
 
 const labels: Record<string, [string, string]> = {
+  react: ['完全信任此插件的 React 界面？', '信任此版本并加载'],
   worker: ['完全信任并启动原生 Worker？', '信任此版本并启动'],
   command: ['运行插件命令？', '确认运行'],
   terminal: ['打开新终端并执行操作？', '确认执行'],
@@ -74,7 +75,7 @@ function AutomationReview({ config: c }: { config: AutomationConfig }) {
   );
 }
 export type Review = { manifest: Manifest; scope: PluginRef; request: PluginRequest; finish: (ok: boolean) => void };
-export function Confirm({ review: { manifest: m, scope, request, finish } }: { review: Review }) {
+export function Confirm({ review: { manifest: m, scope, request, finish }, origin }: { review: Review; origin?: string }) {
   const op = request.operation;
   const [ack, setAck] = useState(false);
   const [title, action] = labels[op.kind] ?? ['确认插件操作', '确认'];
@@ -103,7 +104,7 @@ export function Confirm({ review: { manifest: m, scope, request, finish } }: { r
             {m.name} · {m.key} · {m.version}
           </DialogDescription>
         </DialogHeader>
-        {!op.automation && !op.worklog && scope.project && (
+        {op.kind !== 'react' && !op.automation && !op.worklog && scope.project && (
           <p className="text-muted-foreground text-xs break-all select-text">
             {scope.project} {op.branch && ' · ' + op.branch}
           </p>
@@ -122,6 +123,24 @@ export function Confirm({ review: { manifest: m, scope, request, finish } }: { r
             </p>
             {op.worklog.edited && <p>你已修改过总结。本次只生成新版预览，保留原文。</p>}
           </div>
+        )}
+        {op.kind === 'react' && (
+          <>
+            <p className="bg-status-warning/10 text-status-warning-text rounded-lg p-3 text-sm leading-relaxed">
+              React 代码将在 Work 主窗口中运行，没有 iframe
+              沙箱隔离。它可以读取或修改工作台数据、调用本机接口，甚至执行命令，权限不受插件清单限制。
+            </p>
+            <p className="text-muted-foreground text-xs break-all select-text">来源 · {origin}</p>
+            <p className="text-muted-foreground text-xs break-all select-text">SHA-256 {m.hash}</p>
+            <p className="text-sm leading-6">
+              授权适用于本机所有项目中此版本的全部 React
+              界面。可在插件详情的「权限」中撤销。撤销无法撤回已执行的操作。更新、回滚或停用后需要重新授权。
+            </p>
+            <Label className="flex items-center gap-2 text-sm font-normal">
+              <Checkbox checked={ack} onCheckedChange={(v) => setAck(v === true)} />
+              我已核实来源并完全信任此版本的 React 代码
+            </Label>
+          </>
         )}
         {op.kind === 'worker' && (
           <>
@@ -206,7 +225,7 @@ export function Confirm({ review: { manifest: m, scope, request, finish } }: { r
           <Button variant="outline" onClick={() => finish(false)}>
             取消
           </Button>
-          <Button disabled={op.kind === 'worker' && !ack} onClick={() => finish(true)}>
+          <Button disabled={(op.kind === 'worker' || op.kind === 'react') && !ack} onClick={() => finish(true)}>
             {action}
           </Button>
         </DialogFooter>

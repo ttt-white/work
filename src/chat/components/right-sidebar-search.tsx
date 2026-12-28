@@ -393,7 +393,7 @@ export function WorkspaceSearch({
         inputRef.current?.focus();
       } else {
         if (explorer) return explorer.close();
-        actions.setRightSidebarTab(shell.explorerSide === 'right' ? 'files' : 'ai-vault');
+        actions.setRightSidebarTab('ai-vault');
         requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-activity-item-id][aria-selected=true]')?.focus());
       }
       return;

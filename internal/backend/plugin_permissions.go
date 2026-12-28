@@ -154,6 +154,7 @@ func (s *PluginService) draftLocked(ctx context.Context, id int, ref PluginRef, 
 // The UI reviews the exact copy returned by Review. Execution accepts only
 // its one-use ID. There is no renderer-supplied replacement prompt or command.
 type PluginOperation struct {
+	Surface    string            `json:"surface,omitempty"`
 	Kind       string            `json:"kind"`
 	Command    string            `json:"command,omitempty"`
 	Prompt     string            `json:"prompt,omitempty"`
@@ -281,7 +282,7 @@ func (s *PluginService) reviewLocked(id int, ref PluginRef, op PluginOperation) 
 			return PluginRequest{}, errPluginFeatureDisabled
 		}
 	}
-	if scope.identity == "" && op.Kind != "worker" && op.Kind != "command" {
+	if scope.identity == "" && op.Kind != "worker" && op.Kind != "command" && op.Kind != "react" {
 		return PluginRequest{}, errors.New("请先打开本机项目")
 	}
 	switch op.Kind {
@@ -321,6 +322,12 @@ func (s *PluginService) reviewLocked(id int, ref PluginRef, op PluginOperation) 
 		if e != nil || c.When == "workspace" && scope.identity == "" {
 			return PluginRequest{}, denied
 		}
+	case "react":
+		c, err := m.FindAsset(op.Surface, op.Command)
+		if !isPanelSurface(op.Surface) || err != nil || c.Frame != "react" {
+			return PluginRequest{}, denied
+		}
+		op = PluginOperation{Kind: "react", Surface: op.Surface, Command: op.Command}
 	case "worker":
 		if m.Main == "" {
 			return PluginRequest{}, denied

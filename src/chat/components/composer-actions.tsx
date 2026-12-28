@@ -258,7 +258,7 @@ export function ComposerActions({
   const right: ComposerControl[] = [
     { id: 'model', content: <SessionOptionPickers focusComposer={focusComposer} /> },
     { id: 'context', priority: 0, content: <ContextUsageRing /> },
-    { id: 'dictation', priority: 2, content: <DictationButton dictation={dictation} /> },
+    ...(dictation.enabled ? [{ id: 'dictation', priority: 2, content: <DictationButton dictation={dictation} /> }] : []),
   ];
 
   const primary = showPreview ? (
