@@ -394,6 +394,9 @@ func (s *AppService) DeleteOrchestration(id string) error {
 	if o.runs[id] == nil {
 		return errRunGone
 	}
+	if o.acceptance.busy(id) {
+		return errors.New("请先停止正在执行的验收检查")
+	}
 	if o.live[id] != nil {
 		return errors.New("请先取消正在执行的编排")
 	}
@@ -407,6 +410,7 @@ func (s *AppService) DeleteOrchestration(id string) error {
 	}
 	delete(o.runs, id)
 	delete(o.dirty, id)
+	_ = os.RemoveAll(o.orchestrationFile("acceptance", id))
 	return nil
 }
 func (s *AppService) SetWorkerDisposition(id, workerID, action string) error {

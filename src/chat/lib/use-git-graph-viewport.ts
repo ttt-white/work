@@ -14,7 +14,7 @@ function visibleRange(top: number, height: number) {
   };
 }
 
-export function useGitGraphViewport(count: number, getInitialOffset: () => number, onOffsetChange: (offset: number) => void) {
+export function useGitGraphViewport(count: number, getInitialOffset: () => number, onOffsetChange: (offset: number) => void, windowStart=0) {
   const scroll = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(() => visibleRange(getInitialOffset(), 0));
   const measured = useRef(range);
@@ -43,10 +43,11 @@ export function useGitGraphViewport(count: number, getInitialOffset: () => numbe
     }
     if (!count) return;
     element.scrollTop = getInitialOffset();
+    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [getInitialOffset, measure, count]);
+  }, [getInitialOffset, measure, count,windowStart]);
 
   const onScroll = useCallback(() => {
     if (scroll.current) {
@@ -85,5 +86,5 @@ export function useGitGraphViewport(count: number, getInitialOffset: () => numbe
     index: first + i,
     start: (first + i) * GIT_GRAPH_ROW_HEIGHT,
   }));
-  return { scroll, items, lastVisible, height: count * GIT_GRAPH_ROW_HEIGHT, onScroll, reveal };
+  return { scroll, items, firstVisible:range.first, lastVisible, height: count * GIT_GRAPH_ROW_HEIGHT, onScroll, reveal };
 }

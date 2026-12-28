@@ -21,11 +21,12 @@ const (
 // Content is either editable UTF-8, an explicitly read-only excerpt, or a
 // validated media data URL or short-lived local preview ticket. Never return raw binary bytes to a text editor.
 type WorkspaceDocument struct {
-	Kind    string `json:"kind"`
-	Size    int64  `json:"size"`
-	Version string `json:"version"`
-	Content string `json:"content"`
-	Linked  bool   `json:"linked,omitempty"`
+	Identity string `json:"identity,omitempty"`
+	Kind     string `json:"kind"`
+	Size     int64  `json:"size"`
+	Version  string `json:"version"`
+	Content  string `json:"content"`
+	Linked   bool   `json:"linked,omitempty"`
 }
 
 // ReadEditorDocument allows an open preview to avoid re-encoding unchanged
@@ -51,6 +52,16 @@ func (s *AppService) ReadEditorDocument(ctx context.Context, projectPath, relati
 	defer dir.Close()
 	doc, err := readDocument(ctx, dir, name, knownVersion, true)
 	doc.Linked = filepath.ToSlash(name) != relativePath
+	if err == nil && doc.Kind == "text" && !doc.Linked {
+		doc.Identity, err = automationIdentity(projectPath, projectPath)
+		if err == nil {
+			info, e := dir.Stat(".")
+			current, e2 := os.Stat(projectPath)
+			if e != nil || e2 != nil || !os.SameFile(info, current) {
+				return WorkspaceDocument{}, errWorkspaceChanged
+			}
+		}
+	}
 	return doc, err
 }
 

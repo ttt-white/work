@@ -9,6 +9,7 @@ import { MonacoReviewNotes } from './monaco-review-notes';
 
 type Props = {
   path: string;
+  allowNotes:boolean;
   original: string;
   modified: string;
   options: DiffPreferences;
@@ -17,7 +18,7 @@ type Props = {
 
 // Each mount owns both models. Include the editor identity in the URI so that
 // the same revision can appear in two different splits without sharing state.
-export default function MonacoCommitDiff({ path, original, modified, options, measure }: Props) {
+export default function MonacoCommitDiff({ path, original, modified, options, measure, allowNotes }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const active = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const [editor, setEditor] = useState<monaco.editor.ICodeEditor | null>(null);
@@ -136,7 +137,7 @@ export default function MonacoCommitDiff({ path, original, modified, options, me
   return (
     <div className="relative h-full min-h-0 min-w-0 overflow-hidden" data-source-editor="" data-commit-editor={path}>
       <div ref={container} className="absolute inset-0" />
-      {editor && owner && <MonacoReviewNotes key={editor.getId()} editor={editor} path={path} source="diff" />}
+      {allowNotes && editor && owner && <MonacoReviewNotes key={editor.getId()} editor={editor} path={path} source="diff" />}
     </div>
   );
 }

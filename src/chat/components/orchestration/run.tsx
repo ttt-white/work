@@ -1,3 +1,6 @@
+import { isRemote } from '@/chat/lib/remote-window';
+import { Tabs, TabsList, TabsTrigger } from '@/chat/ui/tabs';
+import { retryableLazy } from '../retryable-lazy';
 import { AttemptControls, RunOverview } from './controls';
 import { CommandLog } from './command-log';
 import { RunFiles } from '@/chat/lib/conversation-files';
@@ -27,6 +30,8 @@ import { cn } from '@/lib/class-names';
 import { AppService, type OrchestrationRun, type OrchestrationRequest, type WorkerExchange } from '@/mygo';
 import { AgentLabel, Decision, hint } from '../automations/shared';
 import { ChatMarkdown } from '../markdown';
+
+const Acceptance = retryableLazy('验收', () => import('./acceptance'));
 
 export function WorkerStatus({ status }: { status: string }) {
   const running = ['starting', 'running', 'summarizing'].includes(status);
@@ -117,6 +122,7 @@ export function WorkerRun({
 }) {
   const { shell, actions } = useShell();
   const op = useOperation(refresh);
+  const [page, setPage] = useState(!isRemote && !run.legacy && shell.orchestration?.acceptance && shell.orchestration.runId === run.id ? 'acceptance' : 'run');
   const [deleting, confirmDelete] = useState(false);
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -134,7 +140,16 @@ export function WorkerRun({
   const finished = !!run.completedAt || (!!run.manual && run.workers.every((w) => !w.dispatchId || w.completedAt));
   return (
     <div data-worker-run={run.id} className="flex min-h-0 flex-1 flex-col">
-      <div className="scrollbar-sleek min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      {!isRemote && !run.legacy && (
+        <Tabs value={page} onValueChange={setPage} className="px-4 pt-3">
+          <TabsList aria-label="编排详情">
+            <TabsTrigger value="run">执行过程</TabsTrigger>
+            <TabsTrigger value="acceptance">验收</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
+      {page === 'acceptance' && <Acceptance run={run} initialTask={initialTask} edit={edit} loadingFallback={<p className={hint}>正在加载验收…</p>} />}
+      <div hidden={page !== 'run'} className="scrollbar-sleek min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         <header className="space-y-2">
           <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
             <WorkerStatus status={run.status} />
@@ -299,7 +314,7 @@ export function WorkerRun({
           );
         })}
       </div>
-      <div className="border-border flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
+      <div hidden={page !== 'run'} className="border-border flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
         {op.error && (
           <p role="alert" className="text-destructive w-full text-xs">
             {op.error}

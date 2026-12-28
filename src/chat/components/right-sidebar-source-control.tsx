@@ -16,7 +16,6 @@ import {
   fileChangeKey,
   groupChanges,
   gitViewKey,
-  refLabel,
   selectedChangeRange,
   type GitView,
   type ChangeArea,
@@ -347,7 +346,6 @@ export function RightSourceControlPanel({
   }
   if (!workspace.path) return <Empty heading="选择一个工作区以查看更改" />;
   if (!git) return <Empty heading={workspace.gitWarning || '源代码管理仅适用于 Git 存储库'} />;
-  const empty = scope === 'all' && !!comparison && !changes.length && !comparison.entries.length;
   const staged = changes.some((c) => c.staged);
   const canCommit =
     !workspace.operation && !disabled && staged && !!shell.commitDraft.trim() && !conflict && typeof scope === 'string';
@@ -390,7 +388,6 @@ export function RightSourceControlPanel({
             disabled={disabled}
           />
         )}
-        {empty && !filtering && <Empty heading="没有更改" detail={`没有领先于 ${refLabel(comparison.base) || '基础'} 的更改`} />}
         {typeof scope === 'string' && !workspace.operation && !conflict && (
           <CommitArea
             key={JSON.stringify([repository, workspace.path, workspace.branch])}
@@ -400,7 +397,6 @@ export function RightSourceControlPanel({
             canCommit={canCommit}
             comparison={comparison}
             rebaseBase={model.base || comparison?.defaultBase || ''}
-            showComposer={!empty}
           />
         )}
         <ScopeBar

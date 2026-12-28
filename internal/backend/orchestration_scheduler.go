@@ -401,6 +401,7 @@ func (s *AppService) launchWorker(r *OrchestrationRun, i int, l *orchestrationEx
 	o.wg.Go(func() {
 		defer cancel()
 		out, err := s.executeWorker(ctx, r, snap, i, a)
+		s.finishAcceptance(snap.ID, a.id)
 		o.mu.Lock()
 		defer o.mu.Unlock()
 		if o.live[r.ID] != l || l.workers[i] != a || r.Workers[i].DispatchID != a.id {

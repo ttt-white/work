@@ -71,11 +71,14 @@ function desktop() {
               agent: 'claude',
               model: 'example',
               prompt: '来自公司主机的任务',
-              done: false,
+              done: location.search.includes('outcome='),
+              failure: location.search.includes('outcome=failed')?'主机执行失败':'',
             },
           ];
         case 'RemoteService.ResumeTurn':
           args[1].listener({ delta: '重新接收到的内容' });
+          if(location.search.includes('outcome=failed'))return {remoteFailure:'主机执行失败',usage:{tokens:1,window:200}};
+          if(location.search.includes('outcome=offline'))throw Error('连接中断');
           return { usage: { tokens: 1, window: 200 } };
         case 'RemoteService.Call': {
           switch (args[0]) {
@@ -169,6 +172,18 @@ test('远程窗口只读取主机项目，断线恢复只订阅一次，不重�
   assert.ok(
     !calls.some((m) => ['AppService.Workspace', 'AppService.Chat', 'RemoteService.Chat', 'AppService.Catalog'].includes(m)),
   );
+});
+
+for(const outcome of ['ok','failed','offline'])test('远程回执只确认已收到的终态 · '+outcome,async(t)=>{
+ const {page,url}=await previewPage(t);await page.addInitScript(desktop);
+ await page.goto(url+'?remote=demo&hostOS=windows&hostName=Office&outcome='+outcome);
+ await page.getByText(/重新接收到的内容/).first().waitFor();
+ const state=()=>page.evaluate(()=>({receipts:JSON.parse(localStorage.getItem('work:remote:demo:turn-receipts')||'[]'),reads:window.calls.filter(m=>m==='RemoteService.ResumeTurn').length,writes:window.calls.filter(m=>m==='RemoteService.Chat').length}));
+ assert.equal((await state()).reads,1);assert.equal((await state()).receipts.includes('test-turn'),outcome!=='offline');
+ await page.reload();await page.waitForFunction(()=>window.calls.includes('RemoteService.Tasks')&&document.querySelector('[data-native-chat-pane]'));
+ if(outcome==='offline')await page.waitForFunction(()=>window.calls.includes('RemoteService.ResumeTurn'));
+ await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+ assert.equal((await state()).reads,outcome==='offline'?1:0);assert.equal((await state()).writes,0);
 });
 
 async function settingsPage(t, relay = false) {

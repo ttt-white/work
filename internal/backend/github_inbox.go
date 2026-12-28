@@ -417,6 +417,33 @@ func (p *ProjectStore) finishGitHub(path string, sub *githubSubscription, page g
 	return 0
 }
 
+// A closed primary window must not silence notifications in other local
+// workbenches. Standalone plugin and remote windows are not in WindowPaths.
+func (p *ProjectStore) githubWindow(primary *mygo.Window, path string) *mygo.Window {
+	if primary == nil {
+		return nil
+	}
+	var selected *mygo.Window
+	if !primary.IsDestroyed() {
+		selected = primary
+	}
+	for _, window := range mygo.Windows() {
+		if window.IsDestroyed() {
+			continue
+		}
+		id := window.ID()
+		p.Mu.Lock()
+		project, local := p.WindowPaths[id]
+		p.Mu.Unlock()
+		if local && project == path {
+			return window
+		}
+		if local && selected == nil {
+			selected = window
+		}
+	}
+	return selected
+}
 func (p *ProjectStore) notifyGitHub(ctx context.Context, w *mygo.Window, path, repo string, updates int) {
 	current := func() bool {
 		p.Mu.Lock()
@@ -424,7 +451,7 @@ func (p *ProjectStore) notifyGitHub(ctx context.Context, w *mygo.Window, path, r
 		sub := p.github[path]
 		return sub != nil && sub.Repository == repo && sub.Notifications
 	}
-	if w == nil || w.IsDestroyed() || mygo.FocusedWindow() != nil || !current() {
+	if !current() || p.githubWindow(w, path) == nil || mygo.FocusedWindow() != nil {
 		return
 	}
 	problem := ""
@@ -435,7 +462,8 @@ func (p *ProjectStore) notifyGitHub(ctx context.Context, w *mygo.Window, path, r
 			ID: "github-" + ProjectFingerprint(path), Title: filepath.Base(path), Body: fmt.Sprintf("GitHub 有 %d 个 PR 更新", updates),
 		})
 		note.OnClick(func() {
-			if w.IsDestroyed() || !current() {
+			w := p.githubWindow(w, path)
+			if w == nil || !current() {
 				return
 			}
 			w.Show()

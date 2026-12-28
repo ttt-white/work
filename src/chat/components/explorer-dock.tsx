@@ -27,7 +27,7 @@ export function ExplorerSlot({ side }: { side: 'left' | 'right' }) {
   return <div data-explorer-side={side} ref={attach} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" />;
 }
 
-function ExplorerContents() {
+function ExplorerContents({ visible }: { visible: boolean }) {
   const {
     shell: { explorerRoute: route },
     actions,
@@ -40,23 +40,27 @@ function ExplorerContents() {
   };
   return (
     <>
-      <Activity mode={route?.kind === 'linked' ? 'hidden' : 'visible'}>
-        <ExplorerPanel loadingFallback={<PanelLoading label="文件列表" />} route={route?.kind === 'workspace' ? route : null} />
-      </Activity>
+      <ExplorerPanel
+        loadingFallback={<PanelLoading label="文件列表" />}
+        visible={visible && route?.kind !== 'linked'}
+        route={route?.kind === 'workspace' ? route : null}
+      />
       {route?.kind === 'linked' && (
-        <LinkedFolderList
-          loadingFallback={<PanelLoading label="关联文件夹" />}
-          key={JSON.stringify(route)}
-          route={route}
-          onExit={exit}
-        />
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <LinkedFolderList
+            loadingFallback={<PanelLoading label="关联文件夹" />}
+            key={JSON.stringify(route)}
+            route={route}
+            onExit={exit}
+          />
+        </Activity>
       )}
     </>
   );
 }
 
 // Changing a portal's container would remount the tree. Only move the container itself.
-// With no slot, Activity suspends directory watches, shortcuts and popups until it returns.
+// Each panel suspends its own UI effects while the host is detached.
 export function ExplorerDock({ children }: { children: ReactNode }) {
   const [host] = useState(() => {
     const element = document.createElement('div');
@@ -94,13 +98,7 @@ export function ExplorerDock({ children }: { children: ReactNode }) {
   return (
     <Dock value={attach}>
       {children}
-      {slot !== undefined &&
-        createPortal(
-          <Activity mode={slot ? 'visible' : 'hidden'}>
-            <ExplorerContents />
-          </Activity>,
-          host,
-        )}
+      {slot !== undefined && createPortal(<ExplorerContents visible={!!slot} />, host)}
     </Dock>
   );
 }

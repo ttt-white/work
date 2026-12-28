@@ -1,3 +1,6 @@
+import { usePendingActivity } from '../lib/use-pending-activity';
+import { useSidebarPreferences } from '../lib/use-sidebar-preferences';
+import { activityMarks } from '../lib/activity';
 import { localPlugins, requestPlugin } from '../plugins/client';
 import { PluginsIcon, resolvePanelIcon } from '../plugins/icons';
 import { useRailPanels } from '../plugins/rail';
@@ -53,9 +56,13 @@ function destinationIcon(row: RailDestination) {
 function ActivityDot() {
   const { shell } = useShell();
   const github = useGitHub();
+  const {items,now}=usePendingActivity();
+  const [marks]=useSidebarPreferences('work:activity-receipts',activityMarks);
+  const visible=(id:string,stamp:number)=>{const m=marks.items[id];return m?.stamp!==stamp||m.until<=now};
   const attention =
-    Array.from(shell.workspaceActivity.values()).some((row) => row.agents.some((agent) => agent.unread || agent.waiting)) ||
-    Array.from(github.projects.values()).some((project) => project.pulls.some((pull) => pull.unread));
+    Array.from(items).some(([id,item])=>{const m=marks.items[id];return m?.stamp!==item.when||(!m.read&&m.until<=now)}) ||
+    Array.from(shell.workspaceActivity.values()).some((row) => row.agents.some((agent) => (agent.unread || agent.waiting) && visible('agent:'+agent.tabId,agent.latest||row.visited))) ||
+    Array.from(github.projects.values()).some((project) => project.pulls.some((pull) => pull.unread && visible('github:'+JSON.stringify([project.path,project.repository,pull.number]),pull.activityAt||pull.updatedAt)));
   return attention ? (
     <span
       aria-label="新活动"

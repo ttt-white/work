@@ -82,6 +82,7 @@ type SavedProjects struct {
 }
 
 type ProjectStore struct {
+	graphPlans         map[int]graphPlan // One outstanding Git graph confirmation per window, guarded by Mu.
 	github             map[string]*githubSubscription
 	githubMerging      map[githubPullKey]bool
 	githubWake         chan struct{}
@@ -969,10 +970,14 @@ func (s *AppService) WriteFile(ctx context.Context, projectPath, relativePath, e
 // The returned identity associates a coalesced save + rename notification with
 // the exact file we wrote, even before the next directory listing is produced.
 func (s *AppService) SaveWorkspaceText(ctx context.Context, projectPath, relativePath, expected, content string) (string, error) {
+	return s.saveEditor(ctx, projectPath, relativePath, expected, content, nil)
+}
+
+func (s *AppService) saveEditor(ctx context.Context, projectPath, relativePath, expected, content string, scope *EditorScope) (string, error) {
 	s.Projects.Mu.Lock()
 	defer s.Projects.Mu.Unlock()
 	var saved os.FileInfo
-	err := s.saveWorkspaceTextLocked(ctx, projectPath, relativePath, expected, content, &saved)
+	err := s.saveWorkspaceTextLocked(ctx, projectPath, relativePath, expected, content, &saved, scope)
 	if err != nil || saved == nil {
 		return "", err
 	}
@@ -983,7 +988,7 @@ func (s *AppService) SaveWorkspaceText(ctx context.Context, projectPath, relativ
 	return versionWithID(saved, id), nil
 }
 
-func (s *AppService) saveWorkspaceTextLocked(ctx context.Context, projectPath, relativePath, expected, content string, saved *os.FileInfo) error {
+func (s *AppService) saveWorkspaceTextLocked(ctx context.Context, projectPath, relativePath, expected, content string, saved *os.FileInfo, scope *EditorScope) error {
 	if err := ctx.Err(); err != nil {
 		return errors.New("保存已取消")
 	}
@@ -1035,6 +1040,9 @@ func (s *AppService) saveWorkspaceTextLocked(ctx context.Context, projectPath, r
 		return errors.New("无法打开项目目录")
 	}
 	defer root.Close()
+	if err = scope.check(ctx, root); err != nil {
+		return err
+	}
 	conflict := errors.New("磁盘文件已变更；未覆盖磁盘文件，编辑内容已保留")
 	readOriginal := func() (os.FileInfo, error) {
 		info, err := root.Lstat(clean)
@@ -1087,6 +1095,9 @@ func (s *AppService) saveWorkspaceTextLocked(ctx context.Context, projectPath, r
 	}
 	if err := ctx.Err(); err != nil {
 		return errors.New("保存已取消")
+	}
+	if err = scope.check(ctx, root); err != nil {
+		return err
 	}
 	if err := root.Rename(tmp, clean); err != nil {
 		return errors.New("替换文件失败，请关闭占用文件的程序并检查文件权限后重试")

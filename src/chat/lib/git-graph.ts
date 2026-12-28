@@ -12,7 +12,7 @@ export function explainCommitPrompt({ hash, subject }: Pick<WorkspaceCommit, 'ha
   ].join('\n');
 }
 
-export type GraphFilter = 'all' | 'head' | string[];
+export type GraphFilter = 'all' | 'head' | string[] | {exclude:string[]};
 export const commitActions = ['checkout', 'create-branch', 'cherry-pick', 'revert'] as const;
 export type GraphAction = (typeof commitActions)[number] | 'checkout-branch';
 export const actionNames: Record<GraphAction, string> = {
@@ -40,14 +40,16 @@ export function validGraphBranch(name: string) {
   return name !== '@' && name !== 'HEAD' && !name.startsWith('-') && validRefName(name);
 }
 export function graphPreference(raw: unknown): { filter: GraphFilter } {
-  const value = raw && typeof raw === 'object' && 'filter' in raw ? raw.filter : null;
+  const stored = raw && typeof raw === 'object' && 'filter' in raw ? raw.filter : null;
+  const excluding = !!stored && typeof stored === 'object' && 'exclude' in stored;
+  const value = excluding ? stored.exclude : stored;
   if (
     Array.isArray(value) &&
     value.length &&
     value.length <= 1000 &&
     value.every((name) => typeof name === 'string' && /^refs\/(heads|remotes|tags)\//.test(name) && validRefName(name))
   )
-    return { filter: [...new Set<string>(value)].sort() };
+    { const refs=[...new Set<string>(value)].sort(); return { filter: excluding ? {exclude:refs} : refs }; }
   return { filter: value === 'head' ? 'head' : 'all' };
 }
 export function resolveGraphFilter(filter: GraphFilter, page: Pick<GitHistoryPage, 'resolvedRefs'>): GraphFilter {
@@ -69,15 +71,17 @@ type LaneCommit = Pick<WorkspaceCommit, 'hash' | 'parents'> & Partial<Pick<Works
 
 // Each first parent continues the existing line. Two histories with a common
 // parent keep both lines up to the row where they actually join.
-export function graphLanes(commits: readonly LaneCommit[], current = '', upstream = ''): GraphRow[] {
+export function graphLanes(commits: readonly LaneCommit[], current = '', upstream = '', previous?: {rows:GraphRow[]; colorIndex:number}, firstParent=false): GraphRow[] {
   const labels = new Map<string, string>();
   for (const item of commits) {
     if (item.refs?.some((ref) => ref.id === current)) labels.set(item.hash, 'git-graph-ref');
     else if (item.refs?.some((ref) => ref.id === upstream)) labels.set(item.hash, 'git-graph-remote-ref');
   }
-  let frontier: GraphLane[] = [];
-  let colorIndex = 0;
-  return commits.map(({ hash, parents }) => {
+  const cached=previous?.rows??[];
+  let frontier: GraphLane[] = cached.at(-1)?.output??[];
+  let colorIndex = previous?.colorIndex??0;
+  const fresh=commits.slice(cached.length).map(({ hash, parents: allParents }) => {
+    const parents=firstParent?allParents.slice(0,1):allParents;
     const input = frontier,
       output: GraphLane[] = [];
     const found = input.findIndex((node) => node.id === hash);
@@ -95,6 +99,8 @@ export function graphLanes(commits: readonly LaneCommit[], current = '', upstrea
     const color = (!parents.length ? input[at]?.color : output[at]?.color) ?? 'git-graph-ref';
     return { at, color, input, output, columns: Math.max(1, input.length, output.length) };
   });
+  if(previous) previous.colorIndex=colorIndex;
+  return cached.concat(fresh);
 }
 
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'long' });

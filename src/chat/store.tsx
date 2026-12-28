@@ -29,7 +29,6 @@ import {
 import { useEditorClose } from './components/editor-close';
 import { constrainSplitRatio } from './lib/split-resize';
 import { readQuickCommands, quickCommandMatches, terminalCommandLine } from '@/chat/lib/quick-commands';
-import { explainCommitPrompt } from '@/chat/lib/git-graph';
 import { antigravityContext, queueBatchBlock } from '@/chat/lib/turn-content';
 import { newOrchestration, orchestrationMessages, planIssue, planTasks, safeWorkerOptions, workerAgents, workerContext, type WorkerPlanning, type WorkerSeed } from '@/chat/lib/orchestration';
 import {
@@ -141,7 +140,6 @@ import {
   type GitRemoteResult,
   type GitOperation,
   type GitActionResult,
-  type WorkspaceCommit,
   type CodexResume,
   type Model,
   type SessionRecord,
@@ -193,6 +191,7 @@ type Conversation = {
 
 type SessionState = Conversation & {
   hasUnreadReply?: boolean;
+  remoteTaskId?: string;
   activeAgent: AgentId;
   selections: Record<AgentId, AgentSelection>;
   permissions: Record<AgentId, PermissionMode>;
@@ -355,6 +354,7 @@ export type WorkspaceTabSummary = {
   kind: WorkbenchTab['kind'];
   agent?: AgentId;
   file?: string;
+  conflict?: string;
   current: boolean;
   recency: number;
 };
@@ -586,6 +586,7 @@ export type ShellActions = {
   setCommitDraft: (value: string) => void;
   applyGitChanges: (action: GitChangeAction, version: string) => Promise<boolean>;
   applyCommitAction: (request: GitCommitAction) => Promise<boolean>;
+  applyGitGraphAction: (path: string, token: string) => Promise<boolean>;
   recoverGitOperation: (operation: GitOperation, action: 'continue' | 'abort') => Promise<boolean>;
   startGitRecovery: (
     context: RecoveryContext,
@@ -594,7 +595,7 @@ export type ShellActions = {
     selection: AgentSelection,
     prompt: string,
   ) => boolean;
-  explainCommit: (item: WorkspaceCommit, groupId: string) => void;
+  runGraphAnalysis: (path: string, groupId: string, prompt: string) => void;
   stageSelectedChanges: (changes: Workspace['changes'], stage: boolean) => Promise<boolean>;
   openGitView: (
     view: GitView,
@@ -678,7 +679,7 @@ export type ShellActions = {
   deleteQuickCommand: (id: string) => void;
   runQuickCommand: (id: string, groupId: string, workspace: string, project: string) => void;
   moveGroupToNewWindow: (groupId: string) => Promise<void>;
-  openOrchestration: (runId?: string, taskId?: string) => void;
+  openOrchestration: (runId?: string, taskId?: string, acceptance?: boolean) => void;
   workerReportNeeded: (tabId: string, runId: string, completedAt: number) => boolean;
   addressCoordinator: (tabId: string, runId?: string, continueCompleted?: boolean) => void;
   publishWorkerReport: (run: OrchestrationRun) => void;
@@ -688,6 +689,7 @@ export type ShellActions = {
   insertWorkerReport: (markdown: string) => void;
   launchPluginTask: (request: PluginRequest, groupId: string, path: string) => string;
   openPluginDraft: (scope: PluginRef, destination: 'workbench' | 'orchestration', prompt: string, agent?: AgentId, selection?: AgentSelection | null) => void;
+  openRemoteTask: (id: string, path: string) => Promise<void>;
   openAutomations: (taskId?: string, runId?: string) => void;
   navigateAutomation: (from: AutomationLocation, to: AutomationLocation, returning?: boolean) => void;
   closeAutomations: () => void;
@@ -1851,7 +1853,7 @@ function createChatStore() {
             kind: tab.kind,
             title,
             ...(tab.kind === 'file'
-              ? { file: tab.path }
+              ? { file: tab.path, ...(tab.draft !== undefined && (tab.diskChange || tab.saveError) ? {conflict: tab.saveError || (tab.diskChange?.kind === 'unavailable' ? tab.diskChange.message : '磁盘内容已变更')} : {}) }
               : tab.kind === 'chat'
                 ? { agent: targetAgent(tab.session) }
                 : tab.agent
@@ -2598,7 +2600,7 @@ function createChatStore() {
 
   let remoteRevision = 0;
   const restoredTasks = new Set<string>();
-  async function restoreRemoteTasks() {
+  async function restoreRemoteTasks(requested?: string) {
     if (!isRemote || !model.workspace.path) return;
     const key = model.activeKey;
     const revision = ++remoteRevision;
@@ -2606,7 +2608,7 @@ function createChatStore() {
       const tasks = await RemoteService.tasks();
       if (revision !== remoteRevision || key !== model.activeKey) return;
       for (const task of tasks) {
-        if (task.workspace !== model.workspace.path || restoredTasks.has(task.id) || !needsSubscription(task.id, task.done))
+        if (task.workspace !== model.workspace.path || (requested ? task.id !== requested : restoredTasks.has(task.id) || !needsSubscription(task.id, task.done)))
           continue;
         const agent = AGENT_ORDER.find((a) => a === task.agent);
         if (task.kind === 'terminal') {
@@ -2631,6 +2633,7 @@ function createChatStore() {
         if (!tab) continue;
         restoredTasks.add(task.id);
         const session = tab.session;
+        session.remoteTaskId = task.id;
         if (task.resume) {
           session.codexResume = task.resume;
           session.sourceSessionId = 'codex:' + task.resume.threadId;
@@ -5298,13 +5301,12 @@ function createChatStore() {
     }
   }
 
-  function explainCommit(item: WorkspaceCommit, groupId: string) {
+  function runGraphAnalysis(path: string, groupId: string, prompt: string) {
+    if (!prompt || !path || path !== model.workspace.path || model.workspaceBusy) return;
     if (!model.available.length) {
-      notifyToast('没有可用于解释此提交的智能体');
+      notifyToast('没有可用于分析 Git 历史的智能体');
       return;
     }
-    const prompt = explainCommitPrompt(item);
-    if (!prompt) return;
     const tab = createTabFor(groupId, defaultPreferredAgent());
     if (!tab) return;
     void submitFor({ groupId, tabId: tab.id, session: tab.session }, prompt, false, false);
@@ -6232,9 +6234,11 @@ function createChatStore() {
     },
     applyGitChanges: (action, version) => mutateGit((path) => AppService.applyGitChanges(path, action, version)),
     applyCommitAction: (req) => runCommitAction((path) => AppService.applyCommitAction(path, req), true),
+    applyGitGraphAction: (root, token) =>
+      root === model.workspace.path ? runCommitAction((path) => AppService.applyGitGraphAction(path, token), true) : Promise.resolve(false),
     recoverGitOperation: (operation, action) =>
       runCommitAction((path) => AppService.recoverGitOperation(path, operation.kind, operation.identity, action), false),
-    explainCommit,
+    runGraphAnalysis,
     startGitRecovery,
     openGitView,
     sendReviewNotes,
@@ -6572,11 +6576,12 @@ function createChatStore() {
         settingsLeaveGuards.delete(guard);
       };
     },
-    openOrchestration: (runId, taskId) =>
+    openOrchestration: (runId, taskId, acceptance) =>
       leaveSettings(() => {
         model.orchestration = orchestrationSeed(model.automationPage || model.pluginPage || model.settingsOpen ? null : resolveSession(activeWorkbench().activeGroupId));
         if (runId) model.orchestration.runId = runId;
         if (taskId) model.orchestration.taskId = taskId;
+        if (acceptance) model.orchestration.acceptance = true;
         commit();
       }),
     closeOrchestration: (started = false) => {
@@ -6778,6 +6783,14 @@ function createChatStore() {
       // Like a reviewed note, this one-use request must never enter the retry queue or consume the source draft.
       void deliverFor({ groupId: group.id, session: tab.session, tabId: tab.id }, item, tab.session.queue, { reviewNotes: true });
       return tab.id;
+    },
+    openRemoteTask: async (id,path) => {
+      if (!isRemote || !(await openProject(path))) return;
+      for (const group of allGroups(activeWorkbench().root)) {
+        const tab = group.tabs.find(t=>t.kind==='chat' && t.session.remoteTaskId===id);
+        if(tab){shellActions.activateTab(group.id,tab.id);return;}
+      }
+      await restoreRemoteTasks(id);
     },
     openAutomations: (taskId = '', runId = '') =>
       leaveSettings(() => {

@@ -1,5 +1,5 @@
 import { ReplyStrip } from './composer-reply';
-import { retryableLazy } from './retryable-lazy';
+import { retryableDialog, retryableLazy } from './retryable-lazy';
 import { Button } from '@/chat/ui/button';
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -15,7 +15,6 @@ import { applyMarkdownKeyEdit, completePrompt, PromptEditor } from '@/chat/compo
 import { promptLeafText } from '@/chat/lib/prompt-document';
 import type { MarkdownKey } from '@/chat/lib/markdown-line-edits';
 import { mentionHistoryFor, rankMentionFiles, rememberMentionFile, withFolderPaths } from '@/chat/lib/mention-files';
-import { SessionHistoryDialog } from '@/chat/components/right-sidebar-ai-vault';
 import { WorkspaceBar } from '@/chat/components/workspace-bar';
 import {
   slashItems,
@@ -33,6 +32,9 @@ import { useSteerChordPreview } from '@/chat/lib/steer-chord-preview';
 import { useChat } from '@/chat/store';
 import { cn } from '@/lib/class-names';
 
+const SessionHistoryDialog = retryableDialog('历史会话', async () => ({
+  default: (await import('./right-sidebar-ai-vault')).SessionHistoryDialog,
+}));
 const ComposerAttachments = retryableLazy('附件', async () => ({ default: (await import('./composer-chrome')).ComposerAttachments }));
 const ComposerQueue = retryableLazy('待发送消息', async () => ({ default: (await import('./composer-chrome')).ComposerQueue }));
 
@@ -786,6 +788,7 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
           query={state.resumeQuery}
           agent={composerAgent}
           onClose={actions.closeResume}
+          onLoadErrorClose={actions.closeResume}
           onSelect={actions.resumeHere}
           busy={state.isWorking || state.isStopping}
         />

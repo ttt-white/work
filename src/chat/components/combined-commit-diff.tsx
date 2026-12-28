@@ -6,7 +6,10 @@ import { cn } from '@/lib/class-names';
 import { useShell, type FileTabState } from '@/chat/store';
 import { useGitRead } from '@/chat/lib/use-git-read';
 import { useDiffPreferences, type DiffPreferences } from '@/chat/lib/use-diff-preferences';
-import { commitMessageBody, type CommitView } from '@/chat/lib/git-review';
+import { GraphFiles } from './git-graph-files';
+import { useGraphReviews } from '@/chat/lib/use-graph-reviews';
+import { Checkbox } from '@/chat/ui/checkbox';
+import { commitMessageBody, historicalFile, type CompareView,type CommitView } from '@/chat/lib/git-review';
 import { diffSectionEstimate, toggleMember } from '@/chat/lib/combined-diff';
 import { fileName } from '@/chat/lib/workspace-files';
 import { Button } from '@/chat/ui/button';
@@ -29,7 +32,7 @@ const histories = new WeakMap<
 >();
 const rowHeight = 31;
 const nothing: FileChange[] = [];
-type Props = { tab: FileTabState; groupId: string; view: CommitView };
+type Props = { tab: FileTabState; groupId: string; view: CommitView|CompareView };
 
 function ModeButton({
   label,
@@ -77,7 +80,8 @@ function DiffControls({ options, toggle }: { options: DiffPreferences; toggle: (
     </>
   );
 }
-function CommitHeader({ view }: { view: CommitView }) {
+function CommitHeader({ view }: { view: CommitView|CompareView }) {
+ if(view.kind==='compare')return <div className="bg-background flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs"><span className="font-medium">{view.common?'从共同祖先比较':'直接比较'}</span><code title={view.left+' → '+view.hash}>{view.left.slice(0,8)} → {view.hash.slice(0,8)}</code>{view.common&&<span className="text-muted-foreground" title={view.base}>实际起点 {view.base.slice(0,8)}</span>}</div>;
   const body = commitMessageBody(view.subject, view.message);
   return (
     <div className="border-border bg-background shrink-0 border-b px-4 py-3" data-commit-header="">
@@ -239,7 +243,7 @@ function CommitSections({ view, groupId, tab, entries, cache }: Props & { entrie
   const scroller = useRef<HTMLDivElement>(null);
   const [saved] = useState(() => histories.get(tab));
   const [treeOverride, setShowTree] = useState(remembered.tree);
-  const showTree = treeOverride ?? options.tree;
+  const showTree = treeOverride ?? (view.kind==='compare'||options.tree);
   const [collapsed, collapse] = useState(
     () => saved?.collapsed ?? new Set(remembered.collapsed ? entries.map((e) => e.path) : []),
   );
@@ -316,7 +320,7 @@ function CommitSections({ view, groupId, tab, entries, cache }: Props & { entrie
   const allCollapsed = rows.every((r) => r.closed);
   const first = findSection(rows, viewport.top - 450);
   const last = findSection(rows, viewport.top + viewport.height + 450);
-  const summary = view.hash.slice(0, 7) + ' 中有 ' + entries.length + ' 个已更改文件';
+  const summary = (view.kind==='compare'?view.base.slice(0,8)+' → ':'') + view.hash.slice(0, 8) + ' 中有 ' + entries.length + ' 个已更改文件';
   function tree(value: boolean) {
     remembered.tree = value;
     setShowTree(value);
@@ -339,7 +343,7 @@ function CommitSections({ view, groupId, tab, entries, cache }: Props & { entrie
             <span className="text-muted-foreground min-w-0 truncate text-xs" ref={titleOnOverflow(summary)}>
               {summary}
             </span>
-            <ReviewNotesMenu groupId={groupId} />
+            {view.kind==='commit'&&<ReviewNotesMenu groupId={groupId} />}
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-1.5 @max-[450px]/diff-toolbar:gap-1">
             <Button
@@ -359,7 +363,7 @@ function CommitSections({ view, groupId, tab, entries, cache }: Props & { entrie
       </div>
       <CommitHeader view={view} />
       <div className="flex min-h-0 flex-1">
-        <CombinedDiffTree
+        {view.kind==='compare' ? (showTree && <aside className="flex min-h-0 w-80 max-w-1/2 shrink-0 flex-col border-r"><Button variant="ghost-muted" size="xs" className="self-end" onClick={()=>tree(false)}>折叠文件树</Button><GraphFiles entries={entries} view={view} root={tab.projectPath} groupId={groupId} base={view.base} active={active} navigate={navigate}/></aside>) : <CombinedDiffTree
           visible={showTree}
           root={tab.projectPath}
           entries={entries}
@@ -367,7 +371,7 @@ function CommitSections({ view, groupId, tab, entries, cache }: Props & { entrie
           viewed={viewed}
           navigate={navigate}
           close={() => tree(false)}
-        />
+        />}
         <div
           ref={scroller}
           data-patch-scroll=""
@@ -398,7 +402,7 @@ function CommitSections({ view, groupId, tab, entries, cache }: Props & { entrie
                   load={() => request((prev) => new Set(prev).add(entry.path))}
                   open={() =>
                     actions.openGitView(
-                      { kind: 'commit', hash: view.hash, path: entry.path, ...(entry.oldPath ? { oldPath: entry.oldPath } : {}) },
+                      historicalFile(view,entry),
                       'permanent',
                       groupId,
                     )
@@ -419,14 +423,16 @@ export function CommitDiffPane(props: Props) {
   const [options, toggle] = useDiffPreferences();
   const [attempt, retry] = useState(0);
   const load = useCallback(
-    (signal: AbortSignal) => AppService.commitFiles.with({ signal })(tab.projectPath, view.hash),
-    [tab.projectPath, view.hash],
+    async (signal: AbortSignal) => view.kind==='compare'?(await AppService.compareGitCommits.with({signal})(tab.projectPath,view.base,view.hash,false)).entries:AppService.commitFiles.with({ signal })(tab.projectPath, view.hash),
+    [tab.projectPath, view],
   );
   const read = useGitRead(!view.path && !view.entries, load, attempt);
   const entries = view.entries ?? read.value ?? nothing;
-  const cache = useMemo(() => new CommitFileCache(tab.projectPath, view.hash), [tab.projectPath, view.hash]);
+  const base=view.kind==='compare'?view.base:'';
+  const {reviewed,toggle:toggleReview}=useGraphReviews(tab.projectPath,base||view.parent||'',view.hash);
+  const cache = useMemo(() => new CommitFileCache(tab.projectPath, view.hash,base), [tab.projectPath, view.hash,base]);
   return (
-    <div className="bg-background flex h-full min-h-0 min-w-0 flex-col" data-git-view="commit" data-commit-hash={view.hash}>
+    <div className="bg-background flex h-full min-h-0 min-w-0 flex-col" data-git-view={view.kind} data-commit-hash={view.hash}>
       {view.path ? (
         <>
           <div className="@container/diff-toolbar flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1.5 text-xs">
@@ -436,9 +442,10 @@ export function CommitDiffPane(props: Props) {
               className="text-muted-foreground mr-auto min-w-0 flex-1 cursor-copy truncate text-left hover:underline"
               onClick={() => copyTextToClipboard(view.path!)}
             >
-              {view.path} · {view.hash.slice(0, 7)}
+              {view.path} · {base&&base.slice(0,8)+' → '}{view.hash.slice(0, 8)}
             </Button>
-            <ReviewNotesMenu path={view.path} groupId={groupId} />
+            {(base||view.parent!==undefined)&&<label className="flex items-center gap-1"><Checkbox checked={reviewed.has(view.path)} onCheckedChange={()=>toggleReview(view.path!)}/>已审阅</label>}
+            {view.kind==='commit'&&<ReviewNotesMenu path={view.path} groupId={groupId} />}
             <DiffControls options={options} toggle={toggle} />
           </div>
           <div className="min-h-0 flex-1">

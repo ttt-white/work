@@ -57,19 +57,61 @@ export type ExplorerRow = WorkspaceFileEntry & {
   segments?: ExplorerRow[];
 };
 const collator = new Intl.Collator('en', { numeric: true });
-export function sortEntries(entries: WorkspaceFileEntry[]) {
-  return entries.sort(
-    (a, b) =>
-      Number(b.directory) - Number(a.directory) ||
-      collator.compare(fileName(a.path), fileName(b.path)) ||
-      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+function compareEntries(a: WorkspaceFileEntry, b: WorkspaceFileEntry) {
+  return (
+    Number(b.directory) - Number(a.directory) ||
+    collator.compare(fileName(a.path), fileName(b.path)) ||
+    (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   );
+}
+function insertEntries(ordered: WorkspaceFileEntry[], incoming: Iterable<WorkspaceFileEntry>) {
+  for (const entry of incoming) {
+    let low = 0;
+    let high = ordered.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (compareEntries(ordered[mid]!, entry) < 0) low = mid + 1;
+      else high = mid;
+    }
+    ordered.splice(low, 0, entry);
+  }
+  return ordered;
+}
+
+export function mergeDirectoryEntries(
+  previous: readonly WorkspaceFileEntry[],
+  changed: ReadonlySet<string>,
+  incoming: WorkspaceFileEntry[],
+) {
+  const kept = previous.filter((row) => !changed.has(row.path));
+  // A link that was activated in place may be out of order among the files.
+  if (kept.some((row) => row.symlink && row.directory)) return kept.concat(incoming).sort(compareEntries);
+  return insertEntries(kept, incoming);
+}
+
+export function sortEntries(entries: WorkspaceFileEntry[], previous?: readonly WorkspaceFileEntry[]) {
+  // Readdir order is unspecified. Retain the existing display order on refresh
+  // and insert small deltas without running the numeric collator on every name.
+  // Activated symlinks can change kind in place, so their order needs rebuilding.
+  if (!previous || entries.length < 128 || previous.some((row) => row.symlink && row.directory))
+    return entries.sort(compareEntries);
+  const remaining = new Map<string, WorkspaceFileEntry>();
+  for (const entry of entries) remaining.set(entry.path, entry);
+  const ordered: WorkspaceFileEntry[] = [];
+  for (const old of previous) {
+    const entry = remaining.get(old.path);
+    if (entry?.directory !== old.directory) continue;
+    ordered.push(entry);
+    remaining.delete(old.path);
+  }
+  return remaining.size > 16 ? entries.sort(compareEntries) : insertEntries(ordered, remaining.values());
 }
 
 // A directory mtime also changes when a child changes. Use its stable file id
 // where available and reserve the full version comparison for symlinks.
 export function explorerListingChanges(before: readonly WorkspaceFileEntry[], after: readonly WorkspaceFileEntry[]) {
-  const next = new Map(after.map((row) => [row.path, row]));
+  const next = new Map<string, WorkspaceFileEntry>();
+  for (const row of after) next.set(row.path, row);
   const removed = new Set<string>(),
     invalidated = new Set<string>();
   for (const old of before) {

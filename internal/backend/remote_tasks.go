@@ -18,6 +18,7 @@ const (
 )
 
 type RemoteTask struct {
+	Failure        string       `json:"failure,omitempty"`
 	PermissionMode string       `json:"permissionMode,omitempty"`
 	Plan           bool         `json:"plan,omitempty"`
 	ID             string       `json:"id"`
@@ -121,6 +122,7 @@ func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest)
 			t.result.Interrupted = true
 		} else if err != nil {
 			t.failure = err.Error()
+			t.task.Failure = workerText(t.failure, 1024)
 		}
 		close(t.changed)
 	}()

@@ -62,6 +62,7 @@ func main() {
 		}
 	}
 	mygo.Bind(service)
+	mygo.Bind(backend.NewAcceptanceService(service))
 	mygo.Bind(backend.NewRemoteService(service))
 	mygo.Bind(backend.NewPluginService(service))
 	backend.Run(service)

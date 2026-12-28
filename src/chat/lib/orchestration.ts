@@ -53,6 +53,7 @@ export type WorkerSeed = {
   sourceThread?: CodexResume;
   runId?: string;
   taskId?: string;
+  acceptance?: boolean;
   goal: string;
   path: string;
   agent: AgentId;

@@ -28,6 +28,12 @@ function desktop({ slow, remote, guided }) {
   const listeners = new Map();
   let run;
   let activity = [];
+  const acceptance = {
+    dispatchId:'d0', branch:'main', head:'0123456789abc', existing:['user.txt'], version:'abc', revision:0,
+    commands:[], attempts:[], status:'pending', patch:'@@ -1 +1 @@\n-before\n+after',
+    files:[{path:'user.txt',added:1,removed:1,existing:true}],
+  };
+  window.invalidateAcceptance=()=>{acceptance.status='stale'; acceptance.version='def'};
   let revision = 0;
   const notify = () => listeners.get('orchestration-changed')?.forEach((cb) => cb(true));
   window.repeatEvent = notify;
@@ -67,6 +73,18 @@ function desktop({ slow, remote, guided }) {
       const action = method.replace('AppService.', '');
       if (/Orchestration|Worker|^Chat$/.test(action)) window.calls.push([action, ...JSON.parse(JSON.stringify(args))]);
       switch (action) {
+        case 'AcceptanceService.Read': return structuredClone(acceptance);
+        case 'AcceptanceService.Start': {
+          window.calls.push([action,...args]);
+          acceptance.revision++;
+          acceptance.status='passed';
+          acceptance.attempts.push({revision:acceptance.revision,status:'passed',version:'abc',startedAt:Date.now(),checks:args[1].map(command=>({command,exitCode:0,durationMs:42,stdout:'ok'}))});
+          return;
+        }
+        case 'AcceptanceService.Decide':
+          window.calls.push([action,...args]);
+          acceptance.status=args[1]; acceptance.attempts.at(-1).decision=args[1];
+          return;
         case 'Workspace':
         case 'WorkspaceDetails':
         case 'SelectWorkspace':
@@ -485,6 +503,32 @@ async function guidedRun(t) {
   await dock.getByRole('button', { name: '发给协调者' }).waitFor();
   return { ...context, dock, config };
 }
+
+test('验收确认后才验证，人工决定独立于命令状态，工作区变化后失效',async t=>{
+ const {page,dock,dialog}=await guidedRun(t);
+ await page.evaluate(()=>window.completeWorkers());
+ await dock.getByLabel('打开编排详情').click();
+ await dialog.getByRole('tab',{name:'验收'}).click();
+ const panel=dialog.locator('[data-acceptance]');
+ await panel.getByText('待人工验收',{exact:true}).waitFor();
+ await panel.getByText(/查看变更/).click();
+ await panel.getByText(/\+after/).waitFor();
+ await panel.getByRole('button',{name:'类型检查'}).click();
+ await panel.getByRole('button',{name:'开始验证'}).click();
+ assert.equal(await page.evaluate(()=>window.calls.filter(([name])=>name==='AcceptanceService.Start').length),0);
+ await page.getByRole('alertdialog').getByRole('button',{name:'确认执行'}).click();
+ await panel.getByText('已通过检查，待人工验收',{exact:true}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>window.calls.find(([name])=>name==='AcceptanceService.Start')[2]),['pnpm typecheck']);
+ await panel.getByRole('button',{name:'接受结果'}).click();
+ await panel.getByText('已接受',{exact:true}).waitFor();
+ await page.setViewportSize({width:535,height:540});
+ await page.evaluate(()=>{document.documentElement.classList.add('dark');window.invalidateAcceptance()});
+ await panel.getByLabel('刷新验收').click();
+ await panel.getByText('结果已过期',{exact:true}).waitFor();
+ assert.equal(await panel.getByRole('button',{name:'接受结果'}).isDisabled(),true);
+ assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ if (process.env.WORK_ROADMAP_SHOTS) await page.screenshot({path:process.env.WORK_ROADMAP_SHOTS+'/acceptance-'+(process.env.WORK_PREVIEW_BROWSER||'webkit')+'.png'});
+});
 
 test('原聊天可直接干预和继续同一编排，协调消息只投递一次', async (t) => {
   const { page, editor, dock, config } = await guidedRun(t);

@@ -14,7 +14,9 @@ export class CommitFileCache {
   private size = 0;
   private readonly root: string;
   private readonly hash: string;
-  constructor(root: string, hash: string) {
+  readonly base: string;
+  constructor(root: string, hash: string, base='') {
+    this.base=base;
     this.root = root;
     this.hash = hash;
   }
@@ -25,7 +27,7 @@ export class CommitFileCache {
       this.files.set(path, cached);
       return cached;
     }
-    const result = await AppService.readCommitFileDiff.with({ signal })(this.root, this.hash, path, oldPath);
+    const result = this.base ? await AppService.readComparedFileDiff.with({signal})(this.root,this.base,this.hash,path,oldPath) : await AppService.readCommitFileDiff.with({ signal })(this.root, this.hash, path, oldPath);
     if (signal.aborted) return result;
     if (result.kind === 'text' && limitDiffText(result.original, result.modified)) {
       result.kind = 'large';
@@ -131,6 +133,7 @@ export function CommitDiffContent({ path, oldPath, options, measure, onViewed, c
     <Suspense fallback={waiting}>
       <MonacoCommitDiff
         path={path}
+        allowNotes={!cache.base}
         original={data.original}
         modified={data.modified}
         options={options}

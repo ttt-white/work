@@ -26,6 +26,7 @@ export function diffTreeRows(
   excluded: ReadonlySet<string>,
   hidden: ReadonlySet<string>,
   collapsed: ReadonlySet<string>,
+  flat = false,
 ) {
   const rows: DiffTreeRow[] = [];
   if (query.length > 2048 || new TextEncoder().encode(query).length > 2048) return rows;
@@ -36,6 +37,7 @@ export function diffTreeRows(
   for (const entry of entries) {
     if (hidden.has(entry.path) || excluded.has(diffExtension(entry.path))) continue;
     if (needle && ![entry.path, entry.oldPath, entry.status].join(' ').normalize('NFC').toLowerCase().includes(needle)) continue;
+    if (flat) {rows.push({kind:'file',key:entry.path,depth:0,entry});continue}
     const parts = entry.path.split('/');
     parts.pop();
     let current = root;

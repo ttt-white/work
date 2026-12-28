@@ -1,4 +1,5 @@
 import {PanelButton, PluginPanel} from '../plugins/panel';
+import { PendingContext, usePendingSource } from '../lib/use-pending-activity';
 import PluginCenter from '../plugins/center';
 import { settingsPage } from '../lib/page-loader';
 import { retryableDialog, retryableLazy } from './retryable-lazy';
@@ -47,7 +48,6 @@ import { AppRail, useRailWidth } from './app-rail';
 import { useActivityBar } from './right-activity-bar';
 import { LEFT_MIN, RIGHT_MIN } from '../lib/sidebar-layout';
 import type { ChangeScope } from '@/chat/lib/source-control';
-import { RightAiVaultPanel } from '@/chat/components/right-sidebar-ai-vault';
 import { WorkbenchSurface } from '@/chat/components/workbench';
 import { WorkspaceLanding } from '@/chat/components/workspace-landing';
 import { WorktreeCatalogContext, useWorktreeCatalog, type WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
@@ -60,6 +60,9 @@ import { statusItemLabels, statusItems, useStatusItems } from '@/chat/lib/use-st
 import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { LineBlameStatus } from './line-blame-status';
 
+const RightAiVaultPanel = retryableLazy('历史会话', async () => ({
+  default: (await import('./right-sidebar-ai-vault')).RightAiVaultPanel,
+}));
 const WorktreeDialog = retryableDialog(
   '新建工作区',
   async () => ({ default: (await import('./workspace-board-dialog')).WorktreeDialog }),
@@ -622,11 +625,15 @@ function PortProvider({ children }: { children: React.ReactNode }) {
   return <WorkspacePortsContext value={monitor}>{children}</WorkspacePortsContext>;
 }
 
+function PendingProvider({children}:{children:React.ReactNode}){
+  const source=usePendingSource();
+  return <PendingContext value={source}>{children}</PendingContext>;
+}
 export function AppShell() {
   return (
     <PortProvider>
       <GitHubProvider>
-        <AppFrame />
+        <PendingProvider><AppFrame /></PendingProvider>
       </GitHubProvider>
     </PortProvider>
   );

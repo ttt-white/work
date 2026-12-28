@@ -362,6 +362,7 @@ const workerReleaseDelay = 2 * time.Minute
 const workerLimit = orchestration.MaxTasks
 
 type orchestrationStore struct {
+	acceptance  acceptanceManager
 	journal     *workJournal
 	cliBinary   string
 	previews    map[string]coordinatorPreview

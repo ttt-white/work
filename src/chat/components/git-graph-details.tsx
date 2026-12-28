@@ -1,22 +1,15 @@
-import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
-import { Input } from '@/chat/ui/input';
-import { useEffect, useState, type MouseEvent } from 'react';
-import { Copy, FileDiff } from 'lucide-react';
-import { AppService, type FileChange, type GitCommitAction, type WorkspaceCommit } from '@/mygo';
-import { useShell } from '@/chat/store';
-import { Button } from '@/chat/ui/button';
-import { fileName, fileParent } from '@/chat/lib/workspace-files';
-import { commitMessageBody, refLabel } from '@/chat/lib/git-review';
-import {
-  commitTime,
-  actionNames,
-  commitActions,
-  canApplyToCommit,
-  validGraphBranch,
-  type GraphAction,
-} from '@/chat/lib/git-graph';
-import { copyTextToClipboard } from './context-menu';
-import { FileTypeIcon } from './file-type-icon';
+import {useCallback,useState,type MouseEvent} from 'react';
+import {Copy,FileDiff,GitCompareArrows,Ellipsis,Info,PanelBottomClose,PanelRightClose} from 'lucide-react';
+import {AppService,type FileChange,type GitCommitAction,type GitHistoryRequest,type WorkspaceCommit} from '@/mygo';
+import {commitMessageBody,commitView,refLabel} from '@/chat/lib/git-review';
+import {actionNames,commitTime,validGraphBranch,type GraphAction} from '@/chat/lib/git-graph';
+import {shortDate} from '@/chat/lib/git-graph-tools';
+import {useGitRead} from '@/chat/lib/use-git-read';
+import {Button} from '@/chat/ui/button';
+import {Input} from '@/chat/ui/input';
+import {Popover,PopoverTrigger,PopoverContent} from '@/chat/ui/popover';
+import {copyTextToClipboard} from './context-menu';
+import {GraphFiles} from './git-graph-files';
 
 export type PendingCommitAction = GitCommitAction & { action: GraphAction; subject: string };
 export function ConfirmCommitAction({
@@ -49,7 +42,7 @@ export function ConfirmCommitAction({
       }}
     >
       <p>
-        对{pending.action === 'checkout-branch' ? refLabel(pending.name) : pending.hash.slice(0, 7)}执行{label}？
+        对{pending.action === 'checkout-branch' ? refLabel(pending.name) : pending.hash.slice(0, 8)}执行{label}？
       </p>
       <p className="text-muted-foreground truncate">{pending.subject}</p>
       {create && (
@@ -81,169 +74,44 @@ export function ConfirmCommitAction({
   );
 }
 
-const labels: Record<string, string> = {
-  added: 'A',
-  deleted: 'D',
-  modified: 'M',
-  renamed: 'R',
-  copied: 'C',
-  'type-changed': 'M',
-};
-function CommitFiles({
-  item,
-  groupId,
-  files,
-}: {
-  item: WorkspaceCommit;
-  groupId: string;
-  files: FileChange[] | string | undefined;
-}) {
-  const { actions } = useShell();
-  function open(entry: FileChange, e: MouseEvent) {
-    actions.openGitView(
-      { kind: 'commit', hash: item.hash, path: entry.path, ...(entry.oldPath ? { oldPath: entry.oldPath } : {}) },
-      e.altKey || e.shiftKey || (/Mac|iPhone|iPad/.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
-        ? 'split'
-        : e.detail > 1
-          ? 'permanent'
-          : 'preview',
-      groupId,
-    );
-  }
-  if (!files) return <div className="h-6" />;
-  if (typeof files === 'string')
-    return (
-      <div role="alert" className="text-destructive py-1 pr-3 pl-9 text-[11px] wrap-anywhere">
-        {files}
-      </div>
-    );
-  if (!files.length) return <div className="text-muted-foreground py-1 pr-3 pl-9 text-[11px]">此提交没有文件更改</div>;
-  return files.map((entry) => {
-    const parent = fileParent(entry.path);
-    const color = 'var(--git-decoration-' + (entry.status === 'type-changed' ? 'modified' : entry.status) + ')';
-    return (
-      <Button variant="plain"
-        type="button"
-        key={entry.path}
-        data-testid="git-history-commit-file"
-        onClick={(e) => open(entry, e)}
-        onDoubleClick={(e) => open(entry, e)}
-        className="hover:bg-accent/40 flex w-full min-w-0 cursor-pointer items-center gap-1 py-1 pr-3 pl-9 text-left text-xs transition-colors"
-      >
-        <FileTypeIcon path={entry.path} className="size-3.5 shrink-0" style={{ color }} />
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span className="text-foreground min-w-0 truncate text-left" dir="rtl" ref={titleOnOverflow(entry.path)}>
-            <bdi>{fileName(entry.path)}</bdi>
-          </span>
-          {parent && (
-            <span
-              className="text-muted-foreground min-w-0 flex-1 truncate text-left text-[11px]"
-              dir="rtl"
-              ref={titleOnOverflow(entry.path)}
-            >
-              <bdi>{parent}</bdi>
-            </span>
-          )}
-        </span>
-        <span className="shrink-0 font-mono text-[11px] text-(--git-decoration-added)">+{entry.added}</span>
-        <span className="shrink-0 font-mono text-[11px] text-(--git-decoration-deleted)">−{entry.removed}</span>
-        <span className="w-4 shrink-0 text-center text-[10px] font-bold" style={{ color }}>
-          {labels[entry.status]}
-        </span>
-      </Button>
-    );
-  });
-}
 
-export function GraphDetails({
-  item,
-  path,
-  groupId,
-  view,
-  request,
-  reveal,
-  disabled,
-}: {
-  item: WorkspaceCommit;
-  path: string;
-  groupId: string;
-  view: (files?: FileChange[]) => void;
-  request: (action: GraphAction) => void;
-  reveal: (hash: string) => void;
-  disabled: boolean;
-}) {
-  const [files, setFiles] = useState<FileChange[] | string>();
-  useEffect(() => {
-    const ctrl = new AbortController();
-    void AppService.commitFiles
-      .with({ signal: ctrl.signal })(path, item.hash)
-      .then(
-        (entries) => {
-          if (!ctrl.signal.aborted) setFiles(entries);
-        },
-        (e: unknown) => {
-          if (!ctrl.signal.aborted) setFiles(e instanceof Error ? e.message : String(e));
-        },
-      );
-    return () => ctrl.abort();
-  }, [path, item.hash]);
-  const body = commitMessageBody(item.subject, item.message);
-  return (
-    <div>
-      <div className="space-y-3 p-4">
-        <h2 className="text-sm font-semibold break-words">{item.subject}</h2>
-        <div className="flex flex-wrap gap-1">
-          <Button variant="outline" size="xs" onClick={() => view(Array.isArray(files) ? files : undefined)}>
-            <FileDiff className="size-3.5" />
-            打开差异
-          </Button>
-          {commitActions.map((action) => (
-            <Button
-              key={action}
-              variant="outline"
-              size="xs"
-              disabled={disabled || !canApplyToCommit(action, item)}
-              onClick={() => request(action)}
-            >
-              {actionNames[action]}
-            </Button>
-          ))}
-        </div>
-        {item.parents.length > 1 && <p className="text-muted-foreground px-2 py-1 text-xs">无法在此处拣选或撤销合并提交</p>}
-        {body && <p className="text-xs break-words whitespace-pre-wrap">{body}</p>}
-        <div className="text-muted-foreground text-xs">
-          <div>
-            {item.author}
-            {item.authorEmail ? ' <' + item.authorEmail + '>' : ''}
-          </div>
-          <div>{commitTime(item)}</div>
-        </div>
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="font-mono text-[11px] break-all">{item.hash}</span>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="复制提交哈希"
-            onClick={() => copyTextToClipboard(item.hash)}
-          >
-            <Copy className="size-3.5" />
-          </Button>
-        </div>
-        {!!item.parents.length && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-muted-foreground">父提交</span>
-            {item.parents.map((id) => (
-              <Button key={id} size="xs" variant="ghost" onClick={() => reveal(id)}>
-                <span className="font-mono text-[11px]">{id.slice(0, 7)}</span>
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="text-muted-foreground border-t px-4 py-2 text-[11px] font-semibold tracking-wider uppercase">文件</div>
-      <div className="border-border/60 bg-muted/20 border-l">
-        <CommitFiles item={item} groupId={groupId} files={files} />
-      </div>
-    </div>
-  );
+type DetailsProps={
+ item:WorkspaceCommit;path:string;groupId:string;view:(files?:FileChange[])=>void;more:(event:MouseEvent)=>void;
+ reveal:(hash:string)=>void;compare:(left:string,right?:string)=>void;close:()=>void;wide:boolean;legacy:boolean;request:GitHistoryRequest;
+};
+export function GraphDetails({item,path,groupId,view,more,reveal,compare,close,wide,legacy,request}:DetailsProps){
+ const [info,showInfo]=useState(false);
+ const [attempt,retry]=useState(0);
+ const {hash}=item;
+ const files=useGitRead(true,useCallback((signal:AbortSignal)=>AppService.commitFiles.with({signal})(path,hash),[path,hash]),attempt);
+ const references=useGitRead(info&&!legacy,useCallback((signal:AbortSignal)=>AppService.gitCommitReferences.with({signal})(path,hash),[path,hash]),hash);
+ const children=useGitRead(info&&!legacy,useCallback((signal:AbortSignal)=>AppService.locateGitCommit.with({signal})(path,request,hash),[path,request,hash]),hash);
+ const body=commitMessageBody(item.subject,item.message);
+ const jump=(id:string)=>{showInfo(false);reveal(id)};
+ return <>
+  <div className="scrollbar-sleek @container flex max-h-[50%] shrink-0 flex-col gap-1 overflow-auto border-b px-2 py-1.5 text-xs">
+   <div className="flex items-center gap-1"><h2 className="mr-auto min-w-0 truncate px-1 text-[13px] font-semibold" title={item.message}>{item.subject}</h2>
+    <Popover open={info} onOpenChange={showInfo}><PopoverTrigger asChild><Button variant="ghost-muted" size="icon-xs" tooltip aria-label="完整提交信息和引用"><Info/></Button></PopoverTrigger>
+     <PopoverContent align="end" className="scrollbar-sleek flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-80 flex-col gap-2 overflow-auto p-3 text-xs wrap-anywhere">
+      <strong>{item.subject}</strong><span className="text-muted-foreground">{item.author} &lt;{item.authorEmail}&gt; · {commitTime(item)}</span>
+      {body&&<p className="whitespace-pre-wrap">{body}</p>}
+      {item.parents.map((id,index)=><div key={id} className="flex items-center gap-1"><Button variant="outline" size="xs" onClick={()=>jump(id)}>父提交 {index+1} · {id.slice(0,8)}</Button>{!legacy&&<Button size="xs" variant="ghost" onClick={()=>{showInfo(false);compare(id,hash)}}>与父提交比较</Button>}</div>)}
+      {!legacy&&<><span className="font-medium">当前范围中的子提交</span><div className="flex flex-wrap gap-1">{children.loading?'正在查询…':children.error??(children.value?.historyChanged?'快照已过期':children.value?.children.length?children.value.children.map(id=><Button key={id} size="xs" variant="outline" onClick={()=>jump(id)}>{id.slice(0,8)}</Button>):'无')}</div>
+      <span className="font-medium">包含此提交的分支和标签</span>{references.loading?'正在查询…':references.error??(references.value?.length?references.value.map(ref=><Button variant="ghost" size="xs" className="max-w-full justify-start" title={ref.id} key={ref.id} onClick={()=>jump(ref.revision)}><span className="truncate">{ref.id}</span></Button>):'无')}</>}
+     </PopoverContent>
+    </Popover>
+    <Button variant="ghost-muted" size="icon-xs" tooltip aria-label="收起提交详情" onClick={close}>{wide?<PanelRightClose/>:<PanelBottomClose/>}</Button>
+   </div>
+   <div className="text-muted-foreground flex min-w-0 items-center gap-1 px-1 text-[11px]">
+    <code className="shrink-0 whitespace-nowrap" title={hash}>{hash.slice(0,8)}</code><Button variant="ghost-muted" size="icon-xs" className="size-5" tooltip aria-label="复制提交哈希" onClick={()=>copyTextToClipboard(hash)}><Copy/></Button>
+    <span className="min-w-0 truncate" title={item.author+' <'+item.authorEmail+'>'}>{item.author}</span>·<time className="shrink-0" title={commitTime(item)}>{shortDate(item.time)}</time>
+   </div>
+   <div className="flex flex-wrap items-center gap-1"><Button size="xs" variant="outline" onClick={()=>view(files.value)}><FileDiff/>打开差异</Button>
+    {!legacy&&<Button variant="outline" size="xs" onClick={()=>compare(hash)}><GitCompareArrows/>比较</Button>}
+    <Button size="icon-xs" variant="ghost-muted" tooltip aria-label="更多提交操作" onClick={more}><Ellipsis/></Button>
+    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-0.5">{item.parents.slice(0,2).map(id=><Button key={id} size="xs" variant="ghost-muted" className="px-1 font-mono text-[10px]" title={'父提交 '+id} aria-label={'父提交 '+id.slice(0,8)} onClick={()=>jump(id)}>↖ {id.slice(0,8)}</Button>)}</div>
+   </div>
+  </div>
+  {files.error?<div role="alert" className="text-destructive px-2 py-1 text-xs">{files.error}<Button size="xs" variant="ghost" onClick={()=>retry(n=>n+1)}>重试</Button></div>:files.value?<GraphFiles groupId={groupId} root={path} legacy={legacy} view={commitView(item)} entries={files.value} base={item.parents[0]??''}/>:<div className="text-muted-foreground p-3 text-xs" role="status">正在加载文件…</div>}
+ </>;
 }

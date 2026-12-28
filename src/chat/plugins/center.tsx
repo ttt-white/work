@@ -24,7 +24,7 @@ import { CatalogNotice, EmptyMarket } from './market-feedback';
 import { MarketToolbar } from './market-toolbar';
 import { MarketResults } from './market-results';
 
-export default function PluginCenter({ embedded = false }: { embedded?: boolean }) {
+export default function PluginCenter({ embedded = false, initialLog }: { embedded?: boolean; initialLog?: string | undefined }) {
   const actions = useShellActions();
   const { snapshot: live, lastCatalog, error: loadError } = usePlugins();
   const snapshot = live ?? lastCatalog;
@@ -37,7 +37,7 @@ export default function PluginCenter({ embedded = false }: { embedded?: boolean 
   const input = useRef<HTMLInputElement>(null);
   const { content: cards, failed: cardsFailed, retry: retryCards } = useMarketCards();
   const { content, failed: contentFailed, retry } = useMarketContent();
-  const [pages, navigate] = useState<{ key: string; logs: boolean }[]>([]);
+  const [pages, navigate] = useState<{ key: string; logs: boolean }[]>(() => initialLog ? [{key: initialLog, logs: true}] : []);
   const body = useRef<HTMLDivElement>(null);
   const positions = useRef<{ scroll: number; key: string; group: string }[]>([]);
   const all = useMemo(() => (snapshot ? marketEntries(snapshot) : []), [snapshot]);

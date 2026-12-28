@@ -61,10 +61,11 @@ var errResourceInterrupt = errors.New("已从资源管理器停止本轮对话")
 var errPiCommand = errors.New("Pi 扩展命令执行失败，请检查命令参数和扩展配置")
 
 type TurnResult struct {
-	Proposal    *OrchestrationProposal `json:"proposal,omitempty"`
-	Interrupted bool                   `json:"interrupted,omitempty"`
-	Usage       TurnUsage              `json:"usage"`
-	Rejection   *TurnRejection         `json:"rejection,omitempty"`
+	RemoteFailure string                 `json:"remoteFailure,omitempty"`
+	Proposal      *OrchestrationProposal `json:"proposal,omitempty"`
+	Interrupted   bool                   `json:"interrupted,omitempty"`
+	Usage         TurnUsage              `json:"usage"`
+	Rejection     *TurnRejection         `json:"rejection,omitempty"`
 }
 
 // Thread identity travels separately from untrusted model output, including

@@ -11,7 +11,7 @@ export type SavedDraft = DraftTarget & { text: string };
 const maxLength = 40_000;
 const maxDrafts = 30;
 
-export function createChatDrafts(getStorage: () => Storage, prefix: string, legacyKey: string) {
+export function createChatDrafts(getStorage: () => Storage, prefix: string, legacyKey: string, protection?: { check:(raw:string,previous:string)=>void; report:(error:unknown)=>void }) {
   const keys = (storage: Storage) => {
     const records: string[] = [];
     for (let i = 0; i < storage.length; i++) {
@@ -31,15 +31,20 @@ export function createChatDrafts(getStorage: () => Storage, prefix: string, lega
         const { id, scope, agent, source } = target;
         lastTime = Math.max(lastTime + 1, Date.now());
         revision = prefix + lastTime + ':' + crypto.randomUUID();
-        storage.setItem(revision, JSON.stringify({ id, scope, agent, source, text: value.slice(0, maxLength) }));
+        const raw = JSON.stringify({ id, scope, agent, source, text: value.slice(0, maxLength) });
+        protection?.check(raw,previous);
+        storage.setItem(revision, raw);
+        if (value.length>maxLength) protection?.report(new Error('聊天草稿仅备份前 40,000 个字符，请另存超出部分'));
       }
       target.revision = revision;
       if (previous) storage.removeItem(previous);
       if (revision) {
         const all = keys(storage);
+        if (all.length>maxDrafts) protection?.report(new Error('已达到聊天草稿上限，仅保留最近 30 份'));
         for (const key of all.slice(0, -maxDrafts)) storage.removeItem(key);
       }
-    } catch {
+    } catch (e) {
+      protection?.report(e);
       // Keep the old revision when a write fails (quota, restricted WebView).
     }
   }

@@ -67,7 +67,7 @@ func dispatch(ctx context.Context, n *remote.Node, r request) (any, error) {
 		}
 		bulk := false
 		switch r.Method {
-		case "readTaskChanges", "gitHistory", "readCommitDiff", "readBranchDiff", "readEditorDocument", "saveWorkspaceText", "readWorkspaceDiff", "searchWorkspaceContent":
+		case "readTaskChanges", "gitHistory", "readCommitDiff", "readBranchDiff", "readEditorDocument", "saveEditorText", "readWorkspaceDiff", "searchWorkspaceContent":
 			bulk = true
 		case "stageSelectedChanges", "reviewGitChanges", "applyGitChanges":
 			// Use the host's batch methods, including its index and disk version checks.
@@ -132,7 +132,7 @@ func main() {
 			timeout = 10 * time.Minute
 		}
 		// The host gives its Git generator two minutes, excluding setup and Git checks.
-		if r.Method == "saveWorkspaceText" || r.Method == "readEditorDocument" || r.Method == "generateCommitMessage" {
+		if r.Method == "saveEditorText" || r.Method == "readEditorDocument" || r.Method == "generateCommitMessage" {
 			timeout = 3 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)

@@ -23,6 +23,9 @@ func (s *AppService) CreateWorkspaceWorktree(ctx context.Context, repositoryPath
 }
 
 func (s *AppService) createWorktree(ctx context.Context, repositoryPath string, request WorktreeCreation, exact bool) (GitWorktree, error) {
+	return s.createAtWorktreeBase(ctx, repositoryPath, request, exact, nil)
+}
+func (s *AppService) createAtWorktreeBase(ctx context.Context, repositoryPath string, request WorktreeCreation, exact bool, plan *graphPlan) (GitWorktree, error) {
 	p := s.Projects
 	p.createMu.Lock()
 	defer p.createMu.Unlock()
@@ -68,18 +71,23 @@ func (s *AppService) createWorktree(ctx context.Context, repositoryPath string, 
 	// Older clients pass a short local branch name. A qualified selector
 	// also disambiguates e.g. a local origin/main from its remote namesake.
 	baseRef := baseBranch
-	if !strings.HasPrefix(baseRef, "refs/") {
-		baseRef = "refs/heads/" + baseRef
-	}
-	if _, err := ScopeBase(ctx, root, baseRef); err != nil {
-		return GitWorktree{}, err
-	}
-	if sym, err := Git(ctx, root, "symbolic-ref", "--quiet", baseRef); err == nil && sym != "" {
-		return GitWorktree{}, errors.New("基础分支名无效")
-	}
-	baseOID, err := Git(ctx, root, "rev-parse", "--verify", baseRef+"^{commit}")
-	if err != nil {
-		return GitWorktree{}, errors.New("无法读取基础分支")
+	baseOID := baseBranch
+	if plan == nil {
+		if !strings.HasPrefix(baseRef, "refs/") {
+			baseRef = "refs/heads/" + baseRef
+		}
+		if _, err := ScopeBase(ctx, root, baseRef); err != nil {
+			return GitWorktree{}, err
+		}
+		if sym, err := Git(ctx, root, "symbolic-ref", "--quiet", baseRef); err == nil && sym != "" {
+			return GitWorktree{}, errors.New("基础分支名无效")
+		}
+		baseOID, err = Git(ctx, root, "rev-parse", "--verify", baseRef+"^{commit}")
+		if err != nil {
+			return GitWorktree{}, errors.New("无法读取基础分支")
+		}
+	} else if !exact || plan.request.Hash != baseOID || commitObject(ctx, root, baseOID) != nil {
+		return GitWorktree{}, errGraphChanged
 	}
 	container, createdContainer, err := ensureWorktreeContainer(root)
 	if err != nil {
@@ -106,7 +114,20 @@ func (s *AppService) createWorktree(ctx context.Context, repositoryPath string, 
 	} else if request.ReuseBranch && strings.HasPrefix(baseRef, "refs/remotes/") {
 		args = []string{"worktree", "add", "--track", "-b", branch, "--", destination, baseRef}
 	}
-	if _, err := gitWithLongTimeout(ctx, root, args...); err != nil {
+	if plan != nil {
+		p.Mu.Lock()
+		if err = p.checkGraphPlan(ctx, *plan); err == nil {
+			_, err = gitWithLongTimeout(ctx, root, args...)
+		}
+		p.Mu.Unlock()
+		if errors.Is(err, errGraphChanged) {
+			cleanupWorktreeContainer(container, createdContainer)
+			return GitWorktree{}, err
+		}
+	} else {
+		_, err = gitWithLongTimeout(ctx, root, args...)
+	}
+	if err != nil {
 		cleanupWorktreeContainer(container, createdContainer)
 		if candidate.checkoutExisting {
 			return GitWorktree{}, errors.New("无法复用所选分支，请确认它仍存在且未在其他工作树中检出")

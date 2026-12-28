@@ -3,6 +3,7 @@ package backend_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,120 @@ func workspaceRows(t *testing.T, s *backend.AppService, root, dir string) map[st
 	}
 	return out
 }
+
+func TestWorkspaceDirectoryEntries(t *testing.T) {
+	s, root := repository(t)
+	ctx := t.Context()
+	const folder = "目录 [1]"
+	const changed = folder + "/new file.ts"
+	const ignored = folder + "/result.log"
+	const sub = folder + "/sub"
+	const temporary = folder + "/.work-save-1"
+	explorerFixture(t, root, ".gitignore", "*.log\n")
+	for _, name := range []string{changed, ignored, sub + "/item", temporary, folder + "/unrelated"} {
+		explorerFixture(t, root, name, "content")
+	}
+	all := workspaceRows(t, s, root, folder)
+	rows, err := s.ReadWorkspaceDirectoryEntries(ctx, root, folder, []string{changed, ignored, changed, sub, temporary, folder + "/missing"})
+	if err != nil || len(rows) != 3 || !all[ignored].Ignored || !all[sub].Directory {
+		t.Fatalf("partial listing: %+v, %v", rows, err)
+	}
+	want := map[string]bool{changed: true, ignored: true, sub: true}
+	for _, row := range rows {
+		if !want[row.Path] || row != all[row.Path] {
+			t.Fatalf("invalid partial entry %+v", row)
+		}
+		delete(want, row.Path)
+	}
+	if err := os.Rename(filepath.Join(root, changed), filepath.Join(root, folder, "moved.ts")); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = s.ReadWorkspaceDirectoryEntries(ctx, root, folder, []string{changed, folder + "/moved.ts"})
+	if err != nil || len(rows) != 1 || rows[0].Path != folder+"/moved.ts" {
+		t.Fatal(rows, err)
+	}
+	rows, err = s.ReadWorkspaceDirectoryEntries(ctx, root, folder, []string{changed})
+	if err != nil || rows == nil || len(rows) != 0 {
+		t.Fatalf("expected empty array for removed file: %+v, %v", rows, err)
+	}
+	rows, err = s.ReadWorkspaceDirectoryEntries(ctx, root, "", []string{folder})
+	if err != nil || len(rows) != 1 || rows[0].Path != folder || !rows[0].Directory {
+		t.Fatal(rows, err)
+	}
+	for _, paths := range [][]string{nil, make([]string, 65), {folder}, {sub + "/item"}, {".git/config"}, {"../outside"}, {folder + "/../file"}, {folder + "/.GiT"}, {folder + "/"}, {filepath.Join(root, changed)}} {
+		if _, err := s.ReadWorkspaceDirectoryEntries(ctx, root, folder, paths); err == nil {
+			t.Fatalf("accepted invalid direct children %q", paths)
+		}
+	}
+	if _, err := s.ReadWorkspaceDirectoryEntries(ctx, t.TempDir(), "", []string{"file"}); err == nil {
+		t.Fatal("read an unselected project")
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.ReadWorkspaceDirectoryEntries(canceled, root, folder, []string{changed}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	t.Run("link", func(t *testing.T) {
+		if err := os.Symlink(t.TempDir(), filepath.Join(root, "link")); err != nil {
+			t.Skip(err)
+		}
+		rows, err := s.ReadWorkspaceDirectoryEntries(t.Context(), root, "", []string{"link"})
+		if err != nil || len(rows) != 1 || !rows[0].Symlink || rows[0].Directory {
+			t.Fatal(rows, err)
+		}
+		if _, err := s.ReadWorkspaceDirectoryEntries(t.Context(), root, "link", []string{"link/file"}); err == nil {
+			t.Fatal("followed a link")
+		}
+	})
+}
+
+func TestWorkspaceDirectoryBatchedIgnores(t *testing.T) {
+	s, root := repository(t)
+	ctx := t.Context()
+	for _, dir := range []string{"", "目录 [1]", "few"} {
+		prefix := dir
+		if dir != "" {
+			prefix += "/"
+		}
+		for i := range 90 {
+			explorerFixture(t, root, fmt.Sprintf("%sbuild-%d.log", prefix, i), "")
+		}
+		explorerFixture(t, root, prefix+"tracked.log", "")
+		explorerFixture(t, root, prefix+"ignored-dir/kept/file", "")
+		explorerFixture(t, root, prefix+"ignored-dir/tmp.log", "")
+		explorerFixture(t, root, prefix+"ignore me.log", "")
+		explorerFixture(t, root, prefix+"except.log", "")
+		if _, err := backend.Git(ctx, root, "--literal-pathspecs", "add", "-f", "--", prefix+"tracked.log", prefix+"ignored-dir/kept/file"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	explorerFixture(t, root, ".gitignore", "*.log\nignored-dir/\n!except.log\n")
+	explorerFixture(t, root, "few/.gitignore", "!build-*.log\n")
+	for _, dir := range []string{"", "目录 [1]", "few"} {
+		t.Run("listing/"+dir, func(t *testing.T) {
+			rows := workspaceRows(t, s, root, dir)
+			var input strings.Builder
+			for path := range rows {
+				input.WriteString(path)
+				input.WriteByte(0)
+			}
+			out, err := backend.GitWithInput(ctx, root, strings.NewReader(input.String()), "check-ignore", "--stdin", "-z")
+			if err != nil || len(rows) < 94 {
+				t.Fatal(err, len(rows))
+			}
+			want := make(map[string]bool)
+			for name := range strings.SplitSeq(out, "\x00") {
+				want[name] = true
+			}
+			for path, row := range rows {
+				if row.Ignored != want[path] {
+					t.Errorf("%q: ignored=%t, git check-ignore=%t", path, row.Ignored, want[path])
+				}
+			}
+		})
+	}
+}
+
 func TestWorkspaceDirectoryAndCopy(t *testing.T) {
 	s, dir := repository(t)
 	ctx := t.Context()

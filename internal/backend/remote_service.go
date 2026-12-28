@@ -282,7 +282,7 @@ func (r *RemoteService) Call(ctx context.Context, method, args string) (string, 
 	}
 	bulk := len(args) > 64<<10
 	switch method {
-	case "readFile", "readEditorDocument", "readWorkspaceDragImage", "readTranscriptImage", "readConversationFile", "readSessionLog", "sessionDetail", "readCommitDiff", "readBranchDiff", "readRevisionDiff", "readWorkspaceDiff":
+	case "readFile", "readEditorDocument", "readWorkspaceDragImage", "readTranscriptImage", "readConversationFile", "readSessionLog", "sessionDetail", "readCommitDiff", "readBranchDiff", "readRevisionDiff", "readWorkspaceDiff", "readCommitFileDiff", "readComparedFileDiff", "gitFileHistory", "compareGitCommits", "searchGitHistory", "gitGraphSync":
 		bulk = true
 	case "startTurn", "readTurn", "stopTurn", "terminalOutput", "directoryChanges":
 		return "", errRemoteUnsupported
@@ -409,6 +409,12 @@ func followTask(ctx context.Context, n *remote.Node, id, task string, chat func(
 		}
 		if batch.Done {
 			if batch.Failure != "" {
+				// A delivered terminal failure has a receipt. A transport error
+				// above must leave the subscription recoverable.
+				if chat != nil {
+					batch.Result.RemoteFailure = batch.Failure
+					return batch.Result, nil
+				}
 				return batch.Result, errors.New(batch.Failure)
 			}
 			return batch.Result, nil

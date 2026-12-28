@@ -31,12 +31,11 @@ export type CommitActionsProps = {
   staged: boolean;
   disabled: boolean;
   canCommit: boolean;
-  showComposer: boolean;
   comparison: GitComparison | null;
   rebaseBase: string;
 };
 
-export function CommitActions({ staged, disabled, canCommit, showComposer, comparison, rebaseBase }: CommitActionsProps) {
+export function CommitActions({ staged, disabled, canCommit, comparison, rebaseBase }: CommitActionsProps) {
   const { shell, actions } = useShell();
   const { workspace, commitDraft, remoteFailure } = shell;
   const { path, branch, detached, changes, indexVersion } = workspace;
@@ -128,7 +127,7 @@ export function CommitActions({ staged, disabled, canCommit, showComposer, compa
   };
   return (
     <>
-      <div className={cn('flex min-w-0 items-stretch', showComposer && 'mt-1')}>
+      <div className="mt-1 flex min-w-0 items-stretch">
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="flex min-w-0 flex-1" tabIndex={blocked && hint ? 0 : undefined}>

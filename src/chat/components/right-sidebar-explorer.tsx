@@ -1,5 +1,6 @@
 import { scopedShortcut } from '@/chat/lib/keyboard-bindings';
 import {
+  Activity,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -11,7 +12,7 @@ import {
   type MouseEvent,
 } from 'react';
 import type { ExplorerRoute } from '@/chat/lib/conversation-files';
-import { useShell, type WorkbenchNode } from '@/chat/store';
+import { useShell, useShellFields, type WorkbenchNode } from '@/chat/store';
 import {
   createNameError,
   explorerStatuses,
@@ -28,7 +29,7 @@ import {
   type ExplorerRow,
 } from '@/chat/lib/workspace-files';
 import type { FileChange } from '@/mygo';
-import { useDirectoryTree } from '@/chat/lib/use-directory-tree';
+import { useDirectoryTree, useDirectoryWatches } from '@/chat/lib/use-directory-tree';
 import { useExplorerDrag } from '@/chat/lib/use-explorer-drag';
 import { useExplorerOperations } from '@/chat/lib/use-explorer-operations';
 import { navigateExplorer, selectExplorerPath, singleSelection, updateSelectionPaths } from '@/chat/lib/explorer-selection';
@@ -68,20 +69,29 @@ function readOptions(path: string): ExplorerOptions {
   };
 }
 type Reveal = Extract<ExplorerRoute, { kind: 'workspace' }> | null;
-export function ExplorerPanel({ route }: { route: Reveal }) {
+export function ExplorerPanel({ route, visible }: { route: Reveal; visible: boolean }) {
   const {
     shell: { workspace },
-  } = useShell();
+  } = useShellFields('workspace');
   const scope = JSON.stringify(fileScopeOf(workspace));
   return workspace.path ? (
-    <Explorer key={scope} scope={scope} route={route} />
-  ) : (
+    <WorkspaceExplorer key={scope} scope={scope} route={route} visible={visible} />
+  ) : visible ? (
     <div className="text-muted-foreground flex h-full items-center justify-center p-4 text-center text-xs">
       选择工作区以浏览文件
     </div>
+  ) : null;
+}
+type ExplorerProps = { scope: string; route: Reveal };
+function WorkspaceExplorer({ scope, route, visible }: ExplorerProps & { visible: boolean }) {
+  const subscriptions = useDirectoryWatches(visible);
+  return (
+    <Activity mode={visible ? 'visible' : 'hidden'}>
+      <Explorer scope={scope} route={route} subscriptions={subscriptions} />
+    </Activity>
   );
 }
-function Explorer({ scope, route }: { scope: string; route: Reveal }) {
+function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptions: ReturnType<typeof useDirectoryWatches> }) {
   const { shell, actions } = useShell();
   const { workspace } = shell;
   const { path } = workspace;
@@ -116,6 +126,7 @@ function Explorer({ scope, route }: { scope: string; route: Reveal }) {
     if (stale(flashTarget.current)) flashTarget.current = '';
   }, []);
   const tree = useDirectoryTree(workspace, options, actions, {
+    subscriptions,
     root,
     editingPath: inline?.kind === 'rename' ? inline.row!.path : (inline?.parent ?? ''),
     onRename,
@@ -511,7 +522,7 @@ function Explorer({ scope, route }: { scope: string; route: Reveal }) {
         />
       ) : null}
       <WorkspaceSearch
-        files={tree.allFiles}
+        fallbackFiles={tree.allFiles}
         explorer={{
           control: search,
           scope,

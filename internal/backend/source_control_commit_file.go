@@ -24,6 +24,17 @@ type CommitFileDiff struct {
 // modes come only from Git, including the first parent of merges and the
 // empty side of a root commit. A symlink's contents are never dereferenced.
 func (s *AppService) ReadCommitFileDiff(ctx context.Context, root, hash, path, oldPath string) (CommitFileDiff, error) {
+	return s.readHistoricalFile(ctx, root, "", hash, path, oldPath)
+}
+
+func (s *AppService) ReadComparedFileDiff(ctx context.Context, root, left, right, path, oldPath string) (CommitFileDiff, error) {
+	if !validHistoryObject(left) {
+		return CommitFileDiff{}, errors.New("请选择完整的比较起点")
+	}
+	return s.readHistoricalFile(ctx, root, left, right, path, oldPath)
+}
+
+func (s *AppService) readHistoricalFile(ctx context.Context, root, left, hash, path, oldPath string) (CommitFileDiff, error) {
 	var result CommitFileDiff
 	if err := s.checkGitWorkspace(ctx, root); err != nil {
 		return result, err
@@ -42,6 +53,12 @@ func (s *AppService) ReadCommitFileDiff(ctx context.Context, root, hash, path, o
 		return result, err
 	}
 	args := append(scopeDiffArgs(true), "--root", "--raw", "--no-abbrev", hash, "--", path)
+	if left != "" {
+		if err := commitObject(ctx, root, left); err != nil {
+			return result, err
+		}
+		args = append(scopeDiffArgs(false), "--raw", "--no-abbrev", left, hash, "--", path)
+	}
 	if oldPath != "" && oldPath != path {
 		args = append(args, oldPath)
 	}

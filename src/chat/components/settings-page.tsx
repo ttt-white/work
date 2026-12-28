@@ -711,7 +711,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
             )}
 
             {activeSection === 'plugins' && localPlugins() ? (
-              <PluginCenter embedded />
+              <PluginCenter embedded initialLog={shell.settingsTarget?.startsWith('plugin-log:') ? shell.settingsTarget.slice(11) : undefined} />
             ) : editorPage ? (
               <EditorSettings />
             ) : activeSection === 'remote' ? (

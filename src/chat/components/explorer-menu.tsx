@@ -164,6 +164,12 @@ export function useExplorerMenu({
           onSelect: () => actions.openMarkdownPreview(row.path),
         });
     }
+    if (workspace.branch && !row.linked && !row.symlink && chosen.length === 1) {
+      items.push({
+        id:'git-history',label:row.directory?'查看目录历史':'查看文件历史',
+        onSelect:()=>actions.openGitView({kind:'file-history',hash:'HEAD',path:row.path,directory:row.directory}),
+      });
+    }
     const submenu = openIn(row.path, !row.symlink && !row.linked);
     submenu.items = submenu.items.filter((item) => item.id !== 'file-manager');
     if (submenu.items[0]?.kind === 'separator') submenu.items.shift();

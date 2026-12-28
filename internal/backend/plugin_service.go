@@ -36,16 +36,18 @@ type PluginLog struct {
 	Message string `json:"message"`
 }
 type PluginInstall struct {
-	WorklogSince int64             `json:"worklogSince,omitempty"`
-	Current      plugins.Release   `json:"current"`
-	Previous     *plugins.Release  `json:"previous,omitempty"`
-	Update       *plugins.Release  `json:"update,omitempty"`
-	Enabled      bool              `json:"enabled"`
-	Trusted      bool              `json:"trusted"`
-	Running      bool              `json:"running"`
-	Grants       []PluginGrant     `json:"grants"`
-	Settings     map[string]string `json:"settings"`
-	Status       []PluginStatus    `json:"status,omitempty"`
+	UpdateError    string            `json:"updateError,omitempty"`
+	UpdateFailedAt int64             `json:"updateFailedAt,omitempty"`
+	WorklogSince   int64             `json:"worklogSince,omitempty"`
+	Current        plugins.Release   `json:"current"`
+	Previous       *plugins.Release  `json:"previous,omitempty"`
+	Update         *plugins.Release  `json:"update,omitempty"`
+	Enabled        bool              `json:"enabled"`
+	Trusted        bool              `json:"trusted"`
+	Running        bool              `json:"running"`
+	Grants         []PluginGrant     `json:"grants"`
+	Settings       map[string]string `json:"settings"`
+	Status         []PluginStatus    `json:"status,omitempty"`
 }
 type PluginCatalog struct {
 	revision uint64            // Distinguishes a removed catalog from a newly added one at the same URL.
@@ -597,7 +599,7 @@ func (s *PluginService) Install(ctx context.Context, request string, confirm boo
 	defer s.mu.Unlock()
 	return s.installLocked(id, request, confirm)
 }
-func (s *PluginService) installLocked(id int, request string, confirm bool) error {
+func (s *PluginService) installLocked(id int, request string, confirm bool) (result error) {
 	stage, ok := s.staged[id]
 	if !ok || stage.review.ID != request {
 		return errPluginExpired
@@ -619,6 +621,21 @@ func (s *PluginService) installLocked(id int, request string, confirm bool) erro
 		if _, ok := s.findLocked(key, r.Manifest.Hash, r.Source); !ok {
 			return errPluginChanged
 		}
+	}
+	if exists {
+		// Only confirmed updates for this exact installation create activity.
+		defer func() {
+			if result == nil {
+				return
+			}
+			old.UpdateError = workerText(result.Error(), 1024)
+			old.UpdateFailedAt = time.Now().UnixMilli()
+			db := s.nextLocked()
+			db.Installed[key] = old
+			s.db = db
+			s.logLocked(key, "更新失败 "+old.UpdateError)
+			s.flushLogsLocked()
+		}()
 	}
 	if len(r.Manifest.Problems) > 0 {
 		return errors.New(strings.Join(r.Manifest.Problems, "；"))
@@ -831,7 +848,7 @@ func (s *PluginService) Screenshot(ctx context.Context, key, hash string, source
 	}
 	return plugins.CachedPreview(ctx, filepath.Join(s.root, "previews"), media, r.Manifest.Images[index])
 }
-func (s *PluginService) SetSetting(ctx context.Context, key, hash, name, raw string) error {
+func (s *PluginService) SetSetting(ctx context.Context, key, hash, name, raw, expected string) error {
 	if _, err := s.caller(ctx); err != nil {
 		return err
 	}
@@ -840,6 +857,9 @@ func (s *PluginService) SetSetting(ctx context.Context, key, hash, name, raw str
 	item, err := s.currentLocked(key, hash, false)
 	if err != nil {
 		return err
+	}
+	if item.Settings[name] != expected {
+		return errors.New("此设置已被其他窗口修改，请刷新并比较草稿")
 	}
 	if _, err = item.Current.Manifest.Setting(name, raw); err != nil {
 		return err

@@ -216,10 +216,16 @@ func (s *PluginService) refresh(only string, snapshot pluginState,
 					return
 				}
 				if err != nil {
+					current.UpdateError = workerText(err.Error(), 1024)
+					current.UpdateFailedAt = time.Now().UnixMilli()
+					db := s.nextLocked()
+					db.Installed[key] = current
+					s.db = db
 					s.logLocked(key, "检查更新失败 "+err.Error())
 					return
 				}
 				next = adaptIsolation(next, s.isolation.ready)
+				current.UpdateError, current.UpdateFailedAt = "", 0
 				current.Update = nil
 				if next.NewerThan(r) {
 					current.Update = &next

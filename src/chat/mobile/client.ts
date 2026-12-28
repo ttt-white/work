@@ -10,7 +10,7 @@ type BuiltIn = Pick<
   | 'readBranchDiff'
   | 'listWorkspaceDirectory'
   | 'readEditorDocument'
-  | 'saveWorkspaceText'
+  | 'saveEditorText'
   | 'readWorkspaceDiff'
   | 'stageChange'
   | 'stageSelectedChanges'

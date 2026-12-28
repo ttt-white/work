@@ -37,6 +37,7 @@ import {
 import { Button } from '@/chat/ui/button';
 import { copyTextToClipboard } from './context-menu';
 import { CommitDiffPane } from './combined-commit-diff';
+import { GitFileHistoryPane } from './git-file-history-pane';
 import { GitGraphPane } from './git-graph-pane';
 import { DiffLineCounts } from './right-sidebar-source-control';
 
@@ -369,7 +370,7 @@ function DiffPane({
   tab,
 }: {
   tab: FileTabState;
-  view: Exclude<GitView, { kind: 'graph' | 'commit' }>;
+  view: Exclude<GitView, { kind: 'graph' | 'commit' | 'compare' | 'file-history' }>;
   groupId: string;
 }) {
   const { shell, actions } = useShell();
@@ -502,7 +503,7 @@ function DiffPane({
 export function GitReviewPane({ tab, groupId, view }: { tab: FileTabState; groupId: string; view: GitView }) {
   return view.kind === 'graph' ? (
     <GitGraphPane tab={tab} groupId={groupId} />
-  ) : view.kind === 'commit' ? (
+  ) : view.kind==='file-history'? <GitFileHistoryPane tab={tab} groupId={groupId} view={view}/> : view.kind === 'commit' || view.kind==='compare' ? (
     <CommitDiffPane tab={tab} groupId={groupId} view={view} />
   ) : (
     <DiffPane tab={tab} groupId={groupId} view={view} />

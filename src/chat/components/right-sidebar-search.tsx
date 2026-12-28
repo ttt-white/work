@@ -165,12 +165,12 @@ type SearchDraft={query:string;options:WorkspaceTextOptions;text:boolean};
 const drafts=new Map<string,SearchDraft>();
 export function WorkspaceSearch({
   explorer,
-  files,
+  fallbackFiles,
   children,
   autoFocus = true,
 }: {
   explorer?: ExplorerSearch;
-  files?: string[];
+  fallbackFiles?: () => string[];
   children?: React.ReactNode;
   autoFocus?: boolean;
 }) {
@@ -205,8 +205,11 @@ export function WorkspaceSearch({
   const namesPending = shell.workspaceDetailsBusy || busy || listing.pending;
   const loading = search.filesPending || search.historyPending;
   const canScan = isMyGo() && term.length >= 2 && bytes <= 1024 && !busy;
-  const candidates=!busy&&bytes<=2048&&nameQuery&&!listing.pending?(listing.paths??files??workspace.files):null;
-  const matchNames=useMemo(()=>candidates?prepareNameResults(candidates):null,[candidates]);
+  const candidates = !busy && bytes <= 2048 && nameQuery && !listing.pending ? (listing.paths ?? fallbackFiles ?? workspace.files) : null;
+  const matchNames = useMemo(
+    () => (candidates ? prepareNameResults(typeof candidates === 'function' ? candidates() : candidates) : null),
+    [candidates],
+  );
   const {paths:nameHits,total:nameTotal}=useMemo(()=>matchNames?.(nameQuery,showAll?Infinity:namePreviewLimit+1)??{paths:[],total:0},[matchNames,nameQuery,showAll]);
   const names = useMemo(() => {
     const rows: SearchRow[] = nameHits.slice(0, showAll ? undefined : namePreviewLimit).map((path) => ({ kind: 'name', path }));

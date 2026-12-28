@@ -1,7 +1,8 @@
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
 import { useEffect, useState, type MouseEvent } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import {useSidebarPreferences} from '@/chat/lib/use-sidebar-preferences';
+import { ArrowUpRight,Star,ChevronDown,LocateFixed } from 'lucide-react';
 import { AppService, type GitHistoryRef } from '@/mygo';
 import { Button } from '@/chat/ui/button';
 import { Checkbox } from '@/chat/ui/checkbox';
@@ -11,11 +12,14 @@ import type { BoardCard } from '@/chat/lib/workspace-board';
 import { cn } from '@/lib/class-names';
 import { copyTextToClipboard, type ContextMenuState } from './context-menu';
 
+function favoriteRefs(raw:unknown){return {refs:raw&&typeof raw==='object'&&'refs' in raw&&Array.isArray(raw.refs)?raw.refs.filter((id):id is string=>typeof id==='string'):[] as string[]}}
 export function GitGraphFilter({
+  legacy,locate,
   path,
   filter,
   change,
 }: {
+  legacy:boolean;locate:(hash:string)=>void;
   path: string;
   filter: GraphFilter;
   change: (next: GraphFilter) => void;
@@ -24,7 +28,9 @@ export function GitGraphFilter({
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<{ query: string; refs?: GitHistoryRef[]; error?: string }>();
   const open = draft !== undefined;
-  const chosen = new Set(Array.isArray(draft) ? draft : []);
+  const [favorites,saveFavorites]=useSidebarPreferences('work.git-graph.favorites:'+path,favoriteRefs);
+  const excluded = draft!==undefined && typeof draft==='object' && !Array.isArray(draft);
+  const chosen = new Set(Array.isArray(draft) ? draft : excluded?draft.exclude:[]);
   const matches = result?.query === query ? result : undefined;
   useEffect(() => {
     if (!open) return;
@@ -49,13 +55,13 @@ export function GitGraphFilter({
   function close(next?: GraphFilter) {
     setDraft(undefined);
     setResult(undefined);
-    if (next !== undefined) change(Array.isArray(next) && !next.length ? 'all' : next);
+    if (next !== undefined) change(typeof next==='object'&&!(Array.isArray(next)?next:next.exclude).length?'all':next);
   }
   return (
     <Popover open={open} onOpenChange={(next) => (next ? setDraft(filter) : close(draft))}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" data-git-filter="">
-          {filter === 'head' ? '当前分支' : filter === 'all' ? '所有分支' : '选定分支'}
+        <Button size="toolbar" variant="outline" data-git-filter="">
+          {filter === 'head' ? '当前分支' : filter === 'all' ? '所有分支' : !Array.isArray(filter)?'排除分支':'选定分支'}<ChevronDown/>
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -73,6 +79,7 @@ export function GitGraphFilter({
           <Button size="sm" variant="ghost" onClick={() => close('head')}>
             当前分支
           </Button>
+          {!legacy&&<Button size="sm" variant={excluded?'secondary':'ghost'} aria-pressed={excluded} onClick={()=>setDraft(excluded?[...chosen]:{exclude:[...chosen]})}>排除所选</Button>}
         </div>
         <Input surface="plain"
           value={query}
@@ -87,8 +94,8 @@ export function GitGraphFilter({
           </p>
         )}
         <div className="scrollbar-sleek max-h-[min(18rem,calc(var(--radix-popover-content-available-height)-8rem))] overflow-auto">
-          {matches?.refs?.map((ref) => (
-            <label key={ref.id} className="hover:bg-accent flex items-center gap-2 rounded px-2 py-1.5 text-xs">
+          {matches?.refs?.slice().sort((a,b)=>Number(favorites.refs.includes(b.id))-Number(favorites.refs.includes(a.id))).map((ref) => (
+            <div key={ref.id} className="flex items-center"><label className="hover:bg-accent flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-xs">
               <Checkbox
                 checked={chosen.has(ref.id)}
                 disabled={chosen.size >= 1000 && !chosen.has(ref.id)}
@@ -96,11 +103,11 @@ export function GitGraphFilter({
                   const next = new Set(chosen);
                   if (checked) next.add(ref.id);
                   else next.delete(ref.id);
-                  setDraft([...next].sort());
+                  setDraft(excluded?{exclude:[...next].sort()}:[...next].sort());
                 }}
               />
-              <span className="truncate">{ref.name}</span>
-            </label>
+              <span className="truncate" title={ref.id}>{ref.name}</span><span className="text-muted-foreground ml-auto text-[10px]">{ref.id.startsWith('refs/tags/')?'标签':ref.id.startsWith('refs/remotes/')?'远程':'本地'}</span>
+            </label><Button variant="ghost-muted" size="icon-xs" tooltip aria-pressed={favorites.refs.includes(ref.id)} aria-label={'收藏 '+ref.name} onClick={()=>saveFavorites(({refs})=>({refs:refs.includes(ref.id)?refs.filter(id=>id!==ref.id):[...refs,ref.id]}))}><Star className={cn(favorites.refs.includes(ref.id)&&'fill-current')}/></Button><Button size="icon-xs" variant="ghost-muted" tooltip aria-label={'定位 '+ref.name} onClick={()=>{close();locate(ref.revision)}}><LocateFixed/></Button></div>
           ))}
         </div>
       </PopoverContent>

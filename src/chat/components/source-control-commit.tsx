@@ -164,7 +164,7 @@ function GenerationDialog({
 }
 
 export function CommitArea({ repository, ...props }: CommitActionsProps & { repository: string }) {
-  const { disabled, staged, showComposer } = props;
+  const { disabled, staged } = props;
   const { shell, actions } = useShell();
   const { workspace, commitDraft } = shell;
   const settings = useCommitRecipe(repository);
@@ -212,60 +212,58 @@ export function CommitArea({ repository, ...props }: CommitActionsProps & { repo
   }
   return (
     <div className="px-2 pb-1">
-      {showComposer && (
-        <div className="relative">
-          <Textarea variant="plain"
-            rows={commitMessageRows(commitDraft)}
-            value={commitDraft}
-            spellCheck={false}
-            disabled={disabled || !staged}
-            aria-describedby={
-              [shell.commitFailure && 'commit-area-error', shell.remoteFailure && 'commit-area-remote-error']
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-            aria-label="提交信息"
-            placeholder="信息"
-            onChange={(e) => {
-              if (request.current) cancel();
-              actions.setCommitDraft(e.target.value);
-            }}
-            className={cn(
-              'border-input bg-background text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring disabled:border-input disabled:bg-background disabled:text-foreground dark:bg-input/30 dark:disabled:bg-input/30 mt-0.5 min-h-14 w-full resize-none appearance-none rounded-md border px-2 py-1.5 text-[13px] outline-none focus-visible:ring-1 disabled:cursor-not-allowed',
-              enabled && 'pr-8',
-            )}
-          />
-          {enabled &&
-            (generating ? (
-              <Button variant="plain"
-                type="button"
-                className="group text-muted-foreground hover:bg-destructive/10 hover:text-destructive absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded"
-                tooltip
-                aria-label="正在生成提交信息，单击停止"
-                onClick={cancel}
-              >
-                <RefreshCw className="size-3.5 animate-spin group-hover:hidden" />
-                <Square className="hidden size-3.5 fill-current group-hover:block" />
-              </Button>
-            ) : (
-              <Button variant="plain"
-                type="button"
-                aria-disabled={blockGenerate}
-                tooltip={generateHint || true}
-                aria-label="使用 AI 生成提交信息"
-                onClick={() => {
-                  if (!blockGenerate) {
-                    if (configured) generate(current);
-                    else showDialog(true);
-                  }
-                }}
-                className="text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-ring absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded focus-visible:ring-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
-              >
-                <Sparkles className="size-3.5" />
-              </Button>
-            ))}
-        </div>
-      )}
+      <div className="relative">
+        <Textarea variant="plain"
+          rows={commitMessageRows(commitDraft)}
+          value={commitDraft}
+          spellCheck={false}
+          disabled={disabled}
+          aria-describedby={
+            [shell.commitFailure && 'commit-area-error', shell.remoteFailure && 'commit-area-remote-error']
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+          aria-label="提交信息"
+          placeholder="信息"
+          onChange={(e) => {
+            if (request.current) cancel();
+            actions.setCommitDraft(e.target.value);
+          }}
+          className={cn(
+            'border-input bg-background text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring disabled:border-input disabled:bg-background disabled:text-foreground dark:bg-input/30 dark:disabled:bg-input/30 mt-0.5 min-h-14 w-full resize-none appearance-none rounded-md border px-2 py-1.5 text-[13px] outline-none focus-visible:ring-1 disabled:cursor-not-allowed',
+            enabled && 'pr-8',
+          )}
+        />
+        {enabled &&
+          (generating ? (
+            <Button variant="plain"
+              type="button"
+              className="group text-muted-foreground hover:bg-destructive/10 hover:text-destructive absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded"
+              tooltip
+              aria-label="正在生成提交信息，单击停止"
+              onClick={cancel}
+            >
+              <RefreshCw className="size-3.5 animate-spin group-hover:hidden" />
+              <Square className="hidden size-3.5 fill-current group-hover:block" />
+            </Button>
+          ) : (
+            <Button variant="plain"
+              type="button"
+              aria-disabled={blockGenerate}
+              tooltip={generateHint || true}
+              aria-label="使用 AI 生成提交信息"
+              onClick={() => {
+                if (!blockGenerate) {
+                  if (configured) generate(current);
+                  else showDialog(true);
+                }
+              }}
+              className="text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:ring-ring absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded focus-visible:ring-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
+            >
+              <Sparkles className="size-3.5" />
+            </Button>
+          ))}
+      </div>
       <CommitActions {...props} />
       {shell.commitFailure && <CommitFailureNotice failure={shell.commitFailure} disabled={disabled} repository={repository} />}
       {error && (

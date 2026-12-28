@@ -132,6 +132,60 @@ func workspaceDirectory(root *os.Root, relative string) (*os.File, error) {
 }
 
 func (s *AppService) ListWorkspaceDirectory(ctx context.Context, projectPath, relative string) ([]WorkspaceFileEntry, error) {
+	return s.readWorkspaceDirectory(ctx, projectPath, relative, nil)
+}
+
+// StreamWorkspaceDirectory bounds WebView messages. The final count lets the
+// explorer publish only complete listings, including empty directories.
+func (s *AppService) StreamWorkspaceDirectory(ctx context.Context, projectPath, relative string, out *mygo.Channel[[]WorkspaceFileEntry]) (int, error) {
+	rows, err := s.ListWorkspaceDirectory(ctx, projectPath, relative)
+	if err != nil {
+		return 0, err
+	}
+	const chunkSize = 512
+	if len(rows) > chunkSize {
+		// File system order can be random. Give the WebView long sorted runs
+		// to reduce expensive locale comparisons. It still owns numeric order.
+		slices.SortFunc(rows, func(a, b WorkspaceFileEntry) int {
+			if a.Directory != b.Directory {
+				if a.Directory {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.Path, b.Path)
+		})
+	}
+	for part := range slices.Chunk(rows, chunkSize) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if err := out.Send(part); err != nil {
+			return 0, err
+		}
+	}
+	return len(rows), ctx.Err()
+}
+
+// ReadWorkspaceDirectoryEntries returns just the direct children affected by
+// a small watch batch. Missing paths have been removed. Use the same on-disk
+// spelling, link policy and version checks as a full directory listing.
+func (s *AppService) ReadWorkspaceDirectoryEntries(ctx context.Context, projectPath, relative string, paths []string) ([]WorkspaceFileEntry, error) {
+	if len(paths) == 0 || len(paths) > 64 {
+		return nil, errors.New("请选择 1 到 64 个目录项")
+	}
+	wanted := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		parent, name := filepath.Split(filepath.FromSlash(path))
+		if _, err := validateRelativeGitPath(path); err != nil || !utf8.ValidString(path) || strings.TrimSuffix(filepath.ToSlash(parent), "/") != relative {
+			return nil, errors.New("文件不在指定目录中")
+		}
+		wanted[name] = true
+	}
+	return s.readWorkspaceDirectory(ctx, projectPath, relative, wanted)
+}
+
+func (s *AppService) readWorkspaceDirectory(ctx context.Context, projectPath, relative string, wanted map[string]bool) ([]WorkspaceFileEntry, error) {
 	p := s.Projects
 	p.Mu.Lock()
 	root, err := p.fileRoot(ctx, projectPath)
@@ -146,11 +200,23 @@ func (s *AppService) ListWorkspaceDirectory(ctx context.Context, projectPath, re
 		return nil, err
 	}
 	defer dir.Close()
-	return listWorkspaceEntries(ctx, dir, relative, root.Name(), gitRepo)
+	return readDirectoryEntries(ctx, dir, relative, root.Name(), gitRepo, wanted)
 }
 
 func listWorkspaceEntries(ctx context.Context, dir *os.File, relative, project string, gitRepo bool) ([]WorkspaceFileEntry, error) {
-	var rows = make([]WorkspaceFileEntry, 0, 128)
+	return readDirectoryEntries(ctx, dir, relative, project, gitRepo, nil)
+}
+
+func readDirectoryEntries(ctx context.Context, dir *os.File, relative, project string, gitRepo bool, wanted map[string]bool) ([]WorkspaceFileEntry, error) {
+	if project != "" && !gitRepo {
+		_, err := os.Lstat(filepath.Join(project, ".git"))
+		gitRepo = err == nil
+	}
+	capacity := 128
+	if wanted != nil {
+		capacity = len(wanted)
+	}
+	rows := make([]WorkspaceFileEntry, 0, capacity)
 	var names strings.Builder
 	for {
 		if err := ctx.Err(); err != nil {
@@ -161,7 +227,7 @@ func listWorkspaceEntries(ctx context.Context, dir *os.File, relative, project s
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if workspaceTemporaryName(child.Name()) {
+			if (wanted != nil && !wanted[child.Name()]) || workspaceTemporaryName(child.Name()) {
 				continue
 			}
 			path := filepath.ToSlash(filepath.Join(relative, child.Name()))
@@ -170,6 +236,9 @@ func listWorkspaceEntries(ctx context.Context, dir *os.File, relative, project s
 			}
 			info, err := child.Info()
 			if err != nil {
+				if wanted != nil && !errors.Is(err, os.ErrNotExist) {
+					return nil, err
+				}
 				continue
 			}
 			id := pathFileID(info, dir.Name(), child.Name())
@@ -180,7 +249,7 @@ func listWorkspaceEntries(ctx context.Context, dir *os.File, relative, project s
 			if row.Directory {
 				row.Identity = id
 			}
-			if project != "" {
+			if gitRepo {
 				names.WriteString(path)
 				names.WriteByte(0)
 			}
@@ -192,26 +261,73 @@ func listWorkspaceEntries(ctx context.Context, dir *os.File, relative, project s
 		if readErr != nil {
 			return nil, readErr
 		}
+		// Use the spelling returned by ReadDir even on case-insensitive volumes.
+		if wanted != nil && len(rows) == len(wanted) {
+			break
+		}
 	}
-	if project == "" {
-		return rows, ctx.Err()
-	}
-	if !gitRepo {
-		_, err := os.Lstat(filepath.Join(project, ".git"))
-		gitRepo = err == nil
-	}
-	if gitRepo && names.Len() > 0 {
-		if output, err := GitWithInput(ctx, project, strings.NewReader(names.String()), "check-ignore", "--stdin", "-z"); err == nil {
-			ignored := map[string]bool{}
-			for name := range strings.SplitSeq(output, "\x00") {
-				ignored[name] = true
-			}
-			for i := range rows {
-				rows[i].Ignored = ignored[rows[i].Path]
-			}
+	if gitRepo && len(rows) > 0 {
+		ignored := workspaceIgnoredEntries(ctx, project, relative, names.String(), len(rows))
+		for i := range rows {
+			rows[i].Ignored = ignored[rows[i].Path]
 		}
 	}
 	return rows, ctx.Err()
+}
+
+// check-ignore normally matches each input path against the index. In wide
+// directories, ask Git for the ignore rules first, then exclude tracked paths
+// in a single pass. Keep the single-command path for small listings.
+func workspaceIgnoredEntries(ctx context.Context, project, relative, names string, count int) map[string]bool {
+	const batchThreshold = 64
+	check := func(input string, skipIndex bool) string {
+		args := []string{"check-ignore", "--stdin", "-z"}
+		if skipIndex {
+			args = append(args, "--no-index")
+		}
+		output, err := GitWithInput(ctx, project, strings.NewReader(input), args...)
+		if err != nil {
+			return ""
+		}
+		return output
+	}
+	batch := count > batchThreshold
+	matches := check(names, batch)
+	if matches == "" {
+		return nil
+	}
+	// When only a handful match, let Git verify those directly instead of
+	// streaming every tracked path below a potentially large repository root.
+	if batch && strings.Count(matches, "\x00") <= batchThreshold {
+		matches = check(matches, false)
+		if matches == "" {
+			return nil
+		}
+		batch = false
+	}
+	ignored := make(map[string]bool)
+	for name := range strings.SplitSeq(strings.TrimSuffix(matches, "\x00"), "\x00") {
+		ignored[name] = true
+	}
+	if batch {
+		target, prefix := ".", ""
+		if relative != "" {
+			target, prefix = relative, relative+"/"
+		}
+		// A tracked descendant also protects its immediate parent from being
+		// hidden. Read only the index, never descend into folders on disk.
+		for path, err := range explorerGitPaths(ctx, project, true, "ls-files", "-z", "--cached", "--", ":(literal)"+target) {
+			if err != nil {
+				return nil
+			}
+			name, _, _ := strings.Cut(strings.TrimPrefix(path, prefix), "/")
+			delete(ignored, prefix+name)
+			if len(ignored) == 0 {
+				break
+			}
+		}
+	}
+	return ignored
 }
 
 func workspaceItem(root *os.Root, path string) (os.FileInfo, error) {
@@ -434,7 +550,11 @@ func (s *AppService) SaveWorkspaceDraftBeforeTrash(ctx context.Context, scope Wo
 		return "", ErrWorkspaceFileStale
 	}
 	var saved os.FileInfo
-	if err := s.saveWorkspaceTextLocked(ctx, scope.Path, path, expected, content, &saved); err != nil {
+	identity, err := automationIdentity(scope.Path, scope.Path)
+	if err != nil {
+		return "", err
+	}
+	if err := s.saveWorkspaceTextLocked(ctx, scope.Path, path, expected, content, &saved, &EditorScope{scope, identity}); err != nil {
 		return "", err
 	}
 	after, err := workspaceItem(root, action.Path)

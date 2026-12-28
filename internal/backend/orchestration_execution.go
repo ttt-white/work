@@ -165,6 +165,9 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 		return none, err
 	}
 	t, w := snap.Config.Tasks[i], snap.Workers[i]
+	// Capture the actual checkout after worktree creation and setup. Keep
+	// inspection off the scheduler lock, including for read-only tasks.
+	s.captureAcceptance(ctx, snap.ID, w.DispatchID, env)
 	prompt := workerPrompt(&snap, i)
 	o := &s.orchestration
 	if t.ReviewEdits {

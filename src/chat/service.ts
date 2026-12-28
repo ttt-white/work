@@ -1,4 +1,4 @@
-import { AppService as local, RemoteService, type ProjectAdmission, type TurnRequest, type TurnUpdate } from '../mygo';
+import { AppService as local, RemoteService, type ProjectAdmission, type TurnRequest, type TurnUpdate, type TurnResult } from '../mygo';
 import type { CallOptions, Channel } from 'mygo-runtime';
 import { isRemote, hostStorageKey } from './lib/remote-window';
 
@@ -48,12 +48,13 @@ function acknowledge(id: string) {
     /* optional */
   }
 }
-async function watchTurn<T>(signal: AbortSignal | undefined, id: string, listen: () => Promise<T>) {
+async function watchTurn(signal: AbortSignal | undefined, id: string, listen: () => Promise<TurnResult>) {
   if (signal) turns.set(signal, id);
   subscribed.add(id);
   try {
     const result = await listen();
     if (!signal?.aborted) acknowledge(id);
+    if (result.remoteFailure) throw new Error(result.remoteFailure);
     return result;
   } finally {
     subscribed.delete(id);

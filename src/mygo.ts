@@ -4,6 +4,57 @@ import { bind, event, type Channel } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AcceptanceAttempt {
+  revision: number;
+  version: string;
+  status: string;
+  startedAt: number;
+  finishedAt: number;
+  commands: string[];
+  checks: AutomationCheck[];
+  decision: string;
+  reason: string;
+  decidedAt: number;
+}
+
+export interface AcceptanceDiff {
+  files: AcceptanceFile[];
+  patch: string;
+  truncated: boolean;
+}
+
+export interface AcceptanceFile {
+  path: string;
+  added: number;
+  removed: number;
+  binary: boolean;
+  existing: boolean;
+}
+
+export interface AcceptanceRecord {
+  dispatchId: string;
+  head: string;
+  branch: string;
+  existing: string[];
+  files: AcceptanceFile[];
+  patch: string;
+  truncated: boolean;
+  commands: string[];
+  attempts: AcceptanceAttempt[];
+  status: string;
+  version: string;
+  revision: number;
+  delivered: string;
+  warning: string;
+}
+
+export interface AcceptanceTarget {
+  runId: string;
+  dispatchId: string;
+  version: string;
+  revision: number;
+}
+
 /** Installation is independent of account sign-in and model discovery. */
 export interface AgentCLI {
   agent: string;
@@ -310,6 +361,15 @@ export interface EditorCloseRequest {
   quitting: boolean;
 }
 
+/**
+ * A file opened in one checkout can outlive both the active window and HEAD.
+ * A matching text baseline alone does not identify that checkout.
+ */
+export interface EditorScope {
+  workspace: WorkspaceFileScope;
+  identity: string;
+}
+
 export interface Event {
   sequence: number;
   runId: string;
@@ -352,6 +412,13 @@ export interface GitActionResult {
   message: string;
 }
 
+export interface GitBisectState {
+  active: boolean;
+  current: string;
+  firstBad: string;
+  log: string;
+}
+
 /**
  * ReviewGitChanges and ApplyGitChanges bind the confirmation to the same index and disk versions.
  * A stale confirmation must never discard edits made while the dialog was visible.
@@ -370,6 +437,22 @@ export interface GitCommitAction {
   detached: boolean;
 }
 
+export interface GitCommitComparison {
+  left: string;
+  right: string;
+  base: string;
+  mergeBase: string;
+  entries: FileChange[];
+  added: number;
+  removed: number;
+}
+
+export interface GitCommitLocation {
+  offset: number;
+  children: string[];
+  historyChanged: boolean;
+}
+
 /**
  * The committed section compares HEAD to its merge base. The header, in
  * contrast, measures that base against the working tree in one pass.
@@ -386,6 +469,49 @@ export interface GitComparison {
   branchHistory: boolean;
 }
 
+export interface GitFileHistoryPage {
+  items: GitFileRevision[];
+  more: boolean;
+}
+
+export interface GitFileRevision {
+  commit: WorkspaceCommit;
+  path: string;
+  oldPath: string;
+  status: string;
+}
+
+export interface GitGraphAction {
+  action: string;
+  head: string;
+  branch: string;
+  detached: boolean;
+  hash: string;
+  name: string;
+  ref: string;
+  message: string;
+  repository: string;
+  steps: GitGraphStep[];
+}
+
+export interface GitGraphPreview {
+  token: string;
+  summary: string;
+  details: string[];
+  recovery: string;
+}
+
+export interface GitGraphStep {
+  hash: string;
+  action: string;
+  message: string;
+}
+
+export interface GitGraphSync {
+  outgoing: string[];
+  incoming: string[];
+}
+
 export interface GitHistoryPage {
   items: WorkspaceCommit[];
   more: boolean;
@@ -395,6 +521,7 @@ export interface GitHistoryPage {
   upstream: string;
   resolvedRefs: string[];
   historyChanged: boolean;
+  graphVersion?: number;
 }
 
 export interface GitHistoryRef {
@@ -408,6 +535,7 @@ export interface GitHistoryRequest {
   refs: string[];
   offset: number;
   token: string;
+  firstParent?: boolean;
 }
 
 export interface GitHubMergeOptions {
@@ -520,6 +648,19 @@ export interface GitRecoveryTarget {
   action: string;
 }
 
+export interface GitReferencePage {
+  items: GitReferenceRecord[];
+  more: boolean;
+}
+
+export interface GitReferenceRecord {
+  hash: string;
+  parents: string[];
+  selector: string;
+  time: number;
+  message: string;
+}
+
 export interface GitRemoteRequest {
   kind: string;
   branch: string;
@@ -556,6 +697,22 @@ export interface GitRemoteStatus {
   rebasedTwins?: boolean;
 }
 
+export interface GitSearchPage {
+  items: WorkspaceCommit[];
+  total: number;
+  historyChanged: boolean;
+}
+
+/** The client converts calendar dates in its own timezone to [after, before). */
+export interface GitSearchQuery {
+  text: string;
+  author: string;
+  after: number;
+  before: number;
+  path: string;
+  merge: string;
+}
+
 /**
  * The same proof travels with either a change list row or a loaded patch.
  * It is never minted in response to a write request.
@@ -563,6 +720,14 @@ export interface GitRemoteStatus {
 export interface GitStageEntry {
   path: string;
   reviewVersion: string;
+}
+
+export interface GitTagInfo {
+  hash: string;
+  annotated: boolean;
+  author: string;
+  time: number;
+  message: string;
 }
 
 export interface GitWorktree {
@@ -882,6 +1047,18 @@ export interface OrchestrationWorker {
   exchanges: WorkerExchange[];
 }
 
+export interface PendingWork {
+  kind: string;
+  project: string;
+  id: string;
+  runId: string;
+  taskId: string;
+  title: string;
+  detail: string;
+  when: number;
+  failed: boolean;
+}
+
 /**
  * A pack can change the application, terminal and file icons together. Undo
  * uses the reverse choices and only succeeds while these slots are unchanged.
@@ -917,6 +1094,8 @@ export interface PluginGrant {
 }
 
 export interface PluginInstall {
+  updateError?: string;
+  updateFailedAt?: number;
   worklogSince?: number;
   current: Release;
   previous?: Release;
@@ -1072,6 +1251,7 @@ export interface Release {
 }
 
 export interface RemoteTask {
+  failure?: string;
   permissionMode?: string;
   plan?: boolean;
   id: string;
@@ -1398,6 +1578,7 @@ export interface TurnRequest {
 }
 
 export interface TurnResult {
+  remoteFailure?: string;
   proposal?: OrchestrationProposal;
   interrupted?: boolean;
   usage: TurnUsage;
@@ -1622,6 +1803,7 @@ export interface WorkspaceDiff {
  * validated media data URL or short-lived local preview ticket. Never return raw binary bytes to a text editor.
  */
 export interface WorkspaceDocument {
+  identity?: string;
   kind: string;
   size: number;
   version: string;
@@ -1796,6 +1978,11 @@ export const AppService = {
   applyCommitAction: bind<[string, GitCommitAction], GitActionResult>("AppService.ApplyCommitAction", (path: string, req: GitCommitAction) => [path, req]),
   applyGitChanges: bind<[string, GitChangeAction, string], Workspace>("AppService.ApplyGitChanges", (projectPath: string, action: GitChangeAction, version: string) => [projectPath, action, version]),
   /**
+   * A preview is single-use and tied to the caller's window. No write accepts
+   * a new action or new arguments from the client after confirmation.
+   */
+  applyGitGraphAction: bind<[string, string], GitActionResult>("AppService.ApplyGitGraphAction", (path: string, token: string) => [path, token]),
+  /**
    * CachedSessionHistory is an optional local startup snapshot. A full scan
    * always follows, and does not depend on the availability of SQLite.
    */
@@ -1823,6 +2010,7 @@ export const AppService = {
   claimAutomationTerminal: bind<[], AutomationTerminalJob>("AppService.ClaimAutomationTerminal", () => []),
   commitChanges: bind<[string, string, string], Workspace>("AppService.CommitChanges", (path: string, message: string, indexVersion: string) => [path, message, indexVersion]),
   commitFiles: bind<[string, string], FileChange[]>("AppService.CommitFiles", (path: string, hash: string) => [path, hash]),
+  compareGitCommits: bind<[string, string, string, boolean], GitCommitComparison>("AppService.CompareGitCommits", (path: string, left: string, right: string, common: boolean) => [path, left, right, common]),
   /**
    * ContinueInTerminal returns the resolved CLI resume command (used for command copy /
    * compatibility; the desktop UI opens an embedded in-app PTY tab via TerminalStart).
@@ -1864,10 +2052,27 @@ export const AppService = {
   finishDictation: bind<[string], void>("AppService.FinishDictation", (id: string) => [id]),
   generateCommitMessage: bind<[string, string, CommitMessageRecipe], string>("AppService.GenerateCommitMessage", (path: string, branch: string, recipe: CommitMessageRecipe) => [path, branch, recipe]),
   getAwakeStatus: bind<[], AwakeStatus>("AppService.GetAwakeStatus", () => []),
+  gitBisectStatus: bind<[string], GitBisectState>("AppService.GitBisectStatus", (path: string) => [path]),
+  gitCommitReferences: bind<[string, string], GitHistoryRef[]>("AppService.GitCommitReferences", (root: string, hash: string) => [root, hash]),
+  /**
+   * For files retain the path at each commit, including both names at a rename.
+   * --follow only accepts one file, directories use normal path-limited history.
+   */
+  gitFileHistory: bind<[string, string, string, boolean, number], GitFileHistoryPage>("AppService.GitFileHistory", (root: string, hash: string, path: string, directory: boolean, offset: number) => [root, hash, path, directory, offset]),
+  /** Read only the locally tracked upstream. Opening the graph never fetches. */
+  gitGraphSync: bind<[string, GitHistoryRequest], GitGraphSync>("AppService.GitGraphSync", (path: string, req: GitHistoryRequest) => [path, req]),
   gitHistory: bind<[string, GitHistoryRequest], GitHistoryPage>("AppService.GitHistory", (path: string, req: GitHistoryRequest) => [path, req]),
   gitHistoryRefs: bind<[string, string], GitHistoryRef[]>("AppService.GitHistoryRefs", (path: string, query: string) => [path, query]),
   gitHubRemotes: bind<[string], GitHubRemote[]>("AppService.GitHubRemotes", (path: string) => [path]),
+  /**
+   * Limit rewriting to a complete linear range. A merge, omitted commit or
+   * duplicate must not silently flatten history or drop a user's work.
+   */
+  gitRebaseRange: bind<[string, string, string], GitGraphStep[]>("AppService.GitRebaseRange", (path: string, head: string, base: string) => [path, head, base]),
+  gitReflog: bind<[string, string, number], GitReferencePage>("AppService.GitReflog", (path: string, ref: string, offset: number) => [path, ref, offset]),
   gitRemoteStatus: bind<[string, string], GitRemoteStatus>("AppService.GitRemoteStatus", (path: string, branch: string) => [path, branch]),
+  gitStashes: bind<[string, number], GitReferencePage>("AppService.GitStashes", (path: string, offset: number) => [path, offset]),
+  gitTagDetails: bind<[string, string], GitTagInfo>("AppService.GitTagDetails", (path: string, ref: string) => [path, ref]),
   /**
    * A message from the composer is the only way to create a user directive.
    * worker mail, quoted user text and background tool responses are never directives.
@@ -1897,6 +2102,11 @@ export const AppService = {
   listOrchestrations: bind<[], OrchestrationSummary[]>("AppService.ListOrchestrations", () => []),
   listWorkspaceDirectory: bind<[string, string], WorkspaceFileEntry[]>("AppService.ListWorkspaceDirectory", (projectPath: string, relative: string) => [projectPath, relative]),
   listWorktrees: bind<[string], WorkspaceBoard>("AppService.ListWorktrees", (repositoryPath: string) => [repositoryPath]),
+  /**
+   * An exact ID comes from the result picker. Ambiguous prefixes stay in the
+   * picker, never silently navigating to or operating on the first match.
+   */
+  locateGitCommit: bind<[string, GitHistoryRequest, string], GitCommitLocation>("AppService.LocateGitCommit", (path: string, req: GitHistoryRequest, hash: string) => [path, req, hash]),
   /** A late click or a bulk selection must not consume a newer update. */
   markGitHubPulls: bind<[GitHubReadTarget[], boolean], void>("AppService.MarkGitHubPulls", (targets: GitHubReadTarget[], read: boolean) => [targets, read]),
   markdownTemplates: bind<[string], string[]>("AppService.MarkdownTemplates", (projectPath: string) => [projectPath]),
@@ -1957,6 +2167,7 @@ export const AppService = {
   planOrchestration: bind<[OrchestrationRequest], OrchestrationPlan>("AppService.PlanOrchestration", (c: OrchestrationRequest) => [c]),
   previewAutomationSchedule: bind<[string, string], number[]>("AppService.PreviewAutomationSchedule", (rule: string, timezone: string) => [rule, timezone]),
   previewAutomationSetup: bind<[string, string], AutomationSetup>("AppService.PreviewAutomationSetup", (project: string, base: string) => [project, base]),
+  previewGitGraphAction: bind<[string, GitGraphAction], GitGraphPreview>("AppService.PreviewGitGraphAction", (path: string, req: GitGraphAction) => [path, req]),
   /** A cancelled parent picker is distinct from choosing the default location. */
   projectLocation: bind<[boolean], ProjectLocation>("AppService.ProjectLocation", (browse: boolean) => [browse]),
   readAutomationRun: bind<[string], AutomationRunDetail>("AppService.ReadAutomationRun", (id: string) => [id]),
@@ -1968,6 +2179,7 @@ export const AppService = {
    * empty side of a root commit. A symlink's contents are never dereferenced.
    */
   readCommitFileDiff: bind<[string, string, string, string], CommitFileDiff>("AppService.ReadCommitFileDiff", (root: string, hash: string, path: string, oldPath: string) => [root, hash, path, oldPath]),
+  readComparedFileDiff: bind<[string, string, string, string, string], CommitFileDiff>("AppService.ReadComparedFileDiff", (root: string, left: string, right: string, path: string, oldPath: string) => [root, left, right, path, oldPath]),
   readConversationFile: bind<[ConversationFolder, string], WorkspaceDocument>("AppService.ReadConversationFile", (folder: ConversationFolder, relative: string) => [folder, relative]),
   /**
    * ReadEditorBase returns the last committed text for the editor's Changes
@@ -1997,10 +2209,18 @@ export const AppService = {
   readTranscriptImage: bind<[string, string], string>("AppService.ReadTranscriptImage", (projectPath: string, source: string) => [projectPath, source]),
   readWorkspaceDiff: bind<[string, string, boolean], WorkspaceDiff>("AppService.ReadWorkspaceDiff", (projectPath: string, relativePath: string, staged: boolean) => [projectPath, relativePath, staged]),
   /**
+   * ReadWorkspaceDirectoryEntries returns just the direct children affected by
+   * a small watch batch. Missing paths have been removed. Use the same on-disk
+   * spelling, link policy and version checks as a full directory listing.
+   */
+  readWorkspaceDirectoryEntries: bind<[string, string, string[]], WorkspaceFileEntry[]>("AppService.ReadWorkspaceDirectoryEntries", (projectPath: string, relative: string, paths: string[]) => [projectPath, relative, paths]),
+  /**
    * An explorer drag may attach only a regular image in the active workspace.
    * In particular, an editor's read-only link grant is not an attachment grant.
    */
   readWorkspaceDragImage: bind<[WorkspaceFileScope, string, string], WorkspaceDocument>("AppService.ReadWorkspaceDragImage", (scope: WorkspaceFileScope, path: string, version: string) => [scope, path, version]),
+  /** A recovery copy never replaces a file or follows an editor's read-only link. */
+  recoverEditorCopy: bind<[EditorScope, string, string], void>("AppService.RecoverEditorCopy", (scope: EditorScope, name: string, content: string) => [scope, name, content]),
   recoverGitOperation: bind<[string, string, string, string], GitActionResult>("AppService.RecoverGitOperation", (path: string, kind: string, identity: string, action: string) => [path, kind, identity, action]),
   refreshGitHubProject: bind<[string], void>("AppService.RefreshGitHubProject", (path: string) => [path]),
   removeRecentProject: bind<[string], void>("AppService.RemoveRecentProject", (path: string) => [path]),
@@ -2042,6 +2262,7 @@ export const AppService = {
    */
   runNotebookCell: bind<[string, string], string>("AppService.RunNotebookCell", (id: string, code: string) => [id, code]),
   saveAutomation: bind<[string, number, AutomationConfig], Automation>("AppService.SaveAutomation", (id: string, revision: number, config: AutomationConfig) => [id, revision, config]),
+  saveEditorText: bind<[EditorScope, string, string, string], string>("AppService.SaveEditorText", (scope: EditorScope, relativePath: string, expected: string, content: string) => [scope, relativePath, expected, content]),
   saveOrchestrationPreferences: bind<[OrchestrationPreferences], OrchestrationPreferences>("AppService.SaveOrchestrationPreferences", (prefs: OrchestrationPreferences) => [prefs]),
   /** SavePreviewImage writes the rendered bytes only to a path chosen in the native dialog. */
   savePreviewImage: bind<[string, string], boolean>("AppService.SavePreviewImage", (dataURL: string, displayName: string) => [dataURL, displayName]),
@@ -2056,6 +2277,7 @@ export const AppService = {
    * the exact file we wrote, even before the next directory listing is produced.
    */
   saveWorkspaceText: bind<[string, string, string, string], string>("AppService.SaveWorkspaceText", (projectPath: string, relativePath: string, expected: string, content: string) => [projectPath, relativePath, expected, content]),
+  searchGitHistory: bind<[string, GitHistoryRequest, GitSearchQuery], GitSearchPage>("AppService.SearchGitHistory", (path: string, req: GitHistoryRequest, query: GitSearchQuery) => [path, req, query]),
   searchSessionContent: bind<[string], SessionSearchResult>("AppService.SearchSessionContent", (query: string) => [query]),
   searchWorkspaceContent: bind<[string, string], WorkspaceSearchResult>("AppService.SearchWorkspaceContent", (repositoryPath: string, query: string) => [repositoryPath, query]),
   /**
@@ -2135,6 +2357,11 @@ export const AppService = {
   startOrchestration: bind<[OrchestrationRequest], OrchestrationRun>("AppService.StartOrchestration", (c: OrchestrationRequest) => [c]),
   stopNotebookKernel: bind<[string], void>("AppService.StopNotebookKernel", (id: string) => [id]),
   stopWorkspacePort: bind<[WorkspacePort], void>("AppService.StopWorkspacePort", (port: WorkspacePort) => [port]),
+  /**
+   * StreamWorkspaceDirectory bounds WebView messages. The final count lets the
+   * explorer publish only complete listings, including empty directories.
+   */
+  streamWorkspaceDirectory: bind<[string, string, Channel<WorkspaceFileEntry[]>], number>("AppService.StreamWorkspaceDirectory", (projectPath: string, relative: string, out: Channel<WorkspaceFileEntry[]>) => [projectPath, relative, out]),
   suggestWorktreeBranch: bind<[WorktreeNameRequest], string>("AppService.SuggestWorktreeBranch", (req: WorktreeNameRequest) => [req]),
   switchBranch: bind<[string, string, string, string], Workspace>("AppService.SwitchBranch", (path: string, previous: string, name: string, kind: string) => [path, previous, name, kind]),
   /** TerminalAttach streams base64-encoded PTY output chunks to the frontend xterm.js instance. */
@@ -2210,6 +2437,20 @@ export const AppService = {
    * expected is the original text returned to the editor; never overwrite a known conflict.
    */
   writeFile: bind<[string, string, string, string], void>("AppService.WriteFile", (projectPath: string, relativePath: string, expected: string, content: string) => [projectPath, relativePath, expected, content]),
+} as const;
+
+/** AcceptanceService is intentionally separate from the remote AppService RPC. */
+export const AcceptanceService = {
+  decide: bind<[AcceptanceTarget, string, string], void>("AcceptanceService.Decide", (t: AcceptanceTarget, decision: string, reason: string) => [t, decision, reason]),
+  delivery: bind<[string, string], AcceptanceDiff>("AcceptanceService.Delivery", (id: string, dispatch: string) => [id, dispatch]),
+  /**
+   * Keep inbox reads independent of Git and of the model transcript. A decision
+   * is always checked against the actual checkout when the detail view opens.
+   */
+  inbox: bind<[], PendingWork[]>("AcceptanceService.Inbox", () => []),
+  read: bind<[string, string], AcceptanceRecord>("AcceptanceService.Read", (id: string, dispatch: string) => [id, dispatch]),
+  start: bind<[AcceptanceTarget, string[]], void>("AcceptanceService.Start", (t: AcceptanceTarget, commands: string[]) => [t, commands]),
+  stop: bind<[string, string, number], void>("AcceptanceService.Stop", (id: string, dispatch: string, revision: number) => [id, dispatch, revision]),
 } as const;
 
 /**
@@ -2295,7 +2536,7 @@ export const PluginService = {
   screenshot: bind<[string, string, Source, number], string>("PluginService.Screenshot", (key: string, hash: string, source: Source, index: number) => [key, hash, source, index]),
   select: bind<[string, string, string, string], void>("PluginService.Select", (key: string, hash: string, kind: string, id: string) => [key, hash, kind, id]),
   selectAppearance: bind<[PluginAppearanceChoice[]], PluginAppearanceChoice[]>("PluginService.SelectAppearance", (choices: PluginAppearanceChoice[]) => [choices]),
-  setSetting: bind<[string, string, string, string], void>("PluginService.SetSetting", (key: string, hash: string, name: string, raw: string) => [key, hash, name, raw]),
+  setSetting: bind<[string, string, string, string, string], void>("PluginService.SetSetting", (key: string, hash: string, name: string, raw: string, expected: string) => [key, hash, name, raw, expected]),
   startWorker: bind<[PluginRef, string], void>("PluginService.StartWorker", (ref: PluginRef, token: string) => [ref, token]),
   stopWorker: bind<[string, string], void>("PluginService.StopWorker", (key: string, hash: string) => [key, hash]),
 } as const;

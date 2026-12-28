@@ -3,6 +3,7 @@ import type { FileChange, WorkspaceCommit } from '../../mygo.ts';
 export type CommitView = {
   kind: 'commit';
   hash: string;
+  parent?: string;
   path?: string;
   oldPath?: string;
   subject?: string;
@@ -10,8 +11,8 @@ export type CommitView = {
   entries?: FileChange[];
 };
 
-export function commitView(item: Pick<WorkspaceCommit, 'hash' | 'subject' | 'message'>, entries?: FileChange[]): CommitView {
-  return { kind: 'commit', hash: item.hash, subject: item.subject, message: item.message, ...(entries ? { entries } : {}) };
+export function commitView(item: Pick<WorkspaceCommit, 'hash' | 'subject' | 'message'> & Partial<Pick<WorkspaceCommit, 'parents'>>, entries?: FileChange[]): CommitView {
+  return { kind: 'commit', hash: item.hash, ...(item.parents ? {parent:item.parents[0]??''}:{}), subject: item.subject, message: item.message, ...(entries ? { entries } : {}) };
 }
 
 export function commitMessageBody(subject = '', message = '') {
@@ -20,11 +21,28 @@ export function commitMessageBody(subject = '', message = '') {
   return subject && first.trim() === subject.trim() ? text.slice(first.length).trim() : text;
 }
 
+export type CompareView = Omit<CommitView, 'kind'> & {
+  kind: 'compare';
+  left: string;
+  base: string;
+  common: boolean;
+  mergeBase: string;
+};
+export type FileHistoryView = { kind: 'file-history'; hash: string; path: string; directory: boolean };
+
+export function historicalFile(view: CommitView | CompareView, entry: FileChange): CommitView | CompareView {
+  const file = { hash: view.hash, path: entry.path, ...(entry.oldPath ? { oldPath: entry.oldPath } : {}) };
+  if (view.kind === 'compare') return { ...file, kind: 'compare', left: view.left, base: view.base, common: view.common, mergeBase: view.mergeBase };
+  return { ...file, kind: 'commit', ...(view.parent!==undefined?{parent:view.parent}:{}) };
+}
+
 export type GitView =
   | { kind: 'file'; path: string; staged: boolean }
   | { kind: 'changes'; staged?: boolean; conflicts?: boolean }
   | { kind: 'branch'; base: string; path?: string; oldPath?: string }
   | CommitView
+  | CompareView
+  | FileHistoryView
   | { kind: 'graph' };
 
 export function refLabel(base: string) {
@@ -41,6 +59,10 @@ export function gitViewTitle(view: GitView): string {
       return view.path?.split('/').at(-1) || `分支差异 · ${refLabel(view.base)}`;
     case 'commit':
       return view.path?.split('/').at(-1) || `提交 · ${view.hash.slice(0, 7)}${view.subject ? ' · ' + view.subject : ''}`;
+    case 'compare':
+      return (view.path ? view.path.split('/').at(-1) + ' · ' : '比较 · ') + view.base.slice(0, 8) + ' → ' + view.hash.slice(0, 8);
+    case 'file-history':
+      return (view.directory ? '目录历史 · ' : '文件历史 · ') + view.path.split('/').at(-1);
     case 'graph':
       return 'Git 图';
   }
@@ -56,6 +78,10 @@ export function gitViewKey(view: GitView) {
       return `branch:${view.base}:${view.path ?? ''}`;
     case 'commit':
       return `commit:${view.hash}:${view.path ?? ''}`;
+    case 'compare':
+      return ['compare', view.left, view.base, view.hash, view.common, view.path ?? ''].join(':');
+    case 'file-history':
+      return ['history', view.hash, view.directory, view.path].join(':');
     case 'graph':
       return 'graph';
   }

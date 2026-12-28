@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceDocument, WorkspaceFileEntry, WorkspaceSearchMatch, WorkspaceSearchResult } from '../../mygo';
-import { sortEntries } from '../lib/workspace-files';
+import { sortEntries, fileScopeOf } from '../lib/workspace-files';
 import { Answer } from './answer';
 import { message, UnknownOutcome } from './client';
 import { ConflictReview } from './file-review';
@@ -24,7 +24,7 @@ import { HideKeyboard, State, Sheet } from './ui';
 import { basename, goesToTrash, useAction } from './helpers';
 import type { PaneProps } from './workbench';
 
-type Document = { path: string; doc: WorkspaceDocument; text: string; hit?: WorkspaceSearchMatch };
+type Document = { workspace: ReturnType<typeof fileScopeOf>; path: string; doc: WorkspaceDocument; text: string; hit?: WorkspaceSearchMatch };
 export function Files({
   workspace,
   call,
@@ -116,7 +116,7 @@ export function Files({
       setLine('');
       setConflict(undefined);
       saveShelf({ ...shelf, recent: [name, ...shelf.recent.filter((item) => item !== name)].slice(0, 20) });
-      setFile({ path: name, doc, text: doc.content, ...(hit ? { hit } : {}) });
+      setFile({ workspace: fileScopeOf(workspace), path: name, doc, text: doc.content, ...(hit ? { hit } : {}) });
       dirty(false);
     });
   const menuView = menu && (
@@ -193,10 +193,10 @@ export function Files({
     void run(async () => {
       let version: string;
       try {
-        version = await call('saveWorkspaceText', path, captured.path, captured.doc.content, captured.text);
+        version = await call('saveEditorText', { workspace: captured.workspace, identity: captured.doc.identity ?? '' }, captured.path, captured.doc.content, captured.text);
       } catch (e) {
         const disk = await call('readEditorDocument', path, captured.path, '').catch(() => undefined);
-        if (e instanceof UnknownOutcome && disk?.kind === 'text' && disk.content === captured.text) version = disk.version;
+        if (e instanceof UnknownOutcome && disk?.kind === 'text' && disk.identity === captured.doc.identity && disk.content === captured.text) version = disk.version;
         else {
           if (activeCall.current === call && disk?.kind === 'text' && disk.content !== captured.doc.content)
             setConflict(disk.content);
@@ -327,7 +327,7 @@ export function Files({
                   ? next.replaceAll('\n', '\r\n')
                   : next;
               dirty(value !== doc.content);
-              setFile({ path: file.path, doc, text: value });
+              setFile({ ...file, doc, text: value });
             }}
           />
         ) : doc.kind === 'image' && doc.content.startsWith('data:image/') ? (

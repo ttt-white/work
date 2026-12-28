@@ -9,12 +9,51 @@ import {
   inverseFileAction,
   isMarkdown,
   markdownTemplateName,
+  mergeDirectoryEntries,
   renamePath,
   selectedEntries,
   sortEntries,
 } from '../src/chat/lib/workspace-files.ts';
 const entry = (path: string, directory = false, ignored = false) => ({ path, directory, ignored, version: '1', symlink: false });
 const options = { dotfiles: true, ignored: true, compact: true };
+
+test('merging watch events drops missing paths, reorders replacements and preserves the previous snapshot', () => {
+  const before = sortEntries([entry('a'), entry('b'), entry('file2'), entry('file10'), entry('old', true)]);
+  const snapshot = structuredClone(before);
+  const incoming = [entry('file3'), entry('a', true), entry('old'), entry('file2', false, true)];
+  const changed = new Set(['a', 'b', 'old', 'file2', 'file3']);
+  const after = mergeDirectoryEntries(before, changed, incoming);
+  assert.deepEqual(after, sortEntries([...incoming, entry('file10')]));
+  assert.deepEqual(before, snapshot);
+  assert.equal(
+    after.find((row) => row.path === 'file10'),
+    before.find((row) => row.path === 'file10'),
+  );
+  const link = { ...entry('z', true), symlink: true };
+  assert.deepEqual(
+    mergeDirectoryEntries([...before, link], new Set(['a']), []),
+    sortEntries([...before.filter((row) => row.path !== 'a'), link]),
+  );
+});
+
+test('a refreshed directory preserves numeric order across shuffled reads, type changes and small or large deltas', () => {
+  const before = sortEntries(Array.from({ length: 500 }, (_, i) => entry('dir/file' + i, i % 13 === 0)));
+  const original = before.slice();
+  for (const count of [0, 1, 10, 100]) {
+    const incoming = before
+      .filter((row) => !row.path.endsWith('9'))
+      .map((row) => ({
+        ...row,
+        version: '2',
+        directory: row.path === 'dir/file8' || (row.directory && row.path !== 'dir/file13'),
+      }))
+      .reverse();
+    for (let i = 0; i < count; i++) incoming.push(entry('dir/新增 ' + i, i % 2 === 0));
+    assert.deepEqual(sortEntries(incoming, before), sortEntries(incoming.slice()));
+    assert.deepEqual(before, original);
+  }
+});
+
 test('directory projection retains empty folders, hidden and ignored controls, numeric order and compact chains', () => {
   const tree = new Map([
     ['', sortEntries([entry('file10'), entry('file2'), entry('tmp', true, true), entry('src', true), entry('.hidden')])],
