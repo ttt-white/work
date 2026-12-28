@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing/fstest"
@@ -68,18 +69,59 @@ func (s Source) validateGit() error {
 	return nil
 }
 
+func pluginGitEnv() []string {
+	var env []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
+			env = append(env, e)
+		}
+	}
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
+}
+
+// Desktop launches often have no proxy environment. Read only the matching
+// global proxy, never repository settings, includes, credentials or rewrites.
+func pluginProxy(ctx context.Context, target string) *url.URL {
+	if !strings.HasPrefix(target, "https://") {
+		return nil
+	}
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+		if os.Getenv(key) != "" {
+			return nil
+		}
+	}
+	cmd := gitcmd.CommandContext(ctx, "git", "config", "--global", "--no-includes", "--get-urlmatch", "http.proxy", target)
+	cmd.Env = pluginGitEnv()
+	cmd.Dir = os.TempDir()
+	data, err := cmd.Output()
+	if err != nil || len(data) > 2048 {
+		return nil
+	}
+	p, err := url.Parse(strings.TrimSpace(string(data)))
+	if err != nil || p.Hostname() == "" || p.User != nil || p.Path != "" && p.Path != "/" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" {
+		return nil
+	}
+	switch p.Scheme {
+	case "http", "https", "socks5", "socks5h":
+		return p
+	}
+	return nil
+}
+
 // A bare temporary repository avoids hooks, smudge filters, submodules and
 // platform-dependent line ending conversions. Only regular blobs are copied.
 func gitOutput(ctx context.Context, dir string, limit int, stdin string, args ...string) ([]byte, error) {
 	cmd := gitcmd.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(e), "GIT_") {
-			cmd.Env = append(cmd.Env, e)
+	cmd.Env = append(pluginGitEnv(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_ASKPASS=", "GIT_LFS_SKIP_SMUDGE=1",
+		"GIT_SSH_VARIANT=ssh", "GIT_SSH_COMMAND=ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ConnectTimeout=15")
+	if args[0] == "fetch" || args[0] == "ls-remote" {
+		if i := slices.Index(args, "--"); i >= 0 && i+1 < len(args) {
+			if proxy := pluginProxy(ctx, args[i+1]); proxy != nil {
+				cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.proxy", "GIT_CONFIG_VALUE_0="+proxy.String())
+			}
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_ASKPASS=", "GIT_LFS_SKIP_SMUDGE=1",
-		"GIT_SSH_VARIANT=ssh", "GIT_SSH_COMMAND=ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ClearAllForwardings=yes -o ConnectTimeout=15")
 	cmd.WaitDelay = 3 * time.Second
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.StdoutPipe()
@@ -223,6 +265,14 @@ func githubFile(ctx context.Context, s Source, file string, limit int64) ([]byte
 		return nil, err
 	}
 	client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+		if proxy := pluginProxy(ctx, addr.String()); proxy != nil {
+			tr := transport.Clone()
+			tr.Proxy = http.ProxyURL(proxy)
+			defer tr.CloseIdleConnections()
+			client.Transport = tr
+		}
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err

@@ -41,7 +41,7 @@ func (nativeMarketShell) WorkspaceColumns() []WorkspaceColumn { return []Workspa
 func (nativeMarketShell) ClaimAutomationTerminal() any        { return map[string]string{"runId": ""} }
 func (nativeMarketShell) WorkspacePorts() []int               { return []int{} }
 
-// A default profile should never request catalog metadata, statistics or covers.
+// A profile with automatic checks off and then no subscriptions must stay offline.
 // Refuse all outgoing Go HTTP requests, even if this test regresses.
 type offlineMarket struct{ requests atomic.Int32 }
 
@@ -80,7 +80,7 @@ func TestPluginNativeMarket(t *testing.T) {
 	defer func() { http.DefaultTransport = transport }()
 	t.Setenv("PATH", t.TempDir())
 	nativePlugins.mu.Lock()
-	nativePlugins.db.AutoCheck = true
+	nativePlugins.db.AutoCheck = false
 	nativePlugins.mu.Unlock()
 	defer func() {
 		nativePlugins.mu.Lock()
@@ -154,6 +154,15 @@ func TestPluginNativeMarket(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	run(`
+   const initial = await mygo.call('PluginService.List');
+   const catalog = initial.catalogs[0];
+   if (initial.checking || initial.checked || initial.catalogs.length !== 1 || catalog.releases.length ||
+       catalog.url !== 'https://github.com/ttt-white/work-plugin.git' || catalog.ref !== 'main')
+     throw Error('Missing Work catalog or unsolicited download');
+   await mygo.call('PluginService.Catalog', catalog.url, catalog.ref, false);
+   await mygo.call('PluginService.AutoCheck', true);
+ `)
 	t.Log(run(`
    const entry = () => $('.app-sidebar-mobile-header button[aria-label="插件"]');
    const sidebar = () => $('[aria-label="打开项目列表"],[aria-label="显示工作区侧边栏"]');

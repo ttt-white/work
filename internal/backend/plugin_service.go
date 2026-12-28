@@ -78,15 +78,16 @@ type PluginSnapshot struct {
 	AutoCheck         bool              `json:"autoCheck"`
 }
 type pluginState struct {
-	IconChoiceInitialized bool
-	Version               int
-	Installed             map[string]PluginInstall
-	Catalogs              []PluginCatalog
-	Logs                  []PluginLog
-	Selected              map[string]string
-	AutoCheck             bool
-	Checked               int64
-	Private               map[string]map[string]string
+	IconChoiceInitialized  bool
+	WorkCatalogInitialized bool
+	Version                int
+	Installed              map[string]PluginInstall
+	Catalogs               []PluginCatalog
+	Logs                   []PluginLog
+	Selected               map[string]string
+	AutoCheck              bool
+	Checked                int64
+	Private                map[string]map[string]string
 }
 
 const pluginRegistryVersion = 3
@@ -294,9 +295,6 @@ func (s *PluginService) openLocked() error {
 			Installed: map[string]PluginInstall{}, Private: map[string]map[string]string{},
 			Selected: map[string]string{}, Catalogs: []PluginCatalog{}, Logs: []PluginLog{},
 		}
-		if err = s.persistLocked(db); err != nil {
-			return err
-		}
 	} else if err != nil {
 		return err
 	} else if json.Unmarshal(data, &db) != nil || (db.Version < 1 || db.Version > pluginRegistryVersion) || db.Installed == nil || db.Selected == nil || db.Private == nil {
@@ -304,6 +302,7 @@ func (s *PluginService) openLocked() error {
 	}
 	ensurePluginSlice(&db.Catalogs)
 	migrated := db.migrateCatalogs()
+	initialized := db.initializeWorkCatalog()
 	ensurePluginSlice(&db.Logs)
 	for i := range db.Catalogs {
 		catalog := &db.Catalogs[i]
@@ -355,7 +354,7 @@ func (s *PluginService) openLocked() error {
 		}
 		db.Installed[key] = item
 	}
-	if db.migrateIconChoice() || migrated || len(retired) > 0 {
+	if db.migrateIconChoice() || migrated || initialized || len(retired) > 0 {
 		if err := s.persistLocked(db); err != nil {
 			return err
 		}

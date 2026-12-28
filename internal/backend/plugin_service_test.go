@@ -473,8 +473,27 @@ func TestPluginWorker(t *testing.T) {
 	}
 }
 
-func TestPluginFirstPaintLocalOnly(t *testing.T) {
+func TestPluginDefaultCatalogAndRemoval(t *testing.T) {
 	s := pluginTestService(t)
+	for range 2 {
+		view := s.snapshotLocked(3)
+		if len(view.Catalogs) != 1 || len(view.Installed) != 0 || len(view.Bundles) != 0 || !view.AutoCheck || !s.db.hasUpdateSources() {
+			t.Fatal("expected a subscription without any installed plugins")
+		}
+		c := view.Catalogs[0]
+		if c.URL != "https://github.com/ttt-white/work-plugin.git" || c.Ref != "main" || c.Releases == nil || len(c.Releases) != 0 || c.Checked != 0 || view.Checking {
+			t.Fatal("unexpected initial catalog", c)
+		}
+		s.loaded = false
+		if err := s.openLocked(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := s.nextLocked()
+	db.Catalogs = []PluginCatalog{}
+	if err := s.persistLocked(db); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		view := s.snapshotLocked(3)
 		if view.Catalogs == nil || len(view.Catalogs) != 0 || view.Bundles == nil || len(view.Bundles) != 0 || view.Installed == nil || len(view.Installed) != 0 {
@@ -619,7 +638,7 @@ func TestPluginUpgradeWithCachedCatalog(t *testing.T) {
 		t.Fatal("upgrade created a second profile", err)
 	}
 	view := s.snapshotLocked(1)
-	if view.Catalogs == nil || len(view.Catalogs) != 0 || len(view.Installed) != 1 || !view.AutoCheck || s.db.hasUpdateSources() {
+	if len(view.Catalogs) != 1 || view.Catalogs[0].URL != workCatalogURL || len(view.Catalogs[0].Releases) != 0 || len(view.Installed) != 1 || !view.AutoCheck || !s.db.hasUpdateSources() {
 		t.Fatal("legacy cache still visible or scheduled for refresh")
 	}
 	if i := view.Installed[0]; !i.Enabled || i.Current.Manifest.Hash != theme.Manifest.Hash {
@@ -630,12 +649,11 @@ func TestPluginUpgradeWithCachedCatalog(t *testing.T) {
 			t.Fatal("stale catalog still offers a download", row.Manifest.Key)
 		}
 	}
-	s.beginCheckLocked("")
 	if s.checking || s.db.Checked != 0 {
-		t.Fatal("idle refresh started after migration")
+		t.Fatal("opening the registry should not start a download")
 	}
 	saved, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
-	if err != nil || strings.Contains(string(saved), plugins.Official) || strings.Contains(string(saved), plugins.Community) {
+	if err != nil || !strings.Contains(string(saved), workCatalogURL) || strings.Contains(string(saved), plugins.Official) || strings.Contains(string(saved), plugins.Community) {
 		t.Fatal("removed subscription was not persisted", err)
 	}
 }

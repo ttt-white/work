@@ -13,6 +13,32 @@ import (
 	"ttjl/work/internal/plugins"
 )
 
+const workCatalogURL = "https://github.com/ttt-white/work-plugin.git"
+const maxPluginCatalogs = 12
+
+// Subscribe once, after retiring the old Orca format. An empty list after
+// initialization is a user choice and must survive restarts and upgrades.
+func (db *pluginState) initializeWorkCatalog() bool {
+	if db.WorkCatalogInitialized {
+		return false
+	}
+	db.WorkCatalogInitialized = true
+	if len(db.Catalogs) >= maxPluginCatalogs || slices.ContainsFunc(db.Catalogs, func(c PluginCatalog) bool {
+		url := strings.TrimSuffix(strings.TrimRight(strings.ToLower(c.URL), "/"), ".git")
+		url = strings.Replace(url, "ssh://git@", "https://", 1)
+		return url+".git" == workCatalogURL
+	}) {
+		return true
+	}
+	db.Catalogs = append(db.Catalogs, PluginCatalog{URL: workCatalogURL, Ref: "main", Releases: []plugins.Release{}})
+	// Let the next automatic check discover the catalog, even if another
+	// source was checked today. Manual-only profiles stay manual.
+	if db.AutoCheck {
+		db.Checked = 0
+	}
+	return true
+}
+
 func (s *PluginService) CheckUpdates(ctx context.Context) error {
 	if _, err := s.caller(ctx); err != nil {
 		return err
@@ -126,7 +152,7 @@ func (s *PluginService) Catalog(ctx context.Context, url, ref string, add bool) 
 	db := s.nextLocked()
 	i := slices.IndexFunc(db.Catalogs, func(c PluginCatalog) bool { return c.URL == url })
 	if add {
-		if i >= 0 || len(db.Catalogs) >= 12 {
+		if i >= 0 || len(db.Catalogs) >= maxPluginCatalogs {
 			return errors.New("目录已存在或数量已达到 12 个")
 		}
 		s.catalogSerial++
