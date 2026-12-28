@@ -145,7 +145,23 @@ func gitOutput(ctx context.Context, dir string, limit int, stdin string, args ..
 	}
 	return b, nil
 }
-func gitRepo(ctx context.Context, s Source) (dir, commit string, err error) {
+
+// Old Git clients and some proxies do not support filtered or object-ID fetches.
+// Retry those failures in a clean repository at the same pin. A bad tree or
+// mismatched commit is a validation failure and must not trigger another fetch.
+var errPartialFetch = errors.New("Git 无法按插件目录下载")
+
+func gitRepo(ctx context.Context, s Source) (string, string, error) {
+	if s.Kind == "catalog" && s.Path != "" && s.Commit != "" && strings.HasPrefix(s.URL, "https://github.com/") {
+		dir, commit, err := fetchGitRepo(ctx, s, true)
+		if !errors.Is(err, errPartialFetch) || ctx.Err() != nil {
+			return dir, commit, err
+		}
+	}
+	return fetchGitRepo(ctx, s, false)
+}
+
+func fetchGitRepo(ctx context.Context, s Source, partial bool) (dir, commit string, err error) {
 	if err = s.validateGit(); err != nil {
 		return "", "", err
 	}
@@ -168,7 +184,15 @@ func gitRepo(ctx context.Context, s Source) (dir, commit string, err error) {
 	if rev == "" {
 		rev = "HEAD"
 	}
-	if _, err = gitOutput(ctx, dir, 4096, "", "fetch", "--quiet", "--no-tags", "--depth=1", "--no-recurse-submodules", "--", s.URL, rev); err != nil {
+	fetch := []string{"fetch", "--quiet", "--no-tags", "--depth=1", "--no-recurse-submodules"}
+	args := slices.Clone(fetch)
+	if partial {
+		args = append(args, "--filter=blob:none")
+	}
+	if _, err = gitOutput(ctx, dir, 4096, "", append(args, "--", s.URL, rev)...); err != nil {
+		if partial && ctx.Err() == nil {
+			err = errPartialFetch
+		}
 		return
 	}
 	var b []byte
@@ -179,9 +203,62 @@ func gitRepo(ctx context.Context, s Source) (dir, commit string, err error) {
 	commit = strings.TrimSpace(string(b))
 	if !commitPattern.MatchString(commit) || s.Commit != "" && commit != s.Commit {
 		err = errors.New("Git 提交与固定版本不符")
+		return
+	}
+	if partial {
+		// Read just the names and object IDs from the pinned subtree. Asking for
+		// sizes here would require the blobs before we can fetch them in bulk.
+		var ids string
+		_, ids, _, err = gitFiles(ctx, dir, commit+":"+s.Path, false)
+		if err != nil || ids == "" {
+			return
+		}
+		_, err = gitOutput(ctx, dir, 4096, ids, append(fetch, "--stdin", "--", s.URL)...)
+		if err != nil && ctx.Err() == nil {
+			err = errPartialFetch
+		}
 	}
 	return
 }
+
+func gitFiles(ctx context.Context, dir, root string, sizes bool) ([]string, string, int, error) {
+	args := []string{"ls-tree", "-r", "-z"}
+	columns := 3
+	if sizes {
+		args = append(args, "-l")
+		columns++
+	}
+	listing, err := gitOutput(ctx, dir, 3<<20, "", append(args, root)...)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	var ids strings.Builder
+	var paths []string
+	total := 0
+	for item := range bytes.SplitSeq(listing, []byte{0}) {
+		if len(item) == 0 {
+			continue
+		}
+		header, name, ok := strings.Cut(string(item), "\t")
+		fields := strings.Fields(header)
+		if !ok || !safePath(name) || len(fields) != columns || fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" || !commitPattern.MatchString(fields[2]) {
+			return nil, "", 0, errors.New("插件含非法路径、链接或子模块")
+		}
+		var n int
+		var e error
+		if sizes {
+			n, e = strconv.Atoi(fields[3])
+		}
+		if e != nil || n < 0 || n > maxBytes-total || len(paths) >= maxEntries {
+			return nil, "", 0, errors.New("插件超过 50 MiB 或 2000 项")
+		}
+		total += n
+		ids.WriteString(fields[2] + "\n")
+		paths = append(paths, name)
+	}
+	return paths, ids.String(), total, nil
+}
+
 func gitTree(ctx context.Context, s Source) (*Tree, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -201,31 +278,11 @@ func gitTree(ctx context.Context, s Source) (*Tree, string, error) {
 	if s.Path != "" {
 		root += ":" + s.Path
 	}
-	listing, err := gitOutput(ctx, dir, 3<<20, "", "ls-tree", "-r", "-z", "-l", root)
+	paths, ids, total, err := gitFiles(ctx, dir, root, true)
 	if err != nil {
 		return nil, "", err
 	}
-	var ids strings.Builder
-	var paths []string
-	total := 0
-	for item := range bytes.SplitSeq(listing, []byte{0}) {
-		if len(item) == 0 {
-			continue
-		}
-		header, name, ok := strings.Cut(string(item), "\t")
-		fields := strings.Fields(header)
-		if !ok || !safePath(name) || len(fields) != 4 || fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" || !commitPattern.MatchString(fields[2]) {
-			return nil, "", errors.New("插件含非法路径、链接或子模块")
-		}
-		n, e := strconv.Atoi(fields[3])
-		if e != nil || n < 0 || n > maxBytes-total || len(paths) >= maxEntries {
-			return nil, "", errors.New("插件超过 50 MiB 或 2000 项")
-		}
-		total += n
-		ids.WriteString(fields[2] + "\n")
-		paths = append(paths, name)
-	}
-	data, err := gitOutput(ctx, dir, total+len(paths)*100, ids.String(), "cat-file", "--batch")
+	data, err := gitOutput(ctx, dir, total+len(paths)*100, ids, "cat-file", "--batch")
 	if err != nil {
 		return nil, "", err
 	}
