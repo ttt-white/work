@@ -251,6 +251,30 @@ func TestGraphManagementBisect(t *testing.T) {
 	}
 }
 
+func TestGraphManagementBisectLogFormats(t *testing.T) {
+	r := graphFixture(t)
+	base := r.git("rev-parse", "HEAD")
+	id := r.commit("counter", "one")
+	r.commit("counter", "two")
+	r.git("bisect", "start", "--no-checkout", "HEAD", base)
+	log := filepath.Join(r.git("rev-parse", "--absolute-git-dir"), "BISECT_LOG")
+	for _, tc := range []struct{ line, want string }{
+		{"# first bad commit: [" + id + "] one", id},
+		{"# first 'bad' commit: [" + id + "] one", id},
+		{"# possible first 'bad' commit: [" + id + "] one", ""},
+		{"# first 'bad' commit: [" + id, ""},
+		{"# first bad commit: [deadbeef] one", ""},
+	} {
+		if err := os.WriteFile(log, []byte(tc.line+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		state, err := r.s.GitBisectStatus(t.Context(), r.root)
+		if err != nil || !state.Active || state.FirstBad != tc.want {
+			t.Errorf("%q: first bad = %q, want %q, error = %v", tc.line, state.FirstBad, tc.want, err)
+		}
+	}
+}
+
 func TestGraphManagementBatchDelete(t *testing.T) {
 	r := graphFixture(t)
 	ctx := t.Context()

@@ -142,11 +142,16 @@ func graphBisectStatus(ctx context.Context, path string) (GitBisectState, error)
 	}
 	state.Log = strings.TrimSpace(log)
 	for line := range strings.SplitSeq(log, "\n") {
-		if id, ok := strings.CutPrefix(line, "# first bad commit: ["); ok {
-			hash, _, _ := strings.Cut(id, "]")
-			if validHistoryObject(hash) {
-				state.FirstBad = hash
-			}
+		// Newer Git versions quote the bisect term in the result line.
+		id, ok := strings.CutPrefix(line, "# first 'bad' commit: [")
+		if !ok {
+			id, ok = strings.CutPrefix(line, "# first bad commit: [")
+		}
+		if !ok {
+			continue
+		}
+		if hash, _, closed := strings.Cut(id, "]"); closed && validHistoryObject(hash) {
+			state.FirstBad = hash
 		}
 	}
 	return state, nil
