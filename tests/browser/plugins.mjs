@@ -3293,6 +3293,60 @@ test('普通浏览器不提供插件入口', async (t) => {
   assert.equal(await page.locator('[data-app-rail-item="plugins"]').count(), 0);
 });
 
+test('目录面板使用宿主内置图标，列表不被封面覆盖，详情保留原图', async (t) => {
+  const releases = ['tapd', 'calendar', 'jenkins', 'dingtalk', 'unknown-icon'].map((icon) => {
+    const release = structuredClone(report.catalog[0]);
+    Object.assign(release.manifest, {
+      key: 'demo.' + icon,
+      name: '测试面板 ' + icon,
+      hash: icon + '-v1',
+      execution: 'trusted-worker',
+      kinds: ['panels', 'worker'],
+      listing: {
+        ...release.manifest.listing,
+        themePreview: [],
+        contributes: [{ kind: 'panels', name: '面板', icon }],
+      },
+    });
+    return release;
+  });
+  const installed = structuredClone(releases[0]);
+  installed.manifest.key = 'demo.installed';
+  installed.manifest.name = '已安装的面板';
+  installed.manifest.items = [{ kind: 'panels', id: 'board', title: '看板', icon: 'dingtalk', extensions: [] }];
+  delete installed.manifest.listing;
+  const { page, rail } = await open(t, {
+    withTask: false,
+    packages: [installed],
+    catalogs: [{ ...demoSource(), releases, counts: {} }],
+  });
+  await rail.click();
+  await page.locator('[data-plugin-key="demo.installed"] svg[data-brand="dingtalk"]').waitFor();
+  const list = page.locator('[data-plugin-group="browse"]');
+  const row = (name) => list.locator('[data-plugin-key="demo.' + name + '"]');
+  for (const name of ['tapd', 'jenkins', 'dingtalk']) {
+    await row(name)
+      .locator('svg[data-brand="' + name + '"]')
+      .waitFor();
+    assert.equal(await row(name).locator('img, [data-plugin-cover-pending]').count(), 0);
+  }
+  await row('calendar').locator('svg.lucide-calendar-days').waitFor();
+  await row('unknown-icon').locator('img').waitFor();
+  await row('tapd').locator('[data-plugin-row-name]').click();
+  const details = page.locator('[data-plugin-details="demo.tapd"]');
+  const logo = details.locator('header svg[data-brand="tapd"] image');
+  await logo.waitFor();
+  assert.ok(
+    await logo.evaluate(async (el) => {
+      const img = new Image();
+      img.src = el.getAttribute('href');
+      await img.decode();
+      return img.naturalWidth >= el.getBoundingClientRect().width;
+    }),
+  );
+  await waitImages(page, '[data-plugin-details="demo.tapd"]');
+});
+
 function demoSource(warning = '') {
   return { url: report.url, ref: 'main', checked: Date.now(), warning, releases: report.catalog, counts: report.counts };
 }

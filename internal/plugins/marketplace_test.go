@@ -89,6 +89,29 @@ func TestMarketplaceReleaseNotesAndDate(t *testing.T) {
 	}
 }
 
+func TestMarketplacePanelIconsArePresentationOnly(t *testing.T) {
+	const origin = "https://example.org/demo/catalog.git"
+	input := fmt.Sprintf(`{"catalogVersion":2,"plugins":[{"id":"demo.tool", "source":{"kind":"git","url":"https://example.org/demo/tool.git"},
+		"releases":[{"version":"1.0.0","execution":"trusted-worker","minimumWork":"1.4.0","commit":"%s","contentHash":"%s",
+		"contributes":[{"kind":"panels","icon":"tapd"},{"kind":"panels","icon":"calendar"},{"kind":"panels"},
+			{"kind":"panels","icon":"https://example.org/icon.png"},{"kind":"panels","icon":"../icon.png"},
+			{"kind":"panels","icon":"constructor"},{"kind":"chat","icon":"dingtalk"}]}]}]}`,
+		strings.Repeat("a", 40), strings.Repeat("b", 64))
+	rows, err := ParseCatalog([]byte(input), origin, "main")
+	if err != nil || len(rows) != 1 {
+		t.Fatal(err, len(rows))
+	}
+	m := rows[0].Manifest
+	if len(m.Items) != 0 || m.Listing == nil || len(m.Listing.Contributes) != 7 {
+		t.Fatal("catalog icons must stay in the listing", m)
+	}
+	for i, want := range []string{"tapd", "calendar", "", "", "", "", ""} {
+		if got := m.Listing.Contributes[i].Icon; got != want {
+			t.Errorf("contribution %d: got %q, want %q", i, got, want)
+		}
+	}
+}
+
 func TestMarketplaceOfflinePreview(t *testing.T) {
 	root := t.TempDir()
 	b := editorSamples(t)["demo.png"]

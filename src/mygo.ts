@@ -250,6 +250,7 @@ export interface CatalogContribution {
   kind: string;
   name: string;
   detail: string;
+  icon?: string;
 }
 
 export interface CatalogListing {

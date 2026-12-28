@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32">
+  <title>TAPD</title>
+  <clipPath id="tile"><rect width="32" height="32" rx="6" /></clipPath>
+  <g clip-path="url(#tile)">
+    <path fill="#0d68ff" d="M0 0h32v32H0z" />
+    <path fill="#fb4f4f" d="M0 0h11.8L5 21 0 18z" />
+    <path fill="#ffc802" d="M0 17.65l5.32 2.62-.84 2.57c-.53 1.61.2 2.84 1.78 3.5l5.41 2.26L10.4 32H0z" />
+    <path fill="#33a853" d="M11.67 28.6 20.6 32H10.4z" />
+    <path fill="#fff" d="M3.7 8.3 24 3.1l1.5 5.94-6.92 1.77 3.8 15.11-6.32 1.62-3.81-15.12-7.05 1.81z" />
+  </g>
+</svg>

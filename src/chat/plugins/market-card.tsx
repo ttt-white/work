@@ -46,7 +46,7 @@ export function MarketCard({
       )}
     >
       <div className="relative size-9 shrink-0 overflow-hidden rounded-md @max-[13rem]/row:hidden" aria-hidden>
-        {artwork ?? <PluginMark entry={entry} />}
+        <PluginMark entry={entry} fallback={artwork} />
       </div>
       <div
         className={cn(

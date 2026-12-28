@@ -1,6 +1,8 @@
 import { Cpu, PanelRight, SquareTerminal } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/class-names';
 import { brandIcons } from './brand-icon';
+import { PanelIcon, pluginIcons } from './icons';
 import { CategoryIcon } from './card-chips';
 import { pluginFilterKinds } from './catalog-filter';
 import { paintableThemeColorOr as color, type PluginListEntry } from './market';
@@ -17,7 +19,13 @@ export function ThemeColorSwatch({ background, accent }: { background: string; a
   );
 }
 
-const brandMarks = new Map(Object.entries(brandIcons).map(([name, Icon]) => [name, <Icon key={name} />]));
+// Uninstalled releases have display-only summaries. Installed and local
+// releases get their icon directly from the verified package manifest.
+function panelIcon(entry: PluginListEntry) {
+  const { items, listing } = entry.row.release.manifest;
+  const contributions = items.length ? items : listing?.contributes;
+  return contributions?.find((item) => item.kind === 'panels' && item.icon && Object.hasOwn(pluginIcons, item.icon))?.icon;
+}
 
 function PluginGlyph({ entry }: { entry: PluginListEntry }) {
   const m = entry.row.release.manifest;
@@ -28,10 +36,21 @@ function PluginGlyph({ entry }: { entry: PluginListEntry }) {
   return <CategoryIcon category={kind ?? ''} />;
 }
 
-export function PluginMark({ entry, large = false }: { entry: PluginListEntry; large?: boolean }) {
+export function PluginMark({
+  entry,
+  large = false,
+  fallback,
+}: {
+  entry: PluginListEntry;
+  large?: boolean;
+  fallback?: ReactNode;
+}) {
+  const icon = panelIcon(entry);
+  // Keep covers in the gallery. In a square slot they are only a fallback.
+  if (!icon && fallback) return fallback;
+  const brand = icon && Object.hasOwn(brandIcons, icon);
   const first = entry.palettes[0];
   const [kind] = pluginFilterKinds(entry);
-  const mark = entry.row.release.manifest.items.find((item) => item.kind === 'panels' && brandMarks.has(item.icon));
   const tint = kind === 'editors' ? 'text-status-success' : kind === 'icons' ? 'text-status-warning-text' : 'text-foreground/80';
   return (
     <span
@@ -39,21 +58,22 @@ export function PluginMark({ entry, large = false }: { entry: PluginListEntry; l
       className={cn(
         'grid shrink-0 place-items-center overflow-hidden',
         large ? 'size-20 rounded-xl @max-[26rem]/plugin-detail:size-12' : 'size-9 rounded-md',
-        mark ? '[&>svg]:size-full' : [tint, 'bg-current/10 [&>svg]:size-[58%]'],
+        brand ? '[&>svg]:size-full' : [tint, 'bg-current/10 [&>svg]:size-[58%]'],
       )}
       style={
-        !mark && first
+        !brand && first
           ? { backgroundColor: color(first.background, 'var(--muted)'), color: color(first.accent, 'var(--foreground)') }
           : undefined
       }
     >
-      {mark ? brandMarks.get(mark.icon) : <PluginGlyph entry={entry} />}
+      {icon ? <PanelIcon name={icon} /> : <PluginGlyph entry={entry} />}
     </span>
   );
 }
 
 // Paint a local sample of the supplied colors while the host verifies cover bytes.
 export function CoverPreview({ entry, detail = false }: { entry: PluginListEntry; detail?: boolean }) {
+  const icon = panelIcon(entry);
   const hint = entry.shortcut || entry.listing?.fileTypes[0];
   return (
     <div
@@ -92,7 +112,7 @@ export function CoverPreview({ entry, detail = false }: { entry: PluginListEntry
       ) : (
         <div className="flex min-w-0 flex-col items-center justify-center gap-2 px-4">
           <span className="bg-background text-foreground border-border/70 grid aspect-square h-[38%] place-items-center rounded-[23%] border shadow-xs [&>svg]:size-1/2">
-            <PluginGlyph entry={entry} />
+            {icon ? <PanelIcon name={icon} /> : <PluginGlyph entry={entry} />}
           </span>
           {hint && <span className="max-w-full truncate font-mono text-xs">{hint}</span>}
         </div>

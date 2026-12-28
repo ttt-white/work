@@ -86,6 +86,7 @@ type CatalogContribution struct {
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 	Detail string `json:"detail"`
+	Icon   string `json:"icon,omitempty"`
 }
 type ThemePreview struct {
 	Label      string `json:"label"`
@@ -156,7 +157,11 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 			if err == nil && date.UnixMilli() > 0 && (added == 0 || date.UnixMilli() < added) {
 				added = date.UnixMilli()
 			}
-			for _, c := range r.Contributes {
+			for i, c := range r.Contributes {
+				// Catalogs can name a bundled panel icon, never a URL or file.
+				if c.Kind != "panels" || !validID(c.Icon) {
+					listing.Contributes[i].Icon = ""
+				}
 				// These top-level manifest entries may also appear in catalog summaries.
 				if c.Kind == "leftSidebar" || c.Kind == "automationActions" {
 					add(&m.Kinds, c.Kind)
