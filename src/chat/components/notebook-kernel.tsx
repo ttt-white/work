@@ -1,5 +1,5 @@
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
-import {SelectField} from '@/chat/ui/select';
+import { SelectField } from '@/chat/ui/select';
 import { useCallback, useRef, useState } from 'react';
 import { ChevronDown, Eraser, FastForward, Loader2, Play, RotateCcw, Square } from 'lucide-react';
 import * as Dialog from 'radix-ui/dialog';
@@ -38,7 +38,7 @@ export function useNotebookKernel(tab: FileTabState, book: Notebook | undefined,
     if (request.restart || (state.handle && state.environment !== env)) closeNotebook(tab, env);
     void runNotebook(tab, env, request.source, request.cells, (source, index, raw) => {
       const result = applyCellResult(source, index, raw);
-      if (!actions.editDocument(tab.id, source, result.next)) throw new Error('笔记本状态已改变，运行结果未覆盖原有内容');
+      if (!actions.editDocument(tab.id, source, result.next, true)) throw new Error('笔记本状态已改变，运行结果未覆盖原有内容');
       return result;
     });
   };
@@ -165,7 +165,7 @@ export function useNotebookKernel(tab: FileTabState, book: Notebook | undefined,
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[140] bg-black/40" />
         <Dialog.Content
-          className="bg-popover text-popover-foreground fixed top-1/2 left-1/2 z-[141] flex w-[calc(100%-2rem)] max-w-md -translate-1/2 flex-col gap-3 rounded-xl border p-4 shadow-floating"
+          className="bg-popover text-popover-foreground shadow-floating fixed top-1/2 left-1/2 z-[141] flex w-[calc(100%-2rem)] max-w-md -translate-1/2 flex-col gap-3 rounded-xl border p-4"
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             cancel.current?.focus();
@@ -188,7 +188,13 @@ export function useNotebookKernel(tab: FileTabState, book: Notebook | undefined,
               {message}
             </span>
           ) : (
-            <SelectField label="Python 解释器" density="compact" value={python} options={(environments??[]).map(value=>({value,label:value}))} change={environment=>ask({...pending,environment})}/>
+            <SelectField
+              label="Python 解释器"
+              density="compact"
+              value={python}
+              options={(environments ?? []).map((value) => ({ value, label: value }))}
+              change={(environment) => ask({ ...pending, environment })}
+            />
           )}
           {pending.source !== book?.content && (
             <p role="alert" className="text-destructive text-xs">

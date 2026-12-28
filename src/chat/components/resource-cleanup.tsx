@@ -1,3 +1,7 @@
+import { useGitHub } from '../lib/use-github';
+import { pullForBranch } from '../lib/github-pulls';
+import { cleanupTargets, draftBlock } from '../lib/worktree-life';
+import { recovery } from '../lib/recovery-drafts';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
 import { Checkbox } from '@/chat/ui/checkbox';
@@ -24,8 +28,7 @@ import type { WorkspaceSpaceModel } from '@/chat/lib/use-workspace-space';
 import { Button } from '@/chat/ui/button';
 import { cn } from '@/lib/class-names';
 
-const cardStyle =
-  'border-transparent bg-(--work-field) flex items-center justify-between gap-2 rounded-lg border px-3 py-2';
+const cardStyle = 'border-transparent bg-(--work-field) flex items-center justify-between gap-2 rounded-lg border px-3 py-2';
 function formatBytes(value: number) {
   return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${Math.round(value / 1024)} KB` : formatMemory(value);
 }
@@ -148,13 +151,18 @@ type ReviewProps = {
 };
 export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewProps) {
   const { actions, shell } = useShell();
+  const github = useGitHub();
+  const [checking, setChecking] = useState(false);
+  const [failure, report] = useState('');
+  const { life, saveLife } = catalog;
+  const drafts = recovery.list();
   const cleanup = view === 'cleanup';
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Preset>('all');
   const [reverse, setReverse] = useState(false);
   const [selected, setSelected] = useState(() => new Set<string>());
   const [expanded, setExpanded] = useState(() => new Set<string>());
-  const [metadata, setMetadata] = useState<Map<string, WorkspaceSpace>>(new Map());
+  const [metadata, setMetadata] = useState<Map<string, WorkspaceSpace | null>>(new Map());
   const [asOf] = useState(Date.now);
   const locations = JSON.stringify(
     catalog.allCards.filter((c) => !c.primary).map((c) => [c.id, c.repository.path, c.removalKey]),
@@ -162,17 +170,17 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
   useEffect(() => {
     if (!cleanup || catalog.loading) return;
     const controller = new AbortController();
-    const queue: [string, string][] = JSON.parse(locations);
+    const queue: [string, string, string][] = JSON.parse(locations);
     const worker = async () => {
       while (!controller.signal.aborted) {
         const next = queue.shift();
         if (!next) return;
-        const [id, path] = next;
+        const [id, path, key] = next;
         try {
           const row = await AppService.inspectWorkspaceSpace.with({ signal: controller.signal })(path, id, false);
-          if (!controller.signal.aborted) setMetadata((old) => new Map(old).set(id, row));
+          if (!controller.signal.aborted) setMetadata((old) => new Map(old).set(key, row));
         } catch {
-          /* Unknown evidence does not qualify as merged or idle. */
+          if (!controller.signal.aborted) setMetadata((old) => new Map(old).set(key, null));
         }
       }
     };
@@ -182,14 +190,22 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
   const cards = catalog.allCards
     .filter((card) => !card.primary)
     .map((card) => {
-      const facts = metadata.get(card.id);
+      const facts = metadata.get(card.removalKey);
+      const info = facts?.life;
+      const pull = pullForBranch(github.projects.get(card.repository.path), card.branch, card.detached);
+      const disk = space.report?.entries.find((e) => e.location.id === card.id)?.space;
+      const days = life.days[card.repository.path] ?? 0;
       const visited = shell.workspaceActivity.get(card.registeredPath ?? card.path)?.visited ?? 0;
-      const last = Math.max(visited, facts?.lastCommit ?? 0);
-      const reason = catalog.block(card);
+      const last = Math.max(visited, facts?.lastCommit ?? 0, info?.lastTask ?? 0, info?.created ?? 0);
+      const reason =
+        catalog.block(card) ??
+        draftBlock(card, drafts) ??
+        (facts === undefined ? '预检中…' : !info ? '预检失败，请刷新' : info.block || undefined);
       const tags = new Set<Preset>(['all', card.dirty ? 'changed' : 'clean']);
       if (facts?.merged) tags.add('merged');
       if (last && asOf - last >= 30 * 86400000) tags.add('idle');
-      return { card, tags, last, reason };
+      const reminder = !!days && !!last && asOf - last >= days * 86400000 && !reason;
+      return { card, tags, last, reason, info, pull, disk, days, reminder };
     });
   const shown = cards
     .filter((row) => row.tags.has(filter) && matchesCard(row.card, query))
@@ -197,6 +213,19 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
   const allowed = shown.filter((row) => !row.reason);
   const allSelected = !!allowed.length && allowed.every((row) => selected.has(row.card.removalKey));
   const chosen = cards.filter((row) => !row.reason && selected.has(row.card.removalKey)).map((row) => row.card);
+  const selectedSizes = cards.filter((r) => chosen.includes(r.card)).map((r) => r.disk);
+  async function confirmRemoval() {
+    setChecking(true);
+    report('');
+    try {
+      await AppService.preflightWorktrees(cleanupTargets(chosen));
+      remove(chosen);
+    } catch (e) {
+      report(String(e));
+    } finally {
+      setChecking(false);
+    }
+  }
   const entries =
     space.report?.entries.filter(({ location }) =>
       `${location.name} ${location.path}`.toLowerCase().includes(query.trim().toLowerCase()),
@@ -218,7 +247,7 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/35" />
         <Dialog.Content
-          className="bg-popover text-popover-foreground fixed top-1/2 left-1/2 z-[81] flex h-[min(720px,90dvh)] w-[calc(100vw-3rem)] max-w-[640px] -translate-1/2 flex-col gap-3 overflow-hidden rounded-lg border border-floating-border py-4 shadow-floating"
+          className="bg-popover text-popover-foreground border-floating-border shadow-floating fixed top-1/2 left-1/2 z-[81] flex h-[min(720px,90dvh)] w-[calc(100vw-3rem)] max-w-[640px] -translate-1/2 flex-col gap-3 overflow-hidden rounded-lg border py-4"
           data-workspace-review={view}
         >
           <div className="flex items-center gap-2 px-4">
@@ -240,13 +269,18 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
               />
             )}
             <Dialog.Title className="mr-auto text-sm font-semibold">{cleanup ? '检查工作区' : '工作区空间'}</Dialog.Title>
+            {cleanup && <SpaceAction space={space} />}
             {cleanup ? (
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
                 disabled={catalog.loading}
                 aria-label="刷新工作区"
-                onClick={catalog.refresh}
+                onClick={() => {
+                  setMetadata(new Map());
+                  report('');
+                  catalog.refresh();
+                }}
               >
                 <RefreshCw />
               </Button>
@@ -307,8 +341,8 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
           ) : null}
           <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-3">
             {cleanup
-              ? shown.map(({ card, tags, reason, last }) => (
-                  <div key={card.id} className="hover:bg-accent flex items-center gap-2 rounded-md px-2 py-2 text-xs">
+              ? shown.map(({ card, tags, reason, last, info, pull, disk, days, reminder }) => (
+                  <div key={card.id} className="hover:bg-accent flex flex-wrap items-center gap-2 rounded-md px-2 py-2 text-xs">
                     <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                       <Checkbox
                         aria-label={card.name}
@@ -320,8 +354,8 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
                         <span className="truncate font-medium" title={card.path}>
                           {card.name}
                         </span>
-                        <span className="text-muted-foreground text-2xs truncate" title="按最近访问或最近提交时间排序">
-                          {card.repository.name} · {last ? new Date(last).toLocaleDateString() : '未知'}
+                        <span className="text-muted-foreground text-2xs truncate" title="最近访问、提交、创建或任务时间">
+                          {card.repository.name} · 最后活动 {last ? new Date(last).toLocaleDateString() : '未知'}
                         </span>
                       </span>
                     </label>
@@ -337,6 +371,54 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
                     >
                       <ArrowUpRight />
                     </Button>
+                    <div className="text-muted-foreground text-2xs flex basis-full flex-wrap items-center gap-2">
+                      {info && (
+                        <span className="break-all">
+                          创建约 {info.created ? new Date(info.created).toLocaleDateString() : '未知'} ·{' '}
+                          {info.ahead < 0 ? '无上游或未知' : info.ahead + ' 个未推送'} ·{' '}
+                          {disk ? (disk.partial ? '≥ ' : '') + formatBytes(disk.bytes) : '空间未扫描'} ·{' '}
+                          {info.tasks
+                            ? info.tasks + ' 个任务 · ' + (info.active ? '运行中' : '已结束') + ' ' + info.task
+                            : '无关联任务'}{' '}
+                          {pull && ' · PR #' + pull.number + ' ' + pull.title}
+                        </span>
+                      )}
+                      {reminder && <strong>已空闲 {days} 天以上</strong>}
+                      {!reason && !pull && (tags.has('merged') || tags.has('idle')) && <span>建议检查后清理</span>}
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          if (
+                            !saveLife((old) => ({
+                              ...old,
+                              keep: old.keep.includes(card.id) ? old.keep.filter((k) => k !== card.id) : [...old.keep, card.id],
+                            }))
+                          )
+                            report('保留设置仅本窗口有效');
+                        }}
+                      >
+                        {life.keep.includes(card.id) ? '取消保留' : '保留'}
+                      </Button>
+                      <label>
+                        项目提醒{' '}
+                        <select
+                          className="bg-background"
+                          value={days}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            if (!saveLife((old) => ({ ...old, days: { ...old.days, [card.repository.path]: n } })))
+                              report('提醒设置仅本窗口有效');
+                          }}
+                        >
+                          {[0, 7, 30, 90].map((n) => (
+                            <option key={n} value={n}>
+                              {n ? n + ' 天' : '关闭'}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
                   </div>
                 ))
               : entries.map(({ location, space: row, error }) => {
@@ -417,9 +499,20 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
               </p>
             )}
           </div>
+          {failure && (
+            <p role="alert" className="text-destructive px-4 text-xs">
+              {failure}
+            </p>
+          )}
           {cleanup && (
-            <div className="border-border flex items-center gap-2 border-t px-4 pt-3">
-              <span className="text-muted-foreground mr-auto text-xs">已选择 {chosen.length} 项</span>
+            <div className="border-border flex flex-wrap items-center gap-2 border-t px-4 pt-3">
+              <span className="text-muted-foreground mr-auto text-xs">
+                已选择 {chosen.length} 项{' '}
+                {chosen.length > 0 &&
+                  (selectedSizes.every((d) => d && !d.partial)
+                    ? ' · 预计释放 ' + formatBytes(selectedSizes.reduce((sum, d) => sum + (d?.bytes ?? 0), 0))
+                    : ' · 扫描后估算可释放空间')}
+              </span>
               <Dialog.Close asChild>
                 <Button size="sm" variant="outline">
                   取消
@@ -428,8 +521,8 @@ export function WorkspaceReview({ view, space, catalog, close, remove }: ReviewP
               <Button
                 size="sm"
                 variant="destructive"
-                disabled={!chosen.length || catalog.loading || catalog.locked}
-                onClick={() => remove(chosen)}
+                disabled={checking || !chosen.length || catalog.loading || catalog.locked}
+                onClick={() => void confirmRemoval()}
               >
                 移除工作树
               </Button>

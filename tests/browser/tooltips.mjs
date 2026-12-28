@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { previewPage } from './support/preview.mjs';
 
-function desktop({ staged, forcePush }) {
+function desktop({ staged, forcePush, branch = 'main' }) {
   localStorage.setItem('work-shell-preferences', JSON.stringify({ rightSidebarTab: 'changes' }));
   localStorage.setItem('work.editor.preferences.v1', JSON.stringify({ inlineBlame: true }));
   const source = 'const first = 1;\nconst second = 2;';
-  const project = { path: '/example/project', branch: 'main', name: 'project' };
+  const project = { path: '/example/project', branch, name: 'project' };
   const changes = forcePush
     ? []
     : [{ path: 'main.ts', status: 'modified', staged, added: 2, removed: 1, reviewVersion: 'file-1' }];
@@ -40,7 +40,7 @@ function desktop({ staged, forcePush }) {
             base: 'main',
             defaultBase: 'main',
             mergeBase: 'a',
-            ahead: 0,
+            ahead: 1,
             behind: 0,
             entries: [],
             tracked: changes,
@@ -129,7 +129,7 @@ async function expectTooltip(locator, expected) {
   await locator.hover();
   assert.equal(await locator.evaluate((element) => element.closest('[title]')?.title || null), null);
   const tooltip = page.getByRole('tooltip');
-  await tooltip.waitFor({state:'attached'});
+  await tooltip.waitFor({ state: 'attached' });
   assert.equal(await page.locator('[data-slot=tooltip-content]').count(), 1);
   const text = await tooltip.textContent();
   if (expected instanceof RegExp) assert.match(text, expected);
@@ -207,6 +207,22 @@ test('the explorer only reveals a title when clipped and keeps search shortcuts'
 test('source control and status controls keep multiline details and interactive menus', async (t) => {
   const { page } = await openWorkspace(t);
   await expectTitle(page.getByTestId('source-control-branch-line-total'), /^代码构成\n源码新增 2 行，删除 1 行\n测试.*\n已生成/);
+  const branchContext = page.getByTestId('source-control-branch-context');
+  const branch = branchContext.getByRole('button', { name: '切换分支：main' });
+  const status = branchContext.getByTestId('source-control-branch-status-line');
+  await status.getByText('↑1', { exact: true }).waitFor();
+  const [branchBox, statusBox] = await Promise.all([branch.boundingBox(), status.boundingBox()]);
+  assert.ok(branchBox && statusBox);
+  assert.ok(Math.abs(branchBox.y + branchBox.height / 2 - statusBox.y - statusBox.height / 2) <= 3);
+  const branchBoxEnd = branchBox.x + branchBox.width;
+  assert.ok(statusBox.x - branchBoxEnd > 24);
+  await page.mouse.click((branchBoxEnd + statusBox.x) / 2, branchBox.y + branchBox.height / 2);
+  assert.equal(await branch.getAttribute('aria-expanded'), 'false');
+  await branch.click();
+  const search = page.getByPlaceholder('搜索分支');
+  await search.waitFor();
+  await page.keyboard.press('Escape');
+  await search.waitFor({ state: 'hidden' });
   const awake = page.locator('[data-awake-trigger]');
   await expectTooltip(awake, /保持电脑唤醒/);
   await awake.click();
@@ -214,6 +230,20 @@ test('source control and status controls keep multiline details and interactive 
   await page.keyboard.press('Escape');
   await expectTooltip(page.locator('[data-ports-trigger]'), /工作区端口/);
   await expectTooltip(page.locator('[data-resource-manager-trigger]'), /终端.*智能体对话/);
+});
+
+test('long branch names truncate without covering the counts or dropdown arrow', async (t) => {
+  const branch = 'feat/' + 'long-branch-'.repeat(10);
+  const { page } = await openWorkspace(t, { branch });
+  const header = page.getByTestId('source-control-branch-context');
+  const trigger = header.getByRole('button', { name: '切换分支：' + branch });
+  const status = header.getByTestId('source-control-branch-status-line');
+  await status.getByText('↑1').waitFor();
+  await trigger.getByTitle(branch).waitFor();
+  const arrow = await trigger.locator('svg').last().boundingBox();
+  const counts = await status.boundingBox();
+  assert.ok(arrow && counts && arrow.x + arrow.width < counts.x);
+  assert.ok(await header.evaluate((el) => el.scrollWidth <= el.clientWidth));
 });
 
 test('clipped grid values can still be selected and edited with the keyboard', async (t) => {
@@ -282,10 +312,14 @@ test('chat header distinguishes handoff and new chat, including keyboard hints',
   await page.addInitScript(desktop, { staged: false, forcePush: false });
   await page.addInitScript(() => {
     const messages = [{ id: 'm1', role: 'user', markdown: '检查工作区', timestamp: Date.now() }];
-    localStorage.setItem('work:conversations:v1', JSON.stringify({
-      workspacePath: '/example/project', activeTabId: 'tab0',
-      tabs: [{ id: 'tab0', activeAgent: 'codex', sourceSessionId: 'codex:thread', messages }],
-    }));
+    localStorage.setItem(
+      'work:conversations:v1',
+      JSON.stringify({
+        workspacePath: '/example/project',
+        activeTabId: 'tab0',
+        tabs: [{ id: 'tab0', activeAgent: 'codex', sourceSessionId: 'codex:thread', messages }],
+      }),
+    );
   });
   await page.goto(url);
   const header = page.locator('[data-native-chat-pane-header]');

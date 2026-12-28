@@ -182,6 +182,10 @@ func (r *RemoteService) Revoke(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	g := &r.app.mobile
+	g.mu.Lock()
+	delete(g.grants, id)
+	g.mu.Unlock()
 	return n.Revoke(id)
 }
 func (r *RemoteService) Forget(ctx context.Context, id string) error {

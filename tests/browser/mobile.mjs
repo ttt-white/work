@@ -992,113 +992,121 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
   );
 
 for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
-  test('H5 '+engineName+' 过期差异与主机提交前的新增暂存都要重新核对', {timeout:120000,skip:process.platform==='win32'},async(t)=>{
-    const {host,page,button}=await openGit(t,engineName,engine,'conflict');
-    const file=page.getByRole('button',{name:/modified.*说明 文件/});
-    await file.click();
-    await page.getByText('+电脑端已修改',{exact:true}).waitFor();
-    await host.act('editAfterDiff');
-    await button('暂存文件').click();
-    await page.getByRole('alert').filter({hasText:'重新核对'}).waitFor();
-    assert.equal(await host.act('stagedFiles'),'');
-    await file.click();
-    await page.getByText('+B 版本',{exact:true}).waitFor();
-    await button('暂存文件').click();
-    await button('提交已暂存的 1 个文件').click();
-    const summary=page.getByLabel('提交说明',{exact:true});
-    await summary.fill('仅提交已看过的内容');
-    await host.act('lateStage');
-    await button('确认提交').click();
-    await page.getByRole('alert').filter({hasText:'重新核对'}).waitFor();
-    assert.equal(await host.act('commitSubject'),'fixture');
-    await button('提交已暂存的 2 个文件').click();
-    assert.equal(await summary.inputValue(),'仅提交已看过的内容');
-    await host.act('revoke');
-  });
+  test(
+    'H5 ' + engineName + ' 过期差异与主机提交前的新增暂存都要重新核对',
+    { timeout: 120000, skip: process.platform === 'win32' },
+    async (t) => {
+      const { host, page, button } = await openGit(t, engineName, engine, 'conflict');
+      const file = page.getByRole('button', { name: /modified.*说明 文件/ });
+      await file.click();
+      await page.getByText('+电脑端已修改', { exact: true }).waitFor();
+      await host.act('editAfterDiff');
+      await button('暂存文件').click();
+      await page.getByRole('alert').filter({ hasText: '重新核对' }).waitFor();
+      assert.equal(await host.act('stagedFiles'), '');
+      await file.click();
+      await page.getByText('+B 版本', { exact: true }).waitFor();
+      await button('暂存文件').click();
+      await button('提交已暂存的 1 个文件').click();
+      const summary = page.getByLabel('提交说明', { exact: true });
+      await summary.fill('仅提交已看过的内容');
+      await host.act('lateStage');
+      await button('确认提交').click();
+      await page.getByRole('alert').filter({ hasText: '重新核对' }).waitFor();
+      assert.equal(await host.act('commitSubject'), 'fixture');
+      await button('提交已暂存的 2 个文件').click();
+      assert.equal(await summary.inputValue(), '仅提交已看过的内容');
+      await host.act('revoke');
+    },
+  );
 
-  test('H5 '+engineName+' 手机丢回执按原任务恢复，未核对不重发也不覆盖后续草稿', {timeout:120000,skip:process.platform==='win32'},async(t)=>{
-    const {host,page,button,context}=await openGit(t,engineName,engine,'dropReceipt');
-    await button('AI 对话').click();
-    await button('新对话').click();
-    const editor=page.getByLabel('消息',{exact:true});
-    const send=button('发送消息');
-    const prompt='这条只执行一次';
-    await editor.fill(prompt);
-    await send.click();
-    await page.locator('[data-mobile-answer]').filter({hasText:'已完成测试'}).waitFor();
-    assert.equal(await host.act('turnCount'),'1');
-    await button('新对话').click();
-    assert.equal(await editor.inputValue(),'');
-    await host.act('refuse');
-    await editor.fill(prompt);
-    await send.click();
-    await page.getByRole('alert').filter({hasText:'主机拒绝此任务'}).waitFor();
-    assert.equal(await editor.inputValue(),prompt);
-    assert.equal(await host.act('turnCount'),'1');
-    await host.act('hideTasks');
-    await host.act('dropReceipt');
-    await send.click();
-    await button('核对原任务').waitFor();
-    assert.ok(await send.isDisabled());
-    await button('核对原任务').click();
-    await editor.fill('后写的新草稿');
-    await context.setOffline(true);
-    await page.waitForFunction(()=>!navigator.onLine);
-    await host.act('showTasks');
-    await context.setOffline(false);
-    await button('上条消息已接收，查看回复').waitFor();
-    assert.equal(await editor.inputValue(),'后写的新草稿');
-    await button('上条消息已接收，查看回复').click();
-    await page.locator('[data-mobile-answer]').filter({hasText:'已完成测试'}).waitFor();
-    await button('新对话').click();
-    assert.equal(await editor.inputValue(),'后写的新草稿');
-    assert.equal(await host.act('turnCount'),'2');
+  test(
+    'H5 ' + engineName + ' 手机丢回执按原任务恢复，未核对不重发也不覆盖后续草稿',
+    { timeout: 120000, skip: process.platform === 'win32' },
+    async (t) => {
+      const { host, page, button, context } = await openGit(t, engineName, engine, 'dropReceipt');
+      await button('AI 对话').click();
+      await button('新对话').click();
+      const editor = page.getByLabel('消息', { exact: true });
+      const send = button('发送消息');
+      const prompt = '这条只执行一次';
+      await editor.fill(prompt);
+      await send.click();
+      await page.locator('[data-mobile-answer]').filter({ hasText: '已完成测试' }).waitFor();
+      assert.equal(await host.act('turnCount'), '1');
+      await button('新对话').click();
+      assert.equal(await editor.inputValue(), '');
+      await host.act('refuse');
+      await editor.fill(prompt);
+      await send.click();
+      await page.getByRole('alert').filter({ hasText: '主机拒绝此任务' }).waitFor();
+      assert.equal(await editor.inputValue(), prompt);
+      assert.equal(await host.act('turnCount'), '1');
+      await host.act('hideTasks');
+      await host.act('dropReceipt');
+      await send.click();
+      await button('核对原任务').waitFor();
+      assert.ok(await send.isDisabled());
+      await button('核对原任务').click();
+      await editor.fill('后写的新草稿');
+      await context.setOffline(true);
+      await page.waitForFunction(() => !navigator.onLine);
+      await host.act('showTasks');
+      await context.setOffline(false);
+      await button('上条消息已接收，查看回复').waitFor();
+      assert.equal(await editor.inputValue(), '后写的新草稿');
+      await button('上条消息已接收，查看回复').click();
+      await page.locator('[data-mobile-answer]').filter({ hasText: '已完成测试' }).waitFor();
+      await button('新对话').click();
+      assert.equal(await editor.inputValue(), '后写的新草稿');
+      assert.equal(await host.act('turnCount'), '2');
 
-    // Retyping the original text is a new draft, even when its bytes match.
-    await host.act('hideTasks');
-    await host.act('dropReceipt');
-    await editor.fill(prompt);
-    await send.click();
-    await button('核对原任务').waitFor();
-    await editor.fill('');
-    await editor.fill(prompt);
-    await host.act('showTasks');
-    await button('核对原任务').click();
-    await button('上条消息已接收，查看回复').waitFor();
-    assert.equal(await editor.inputValue(),prompt);
-    await button('上条消息已接收，查看回复').click();
-    await page.locator('[data-mobile-answer]').filter({hasText:'已完成测试'}).waitFor();
-    await page.waitForFunction(()=>document.querySelector('[aria-label="发送消息"]'));
-    await host.act('hideTasks');
-    await host.act('dropReceipt');
-    await editor.fill('继续原对话');
-    await send.click();
-    await button('核对原任务').waitFor();
-    assert.ok(await send.isDisabled());
-    await button('新对话').click();
-    assert.equal(await editor.inputValue(),prompt);
-    assert.ok(await send.isEnabled());
-    await host.act('showTasks');
-    await button('刷新项目').click();
-    await button('上条消息已接收，查看回复').waitFor();
-    assert.equal(await editor.inputValue(),prompt);
-    assert.equal(await host.act('turnCount'),'4');
-    // An expired task may never reappear. Only explicit confirmation releases a retry.
-    await host.act('hideTasks');
-    await host.act('dropReceipt');
-    await send.click();
-    await button('停止核对').waitFor();
-    page.once('dialog', (dialog)=>dialog.dismiss());
-    await button('停止核对').click();
-    assert.ok(await send.isDisabled());
-    page.once('dialog', (dialog)=>dialog.accept());
-    await button('停止核对').click();
-    await button('停止核对').waitFor({state:'hidden'});
-    assert.ok(await send.isEnabled());
-    assert.equal(await editor.inputValue(),prompt);
-    assert.equal(await host.act('turnCount'),'5');
-    await host.act('revoke');
-  });
+      // Retyping the original text is a new draft, even when its bytes match.
+      await host.act('hideTasks');
+      await host.act('dropReceipt');
+      await editor.fill(prompt);
+      await send.click();
+      await button('核对原任务').waitFor();
+      await editor.fill('');
+      await editor.fill(prompt);
+      await host.act('showTasks');
+      await button('核对原任务').click();
+      await button('上条消息已接收，查看回复').waitFor();
+      assert.equal(await editor.inputValue(), prompt);
+      await button('上条消息已接收，查看回复').click();
+      await page.locator('[data-mobile-answer]').filter({ hasText: '已完成测试' }).waitFor();
+      await page.waitForFunction(() => document.querySelector('[aria-label="发送消息"]'));
+      await host.act('hideTasks');
+      await host.act('dropReceipt');
+      await editor.fill('继续原对话');
+      await send.click();
+      await button('核对原任务').waitFor();
+      assert.ok(await send.isDisabled());
+      await button('新对话').click();
+      assert.equal(await editor.inputValue(), prompt);
+      assert.ok(await send.isEnabled());
+      await host.act('showTasks');
+      await button('刷新项目').click();
+      await button('上条消息已接收，查看回复').waitFor();
+      assert.equal(await editor.inputValue(), prompt);
+      assert.equal(await host.act('turnCount'), '4');
+      // An expired task may never reappear. Only explicit confirmation releases a retry.
+      await host.act('hideTasks');
+      await host.act('dropReceipt');
+      await send.click();
+      await button('停止核对').waitFor();
+      page.once('dialog', (dialog) => dialog.dismiss());
+      await button('停止核对').click();
+      assert.ok(await send.isDisabled());
+      page.once('dialog', (dialog) => dialog.accept());
+      await button('停止核对').click();
+      await button('停止核对').waitFor({ state: 'hidden' });
+      assert.ok(await send.isEnabled());
+      assert.equal(await editor.inputValue(), prompt);
+      assert.equal(await host.act('turnCount'), '5');
+      await host.act('revoke');
+    },
+  );
 }
 
 for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
@@ -1124,6 +1132,9 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await button('切换项目').filter({ hasText: '另一个 项目' }).waitFor();
     await editor.fill('另一项目的草稿');
     await button('任务中心').click();
+    await page.getByText(/当前项目编排/).click();
+    await page.getByText('暂无编排').waitFor();
+    await page.getByText(/当前项目编排/).click();
     await dialog.getByRole('heading', { name: '待确认 · 1' }).waitFor();
     await dialog.getByRole('button', { name: /允许后检查/ }).click();
     await dialog.getByText(/src\/check.ts/).waitFor();

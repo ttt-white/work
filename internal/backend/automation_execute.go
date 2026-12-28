@@ -112,6 +112,9 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 		}
 		if m.checkpoint(d) == nil {
 			s.recordAutomation(d, answer.text)
+			if ctx.Err() == nil && retryAllowed(c, *r) {
+				s.retryAutomation(a, *r)
+			}
 			if r.PluginResult != "" {
 				s.finishPluginAction(ctx, d, answer.text)
 			}
@@ -201,7 +204,9 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 	if m.checkpoint(d) != nil {
 		return
 	}
-	if c.Surface == "terminal" {
+	if c.Workflow != "" {
+		err = s.runWorkflow(ctx, &d)
+	} else if c.Surface == "terminal" {
 		err = s.runAutomationTerminal(ctx, &d, target)
 	} else {
 		err = s.runAutomationChat(ctx, &d, target)

@@ -1,3 +1,5 @@
+import { WorkflowSnapshot } from './workflow-snapshot';
+import { Analysis } from './analysis';
 import { isRemote } from '@/chat/lib/remote-window';
 import { RunFiles } from '@/chat/lib/conversation-files';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/chat/ui/collapsible';
@@ -122,12 +124,7 @@ function TextBlock({ title, text }: { title: string; text: string }) {
     <section className={cn(panel, 'min-w-0')}>
       <div className={cn(caption, 'flex items-center justify-between gap-3 py-1.5 pr-2 pl-4')}>
         <h3>{title}</h3>
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label={'复制' + title}
-          onClick={() => void copy()}
-        >
+        <Button variant="ghost-muted" size="icon-xs" aria-label={'复制' + title} onClick={() => void copy()}>
           {copied ? <Check /> : <Copy />}
         </Button>
       </div>
@@ -198,6 +195,7 @@ export function TaskDetail({
             <span className="min-w-0 truncate">{automationHost.name}</span>
           </p>
         </header>
+        <Analysis key={task.id} id={task.id} latest={latest} now={now} />
         {unavailable && (
           <p role="status" className="border-border bg-muted/50 rounded-md border px-3 py-2 text-sm">
             {isRemote ? '项目、工作区或智能体不可用，请在主机上检查配置。' : '项目、工作区或智能体不可用，请编辑配置或刷新模型。'}
@@ -216,7 +214,7 @@ export function TaskDetail({
             {latest ? (
               <Button
                 variant="plain"
-                className="hover:bg-(--work-active) min-w-0 rounded-md px-3 py-2 text-left transition-colors focus-visible:ring-inset"
+                className="min-w-0 rounded-md px-3 py-2 text-left transition-colors hover:bg-(--work-active) focus-visible:ring-inset"
                 onClick={() => open(latest)}
               >
                 {lastContent}
@@ -254,6 +252,7 @@ export function TaskDetail({
             <RecentRuns runs={runs} now={now} open={open} all={all} />
             <div className="@container flex min-w-0 flex-col gap-4 @4xl:col-start-1 @4xl:row-start-1">
               <TextBlock title="提示词" text={c.prompt} />
+              <WorkflowSnapshot raw={c.workflow} />
               <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
                 <Properties
                   title="日程"
@@ -559,6 +558,7 @@ export function RunDetail({
               {precheck && <CheckOutput title="运行前检查" check={precheck} />}
               {setup && <CheckOutput title="初始化脚本" check={setup} />}
               <TextBlock title="本次提示词" text={c.prompt} />
+              <WorkflowSnapshot raw={c.workflow} />
               <Properties
                 title="运行信息"
                 items={[

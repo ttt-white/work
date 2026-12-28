@@ -119,6 +119,20 @@ function desktop({ theme, empty }) {
           return { hash: 'sample-hash', command: 'echo init' };
         case 'ClaimAutomationTerminal':
           return { runId: '' };
+        case 'AutomationMetrics':
+          return Array.from({ length: 168 }, (_, i) => ({
+            id: 'r' + i,
+            automationId: 'alpha',
+            number: 168 - i,
+            at: now - i * 3600000 - 500,
+            duration: 1000,
+            status: i < 2 ? 'dispatch_failed' : 'completed',
+            reason: i < 2 ? '超时' : '',
+            tokens: 42,
+          }));
+        case 'ExportMetrics':
+          window.csv = args[1];
+          return true;
         case 'ListAutomations':
           return structuredClone({ automations: tasks, runs, warning: '' });
         case 'ReadAutomationRun':
@@ -396,4 +410,14 @@ test('a read-only remote window labels its scheduler and keeps run output access
   await main.getByText('输出 1', { exact: true }).waitFor();
   assert.equal(await button(main, '重新运行').count(), 0);
   assert.deepEqual(await page.evaluate(() => window.writes), []);
+});
+test('运行分析跨越明细上限并导出 CSV', async (t) => {
+  const page = await openPage(t, { theme: 'dark' });
+  await row(page, 'alpha').click();
+  const panel = page.getByRole('region', { name: '运行分析' });
+  await panel.getByText(/共 168 次/).waitFor();
+  await panel.getByText('连续失败 2 次').waitFor();
+  await panel.getByText('导出 CSV').click();
+  await page.waitForFunction(() => !!window.csv);
+  assert.equal(await page.evaluate(() => window.csv.split('\r\n').length), 169);
 });

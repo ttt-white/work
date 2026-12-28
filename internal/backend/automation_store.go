@@ -21,10 +21,11 @@ var errAutomationChanged = errors.New("自动化任务已在其他窗口更改�
 var errAutomationRunGone = errors.New("找不到这次运行，记录可能已删除或已过期")
 
 type automationSnapshot struct {
-	Version int               `json:"version"`
-	Items   []Automation      `json:"automations"`
-	Runs    []AutomationRun   `json:"runs"`
-	Retired []json.RawMessage `json:"retired,omitempty"`
+	Metrics []AutomationMetric `json:"metricsV1,omitempty"`
+	Version int                `json:"version"`
+	Items   []Automation       `json:"automations"`
+	Runs    []AutomationRun    `json:"runs"`
+	Retired []json.RawMessage  `json:"retired,omitempty"`
 }
 
 // Only read this marker from older files. It is not a schedulable target.
@@ -179,6 +180,7 @@ func (m *automationManager) open(projectFile string) error {
 	if !utf8.Valid(data) || decodeErr != nil || !snapshot.valid() {
 		return errors.New("自动化配置损坏或版本不兼容，已保留原文件并停止调度")
 	}
+	m.metrics = snapshot.Metrics
 	m.retired = snapshot.Retired
 	m.snapshot = info
 	list := AutomationList{Automations: snapshot.Items, Runs: snapshot.Runs}
@@ -232,7 +234,8 @@ func (m *automationManager) persist(next AutomationList) error {
 		m.state.Warning = "自动化配置已在应用外更改，请重新启动应用以读取新配置。"
 		return errors.New(m.state.Warning)
 	}
-	bytes, err := json.Marshal(automationSnapshot{Version: 1, Items: next.Automations, Runs: next.Runs, Retired: m.retired})
+	metrics := mergeMetrics(m.metrics, next, time.Now().UnixMilli())
+	bytes, err := json.Marshal(automationSnapshot{Version: 1, Metrics: metrics, Items: next.Automations, Runs: next.Runs, Retired: m.retired})
 	if err == nil {
 		err = writeAppSettings(m.path, bytes)
 	}
@@ -244,6 +247,7 @@ func (m *automationManager) persist(next AutomationList) error {
 	if err != nil {
 		return err
 	}
+	m.metrics = metrics
 	next.Warning = ""
 	m.state = next
 	if m.notify != nil {

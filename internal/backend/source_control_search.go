@@ -73,7 +73,7 @@ func (p pinnedHistory) walk(ctx context.Context, pathspec string, locate bool, v
 	if locate {
 		format, n = "%H%x00%P", 2
 	}
-	args := []string{"--literal-pathspecs", "log", "--topo-order", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--no-decorate", "--format=" + format, "-z"}
+	args := []string{"--literal-pathspecs", "log", historyOrder(p.dateOrder), "--no-show-signature", "--no-color", "--encoding=UTF-8", "--no-decorate", "--format=" + format, "-z"}
 	if p.firstParent {
 		args = append(args, "--first-parent")
 	}
@@ -94,7 +94,8 @@ func (p pinnedHistory) walk(ctx context.Context, pathspec string, locate bool, v
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	scanner := bufio.NewScanner(io.LimitReader(stdout, (512<<20)+1))
+	stream := &io.LimitedReader{R: stdout, N: (512 << 20) + 1}
+	scanner := bufio.NewScanner(stream)
 	scanner.Buffer(make([]byte, 64<<10), historyMemoryLimit)
 	scanner.Split(func(data []byte, eof bool) (int, []byte, error) {
 		if i := bytes.IndexByte(data, 0); i >= 0 {
@@ -127,6 +128,9 @@ func (p pinnedHistory) walk(ctx context.Context, pathspec string, locate bool, v
 	err = cmd.Wait()
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if stream.N == 0 {
+		return errors.New("提交历史超过 512 MiB，请缩小筛选范围")
 	}
 	if err != nil || scanner.Err() != nil || i != 0 {
 		return errors.New("无法读取完整提交历史，请缩小筛选范围或刷新图谱")

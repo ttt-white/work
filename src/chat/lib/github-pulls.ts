@@ -73,10 +73,9 @@ export function pullForBranch(project: GitHubProject | undefined, branch: string
 export function filterPulls(project: GitHubProject, filter: string, query: string) {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return project.pulls.filter((row) => {
-    if (filter === 'open' && !isOpenPull(row)) return false;
-    if (filter === 'review' && (!row.requested || !isOpenPull(row))) return false;
+    if (!isOpenPull(row)) return false;
+    if (filter === 'review' && !row.requested) return false;
     if (filter === 'unread' && !row.unread) return false;
-    if ((filter === 'merged' || filter === 'closed') && row.state !== filter) return false;
     const text = ['#' + row.number, row.title, '@' + row.author, pullBranch(row, project.repository), pullStatus(row)]
       .join(' ')
       .toLowerCase();

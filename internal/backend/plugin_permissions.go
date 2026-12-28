@@ -205,7 +205,7 @@ func (s *PluginService) prepare(ctx context.Context, id int, ref PluginRef, op P
 	}
 	var target string
 	if op.Kind == "automation" {
-		if op.Automation == nil || !i.has("automation:write") || op.Automation.PluginAction != "" || op.Automation.PluginHash != "" {
+		if op.Automation == nil || !i.has("automation:write") || op.Automation.Workflow != "" || op.Automation.PluginAction != "" || op.Automation.PluginHash != "" {
 			return PluginRequest{}, errPluginChanged
 		}
 		config := *op.Automation

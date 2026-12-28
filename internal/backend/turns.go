@@ -170,6 +170,8 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	}
 	ctx, finish := TrackTurn(s, ctx, req, cancel)
 	defer finish()
+	ctx, commitUsage := s.meter(ctx, req, target)
+	defer commitUsage()
 	usage.Window = model.ContextWindow
 	wrote := false
 	emit := func(delta string) error {
@@ -393,7 +395,12 @@ func PiTurn(ctx context.Context, req TurnRequest, send func(string) error, usage
 		tools += ",edit,write"
 	}
 	args := withChatInstructions(workerArgs(ctx, "pi", piArgs(true)), req)
-	cmd := agentCommand(ctx, "pi", req.Path, append(args, "--tools", tools)...)
+	args = append(args, "--tools", tools)
+	if dir, ok := ctx.Value(isolatedReview{}).(string); ok {
+		req.Path = dir
+		args = append(withChatInstructions(piArgs(false), req), "--no-tools")
+	}
+	cmd := agentCommand(ctx, "pi", req.Path, args...)
 	if p := turnCLI(ctx); p.binary != "" {
 		clean, err := p.pi(cmd)
 		if err != nil {
@@ -530,8 +537,11 @@ func PiTurn(ctx context.Context, req TurnRequest, send func(string) error, usage
 			var message struct {
 				Role, StopReason string
 				Display          bool
-				Usage            struct{ TotalTokens int }
-				Content          json.RawMessage
+				Usage            struct {
+					TotalTokens                          int
+					Input, Output, CacheRead, CacheWrite *int
+				}
+				Content json.RawMessage
 			}
 			if json.Unmarshal(e.Message, &message) != nil {
 				return false, nil
@@ -551,6 +561,13 @@ func PiTurn(ctx context.Context, req TurnRequest, send func(string) error, usage
 				return false, errors.New("Pi 回复失败")
 			}
 			usage.Tokens = message.Usage.TotalTokens
+			u := message.Usage
+			var cached *int
+			if u.CacheRead != nil && u.CacheWrite != nil {
+				v := *u.CacheRead + *u.CacheWrite
+				cached = &v
+			}
+			captureUsage(ctx, req.Model, u.TotalTokens, u.Input, u.Output, cached, true)
 			var parts []struct{ Type, Text, Thinking string }
 			_ = json.Unmarshal(message.Content, &parts)
 			if message.StopReason == "stop" {
@@ -595,10 +612,18 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 	}
 	settings, _ := json.Marshal(Frame{"disableAllHooks": true, "fastMode": req.Fast})
 	args := append(withChatInstructions(workerArgs(ctx, "claude", claudeArgs(true)), req), "--include-partial-messages", "--settings", string(settings))
+	dir, isolated := ctx.Value(isolatedReview{}).(string)
+	if isolated {
+		req.Path = dir
+		args = append(withChatInstructions(claudeArgs(false), req), "--include-partial-messages", "--settings", string(settings))
+	}
 	mode := claudePermissionMode(req.PermissionMode)
 	switch {
 	case req.PermissionMode == "":
 		tools, restricted := "Read,Grep,Glob", "dontAsk"
+		if isolated {
+			tools = ""
+		}
 		if req.AllowEdits {
 			tools += ",Edit,Write"
 			restricted = "acceptEdits"
@@ -697,7 +722,10 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 					PartialJSON string `json:"partial_json"`
 				}
 			}
-			ModelUsage map[string]struct{ ContextWindow, InputTokens, OutputTokens, CacheReadInputTokens, CacheCreationInputTokens int }
+			ModelUsage map[string]struct {
+				ContextWindow                                                             int
+				InputTokens, OutputTokens, CacheReadInputTokens, CacheCreationInputTokens *int
+			}
 		}
 		if json.Unmarshal(line, &e) != nil {
 			return false, nil
@@ -779,16 +807,27 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 				return false, err
 			}
 		}
+		for name, stats := range e.ModelUsage {
+			var cached *int
+			if stats.CacheReadInputTokens != nil && stats.CacheCreationInputTokens != nil {
+				v := *stats.CacheReadInputTokens + *stats.CacheCreationInputTokens
+				cached = &v
+			}
+			captureUsage(ctx, name, 0, stats.InputTokens, stats.OutputTokens, cached, false)
+			if name == req.Model || len(e.ModelUsage) == 1 {
+				usage.Window = stats.ContextWindow
+				usage.Tokens = 0
+				for _, n := range []*int{stats.InputTokens, stats.OutputTokens, stats.CacheReadInputTokens, stats.CacheCreationInputTokens} {
+					if n != nil {
+						usage.Tokens += *n
+					}
+				}
+			}
+		}
 		if e.IsError || e.Subtype != "success" {
 			return false, errors.New("Claude 回复失败")
 		}
 		captureFinal(ctx, e.Result)
-		for name, stats := range e.ModelUsage {
-			if name == req.Model || len(e.ModelUsage) == 1 {
-				usage.Window = stats.ContextWindow
-				usage.Tokens = stats.InputTokens + stats.OutputTokens + stats.CacheReadInputTokens + stats.CacheCreationInputTokens
-			}
-		}
 		if !streamed {
 			return true, send(e.Result)
 		}

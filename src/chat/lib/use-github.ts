@@ -2,7 +2,7 @@ import { isMyGo } from 'mygo-runtime';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AppService, events, type GitHubProject, type GitHubPullRequest, type GitHubReadTarget } from '@/mygo';
 import { useShellActions } from '@/chat/store';
-import { githubSettingsId, pullTarget } from './github-pulls';
+import { githubSettingsId, isOpenPull, pullTarget } from './github-pulls';
 import { isRemote } from './remote-window';
 import { useScopedRead } from './use-scoped-read';
 
@@ -17,7 +17,17 @@ export function useGitHubState() {
   const [revision, setRevision] = useState(0);
   const [dialog, show] = useState<{ path: string; pullNumber?: number }>();
   const { value, error } = useScopedRead(enabled, readProjects, revision, 'github');
-  const projects = useMemo(() => new Map((Array.isArray(value) ? value : []).map((project) => [project.path, project])), [value]);
+  // Keep the full snapshot for the merge dialog while remote branch cleanup runs.
+  const projects = useMemo(
+    () =>
+      new Map(
+        (Array.isArray(value) ? value : []).map((project) => [
+          project.path,
+          { ...project, pulls: project.pulls.filter(isOpenPull) },
+        ]),
+      ),
+    [value],
+  );
   const reload = () => setRevision((n) => n + 1);
   useEffect(() => {
     if (!enabled) return;
@@ -68,7 +78,7 @@ export function useGitHubState() {
     enabled,
     projects,
     error,
-    dialog: dialog ? projects.get(dialog.path) : undefined,
+    dialog: dialog && Array.isArray(value) ? value.find((project) => project.path === dialog.path) : undefined,
     dialogPullNumber: dialog?.pullNumber,
     close: () => show(undefined),
     open,

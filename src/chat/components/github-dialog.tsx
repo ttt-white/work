@@ -10,7 +10,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { useState } from 'react';
-import { filterPulls, pullBranch, pullSource, pullStatus, pullTarget, repositoryName } from '@/chat/lib/github-pulls';
+import { filterPulls, isOpenPull, pullBranch, pullSource, pullStatus, pullTarget, repositoryName } from '@/chat/lib/github-pulls';
 import { formatCompactTime } from '@/chat/lib/sidebar-projects';
 import { useGitHub } from '@/chat/lib/use-github';
 import { Button } from '@/chat/ui/button';
@@ -30,14 +30,14 @@ export default function GitHubDialog({
   initialPullNumber?: number | undefined;
 }) {
   const github = useGitHub();
-  const [selection, setFilter] = useState('all');
-  const filter = selection === 'review' && !project.viewer ? 'all' : selection;
+  const [selection, setFilter] = useState('open');
+  const filter = selection === 'review' && !project.viewer ? 'open' : selection;
   const [query, search] = useState('');
   const [merge, selectMerge] = useState<MergeSelection>();
   const [detailNumber, setDetailNumber] = useState(initialPullNumber);
-  const detail = project.pulls.find((pull) => pull.number === detailNumber);
+  const detail = project.pulls.find((pull) => pull.number === detailNumber && isOpenPull(pull));
   const filtered = filterPulls(project, filter, query);
-  const unread = filtered.filter((pull) => pull.unread);
+  const unread = project.pulls.filter((pull) => isOpenPull(pull) && pull.unread);
   const name = repositoryName(project.repository);
   const last = project.syncedAt
     ? new Date(project.syncedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
@@ -72,7 +72,7 @@ export default function GitHubDialog({
             {[
               project.viewer ? '@' + project.viewer : project.syncedAt ? '公开访问' : 'GitHub',
               project.syncing ? '正在同步…' : last ? '上次同步 ' + last : '尚未同步',
-              project.more ? '最近更新及进行中的 PR' : '',
+              project.more ? '仅显示部分进行中的 PR' : '',
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -99,17 +99,15 @@ export default function GitHubDialog({
               value={filter}
               change={setFilter}
               options={[
-                { value: 'all', label: '全部 PR' },
                 { value: 'open', label: '进行中' },
                 { value: 'unread', label: '未读' },
                 ...(project.viewer ? [{ value: 'review', label: '待我审查' }] : []),
-                { value: 'merged', label: '已合并' },
-                { value: 'closed', label: '已关闭' },
               ]}
             />
             <Button
-              variant="ghost-muted"
+              variant={unread.length ? 'outline' : 'ghost-muted'}
               size="xs"
+              tooltip="将本项目所有进行中的 PR 标为已读，包括筛选外的 PR"
               disabled={!unread.length}
               onClick={() =>
                 github.mark(
@@ -119,7 +117,7 @@ export default function GitHubDialog({
               }
             >
               <CheckCheck data-icon="inline-start" />
-              标为已读{unread.length ? ' (' + unread.length + ')' : ''}
+              {unread.length ? '全部标为已读 (' + unread.length + ')' : '全部已读'}
             </Button>
           </div>
         )}
@@ -246,16 +244,16 @@ export default function GitHubDialog({
                   ? '正在同步…'
                   : project.problem && !last
                     ? '暂时无法读取 PR'
-                    : query || filter !== 'all'
+                    : query || filter !== 'open'
                       ? '没有匹配的 PR'
-                      : '这个仓库还没有 PR'}
-                {(query || filter !== 'all') && (
+                      : '暂无进行中的 PR'}
+                {(query || filter !== 'open') && (
                   <Button
                     variant="link"
                     size="xs"
                     onClick={() => {
                       search('');
-                      setFilter('all');
+                      setFilter('open');
                     }}
                   >
                     清除筛选

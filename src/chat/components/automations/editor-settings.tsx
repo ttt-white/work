@@ -274,6 +274,17 @@ export function EditorSettings(props: SettingsProps) {
       <Schedule {...props} />
       <Precheck c={c} update={update} />
       {c.workspaceMode === 'new_per_run' && <Setup c={c} update={update} />}
+      <Field label="定时运行失败重试">
+        <SelectField
+          label="自动重试次数"
+          value={String(c.retries ?? 0)}
+          options={{ 0: '关闭', 1: '最多一次', 2: '最多两次' }}
+          change={(v) => update({ retries: Number(v) })}
+        />
+        <p className={hint}>
+          仅在确认任务可重复执行后开启。只重试现有工作区内的新聊天，允许编辑、复用会话、有前置命令或插件动作时不重试。手动运行和重启后不重发。
+        </p>
+      </Field>
       <SchedulePreview {...props} />
       <label className="flex items-center justify-between gap-2 text-xs font-medium">
         启用自动化

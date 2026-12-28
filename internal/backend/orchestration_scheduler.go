@@ -59,7 +59,21 @@ func (r *OrchestrationRun) blocked(id string) bool {
 }
 func (r *OrchestrationRun) dependencies(i int) (ready, failed bool) {
 	ready = true
-	for _, dep := range r.Config.Tasks[i].DependsOn {
+	task := r.Config.Tasks[i]
+	if task.When == "always" || task.When == "failure" {
+		anyFailed := false
+		for _, dep := range task.DependsOn {
+			w := r.Workers[dep]
+			if w.CompletedAt == 0 {
+				return false, false
+			}
+			if w.Status == "failed" {
+				anyFailed = true
+			}
+		}
+		return task.When == "always" || anyFailed, task.When == "failure" && !anyFailed
+	}
+	for _, dep := range task.DependsOn {
 		w := r.Workers[dep]
 		if w.CompletedAt > 0 && w.Status != "completed" {
 			return false, true
@@ -87,7 +101,11 @@ func (r *OrchestrationRun) readyTasks() (ready []int, changed bool) {
 			switch {
 			case failed:
 				if !r.Manual {
-					r.markStopped(i, "skipped", "前置任务未成功，已跳过依赖它的任务")
+					reason := "前置任务未成功，已跳过依赖它的任务"
+					if r.Config.Tasks[i].When == "failure" {
+						reason = "前置任务未失败，跳过异常处理"
+					}
+					r.markStopped(i, "skipped", reason)
 					changed = true
 					again = true
 					continue
@@ -206,7 +224,10 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 		return
 	}
 	status := "completed"
-	for _, w := range r.Workers {
+	for i, w := range r.Workers {
+		if w.Status == "skipped" && r.Config.Tasks[i].When == "failure" {
+			continue
+		}
 		if w.CompletedAt == 0 {
 			if r.Status != "waiting" {
 				r.Status = "waiting"

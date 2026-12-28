@@ -18,6 +18,8 @@ import (
 // AppService is callable from the frontend: `mygo generate` turns its methods
 // into typed TypeScript functions in src/mygo.ts.
 type AppService struct {
+	mobile            mobileGrants
+	ledger            usageStore
 	previews          previewTransfers
 	portSamples       portSampler
 	boardReads        sharedReads[string, WorkspaceBoard]

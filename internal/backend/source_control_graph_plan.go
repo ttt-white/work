@@ -20,16 +20,17 @@ type GitGraphStep struct {
 	Message string `json:"message"`
 }
 type GitGraphAction struct {
-	Action     string         `json:"action"`
-	Head       string         `json:"head"`
-	Branch     string         `json:"branch"`
-	Detached   bool           `json:"detached"`
-	Hash       string         `json:"hash"`
-	Name       string         `json:"name"`
-	Ref        string         `json:"ref"`
-	Message    string         `json:"message"`
-	Repository string         `json:"repository"`
-	Steps      []GitGraphStep `json:"steps"`
+	Action     string          `json:"action"`
+	Head       string          `json:"head"`
+	Branch     string          `json:"branch"`
+	Detached   bool            `json:"detached"`
+	Hash       string          `json:"hash"`
+	Name       string          `json:"name"`
+	Ref        string          `json:"ref"`
+	Message    string          `json:"message"`
+	Repository string          `json:"repository"`
+	Branches   []GitHistoryRef `json:"branches,omitempty"`
+	Steps      []GitGraphStep  `json:"steps"`
 }
 type GitGraphPreview struct {
 	Token    string   `json:"token"`
@@ -38,10 +39,10 @@ type GitGraphPreview struct {
 	Recovery string   `json:"recovery"`
 }
 type graphPlan struct {
-	path, identity string
-	request        GitGraphAction
-	preview        GitGraphPreview
-	created        time.Time
+	path, identity, remote string
+	request                GitGraphAction
+	preview                GitGraphPreview
+	created                time.Time
 }
 
 var errGraphChanged = errors.New("工作树、分支、提交或操作对象已变化，请重新预览")
@@ -52,6 +53,10 @@ func (s *AppService) PreviewGitGraphAction(ctx context.Context, path string, req
 	defer p.Mu.Unlock()
 	id := workspaceWindowID(ctx)
 	delete(p.graphPlans, id)
+	if len(req.Branches) > 100 || (req.Action == "branches-delete" || isRemoteDeletion(req.Action)) != (len(req.Branches) > 0) {
+		return GitGraphPreview{}, errors.New("请选择 1 至 100 个分支")
+	}
+	req.Branches = slices.Clone(req.Branches)
 	if len(req.Steps) > 50 || len(req.Message) > 65536 || len(req.Ref)+len(req.Name)+len(req.Action)+len(req.Repository) > 16384 || strings.ContainsRune(req.Message, 0) {
 		return GitGraphPreview{}, errors.New("操作内容过长或无效")
 	}
@@ -123,7 +128,7 @@ func (p *ProjectStore) prepareGraphPlan(ctx context.Context, plan *graphPlan) er
 			return err
 		}
 	}
-	if req.Hash == "" && req.Action != "stash-push" && req.Action != "pick-many" {
+	if req.Hash == "" && req.Action != "stash-push" && req.Action != "pick-many" && req.Action != "branches-delete" && !isRemoteDeletion(req.Action) {
 		return errors.New("请选择一个提交")
 	}
 	clean := false
@@ -194,12 +199,25 @@ func (p *ProjectStore) prepareGraphPlan(ctx context.Context, plan *graphPlan) er
 			return err
 		}
 		view.Summary = "重命名分支 " + historyRefName(req.Ref) + " → " + req.Name
-	case "branch-delete":
-		if _, err := Git(ctx, path, "merge-base", "--is-ancestor", req.Hash, before); err != nil {
-			return errors.New("该分支尚未合入当前 HEAD，未提供强制删除")
+	case deleteRemoteBranches, forceDeleteRemoteBranches:
+		remote, configID, err := prepareRemoteDeletion(ctx, path, req)
+		if err != nil {
+			return err
 		}
-		view.Summary = "删除已合入当前 HEAD 的本地分支 " + historyRefName(req.Ref)
-		view.Recovery = "work-recovery/" + req.Hash[:8] + "-" + strings.ToLower(view.Token[:8])
+		fmt.Fprintln(digest, remote, configID)
+		plan.remote = remote
+		verb := "删除"
+		if req.Action == forceDeleteRemoteBranches {
+			verb = "强制删除"
+		}
+		view.Summary = fmt.Sprintf("从远程仓库 %s %s %d 个分支", remote, verb, len(req.Branches))
+		for _, ref := range req.Branches {
+			view.Details = append(view.Details, ref.Name+" · "+ref.Revision[:8])
+		}
+	case "branch-delete", "branches-delete":
+		if err := prepareBranchDeletion(ctx, path, req, view); err != nil {
+			return err
+		}
 	case "merge":
 		view.Summary = "将 " + historyRefName(req.Ref) + " 合并到 " + branch
 	case "rebase":

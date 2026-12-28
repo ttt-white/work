@@ -77,6 +77,7 @@ type WorkerGate struct {
 	ResolvedAt   int64              `json:"resolvedAt"`
 }
 type WorkerTask struct {
+	When           string `json:"when,omitempty"`
 	NativeApproval bool   `json:"nativeApproval,omitempty"`
 	Comment        string `json:"comment,omitempty"`
 	Title          string `json:"title,omitempty"`

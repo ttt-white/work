@@ -11,6 +11,18 @@ import {
   validGraphBranch,
 } from '../src/chat/lib/git-graph.ts';
 import { branchOptions, searchBaseBranches } from '../src/chat/lib/source-control.ts';
+import {
+  comparisonView,
+  graphColumns,
+  graphLayout,
+  graphPanels,
+  graphPulls,
+  graphRequest,
+  graphReviewKey,
+  graphReviews,
+  parseGraphSearch,
+} from '../src/chat/lib/git-graph-tools.ts';
+import type { GitCommitComparison, GitHubProject, GitHubPullRequest } from '../src/mygo.ts';
 
 const ref = (id: string) => ({ id, name: id.split('/').slice(2).join('/'), revision: 'a'.repeat(40) });
 const here = ref('refs/heads/main'),
@@ -45,6 +57,7 @@ test('Badges prioritize the active branch and another worktree, keeping the othe
   assert.deepEqual(graphBadges(refs, here.id, new Map([[peer.id, true]])), { shown: [here, peer], overflow: [tag, upstream] });
   assert.deepEqual(graphBadges(refs, '', new Map()), { shown: [tag, upstream], overflow: [peer, here] });
   assert.deepEqual(graphBadges([], here.id, new Map()), { shown: [], overflow: [] });
+  assert.deepEqual(graphBadges(refs, here.id, new Map(), 4), { shown: [here, tag, upstream, peer], overflow: [] });
 });
 
 test('Graph column fits a single lane and clamps to the active history width', () => {
@@ -143,4 +156,124 @@ test('explain commit requests Chinese output, keeps the original subject as data
   assert.ok(prompt.includes(JSON.stringify(subject)));
   assert.ok(prompt.includes('git show --no-ext-diff --no-textconv ' + hash + ' --'));
   assert.equal(explainCommitPrompt({ subject, hash: '-bad' }), '');
+});
+
+test('Graph history search parses combined fields and uses an inclusive start with an exclusive next day', () => {
+  const query = parseGraphSearch('修复 author:"张 三" after:2026-12-01 before:2026-12-28 path:src/chat/ is:merge');
+  assert.equal(query.text, '修复');
+  assert.equal(query.author, '张 三');
+  assert.equal(query.path, 'src/chat/');
+  assert.equal(query.merge, 'merge');
+  assert.equal(query.after, new Date('2026-12-01T00:00:00').getTime() / 1000);
+  assert.equal(query.before, new Date('2026-12-29T00:00:00').getTime() / 1000);
+  assert.throws(() => parseGraphSearch('after:2026-02-30'), /YYYY-MM-DD/);
+  assert.throws(() => parseGraphSearch('after:2026-12-28 before:2026-12-01'), /开始日期/);
+});
+
+test('History requests keep full reference identities and comparison preserves direct and merge-base semantics', () => {
+  assert.deepEqual(graphRequest([here.id, tag.id], true, 'snapshot', 150), {
+    mode: 'chosen',
+    refs: [here.id, tag.id],
+    token: 'snapshot',
+    offset: 150,
+    firstParent: true,
+  });
+  const result: GitCommitComparison = {
+    left: '1'.repeat(40),
+    right: '2'.repeat(40),
+    base: '3'.repeat(40),
+    mergeBase: '3'.repeat(40),
+    entries: [],
+    added: 0,
+    removed: 0,
+  };
+  assert.deepEqual(comparisonView(result, true), {
+    kind: 'compare',
+    left: result.left,
+    hash: result.right,
+    base: result.base,
+    mergeBase: result.mergeBase,
+    entries: result.entries,
+    common: true,
+  });
+  assert.deepEqual(comparisonView({ ...result, mergeBase: '' }, true), {
+    kind: 'compare',
+    left: result.left,
+    hash: result.right,
+    base: result.base,
+    mergeBase: '',
+    entries: result.entries,
+    common: false,
+  });
+});
+
+test('Graph layout clamps persisted sizes and degrades columns without requiring horizontal scrolling', () => {
+  const defaults = graphLayout(null);
+  assert.equal(defaults.width, 320);
+  assert.equal(defaults.ratio, 0.4);
+  assert.equal(graphLayout({ width: 10000, ratio: -1 }).width, 1600);
+  assert.equal(graphLayout({ width: 10000, ratio: -1 }).ratio, 0.15);
+  const columns = graphColumns(1280, defaults, 132);
+  assert.equal(columns.author, true);
+  assert.equal(columns.hash, true);
+  assert.equal(columns.date, false);
+  assert.equal(graphColumns(1280, { ...defaults, date: true }, 132).date, true);
+  assert.equal(columns.template, '96px minmax(0,1fr) 78px 158px');
+  assert.ok(columns.template.includes('minmax(0,1fr)'));
+  assert.equal(graphColumns(360, defaults, 132).author, false);
+  assert.equal(graphColumns(360, defaults, 132).hash, true);
+  assert.equal(graphColumns(300, defaults, 132).hash, false);
+});
+
+test('Graph file list gives the diff preview enough space and collapses on narrow splits', () => {
+  const defaults = graphLayout(null);
+  assert.equal(defaults.compact, true);
+  assert.equal(defaults.dateOrder, true);
+  assert.equal(defaults.hideRemotes, false);
+  assert.equal(graphPanels(1250, defaults).files, 450);
+  assert.equal(graphPanels(609, defaults).files, 250);
+  assert.equal(graphPanels(609, { ...defaults, fileRatio: 0.8 }).files, 325);
+  assert.equal(graphPanels(533, defaults).files, 0);
+  assert.equal(graphPanels(1250, { ...defaults, preview: false }).files, 0);
+  assert.deepEqual(graphRequest('all', false, 'snapshot', 50, { dateOrder: true, hideRemotes: true }), {
+    mode: 'all',
+    refs: [],
+    token: 'snapshot',
+    offset: 50,
+    dateOrder: true,
+    hideRemotes: true,
+  });
+});
+
+test('Review state is scoped by repository and exact compared versions, and GitHub links require an exact head SHA', () => {
+  assert.notEqual(graphReviewKey('/repo', 'left-a', 'right'), graphReviewKey('/repo', 'left-b', 'right'));
+  assert.deepEqual(graphReviews({ paths: ['src/a.ts', 1, 'src/b.ts'] }), { paths: ['src/a.ts', 'src/b.ts'] });
+  const valid = 'ab'.repeat(20);
+  const pull: GitHubPullRequest = {
+    number: 12,
+    title: 'Fix graph',
+    author: 'alice',
+    state: 'open',
+    updatedAt: 1,
+    activityAt: 1,
+    head: 'main',
+    headSha: valid.toUpperCase(),
+    merging: false,
+    headRepository: 'team/repo',
+    base: 'main',
+    localBranches: [],
+    review: '',
+    checks: 'SUCCESS',
+    requested: false,
+    unread: false,
+    version: '1',
+  };
+  const project = {
+    path: '/repo',
+    repository: 'team/repo',
+    pulls: [pull, { ...pull, number: 13, headSha: 'abc123' }],
+  } as GitHubProject;
+  const linked = graphPulls(project, '/repo');
+  assert.deepEqual(linked.get(valid), [pull]);
+  assert.equal(graphPulls(project, '/other').size, 0);
 });

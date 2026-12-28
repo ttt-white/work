@@ -15,6 +15,8 @@ var AutomationsChanged = mygo.NewEvent[bool]("automations-changed")
 // Inputs contain only editable choices. Identity, revision and schedule cursors
 // are minted by the local owner and cannot be moved by a stale WebView.
 type AutomationConfig struct {
+	Workflow               string `json:"workflow,omitempty"`
+	Retries                int    `json:"retries,omitempty"`
 	PluginAction           string `json:"pluginAction,omitempty"`
 	PluginHash             string `json:"pluginHash,omitempty"`
 	Name                   string `json:"name"`
@@ -53,6 +55,7 @@ type Automation struct {
 }
 
 type AutomationRun struct {
+	Retry         int    `json:"retry,omitempty"`
 	PluginResult  string `json:"pluginResult,omitempty"`
 	ID            string `json:"id"`
 	AutomationID  string `json:"automationId"`
@@ -114,6 +117,7 @@ type AutomationSetup struct {
 // One scheduler owns the app profile, independent of the selected project and
 // of how many windows or automation pages are mounted.
 type automationManager struct {
+	metrics   []AutomationMetric
 	mu        sync.Mutex
 	wg        sync.WaitGroup
 	path      string

@@ -57,6 +57,14 @@ export function acceptanceReport(run: OrchestrationRun, index: number, r: Accept
     r.status === 'stale' ? '以下是旧版本的验证记录，需重新验证。' : '',
     ...evidence,
     evidence.length ? '' : '未运行自动检查',
+    ...(latest?.review?.rounds ?? []).flatMap((round) => [
+      '### 交叉审查 ' + round.version,
+      ...(round.findings ?? []).map((f) => f.severity + ' ' + f.file + ' L' + f.line + ' ' + f.detail),
+      round.tests,
+      round.summary,
+      round.repair,
+    ]),
+    latest?.review?.problem,
     latest?.reason,
     pr ? '' : '运行 ' + run.id + ' / ' + w.dispatchId + ' · 版本 ' + r.version,
   ]

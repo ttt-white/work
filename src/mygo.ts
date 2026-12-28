@@ -5,6 +5,7 @@ import { bind, event, type Channel } from "mygo-runtime";
 // ---- Types ----
 
 export interface AcceptanceAttempt {
+  review?: ReviewReport;
   revision: number;
   version: string;
   status: string;
@@ -115,6 +116,8 @@ export interface AutomationCheck {
  * are minted by the local owner and cannot be moved by a stale WebView.
  */
 export interface AutomationConfig {
+  workflow?: string;
+  retries?: number;
   pluginAction?: string;
   pluginHash?: string;
   name: string;
@@ -146,7 +149,19 @@ export interface AutomationList {
   warning: string;
 }
 
+export interface AutomationMetric {
+  id: string;
+  automationId: string;
+  number: number;
+  at: number;
+  duration: number;
+  status: string;
+  reason: string;
+  tokens: number;
+}
+
 export interface AutomationRun {
+  retry?: number;
   pluginResult?: string;
   id: string;
   automationId: string;
@@ -241,6 +256,12 @@ export interface CatalogListing {
   updatedAt: string;
   releaseNotes: string;
   addedAt: number;
+}
+
+export interface CleanupTarget {
+  repository: string;
+  id: string;
+  removalKey: string;
 }
 
 export interface CodexResume {
@@ -491,6 +512,7 @@ export interface GitGraphAction {
   ref: string;
   message: string;
   repository: string;
+  branches?: GitHistoryRef[];
   steps: GitGraphStep[];
 }
 
@@ -536,6 +558,8 @@ export interface GitHistoryRequest {
   offset: number;
   token: string;
   firstParent?: boolean;
+  dateOrder?: boolean;
+  hideRemotes?: boolean;
 }
 
 export interface GitHubMergeOptions {
@@ -1080,6 +1104,14 @@ export interface PluginCatalog {
   releases: Release[];
 }
 
+export interface PluginDiagnostics {
+  bytes: number;
+  keys: number;
+  limit: number;
+  elapsed: number;
+  problems: string[];
+}
+
 export interface PluginDocument {
   path: string;
   data: string;
@@ -1316,6 +1348,44 @@ export interface ResourceTarget {
   id: string;
   startedAt: number;
   orphanOnly: boolean;
+}
+
+export interface ReviewFinding {
+  file: string;
+  line: number;
+  severity: string;
+  detail: string;
+}
+
+export interface ReviewPlan {
+  reviewer: ReviewRole;
+  tester: ReviewRole;
+  coordinator: ReviewRole;
+  implementer: ReviewRole;
+  repairs: number;
+  minutes: number;
+  tokens: number;
+  edit: boolean;
+}
+
+export interface ReviewReport {
+  plan: ReviewPlan;
+  used: number;
+  rounds: ReviewRound[];
+  problem: string;
+}
+
+export interface ReviewRole {
+  agent: string;
+  model: string;
+}
+
+export interface ReviewRound {
+  version: string;
+  findings: ReviewFinding[];
+  tests: string;
+  summary: string;
+  repair: string;
 }
 
 export interface SessionDetailMessage {
@@ -1607,6 +1677,36 @@ export interface TurnUsage {
   window: number;
 }
 
+export interface UsageLedger {
+  version: number;
+  revision: number;
+  prices: Record<string, UsagePrice>;
+  budgets: Record<string, number>;
+  records: UsageRecord[];
+  warning?: string;
+}
+
+export interface UsagePrice {
+  input: number;
+  output: number;
+  cache: number;
+}
+
+export interface UsageRecord {
+  id: string;
+  at: number;
+  agent: string;
+  model: string;
+  project: string;
+  task: string;
+  run: string;
+  total: number;
+  input: number;
+  output: number;
+  cache: number;
+  price?: UsagePrice;
+}
+
 /**
  * Tool activity is a live preview keyed by dispatch. Neither arguments nor
  * tool results are fed back to the coordinator or written to the run journal.
@@ -1690,6 +1790,7 @@ export interface WorkerMessage {
 }
 
 export interface WorkerTask {
+  when?: string;
   nativeApproval?: boolean;
   comment?: string;
   title?: string;
@@ -1897,6 +1998,7 @@ export interface WorkspaceSearchResult {
 }
 
 export interface WorkspaceSpace {
+  life?: WorktreeLife;
   path: string;
   bytes: number;
   files: number;
@@ -1933,6 +2035,16 @@ export interface WorktreeCreation {
   baseRef: string;
   status: WorkspaceStatus;
   parentId?: string;
+}
+
+export interface WorktreeLife {
+  created: number;
+  lastTask: number;
+  task: string;
+  tasks: number;
+  active: boolean;
+  ahead: number;
+  block: string;
 }
 
 /**
@@ -1982,6 +2094,7 @@ export const AppService = {
    * a new action or new arguments from the client after confirmation.
    */
   applyGitGraphAction: bind<[string, string], GitActionResult>("AppService.ApplyGitGraphAction", (path: string, token: string) => [path, token]),
+  automationMetrics: bind<[string], AutomationMetric[]>("AppService.AutomationMetrics", (id: string) => [id]),
   /**
    * CachedSessionHistory is an optional local startup snapshot. A full scan
    * always follows, and does not depend on the availability of SQLite.
@@ -2037,6 +2150,7 @@ export const AppService = {
    * from a stale snapshot must never terminate a replacement or another window.
    */
   endResourceSessions: bind<[ResourceTarget[]], void>("AppService.EndResourceSessions", (targets: ResourceTarget[]) => [targets]),
+  exportMetrics: bind<[string, string], boolean>("AppService.ExportMetrics", (kind: string, csv: string) => [kind, csv]),
   /**
    * Only invoked by the explicit Fetch item. Reading or refreshing the panel
    * uses local refs and never starts a network operation.
@@ -2165,6 +2279,8 @@ export const AppService = {
    * paths, or changes a permission. Users can also define the tasks manually.
    */
   planOrchestration: bind<[OrchestrationRequest], OrchestrationPlan>("AppService.PlanOrchestration", (c: OrchestrationRequest) => [c]),
+  /** Preflight is read-only. Removal always resolves the identity again. */
+  preflightWorktrees: bind<[CleanupTarget[]], void>("AppService.PreflightWorktrees", (targets: CleanupTarget[]) => [targets]),
   previewAutomationSchedule: bind<[string, string], number[]>("AppService.PreviewAutomationSchedule", (rule: string, timezone: string) => [rule, timezone]),
   previewAutomationSetup: bind<[string, string], AutomationSetup>("AppService.PreviewAutomationSetup", (project: string, base: string) => [project, base]),
   previewGitGraphAction: bind<[string, GitGraphAction], GitGraphPreview>("AppService.PreviewGitGraphAction", (path: string, req: GitGraphAction) => [path, req]),
@@ -2198,6 +2314,7 @@ export const AppService = {
   readInlineImage: bind<[string, string], string>("AppService.ReadInlineImage", (projectPath: string, source: string) => [projectPath, source]),
   readOrchestration: bind<[string], OrchestrationRun>("AppService.ReadOrchestration", (id: string) => [id]),
   readOrchestrationSetup: bind<[], OrchestrationSetup>("AppService.ReadOrchestrationSetup", () => []),
+  readRecoverySource: bind<[EditorScope, string], WorkspaceDocument>("AppService.ReadRecoverySource", (scope: EditorScope, path: string) => [scope, path]),
   /**
    * Read only the clicked file, even if the combined patch exceeds the viewer's
    * size limit. Include the original path so Git can detect a rename.
@@ -2207,6 +2324,7 @@ export const AppService = {
   readSessionLog: bind<[string, string, string], SessionLogPreview>("AppService.ReadSessionLog", (agent: string, id: string, filePath: string) => [agent, id, filePath]),
   /** ReadTranscriptImage admits only bounded raster images inside registered projects or local temp directories. */
   readTranscriptImage: bind<[string, string], string>("AppService.ReadTranscriptImage", (projectPath: string, source: string) => [projectPath, source]),
+  readUsage: bind<[], UsageLedger>("AppService.ReadUsage", () => []),
   readWorkspaceDiff: bind<[string, string, boolean], WorkspaceDiff>("AppService.ReadWorkspaceDiff", (projectPath: string, relativePath: string, staged: boolean) => [projectPath, relativePath, staged]),
   /**
    * ReadWorkspaceDirectoryEntries returns just the direct children affected by
@@ -2336,6 +2454,7 @@ export const AppService = {
   /** An empty repository disconnects this project without touching gh or Git. */
   setGitHubProject: bind<[string, string, string, boolean], void>("AppService.SetGitHubProject", (path: string, previous: string, repository: string, notifications: boolean) => [path, previous, repository, notifications]),
   setOpenInApplications: bind<[OpenInApplication[]], OpenInApplication[]>("AppService.SetOpenInApplications", (items: OpenInApplication[]) => [items]),
+  setUsagePolicy: bind<[number, string, UsagePrice, string, number], void>("AppService.SetUsagePolicy", (revision: number, model: string, price: UsagePrice, project: string, budget: number) => [revision, model, price, project, budget]),
   /**
    * SetWindowCloseState keeps only two flags in the main process. As in Orca,
    * an explicit application quit already consents to stopping local work.
@@ -2441,6 +2560,7 @@ export const AppService = {
 
 /** AcceptanceService is intentionally separate from the remote AppService RPC. */
 export const AcceptanceService = {
+  crossReview: bind<[AcceptanceTarget, string[], ReviewPlan], void>("AcceptanceService.CrossReview", (t: AcceptanceTarget, commands: string[], plan: ReviewPlan) => [t, commands, plan]),
   decide: bind<[AcceptanceTarget, string, string], void>("AcceptanceService.Decide", (t: AcceptanceTarget, decision: string, reason: string) => [t, decision, reason]),
   delivery: bind<[string, string], AcceptanceDiff>("AcceptanceService.Delivery", (id: string, dispatch: string) => [id, dispatch]),
   /**
@@ -2468,6 +2588,8 @@ export const RemoteService = {
   grant: bind<[string], string>("RemoteService.Grant", (link: string) => [link]),
   inspect: bind<[string], Approval>("RemoteService.Inspect", (link: string) => [link]),
   invite: bind<[], string>("RemoteService.Invite", () => []),
+  /** Deliberately process-scoped. Re-pairing or restarting never restores control. */
+  mobileControl: bind<[string, string], boolean>("RemoteService.MobileControl", (id: string, mode: string) => [id, mode]),
   open: bind<[string], void>("RemoteService.Open", (id: string) => [id]),
   pair: bind<[string, string], string>("RemoteService.Pair", (name: string, link: string) => [name, link]),
   /** A status-bar poll must not create an identity or open a keychain prompt. */
@@ -2500,6 +2622,7 @@ export const PluginService = {
   createPlugin: bind<[PluginScaffold], string>("PluginService.CreatePlugin", (input: PluginScaffold) => [input]),
   deleteTask: bind<[string], void>("PluginService.DeleteTask", (token: string) => [token]),
   detachFrame: bind<[string], void>("PluginService.DetachFrame", (instance: string) => [instance]),
+  diagnostics: bind<[PluginRef, boolean], PluginDiagnostics>("PluginService.Diagnostics", (ref: PluginRef, reload: boolean) => [ref, reload]),
   /**
    * One reviewed operation grants one document only. Frames never get a path
    * selector, arbitrary FS access or write access through linked directories.

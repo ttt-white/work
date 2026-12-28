@@ -131,7 +131,11 @@ type codexEvent struct {
 	Item       codexItem
 	TokenUsage struct {
 		ModelContextWindow int
-		Last               struct{ TotalTokens int }
+		Total              struct{ TotalTokens int }
+		Last               struct {
+			TotalTokens                                  int
+			InputTokens, OutputTokens, CachedInputTokens *int
+		}
 	}
 }
 
@@ -403,6 +407,7 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 			}
 		case "thread/tokenUsage/updated":
 			usage.Tokens = event.TokenUsage.Last.TotalTokens
+			captureCodexUsage(ctx, req.Model, event)
 			if event.TokenUsage.ModelContextWindow > 0 {
 				usage.Window = event.TokenUsage.ModelContextWindow
 			}

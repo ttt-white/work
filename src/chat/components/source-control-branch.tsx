@@ -131,24 +131,25 @@ export function SourceBranchHeader({
   const base = refLabel(comparison?.base ?? '');
   return (
     <div
-      className="text-muted-foreground flex min-w-0 shrink-0 flex-col px-2 py-1 text-[11px]"
+      className="text-muted-foreground flex min-w-0 shrink-0 items-center gap-2 px-2 py-1 text-[11px]"
       data-testid="source-control-branch-context"
     >
-      <div className="flex min-h-7 min-w-0 items-center gap-2">
+      <div className="flex min-h-7 min-w-0 flex-1 items-center">
         {workspace.detached ? (
-          <span className="text-foreground truncate font-mono" ref={titleOnOverflow(workspace.branch)}>
+          <span className="text-foreground min-w-0 flex-1 truncate font-mono" ref={titleOnOverflow(workspace.branch)}>
             {workspace.branch}
           </span>
         ) : (
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 aria-label={`切换分支：${workspace.branch}`}
-                className="text-foreground focus-visible:ring-ring flex min-w-0 items-center gap-1 rounded-sm px-1 py-1 font-mono text-xs font-medium hover:bg-(--work-hover) outline-none focus-visible:ring-1"
+                className="text-foreground focus-visible:ring-ring inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1 py-1 font-mono text-xs font-medium outline-none hover:bg-(--work-hover) focus-visible:ring-1"
               >
                 <GitBranch className="size-3 shrink-0" />
-                <span className="truncate" ref={titleOnOverflow(workspace.branch)}>
+                <span className="min-w-0 truncate" ref={titleOnOverflow(workspace.branch)}>
                   {workspace.branch}
                 </span>
                 <ChevronDown className="size-3 shrink-0" />
@@ -161,7 +162,7 @@ export function SourceBranchHeader({
         )}
       </div>
       {error ? (
-        <div className="flex min-h-5 items-center gap-1.5">
+        <div className="flex max-w-[45%] min-w-0 items-center gap-1.5">
           <span className="min-w-0 flex-1 truncate" ref={titleOnOverflow(error)}>
             {error}
           </span>
@@ -170,14 +171,13 @@ export function SourceBranchHeader({
           </Button>
         </div>
       ) : comparison ? (
-        <div className="flex min-w-0 items-center gap-1.5 has-[span]:h-5" data-testid="source-control-branch-status-line">
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap" data-testid="source-control-branch-status-line">
           {comparison.ahead > 0 && <span title={`领先 ${base} ${comparison.ahead} 次提交`}>↑{comparison.ahead}</span>}
           {comparison.behind > 0 && <span title={`落后 ${base} ${comparison.behind} 次提交`}>↓{comparison.behind}</span>}
-          <div className="min-w-0 flex-1" />
           <BranchTotal comparison={comparison} />
         </div>
       ) : loading ? (
-        <div className="flex h-5 items-center" aria-busy>
+        <div className="flex shrink-0 items-center" aria-busy>
           <Loader2 className="size-3 animate-spin" />
         </div>
       ) : null}
@@ -208,7 +208,7 @@ export function BaseRefDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/40" />
-        <Dialog.Content className="bg-popover text-popover-foreground fixed top-1/2 left-1/2 z-[101] flex max-h-[min(85vh,36rem)] w-[calc(100%-2rem)] max-w-xl -translate-1/2 flex-col gap-4 overflow-hidden rounded-xl border p-4 shadow-floating">
+        <Dialog.Content className="bg-popover text-popover-foreground shadow-floating fixed top-1/2 left-1/2 z-[101] flex max-h-[min(85vh,36rem)] w-[calc(100%-2rem)] max-w-xl -translate-1/2 flex-col gap-4 overflow-hidden rounded-xl border p-4">
           <header className="shrink-0 space-y-1.5">
             <Dialog.Title className="text-sm font-semibold">更改基础引用</Dialog.Title>
             <Dialog.Description className="text-muted-foreground text-xs">选择此存储库的分支比较目标</Dialog.Description>
@@ -277,7 +277,8 @@ function BaseRefPicker({
           跟随主分支
         </Button>
       </div>
-      <Input surface="plain"
+      <Input
+        surface="plain"
         className="border-input dark:bg-input/30 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full max-w-md rounded-md border bg-transparent px-2 text-[13px] outline-none focus-visible:ring-[3px]"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -290,7 +291,8 @@ function BaseRefPicker({
         (matches.length ? (
           <div className="border-border/50 scrollbar-sleek max-h-[min(12rem,40vh)] overflow-x-hidden overflow-y-auto rounded-md border p-1">
             {matches.map(({ ref, label }) => (
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 key={ref}
                 aria-current={effective === ref ? 'true' : undefined}

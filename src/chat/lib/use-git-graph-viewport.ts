@@ -1,35 +1,40 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
-export const GIT_GRAPH_ROW_HEIGHT = 24;
 // The sticky column header is the scroller's first child: it covers the top of the viewport, and
 // rows start below it in flow, so scrollTop still maps to the first row the header leaves visible.
-export const GIT_GRAPH_HEADER_HEIGHT = 28;
+export const GIT_GRAPH_HEADER_HEIGHT = 26;
 const OVERSCAN = 12;
 
-function visibleRange(top: number, height: number) {
+function visibleRange(top: number, height: number, rowHeight: number) {
   return {
-    first: Math.floor(top / GIT_GRAPH_ROW_HEIGHT),
-    last: height > 0 ? Math.ceil((top + height) / GIT_GRAPH_ROW_HEIGHT) - 1 : -1,
+    first: Math.floor(top / rowHeight),
+    last: height > 0 ? Math.ceil((top + height) / rowHeight) - 1 : -1,
   };
 }
 
-export function useGitGraphViewport(count: number, getInitialOffset: () => number, onOffsetChange: (offset: number) => void, windowStart=0) {
+export function useGitGraphViewport(
+  count: number,
+  rowHeight: number,
+  getInitialOffset: () => number,
+  onOffsetChange: (offset: number) => void,
+  windowStart = 0,
+) {
   const scroll = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState(() => visibleRange(getInitialOffset(), 0));
+  const [range, setRange] = useState(() => visibleRange(getInitialOffset(), 0, rowHeight));
   const measured = useRef(range);
   const readRange = useCallback(() => {
     const element = scroll.current;
     if (!element) {
       return;
     }
-    const next = visibleRange(element.scrollTop, element.clientHeight - GIT_GRAPH_HEADER_HEIGHT);
+    const next = visibleRange(element.scrollTop, element.clientHeight - GIT_GRAPH_HEADER_HEIGHT, rowHeight);
     if (measured.current.first === next.first && measured.current.last === next.last) {
       return;
     }
     measured.current = next;
     return next;
-  }, [scroll]);
+  }, [scroll, rowHeight]);
   const measure = useCallback(() => {
     const next = readRange();
     if (next) {
@@ -47,7 +52,7 @@ export function useGitGraphViewport(count: number, getInitialOffset: () => numbe
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [getInitialOffset, measure, count,windowStart]);
+  }, [getInitialOffset, measure, count, windowStart]);
 
   const onScroll = useCallback(() => {
     if (scroll.current) {
@@ -59,14 +64,24 @@ export function useGitGraphViewport(count: number, getInitialOffset: () => numbe
       flushSync(() => setRange(next));
     }
   }, [onOffsetChange, readRange]);
+  const restoreOffset = useCallback(
+    (top: number) => {
+      const element = scroll.current;
+      if (!element) return;
+      element.scrollTop = top;
+      onOffsetChange(element.scrollTop);
+      measure();
+    },
+    [measure, onOffsetChange],
+  );
   const reveal = useCallback(
     (index: number) => {
       const element = scroll.current;
       if (!element) {
         return;
       }
-      const start = index * GIT_GRAPH_ROW_HEIGHT;
-      const end = start + GIT_GRAPH_ROW_HEIGHT;
+      const start = index * rowHeight;
+      const end = start + rowHeight;
       const rowsHeight = element.clientHeight - GIT_GRAPH_HEADER_HEIGHT;
       const max = Math.max(0, element.scrollHeight - element.clientHeight);
       if (end >= element.scrollTop + rowsHeight) {
@@ -77,14 +92,23 @@ export function useGitGraphViewport(count: number, getInitialOffset: () => numbe
       onOffsetChange(element.scrollTop);
       measure();
     },
-    [count, onOffsetChange, measure],
+    [count, onOffsetChange, measure, rowHeight],
   );
   const lastVisible = Math.min(count - 1, range.last);
   const first = Math.max(0, Math.min(count - 1, range.first) - OVERSCAN);
   const last = range.last < 0 ? -1 : Math.min(count - 1, lastVisible + OVERSCAN);
   const items = Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => ({
     index: first + i,
-    start: (first + i) * GIT_GRAPH_ROW_HEIGHT,
+    start: (first + i) * rowHeight,
   }));
-  return { scroll, items, firstVisible:range.first, lastVisible, height: count * GIT_GRAPH_ROW_HEIGHT, onScroll, reveal };
+  return {
+    scroll,
+    items,
+    firstVisible: range.first,
+    lastVisible,
+    height: count * rowHeight,
+    onScroll,
+    reveal,
+    restoreOffset,
+  };
 }

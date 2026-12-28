@@ -18,6 +18,7 @@ type WorkspaceSpaceItem struct {
 	Directory bool   `json:"directory"`
 }
 type WorkspaceSpace struct {
+	Life       *WorktreeLife        `json:"life,omitempty"`
 	Path       string               `json:"path"`
 	Bytes      int64                `json:"bytes"`
 	Files      int                  `json:"files"`
@@ -43,11 +44,15 @@ func (s *AppService) InspectWorkspaceSpace(ctx context.Context, repository, work
 		return row, err
 	}
 	if worktreeID != "" {
-		board, err := ReadWorktrees(s, ctx, repository, worktreeID)
+		board, err := readWorktreeDetails(s, ctx, repository, worktreeID, !measure)
 		if err != nil || len(board.Worktrees) != 1 {
 			return row, errors.New("工作树已变化，请刷新后重试")
 		}
 		tree := board.Worktrees[0]
+		if !tree.Primary && !measure {
+			life := s.worktreeLife(ctx, tree)
+			row.Life = &life
+		}
 		path = tree.Path
 		if !tree.Primary && path != board.RootPath {
 			if head, err := Git(ctx, board.RootPath, "rev-parse", "--verify", "HEAD"); err == nil && head != "" {

@@ -90,6 +90,51 @@ function DeviceCheck({ device }: { device: Device }) {
   );
 }
 
+function DeviceControl({ id }: { id: string }) {
+  const [enabled, set] = useState<boolean>();
+  const [error, report] = useState('');
+  const [waiting, lock] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void RemoteService.mobileControl(id, 'read').then(
+      (v) => {
+        if (alive) set(v);
+      },
+      (e) => {
+        if (alive) report(message(e));
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={waiting || (enabled === undefined && !error)}
+        onClick={async () => {
+          if (enabled === false && !window.confirm('允许这台设备暂停、继续、停止工作者并答复和批准请求？主机重启后失效。'))
+            return;
+          lock(true);
+          report('');
+          try {
+            set(await RemoteService.mobileControl(id, enabled === undefined ? 'read' : enabled ? 'disable' : 'enable'));
+          } catch (e) {
+            report(message(e));
+          } finally {
+            lock(false);
+          }
+        }}
+      >
+        {enabled ? '关闭编排控制' : error ? '重试' : '允许编排控制'}
+      </Button>
+      {error && <span role="alert">{error}</span>}
+    </>
+  );
+}
+
 export function RemoteSettings() {
   const [status, setStatus] = useState<Status>();
   const [draft, setDraft] = useState<Settings>();
@@ -110,7 +155,7 @@ export function RemoteSettings() {
     try {
       const next = await RemoteService.status();
       if (seq.current === revision) {
-        setStatus(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+        setStatus((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
         setLoadingError('');
       }
     } catch (e) {
@@ -130,7 +175,10 @@ export function RemoteSettings() {
     const wake = () => {
       window.clearTimeout(timer);
       if (stopped || document.hidden) return;
-      if (reading) { changed = true; return; }
+      if (reading) {
+        changed = true;
+        return;
+      }
       timer = window.setTimeout(read, 0);
     };
     async function read() {
@@ -142,7 +190,9 @@ export function RemoteSettings() {
       timer = window.setTimeout(read, changed ? 0 : 30000);
       changed = false;
     }
-    const invalidate = () => { seq.current++; };
+    const invalidate = () => {
+      seq.current++;
+    };
     const off = events.remoteStatusChanged.on(wake);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
@@ -160,9 +210,16 @@ export function RemoteSettings() {
   // A pairing link may expire without a network event. Refresh at the
   // boundary so an open dialog never has to wait for the fallback sample.
   useEffect(() => {
-    const next = Math.min(...[status?.requestExpires, status?.inviteExpires].filter((time): time is number => !!time && time * 1000 > Date.now()));
+    const next = Math.min(
+      ...[status?.requestExpires, status?.inviteExpires].filter((time): time is number => !!time && time * 1000 > Date.now()),
+    );
     if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(() => { if (!document.hidden) void refresh(); }, next * 1000 - Date.now() + 100);
+    const timer = window.setTimeout(
+      () => {
+        if (!document.hidden) void refresh();
+      },
+      next * 1000 - Date.now() + 100,
+    );
     return () => window.clearTimeout(timer);
   }, [status?.requestExpires, status?.inviteExpires, refresh]);
   const close = () => {
@@ -539,9 +596,12 @@ export function RemoteSettings() {
               icon={<ShieldCheck className="size-4" />}
               description={`${platformLabel(d.os)} · ${fingerprint(d)}${expires ? ' · 待首次连接，' + until(expires) + ' 前有效' : ''}`}
               control={
-                <Button size="xs" variant="outline" onClick={() => show('revoke', d)}>
-                  撤销授权
-                </Button>
+                <div className="flex flex-wrap gap-1">
+                  {!expires && <DeviceControl id={d.id} />}
+                  <Button size="xs" variant="outline" onClick={() => show('revoke', d)}>
+                    撤销授权
+                  </Button>
+                </div>
               }
             />
           ))}

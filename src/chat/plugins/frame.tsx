@@ -1,3 +1,4 @@
+import { tracePlugin } from './debug-events';
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { events, PluginService, type PluginDocument, type PluginRef, type PluginRequest } from '../../mygo';
 import { useShell } from '../store';
@@ -10,7 +11,14 @@ import { useApproval } from './review';
 
 export type FrameActions = { flush: () => Promise<void> };
 type Handlers = { edit?: (data: string) => void; save?: () => void };
-type Props = { scope: PluginRef; extension: Extension; page?: boolean; doc?: PluginDocument; ref?: Ref<FrameActions> } & Handlers;
+type Props = {
+  previewTheme?: string;
+  scope: PluginRef;
+  extension: Extension;
+  page?: boolean;
+  doc?: PluginDocument;
+  ref?: Ref<FrameActions>;
+} & Handlers;
 function documentData(doc: PluginDocument, extensions: string[]) {
   const content = doc.bytes
     ? { kind: 'bytes', bytes: Uint8Array.from(atob(doc.data), (ch) => ch.charCodeAt(0)).buffer }
@@ -40,7 +48,7 @@ function serializeEdit(bytes: boolean, input: unknown) {
   }
   throw new Error('文档格式不匹配或内容过大');
 }
-function designTokens() {
+function designTokens(preview?: string) {
   const node = document.documentElement,
     styles = getComputedStyle(node);
   const tokens: Record<string, string> = {};
@@ -86,9 +94,30 @@ function designTokens() {
   }
   const radius = styles.getPropertyValue('--radius').trim();
   if (radius && CSS.supports('border-radius', radius)) tokens['--work-radius'] = radius;
+  if (preview) {
+    const dark = preview === 'dark';
+    for (const k of ['background', 'card', 'popover', 'panel-surface', 'floating-surface'])
+      tokens['--work-' + k] = dark ? '#18181b' : '#ffffff';
+    for (const k of ['foreground', 'card-foreground', 'popover-foreground', 'primary'])
+      tokens['--work-' + k] = dark ? '#fafafa' : '#18181b';
+    tokens['--work-primary-foreground'] = dark ? '#18181b' : '#fafafa';
+    tokens['--work-muted'] = dark ? '#27272a' : '#f4f4f5';
+    tokens['--work-muted-foreground'] = dark ? '#a1a1aa' : '#52525b';
+    tokens['--work-border'] = dark ? '#3f3f46' : '#e4e4e7';
+    return { colorScheme: preview, tokens };
+  }
   return { colorScheme: node.classList.contains('dark') ? 'dark' : 'light', tokens };
 }
-export default function PluginFrame({ scope, extension: { manifest, item }, page = false, doc, ref, edit, save }: Props) {
+export default function PluginFrame({
+  previewTheme,
+  scope,
+  extension: { manifest, item },
+  page = false,
+  doc,
+  ref,
+  edit,
+  save,
+}: Props) {
   const { shell, actions } = useShell();
   const { theme } = usePluginAppearance();
   const { approve, dialog } = useApproval();
@@ -133,14 +162,16 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
     [],
   );
   useEffect(() => {
-    channel.current?.postMessage({ kind: 'evt', event: 'theme', payload: designTokens() });
-  }, [shell.theme, theme]);
+    channel.current?.postMessage({ kind: 'evt', event: 'theme', payload: designTokens(previewTheme) });
+  }, [shell.theme, theme, previewTheme]);
   const { key, hash, project, epoch, identity } = scope;
   const { kind, id } = item;
   const extensions = JSON.stringify(item.extensions);
   const allowPage = !page && !doc && kind === 'panels' && !!item.leftSidebarTitle;
   const allowTask = !doc && supportsPanelTask(kind, manifest);
   useEffect(() => {
+    const debug = JSON.stringify({ key, hash, project, identity, epoch });
+    const began = performance.now();
     const node = frame.current;
     if (!node) return;
     const ctrl = new AbortController(),
@@ -160,6 +191,7 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
       flushing.current?.finish('插件页面已关闭');
       void PluginService.detachFrame(nonce).catch(() => {});
       if (message) {
+        tracePlugin(debug, '错误', 'frame', performance.now() - began);
         fail(message);
         node?.removeAttribute('srcdoc');
       }
@@ -176,6 +208,7 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
         return;
       }
       if (data.kind === 'evt') {
+        tracePlugin(debug, '事件', data.event);
         if (data.event === 'page.closed') stop('插件页面已离开，连接已关闭');
         else if (doc && data.event === 'editor.save') callbacks.current.save?.();
         return;
@@ -249,8 +282,10 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
             result = { opened: true };
           }
         }
+        tracePlugin(debug, '调用', method, performance.now() - now);
         if (channel.current === port) port.postMessage({ kind: 'res', id: data.id, result });
       } catch (e) {
+        tracePlugin(debug, '错误', method, performance.now() - now);
         if (channel.current === port) port.postMessage({ kind: 'res', id: data.id, error: pluginError(e) });
       } finally {
         inflight--;
@@ -275,8 +310,9 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
       port.postMessage({
         kind: 'evt',
         event: 'hello',
-        payload: { theme: designTokens(), doc: doc ? documentData(doc, JSON.parse(extensions)) : null },
+        payload: { theme: designTokens(previewTheme), doc: doc ? documentData(doc, JSON.parse(extensions)) : null },
       });
+      tracePlugin(debug, '加载', 'hello', performance.now() - began);
       mark(true);
     }
     window.addEventListener('message', connect, opts);
@@ -291,6 +327,7 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
         !channel.current
       )
         return;
+      tracePlugin(debug, '事件', signal.type);
       if (signal.type === 'panel.post') {
         const post = JSON.parse(signal.data);
         if (typeof post.event !== 'string' || (post.panel && post.panel !== id && post.panel.id !== id)) return;
@@ -326,7 +363,7 @@ export default function PluginFrame({ scope, extension: { manifest, item }, page
       off();
       stop();
     };
-  }, [key, hash, project, epoch, identity, kind, id, extensions, allowTask, allowPage, doc, page, actions]);
+  }, [key, hash, project, epoch, identity, kind, id, extensions, allowTask, allowPage, doc, page, actions, previewTheme]);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={kind}>
       {dialog}

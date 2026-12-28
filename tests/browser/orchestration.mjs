@@ -29,11 +29,22 @@ function desktop({ slow, remote, guided }) {
   let run;
   let activity = [];
   const acceptance = {
-    dispatchId:'d0', branch:'main', head:'0123456789abc', existing:['user.txt'], version:'abc', revision:0,
-    commands:[], attempts:[], status:'pending', patch:'@@ -1 +1 @@\n-before\n+after',
-    files:[{path:'user.txt',added:1,removed:1,existing:true}],
+    dispatchId: 'd0',
+    branch: 'main',
+    head: '0123456789abc',
+    existing: ['user.txt'],
+    version: 'abc',
+    revision: 0,
+    commands: [],
+    attempts: [],
+    status: 'pending',
+    patch: '@@ -1 +1 @@\n-before\n+after',
+    files: [{ path: 'user.txt', added: 1, removed: 1, existing: true }],
   };
-  window.invalidateAcceptance=()=>{acceptance.status='stale'; acceptance.version='def'};
+  window.invalidateAcceptance = () => {
+    acceptance.status = 'stale';
+    acceptance.version = 'def';
+  };
   let revision = 0;
   const notify = () => listeners.get('orchestration-changed')?.forEach((cb) => cb(true));
   window.repeatEvent = notify;
@@ -73,17 +84,26 @@ function desktop({ slow, remote, guided }) {
       const action = method.replace('AppService.', '');
       if (/Orchestration|Worker|^Chat$/.test(action)) window.calls.push([action, ...JSON.parse(JSON.stringify(args))]);
       switch (action) {
-        case 'AcceptanceService.Read': return structuredClone(acceptance);
+        case 'AcceptanceService.Read':
+          return structuredClone(acceptance);
+        case 'AcceptanceService.CrossReview':
         case 'AcceptanceService.Start': {
-          window.calls.push([action,...args]);
+          window.calls.push([action, ...args]);
           acceptance.revision++;
-          acceptance.status='passed';
-          acceptance.attempts.push({revision:acceptance.revision,status:'passed',version:'abc',startedAt:Date.now(),checks:args[1].map(command=>({command,exitCode:0,durationMs:42,stdout:'ok'}))});
+          acceptance.status = 'passed';
+          acceptance.attempts.push({
+            revision: acceptance.revision,
+            status: 'passed',
+            version: 'abc',
+            startedAt: Date.now(),
+            checks: args[1].map((command) => ({ command, exitCode: 0, durationMs: 42, stdout: 'ok' })),
+          });
           return;
         }
         case 'AcceptanceService.Decide':
-          window.calls.push([action,...args]);
-          acceptance.status=args[1]; acceptance.attempts.at(-1).decision=args[1];
+          window.calls.push([action, ...args]);
+          acceptance.status = args[1];
+          acceptance.attempts.at(-1).decision = args[1];
           return;
         case 'Workspace':
         case 'WorkspaceDetails':
@@ -504,30 +524,38 @@ async function guidedRun(t) {
   return { ...context, dock, config };
 }
 
-test('验收确认后才验证，人工决定独立于命令状态，工作区变化后失效',async t=>{
- const {page,dock,dialog}=await guidedRun(t);
- await page.evaluate(()=>window.completeWorkers());
- await dock.getByLabel('打开编排详情').click();
- await dialog.getByRole('tab',{name:'验收'}).click();
- const panel=dialog.locator('[data-acceptance]');
- await panel.getByText('待人工验收',{exact:true}).waitFor();
- await panel.getByText(/查看变更/).click();
- await panel.getByText(/\+after/).waitFor();
- await panel.getByRole('button',{name:'类型检查'}).click();
- await panel.getByRole('button',{name:'开始验证'}).click();
- assert.equal(await page.evaluate(()=>window.calls.filter(([name])=>name==='AcceptanceService.Start').length),0);
- await page.getByRole('alertdialog').getByRole('button',{name:'确认执行'}).click();
- await panel.getByText('已通过检查，待人工验收',{exact:true}).waitFor();
- assert.deepEqual(await page.evaluate(()=>window.calls.find(([name])=>name==='AcceptanceService.Start')[2]),['pnpm typecheck']);
- await panel.getByRole('button',{name:'接受结果'}).click();
- await panel.getByText('已接受',{exact:true}).waitFor();
- await page.setViewportSize({width:535,height:540});
- await page.evaluate(()=>{document.documentElement.classList.add('dark');window.invalidateAcceptance()});
- await panel.getByLabel('刷新验收').click();
- await panel.getByText('结果已过期',{exact:true}).waitFor();
- assert.equal(await panel.getByRole('button',{name:'接受结果'}).isDisabled(),true);
- assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
- if (process.env.WORK_ROADMAP_SHOTS) await page.screenshot({path:process.env.WORK_ROADMAP_SHOTS+'/acceptance-'+(process.env.WORK_PREVIEW_BROWSER||'webkit')+'.png'});
+test('验收确认后才验证，人工决定独立于命令状态，工作区变化后失效', async (t) => {
+  const { page, dock, dialog } = await guidedRun(t);
+  await page.evaluate(() => window.completeWorkers());
+  await dock.getByLabel('打开编排详情').click();
+  await dialog.getByRole('tab', { name: '验收' }).click();
+  const panel = dialog.locator('[data-acceptance]');
+  await panel.getByText('待人工验收', { exact: true }).waitFor();
+  await panel.getByText(/查看变更/).click();
+  await panel.getByText(/\+after/).waitFor();
+  await panel.getByRole('button', { name: '类型检查' }).click();
+  await panel.getByRole('button', { name: '开始验证' }).click();
+  assert.equal(await page.evaluate(() => window.calls.filter(([name]) => name === 'AcceptanceService.Start').length), 0);
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认执行' }).click();
+  await panel.getByText('已通过检查，待人工验收', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.calls.find(([name]) => name === 'AcceptanceService.Start')[2]), [
+    'pnpm typecheck',
+  ]);
+  await panel.getByRole('button', { name: '接受结果' }).click();
+  await panel.getByText('已接受', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 535, height: 540 });
+  await page.evaluate(() => {
+    document.documentElement.classList.add('dark');
+    window.invalidateAcceptance();
+  });
+  await panel.getByLabel('刷新验收').click();
+  await panel.getByText('结果已过期', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('button', { name: '接受结果' }).isDisabled(), true);
+  assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  if (process.env.WORK_ROADMAP_SHOTS)
+    await page.screenshot({
+      path: process.env.WORK_ROADMAP_SHOTS + '/acceptance-' + (process.env.WORK_PREVIEW_BROWSER || 'webkit') + '.png',
+    });
 });
 
 test('原聊天可直接干预和继续同一编排，协调消息只投递一次', async (t) => {
@@ -754,4 +782,48 @@ test('编排菜单解释方式和适用范围，示例只填入可编辑计划',
     ),
     0,
   );
+});
+
+test('交叉审查默认只读并二次确认', async (t) => {
+  const { page, dock, dialog } = await guidedRun(t);
+  await page.evaluate(() => window.completeWorkers());
+  await dock.getByLabel('打开编排详情').click();
+  await dialog.getByRole('tab', { name: '验收' }).click();
+  const panel = dialog.locator('[data-acceptance]');
+  await panel.getByText('交叉审查', { exact: true }).click();
+  await panel.getByRole('button', { name: '类型检查' }).click();
+  await panel.getByText('确认审查计划').click();
+  await page.getByText(/仅审查，不授权/).waitFor();
+  await page.getByRole('alertdialog').getByRole('button', { name: '确认执行' }).click();
+  await panel.getByText('已通过检查，待人工验收', { exact: true }).waitFor();
+  const plan = await page.evaluate(() => window.calls.find(([name]) => name === 'AcceptanceService.CrossReview')[3]);
+  assert.equal(plan.repairs, 0);
+  assert.equal(plan.edit, false);
+  assert.ok(['pi', 'claude'].includes(plan.reviewer.agent));
+});
+
+test('工作流模板预览、输入参数、版本和导入校验', async (t) => {
+  const { page } = await chat(t);
+  await page.locator('[data-orchestration-trigger]').click();
+  const dialog = page.locator('[data-orchestration-dialog]');
+  await dialog.getByRole('button', { name: '新建编排', exact: true }).first().click();
+  const click = (name) => dialog.getByRole('button', { name, exact: true }).click();
+  await click('工作流模板');
+  await click('新功能开发');
+  await dialog.getByLabel('参数 需求').fill('表单');
+  await click('应用到编辑器');
+  assert.equal(await dialog.locator('[data-worker-task]').count(), 5);
+  assert.match(await dialog.getByLabel('编排目标').inputValue(), /表单/);
+  await click('保存当前计划为模板');
+  await click('保存当前计划为模板');
+  await dialog.getByText('新功能开发 · v2', { exact: true }).click();
+  await click('应用到编辑器');
+  assert.equal((await dialog.getByLabel('编排目标').inputValue()).split('验收条件：').length, 2);
+  await click('创建自动化');
+  await page.getByText('创建暂停的工作流自动化？').waitFor();
+  await page.getByRole('button', { name: '取消', exact: true }).last().click();
+  await dialog.getByLabel('模板 JSON').fill('{"version":3}');
+  await click('预览导入');
+  await dialog.getByText(/请检查模板版本/).waitFor();
+  assert.equal(await page.evaluate(() => window.calls.some(([name]) => name === 'StartOrchestration')), false);
 });

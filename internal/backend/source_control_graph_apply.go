@@ -52,14 +52,22 @@ func (s *AppService) ApplyGitGraphAction(ctx context.Context, path, token string
 		defer p.Mu.Unlock()
 		return GitActionResult{Workspace: p.snapshot(ctx), Outcome: "landed", Message: "已创建工作树 " + tree.Path}, nil
 	}
-	defer p.Mu.Unlock()
 	if err := p.checkGraphPlan(ctx, plan); err != nil {
+		p.Mu.Unlock()
 		return GitActionResult{}, err
 	}
+	if isRemoteDeletion(req.Action) {
+		// Keep workspace writes excluded without blocking unrelated UI reads on network I/O.
+		p.remotePath = path
+		p.Mu.Unlock()
+		defer p.FinishRemote()
+		return p.deleteRemoteBranches(ctx, plan)
+	}
+	defer p.Mu.Unlock()
 	if plan.preview.Recovery != "" {
 		tip := req.Head
-		if req.Action == "branch-delete" {
-			tip = req.Hash
+		if req.Action == "branch-delete" || req.Action == "branches-delete" && len(req.Branches) == 1 {
+			tip = deletionTargets(req)[0].Revision
 		}
 		if _, err := Git(ctx, path, "branch", "--no-track", "--", plan.preview.Recovery, tip); err != nil {
 			return GitActionResult{}, errors.New("无法创建恢复分支，未执行操作")
@@ -77,8 +85,11 @@ func (s *AppService) ApplyGitGraphAction(ctx context.Context, path, token string
 		args = []string{"branch", "--no-track", "--", req.Name, req.Hash}
 	case "branch-rename":
 		args = []string{"branch", "-m", "--", historyRefName(req.Ref), req.Name}
-	case "branch-delete":
-		args = []string{"branch", "-d", "--", historyRefName(req.Ref)}
+	case "branch-delete", "branches-delete":
+		args = []string{"branch", "-d", "--"}
+		for _, ref := range deletionTargets(req) {
+			args = append(args, historyRefName(ref.ID))
+		}
 	case "merge":
 		args = []string{"merge", "--no-edit", "--no-autostash", "--no-overwrite-ignore", req.Hash}
 	case "rebase":
@@ -138,6 +149,9 @@ func (s *AppService) ApplyGitGraphAction(ctx context.Context, path, token string
 		}
 		return result, nil
 	}
+	if req.Action == "branch-delete" || req.Action == "branches-delete" {
+		return checkBranchDeletion(ctx, path, req, result, recovery, failure)
+	}
 	if failure != nil {
 		result.Outcome = "refused"
 		result.Message = "未能完成操作，请检查仓库状态" + recovery
@@ -159,9 +173,6 @@ func (s *AppService) ApplyGitGraphAction(ctx context.Context, path, token string
 	case "branch-rename", "recover-branch":
 		tip, _ := graphRevision(ctx, path, "refs/heads/"+req.Name)
 		verified = tip == req.Hash
-	case "branch-delete":
-		_, err := Git(ctx, path, "show-ref", "--verify", "--quiet", req.Ref)
-		verified = err != nil
 	case "merge", "rebase", "rebase-edit":
 		_, err := Git(ctx, path, "merge-base", "--is-ancestor", req.Hash, after)
 		verified = err == nil && result.Workspace.Branch == req.Branch

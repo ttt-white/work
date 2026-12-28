@@ -1,3 +1,5 @@
+import { AppService } from '@/mygo';
+import { useScopedRead } from '../../lib/use-scoped-read';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import {
@@ -84,12 +86,7 @@ function RunTable({ runs, open, task, empty }: Pick<HistoryProps, 'runs' | 'open
     return () => window.removeEventListener('keydown', keydown);
   });
   return (
-    <div
-      className={cn(
-        'flex min-h-0 flex-1 flex-col overflow-hidden',
-        task && 'rounded-lg bg-muted/20',
-      )}
-    >
+    <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', task && 'bg-muted/20 rounded-lg')}>
       <div
         ref={list}
         className="scrollbar-sleek flex min-h-0 flex-1 flex-col overflow-auto"
@@ -145,7 +142,7 @@ function RunTable({ runs, open, task, empty }: Pick<HistoryProps, 'runs' | 'open
                 data-current={(task && current === run) || undefined}
                 className={cn(
                   columns,
-                  'border-(--work-divider) hover:bg-accent hover:text-accent-foreground data-current:bg-accent w-full scroll-mt-8 border-b py-1.5 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-inset',
+                  'hover:bg-accent hover:text-accent-foreground data-current:bg-accent w-full scroll-mt-8 border-b border-(--work-divider) py-1.5 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-inset',
                 )}
                 onFocus={() => select(run.id)}
                 onClick={() => {
@@ -195,11 +192,22 @@ function RunTable({ runs, open, task, empty }: Pick<HistoryProps, 'runs' | 'open
     </div>
   );
 }
+const loadMetrics = (signal: AbortSignal) => AppService.automationMetrics.with({ signal })('');
 export function RunHistory({ runs, now, tabs, open }: { tabs: ReactNode } & HistoryProps) {
   const [query, search] = useState('');
   const [filter, setFilter] = useState('all');
   const deferred = useDeferredValue(query);
-  const counts = useMemo(() => runStats(runs, now), [runs, now]);
+  const metrics = useScopedRead(true, loadMetrics, runs.map((r) => r.id + r.status).join('/'));
+  const counts = useMemo(
+    () =>
+      runStats(
+        metrics.value?.length
+          ? metrics.value.map((r) => ({ status: r.status, createdAt: r.at, scheduledFor: r.at, rerunOf: '' }))
+          : runs,
+        now,
+      ),
+    [runs, metrics.value, now],
+  );
   const results = useMemo(
     () =>
       runs.filter(
@@ -235,6 +243,11 @@ export function RunHistory({ runs, now, tabs, open }: { tabs: ReactNode } & Hist
       >
         {tabs}
       </Band>
+      {metrics.error && (
+        <p role="alert" className="text-xs">
+          统计读取失败，仅显示现有明细。{metrics.error}
+        </p>
+      )}
       <div className={cn(gutter, 'my-2 grid shrink-0 grid-cols-2 gap-2 @min-[36rem]:grid-cols-4')}>
         {[
           ['成功 · 24 小时', counts.daySuccess],

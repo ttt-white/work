@@ -165,7 +165,16 @@ async function open(t, connected = true) {
   const { page, url } = await previewPage(t);
   const theme = connected ? 'dark' : 'light';
   await page.addInitScript({
-    content: '(' + desktop + ')(' + JSON.stringify({ theme, agent: 'codex', leftSidebarView: 'workspaces' }) + ');(' + gitHubDesktop + ')(' + connected + ');',
+    content:
+      '(' +
+      desktop +
+      ')(' +
+      JSON.stringify({ theme, agent: 'codex', leftSidebarView: 'workspaces' }) +
+      ');(' +
+      gitHubDesktop +
+      ')(' +
+      connected +
+      ');',
   });
   await page.goto(url);
   await page.locator('[data-sidebar-active-path="/alpha"]').waitFor();
@@ -185,8 +194,7 @@ async function open(t, connected = true) {
   };
   const dialog = page.locator('[data-slot=dialog-content]');
   const activity = page.locator('[data-app-rail-item="activity"]');
-  const badge = (project) =>
-    page.locator('[data-worktree-card-id="' + project + '"]').getByRole('button', { name: /^查看 PR/ });
+  const badge = (project) => page.locator('[data-worktree-card-id="' + project + '"]').getByRole('button', { name: /^查看 PR/ });
   return { page, button, menu, select, capture, dialog, activity, badge };
 }
 
@@ -293,25 +301,40 @@ test('同号 PR 按项目隔离，源代码控制、搜索、审查、已读及�
   const rows = dialog.locator('[data-github-pull]');
   assert.equal(await rows.count(), 1);
   assert.match(await rows.innerText(), /待我审查 · 检查通过/);
-  await select('筛选 GitHub PR', '已合并');
-  assert.match(await rows.innerText(), /补充开发说明/);
-  await dialog.getByRole('button', { name: /查看 PR #39/ }).click();
-  await dialog.getByRole('heading', { name: '补充开发说明' }).waitFor();
+  await select('筛选 GitHub PR', '进行中');
+  assert.equal(await rows.count(), 2);
+  await dialog.getByRole('button', { name: /查看 PR #40/ }).click();
+  await dialog.getByRole('heading', { name: /改进窄窗口/ }).waitFor();
   assert.equal(
     await dialog.getByRole('link', { name: '在 GitHub 查看' }).getAttribute('href'),
-    'https://github.com/team/alpha/pull/39',
+    'https://github.com/team/alpha/pull/40',
   );
   assert.deepEqual(await page.evaluate(() => window.opened), []);
   await button('返回 PR 列表').click();
-  await select('筛选 GitHub PR', '全部 PR');
   const search = dialog.getByRole('textbox', { name: '搜索 GitHub PR' });
   await search.fill('@KAI #40 menu');
   assert.ok((await rows.innerText()).includes('kai/app:feature/menu'));
   await button('将 #40 标为未读').click();
-  await button('标为已读 (1)').click();
+  await button('全部标为已读 (2)').click();
   await button('将 #40 标为未读').waitFor();
   await search.fill('不存在');
   await button('清除筛选').click();
+  await button('将 #42 标为未读').waitFor();
+  assert.ok(await button('全部已读').isDisabled());
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.gitHubCalls
+        .filter(([method, , read]) => method === 'AppService.MarkGitHubPulls' && read)
+        .map(([, targets]) => targets.map(({ path, number }) => [path, number])),
+    ),
+    [
+      [
+        ['/alpha', 42],
+        ['/alpha', 40],
+      ],
+    ],
+  );
+  await button('将 #42 标为未读').click();
   await button('将 #42 标为已读').waitFor();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await badge('alpha').click();
@@ -382,8 +405,8 @@ test('活动只提示接入后的变更，搜索后批量已读只影响匹配�
   await search.fill('');
   await button('按状态筛选活动').click();
   await page.getByRole('menuitemradio', { name: 'GitHub PR' }).click();
-  await entries.nth(7).waitFor();
-  assert.equal(await entries.count(), 8);
+  await entries.nth(3).waitFor();
+  assert.equal(await entries.count(), 4);
   await button('全部标为已读').click();
   await activity.locator('[aria-label="新活动"]').waitFor({ state: 'hidden' });
 });
@@ -400,10 +423,11 @@ test('Git 设置定位到当前项目，公开仓库和空仓库不展示账号�
   await button(/项目拉取请求/).click();
   await page.locator('#project-github').getByText('team/alpha', { exact: true }).waitFor();
   await button('查看 PR').click();
-  await dialog.getByText('这个仓库还没有 PR').waitFor();
+  await dialog.getByText('暂无进行中的 PR').waitFor();
   await dialog.getByText(/公开访问/).waitFor();
   await dialog.getByRole('combobox', { name: '筛选 GitHub PR' }).click();
-  await page.getByRole('option', { name: '已关闭' }).waitFor();
+  await page.getByRole('option', { name: '未读' }).waitFor();
+  assert.equal(await page.getByRole('option', { name: /已关闭|已合并/ }).count(), 0);
   assert.equal(await page.getByRole('option', { name: '待我审查' }).count(), 0);
 });
 
@@ -454,7 +478,7 @@ test('公开访问下合并入口提示登录和刷新，草稿、已合并和�
 });
 
 test('切换三种合并方式，取消没有写入，确认只提交一次并联动同一项目的活动与工作树', async (t) => {
-  const { page, merge, button, capture, dialog, mergeCalls, badge, select } = await readyPull(t);
+  const { page, merge, button, capture, dialog, mergeCalls, badge } = await readyPull(t);
   await capture('merge-ready');
   await merge.click();
   for (const name of ['压缩并合并', '创建合并提交', '变基并合并'])
@@ -487,15 +511,9 @@ test('切换三种合并方式，取消没有写入，确认只提交一次并�
   await page.evaluate(() => window.finishMerge());
   await confirmation.waitFor({ state: 'hidden' });
   await page.getByText(/远程来源分支已删除/).waitFor();
-  await dialog
-    .locator('[data-github-pull="42"]')
-    .getByText(/已合并/)
-    .filter({ visible: true })
-    .waitFor();
+  await dialog.locator('[data-github-pull="42"]').waitFor({ state: 'detached' });
   await merge.waitFor({ state: 'hidden' });
-  await button('将 #42 标为未读').waitFor();
-  await select('筛选 GitHub PR', '已合并');
-  assert.equal(await dialog.locator('[data-github-pull]').count(), 2);
+  assert.equal(await dialog.locator('[data-github-pull]').count(), 1);
   assert.deepEqual(await mergeCalls(), [
     [
       'AppService.MergeGitHubPull',

@@ -254,6 +254,13 @@ func (s *AppService) queueAutomation(idx int, a Automation, trigger string, due,
 	a.RunCount++
 	a.LastRunAt = now
 	run := AutomationRun{ID: rand.Text(), AutomationID: a.ID, Number: a.RunCount, Name: c.Name, ProjectPath: c.ProjectPath, WorkspacePath: c.WorkspacePath, Agent: c.Agent, Model: c.Model, Surface: c.Surface, Trigger: trigger, ScheduledFor: due, CreatedAt: now, RerunOf: rerunOf, Status: status, Error: reason}
+	if trigger == "scheduled" && rerunOf != "" {
+		source, err := m.state.run(rerunOf)
+		if err != nil {
+			return AutomationRun{}, err
+		}
+		run.Retry = source.Retry + 1
+	}
 	if !run.active() {
 		run.CompletedAt = now
 	}

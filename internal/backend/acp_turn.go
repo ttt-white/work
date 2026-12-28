@@ -189,7 +189,10 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 	}
 	var result struct {
 		StopReason string
-		Usage      struct{ TotalTokens int }
+		Usage      struct {
+			TotalTokens                                                    int
+			InputTokens, OutputTokens, CachedReadTokens, CachedWriteTokens *int
+		}
 	}
 	c.permissionMode = req.PermissionMode
 	if err := c.request(ctx, "session/prompt", Frame{"sessionId": c.session.SessionID, "prompt": parts}, &result); err != nil {
@@ -200,6 +203,13 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 		}
 		return errors.New("智能体未能完成回复，请检查登录状态和模型权限")
 	}
+	u := result.Usage
+	var cached *int
+	if u.CachedReadTokens != nil && u.CachedWriteTokens != nil {
+		v := *u.CachedReadTokens + *u.CachedWriteTokens
+		cached = &v
+	}
+	captureUsage(ctx, req.Model, u.TotalTokens, u.InputTokens, u.OutputTokens, cached, false)
 	if result.Usage.TotalTokens > 0 {
 		usage.Tokens = result.Usage.TotalTokens
 	}

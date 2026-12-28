@@ -1,6 +1,15 @@
 import { initialWorkspace as readInitialWorkspace } from './lib/initial-workspace';
 import { requestNativeChatMessageReveal } from './lib/message-reveal';
-import { clearPluginTheme, getPlugins, hasSelectedPanel, localPlugins, rememberPanel, runPluginSlash, selectPanel, subscribePlugins } from './plugins/client';
+import {
+  clearPluginTheme,
+  getPlugins,
+  hasSelectedPanel,
+  localPlugins,
+  rememberPanel,
+  runPluginSlash,
+  selectPanel,
+  subscribePlugins,
+} from './plugins/client';
 import { resolvePluginPage, type PluginPageTarget } from './plugins/model';
 import { panelTaskManifest } from './plugins/panel-task';
 import {
@@ -30,7 +39,17 @@ import { useEditorClose } from './components/editor-close';
 import { constrainSplitRatio } from './lib/split-resize';
 import { readQuickCommands, quickCommandMatches, terminalCommandLine } from '@/chat/lib/quick-commands';
 import { antigravityContext, queueBatchBlock } from '@/chat/lib/turn-content';
-import { newOrchestration, orchestrationMessages, planIssue, planTasks, safeWorkerOptions, workerAgents, workerContext, type WorkerPlanning, type WorkerSeed } from '@/chat/lib/orchestration';
+import {
+  newOrchestration,
+  orchestrationMessages,
+  planIssue,
+  planTasks,
+  safeWorkerOptions,
+  workerAgents,
+  workerContext,
+  type WorkerPlanning,
+  type WorkerSeed,
+} from '@/chat/lib/orchestration';
 import {
   draftSlashCommand,
   orchestrationInvocation,
@@ -52,8 +71,18 @@ import type { ExplorerRoute, ConversationPreview, FileLinkRequest } from './lib/
 import { shortcutAction } from '@/chat/lib/keyboard-bindings';
 import { listenForWorkbenchKeys, shortcutCovered, terminalOwnsShortcut } from '@/chat/lib/workbench-shortcuts';
 import {
-  fitSidebars, LEFT_MAX, LEFT_MIN, RIGHT_MAX, RIGHT_MIN, readSidebarLayout, selectLeftView, selectRightTool,
-  type LeftSidebarView, type RightSidebarTab, type SidebarLayout, type SidebarViewport,
+  fitSidebars,
+  LEFT_MAX,
+  LEFT_MIN,
+  RIGHT_MAX,
+  RIGHT_MIN,
+  readSidebarLayout,
+  selectLeftView,
+  selectRightTool,
+  type LeftSidebarView,
+  type RightSidebarTab,
+  type SidebarLayout,
+  type SidebarViewport,
 } from './lib/sidebar-layout';
 import { requestExplorerFind } from '@/chat/lib/explorer-find';
 import { fileName, fileParent, fileScopeOf, inFolder, isMarkdown, renamePath, structuredView } from '@/chat/lib/workspace-files';
@@ -65,7 +94,16 @@ import type {
   WorkspaceFileScope,
   WorkspaceFolderReview,
 } from '@/mygo';
-import { createContext, useContext, useEffect, useLayoutEffect, useState, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { Channel, isMyGo } from 'mygo-runtime';
 import {
   AGENT_NAMES,
@@ -77,6 +115,7 @@ import {
   selectModel,
 } from '@/chat/data';
 import { chatSummary, updateStreamSummary, sameFields, sameItems, reuseMap } from './lib/chat-summary';
+import { createEditorSnapshots, recovery, recoveryError, recoveryScope, type RecoveryRow } from './lib/recovery-drafts';
 import { createChatDrafts, type DraftTarget } from './lib/chat-drafts';
 import { createDraftBuffer } from './lib/draft-buffer';
 import { applyStreamPatch, createStreamBuffer } from './lib/stream-buffer';
@@ -243,6 +282,8 @@ export type FileTabState = {
   showOutline?: boolean;
   blankReceipt?: string;
   savedVersion?: string;
+  editorScope?: import('../mygo').EditorScope;
+  diskVersion?: string;
   moving?: boolean;
   sessionLog?: { agent: string; id: string; filePath: string; updatedAt: number };
   sessionLogTruncated?: boolean;
@@ -389,69 +430,70 @@ type RunningTabClose = { title: string; kind: 'chat' | 'terminal' | 'notebook'; 
 type BulkTabClose = { groupId: string; kind: 'others' | 'editors'; keepTabId: string | null; tabIds: string[] };
 type DirtyFileClose = { groupId: string; tabId: string; title: string; remaining: readonly string[] };
 
-export type ShellState = SidebarLayout & ReturnType<typeof fitSidebars> & {
-  workspaceView: RootState | 'starting';
-  workspaceActivity: ReadonlyMap<string, WorkspaceActivity>;
-  resourceBindings: ReadonlyMap<string, ResourceBinding>;
-  voice: VoicePreferences;
-  theme: Theme;
-  workspace: Workspace;
-  workspaceBusy: boolean;
-  workspaceDetailsBusy: boolean;
-  gitBusy: boolean;
-  commitDraft: string;
-  commitFailure: CommitFailure | null;
-  remoteFailure: string;
-  catalogBusy: boolean;
-  catalogWarning: string;
-  available: AgentId[];
-  catalog: ModelCatalog;
-  launchAgents: AgentId[];
-  cliRows: AgentCLI[];
-  cliChecking: boolean;
-  cliUpdating: AgentId | null;
-  cliError: string;
-  workspaceLocked: boolean;
-  anyChatActive: boolean;
-  explorerRoute: ExplorerRoute | null;
-  conversationPreview: ConversationPreview | null;
-  sidebarReveal: number;
-  canGoBack: boolean;
-  canGoForward: boolean;
-  sessionHistory: SessionRecord[];
-  sessionHistoryDepth: VaultDepth | null;
-  sessionHistoryBusy: boolean;
-  sessionHistoryError: boolean;
-  sessionHistoryUpdatedAt: number | null;
-  root: WorkbenchNode;
-  activeGroupId: string;
-  expandedGroupId: string | null;
-  paneCount: number;
-  pinnedTabClose: { groupId: string; tabId: string; title: string } | null;
-  dirtyFileClose: { tabId: string; title: string; saving: boolean; error: string; hasNext: boolean } | null;
-  runningTabClose: RunningTabClose | null;
-  bulkTabClose: BulkTabClose | null;
-  toast: ToastState | null;
-  chatAppearance: ChatAppearanceSettings;
-  quickCommands: QuickCommand[];
-  orchestration: WorkerSeed | null;
-  sidebarBody: SidebarBody;
-  automationPage: AutomationLocation | null;
-  pluginPage: PluginPageTarget | null;
-  settingsOpen: boolean;
-  settingsSection: SettingsSectionId;
-  settingsProjectPath: string | null;
-  settingsTarget: string | null;
-  tabOrder: TabOrder;
-  previewTabs: boolean;
-  confirmPinnedTabClose: boolean;
-  confirmRunningClose: boolean;
-  showContinueInTerminalButton: boolean;
-  defaultAgent: AgentId;
-  agentPrefs: AgentPreferences;
-  handoffRequest: { nonce: number; record: SessionRecord; groupId: string; trigger: HTMLElement | null } | null;
-  revision: number;
-};
+export type ShellState = SidebarLayout &
+  ReturnType<typeof fitSidebars> & {
+    workspaceView: RootState | 'starting';
+    workspaceActivity: ReadonlyMap<string, WorkspaceActivity>;
+    resourceBindings: ReadonlyMap<string, ResourceBinding>;
+    voice: VoicePreferences;
+    theme: Theme;
+    workspace: Workspace;
+    workspaceBusy: boolean;
+    workspaceDetailsBusy: boolean;
+    gitBusy: boolean;
+    commitDraft: string;
+    commitFailure: CommitFailure | null;
+    remoteFailure: string;
+    catalogBusy: boolean;
+    catalogWarning: string;
+    available: AgentId[];
+    catalog: ModelCatalog;
+    launchAgents: AgentId[];
+    cliRows: AgentCLI[];
+    cliChecking: boolean;
+    cliUpdating: AgentId | null;
+    cliError: string;
+    workspaceLocked: boolean;
+    anyChatActive: boolean;
+    explorerRoute: ExplorerRoute | null;
+    conversationPreview: ConversationPreview | null;
+    sidebarReveal: number;
+    canGoBack: boolean;
+    canGoForward: boolean;
+    sessionHistory: SessionRecord[];
+    sessionHistoryDepth: VaultDepth | null;
+    sessionHistoryBusy: boolean;
+    sessionHistoryError: boolean;
+    sessionHistoryUpdatedAt: number | null;
+    root: WorkbenchNode;
+    activeGroupId: string;
+    expandedGroupId: string | null;
+    paneCount: number;
+    pinnedTabClose: { groupId: string; tabId: string; title: string } | null;
+    dirtyFileClose: { tabId: string; title: string; saving: boolean; error: string; hasNext: boolean } | null;
+    runningTabClose: RunningTabClose | null;
+    bulkTabClose: BulkTabClose | null;
+    toast: ToastState | null;
+    chatAppearance: ChatAppearanceSettings;
+    quickCommands: QuickCommand[];
+    orchestration: WorkerSeed | null;
+    sidebarBody: SidebarBody;
+    automationPage: AutomationLocation | null;
+    pluginPage: PluginPageTarget | null;
+    settingsOpen: boolean;
+    settingsSection: SettingsSectionId;
+    settingsProjectPath: string | null;
+    settingsTarget: string | null;
+    tabOrder: TabOrder;
+    previewTabs: boolean;
+    confirmPinnedTabClose: boolean;
+    confirmRunningClose: boolean;
+    showContinueInTerminalButton: boolean;
+    defaultAgent: AgentId;
+    agentPrefs: AgentPreferences;
+    handoffRequest: { nonce: number; record: SessionRecord; groupId: string; trigger: HTMLElement | null } | null;
+    revision: number;
+  };
 
 export type ChatState = Conversation & {
   draftVersion: number;
@@ -670,7 +712,9 @@ export type ShellActions = {
   keepFileEdits: (tabId: string, reviewedDisk: string) => Promise<boolean>;
   overwriteFileFromDraft: (tabId: string, resolution: { disk: string; draft: string }) => Promise<boolean>;
   editFile: (tabId: string, text: string) => void;
-  editDocument: (tabId: string, expected: string, text: string) => boolean;
+  editDocument: (tabId: string, expected: string, text: string, output?: boolean) => boolean;
+  restoreSnapshot: (revision: string) => Promise<void>;
+  flushSnapshots: () => void;
   saveFile: (tabId: string) => Promise<boolean>;
   resolveDirtyFileClose: (choice: 'save' | 'discard' | 'cancel') => void;
   setChatFontSize: (action: 'increase' | 'decrease' | 'reset') => void;
@@ -688,7 +732,13 @@ export type ShellActions = {
   openWorkerChat: (run: OrchestrationRun, index: number) => Promise<void>;
   insertWorkerReport: (markdown: string) => void;
   launchPluginTask: (request: PluginRequest, groupId: string, path: string) => string;
-  openPluginDraft: (scope: PluginRef, destination: 'workbench' | 'orchestration', prompt: string, agent?: AgentId, selection?: AgentSelection | null) => void;
+  openPluginDraft: (
+    scope: PluginRef,
+    destination: 'workbench' | 'orchestration',
+    prompt: string,
+    agent?: AgentId,
+    selection?: AgentSelection | null,
+  ) => void;
   openRemoteTask: (id: string, path: string) => Promise<void>;
   openAutomations: (taskId?: string, runId?: string) => void;
   navigateAutomation: (from: AutomationLocation, to: AutomationLocation, returning?: boolean) => void;
@@ -697,7 +747,15 @@ export type ShellActions = {
   openSettings: (section?: SettingsSectionId, projectPath?: string | null, target?: string) => void;
   closeSettings: () => void;
   openPluginPage: (target: PluginPageTarget) => void;
-  openWorklogSource: (route: { kind: string; path?: string; tab?: string; message?: string; session?: string; task?: string; run?: string }) => Promise<void>;
+  openWorklogSource: (route: {
+    kind: string;
+    path?: string;
+    tab?: string;
+    message?: string;
+    session?: string;
+    task?: string;
+    run?: string;
+  }) => Promise<void>;
   closePluginPage: () => void;
   returnToWorkspaces: (body?: SidebarBody) => void;
   guardSettingsLeave: (guard: () => Promise<boolean>) => () => void;
@@ -729,7 +787,9 @@ export type ShellActions = {
   }) => void;
   updateTerminalPane: (
     paneId: string,
-    patch: Partial<Pick<TerminalPaneState, 'ptyId' | 'command' | 'title' | 'status' | 'error' | 'handoff' | 'startupCommand' | 'pluginRequest'>>,
+    patch: Partial<
+      Pick<TerminalPaneState, 'ptyId' | 'command' | 'title' | 'status' | 'error' | 'handoff' | 'startupCommand' | 'pluginRequest'>
+    >,
   ) => void;
   continueInTerminal: (options: { workspacePath?: string; agent: AgentId; sessionId?: string; model?: string }) => Promise<void>;
   dismissToast: () => void;
@@ -1187,7 +1247,47 @@ export function tabTitle(tab: WorkbenchTab): string {
 function createChatStore() {
   let pluginTheme: Theme | null = null;
   const draftPrefix = hostStorageKey('work:session-draft:v2:');
-  const savedDrafts = createChatDrafts(() => window.localStorage, draftPrefix, DRAFTS_STORAGE_KEY);
+  const savedDrafts = createChatDrafts(() => window.localStorage, draftPrefix, DRAFTS_STORAGE_KEY, {
+    check: recovery.check,
+    report: (error) => queueMicrotask(() => notifyToast(recoveryError(error))),
+  });
+  const snapshots = createEditorSnapshots((message) => queueMicrotask(() => notifyToast(message)));
+  function snapshotFile(tab: FileTabState, immediate = false) {
+    const scope = tab.editorScope;
+    if (!scope || tab.draft === undefined) return snapshots.clear(tab);
+    const read = () => ({
+      kind: 'file' as const,
+      scope: recoveryScope(scope.workspace),
+      identity: scope.identity,
+      object: tab.path,
+      base: tab.content,
+      text: tab.draft ?? '',
+      version: tab.diskVersion ?? '',
+    });
+    if (immediate) snapshots.write(tab, read());
+    else snapshots.schedule(tab, read);
+  }
+  function loadCommit(wb: Workbench, scope: string) {
+    try {
+      const rows = recovery.list().filter((r) => r.scope === scope && r.kind === 'commit');
+      if (rows.length === 1 && rows[0]) {
+        wb.commitDraft = rows[0].text;
+        snapshots.bind(wb, rows[0].revision);
+      }
+      if (rows.length > 1) queueMicrotask(() => notifyToast('发现多个提交草稿，请在活动 → 草稿与恢复中选择'));
+    } catch (e) {
+      queueMicrotask(() => notifyToast(recoveryError(e)));
+    }
+  }
+  function updateCommit(wb: Workbench, value: string, scope: string) {
+    if (!value) {
+      delete wb.commitDraft;
+      snapshots.clear(wb);
+      return;
+    }
+    wb.commitDraft = value;
+    snapshots.schedule(wb, () => ({ kind: 'commit', scope, identity: '', object: 'Git', base: '', text: value }));
+  }
   let draftOwner: string | undefined;
   const drafts = createDraftBuffer(savedDrafts.save);
   const draftTargets = new WeakMap<SessionState, DraftTarget>();
@@ -1379,8 +1479,16 @@ function createChatStore() {
     const current = tabs.find((tab) => tab.id === group.activeTabId);
     let last: ChatTabState | undefined;
     for (const [index, { text, ...target }] of saved.entries()) {
-      const matching = tabs.find((tab): tab is ChatTabState => tab.kind === 'chat' && !tab.session.draft && !!target.source && tab.session.sourceSessionId === target.source);
-      const tab = matching ?? newChatTab(null, AGENT_ORDER.find((id) => id === target.agent));
+      const matching = tabs.find(
+        (tab): tab is ChatTabState =>
+          tab.kind === 'chat' && !tab.session.draft && !!target.source && tab.session.sourceSessionId === target.source,
+      );
+      const tab =
+        matching ??
+        newChatTab(
+          null,
+          AGENT_ORDER.find((id) => id === target.agent),
+        );
       if (!matching) {
         // Never infer a thread or import its permissions from saved text.
         if (target.source || saved.length > 1) tab.title = saved.length > 1 ? '找回的草稿 ' + (index + 1) : '找回的草稿';
@@ -1571,9 +1679,16 @@ function createChatStore() {
     initialPayload = null;
     return workbench;
   }
-  const initialWorkbench = takeStartupWorkbench(initialWorkspace) ?? newWorkbench(null, !initialWorkspace.path || wasEmptied(initialKey));
+  const initialWorkbench =
+    takeStartupWorkbench(initialWorkspace) ?? newWorkbench(null, !initialWorkspace.path || wasEmptied(initialKey));
   if (startupTransferPath !== initialWorkspace.path && initialWorkspace.path && !initialWorkbench.rememberedEmpty)
     recoverDrafts(initialWorkspace, initialWorkbench);
+  try {
+    recovery.clean();
+  } catch {
+    /* Storage errors are reported by loadCommit. */
+  }
+  if (initialWorkspace.path) loadCommit(initialWorkbench, initialKey);
   initialWorkbench.visited = Date.now();
   model.activeKey = initialKey;
   model.entries[initialKey] = { workspace: initialWorkspace, workbench: initialWorkbench };
@@ -1593,18 +1708,33 @@ function createChatStore() {
   const streams = new Map<string, ReturnType<typeof createStreamBuffer>>();
   // Each pane subscribes to its own local edits. Streaming text only
   // invalidates the transcript, leaving the editor, tabs and shell untouched.
-  function channel(){
-    const listeners=new Set<()=>void>();
-    let version=0;
-    return {subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn);};},snapshot:()=>version,notify(){version++;listeners.forEach(fn=>fn());}};
+  function channel() {
+    const listeners = new Set<() => void>();
+    let version = 0;
+    return {
+      subscribe(fn: () => void) {
+        listeners.add(fn);
+        return () => {
+          listeners.delete(fn);
+        };
+      },
+      snapshot: () => version,
+      notify() {
+        version++;
+        listeners.forEach((fn) => fn());
+      },
+    };
   }
-  function sessionChannels(session:SessionState){
-    return {pane:channel(),transcript:{...channel(),snapshot:()=>session.messages}};
+  function sessionChannels(session: SessionState) {
+    return { pane: channel(), transcript: { ...channel(), snapshot: () => session.messages } };
   }
-  const localChannels=new WeakMap<SessionState,ReturnType<typeof sessionChannels>>();
-  function channels(session:SessionState){
-    let state=localChannels.get(session);
-    if(!state){state=sessionChannels(session);localChannels.set(session,state);}
+  const localChannels = new WeakMap<SessionState, ReturnType<typeof sessionChannels>>();
+  function channels(session: SessionState) {
+    let state = localChannels.get(session);
+    if (!state) {
+      state = sessionChannels(session);
+      localChannels.set(session, state);
+    }
     return state;
   }
   const turnByTab = new Map<string, AbortController>();
@@ -1695,20 +1825,22 @@ function createChatStore() {
   function workspaceHasActivity(path = model.workspace.path): boolean {
     if (!anyActivity()) return false;
     return Object.values(model.entries).some(
-      (entry) => entry.workspace.path === path && allGroups(entry.workbench.root).some((group) =>
-        group.tabs.some((tab) => turnByTab.has(tab.id) || drainTimerByTab.has(tab.id)),
-      ),
+      (entry) =>
+        entry.workspace.path === path &&
+        allGroups(entry.workbench.root).some((group) =>
+          group.tabs.some((tab) => turnByTab.has(tab.id) || drainTimerByTab.has(tab.id)),
+        ),
     );
   }
 
-  const liveRecords=new WeakMap<ChatTabState,{messages:ChatMessage[];record:SessionRecord}>();
+  const liveRecords = new WeakMap<ChatTabState, { messages: ChatMessage[]; record: SessionRecord }>();
   let lastHistory: SessionRecord[] | undefined;
   let lastLive: SessionRecord[] = [];
   let lastCombined: SessionRecord[] = [];
   let indexed = new Set<string>();
   function liveSessionRecords(): SessionRecord[] {
     const records: SessionRecord[] = [];
-    if(lastHistory!==model.sessionHistory) indexed = new Set(model.sessionHistory.map((record) => record.id));
+    if (lastHistory !== model.sessionHistory) indexed = new Set(model.sessionHistory.map((record) => record.id));
     for (const entry of Object.values(model.entries)) {
       const projectPath = entry.workspace.path;
       const projectName = projectPath ? projectPath.split(/[\\/]/).filter(Boolean).pop() || projectPath : '';
@@ -1733,7 +1865,7 @@ function createChatStore() {
 
   function mergedSessionHistory(): SessionRecord[] {
     const live = liveSessionRecords();
-    if (lastHistory === model.sessionHistory && sameItems(lastLive,live)) return lastCombined;
+    if (lastHistory === model.sessionHistory && sameItems(lastLive, live)) return lastCombined;
     lastHistory = model.sessionHistory;
     lastLive = live;
     const seen = new Set(live.map((r) => r.id));
@@ -1744,7 +1876,7 @@ function createChatStore() {
         combined.push(record);
       }
     }
-    lastCombined=combined;
+    lastCombined = combined;
     return combined;
   }
 
@@ -1853,7 +1985,15 @@ function createChatStore() {
             kind: tab.kind,
             title,
             ...(tab.kind === 'file'
-              ? { file: tab.path, ...(tab.draft !== undefined && (tab.diskChange || tab.saveError) ? {conflict: tab.saveError || (tab.diskChange?.kind === 'unavailable' ? tab.diskChange.message : '磁盘内容已变更')} : {}) }
+              ? {
+                  file: tab.path,
+                  ...(tab.draft !== undefined && (tab.diskChange || tab.saveError)
+                    ? {
+                        conflict:
+                          tab.saveError || (tab.diskChange?.kind === 'unavailable' ? tab.diskChange.message : '磁盘内容已变更'),
+                      }
+                    : {}),
+                }
               : tab.kind === 'chat'
                 ? { agent: targetAgent(tab.session) }
                 : tab.agent
@@ -1901,14 +2041,26 @@ function createChatStore() {
       activity.set(path, { visited: 0, agents: [], tabs: [], ...current, terminalCount: count, ptyIds, sleeping: false });
     }
     return {
-      workspaceActivity: reuseMap(shellSnapshot?.workspaceActivity,activity,(a,b)=>
-        a.visited===b.visited && a.sleeping===b.sleeping && a.terminalCount===b.terminalCount &&
-        sameItems(a.ptyIds,b.ptyIds) && sameItems(a.tabs,b.tabs,sameFields) && sameItems(a.agents,b.agents,sameFields)),
-      resourceBindings: reuseMap(shellSnapshot?.resourceBindings,bindings,sameFields),
+      workspaceActivity: reuseMap(
+        shellSnapshot?.workspaceActivity,
+        activity,
+        (a, b) =>
+          a.visited === b.visited &&
+          a.sleeping === b.sleeping &&
+          a.terminalCount === b.terminalCount &&
+          sameItems(a.ptyIds, b.ptyIds) &&
+          sameItems(a.tabs, b.tabs, sameFields) &&
+          sameItems(a.agents, b.agents, sameFields),
+      ),
+      resourceBindings: reuseMap(shellSnapshot?.resourceBindings, bindings, sameFields),
     };
   }
 
-  let sidebarViewport: SidebarViewport = { width: typeof window === 'undefined' ? 1280 : window.innerWidth, rail: 40, activity: 0 };
+  let sidebarViewport: SidebarViewport = {
+    width: typeof window === 'undefined' ? 1280 : window.innerWidth,
+    rail: 40,
+    activity: 0,
+  };
   let sidebarPriority: 'left' | 'right' = 'right';
   function setSidebarVisibility(side: 'left' | 'right', open: boolean) {
     if (open) sidebarPriority = side;
@@ -2088,7 +2240,12 @@ function createChatStore() {
     if (model.pluginPage && model.pluginPage.scope.project !== model.workspace.path) leaveRailPages();
     if (draftOwner && drafts.hasPending()) {
       const wb = activeWorkbench();
-      if (model.settingsOpen || model.automationPage || model.pluginPage || findGroup(wb.root, wb.activeGroupId)?.activeTabId !== draftOwner) {
+      if (
+        model.settingsOpen ||
+        model.automationPage ||
+        model.pluginPage ||
+        findGroup(wb.root, wb.activeGroupId)?.activeTabId !== draftOwner
+      ) {
         drafts.flush();
         draftOwner = undefined;
       }
@@ -2233,12 +2390,15 @@ function createChatStore() {
     return skills.every(matches) ? skills : skills.filter(matches);
   }
 
-  const agentSnapshots=new WeakMap<SessionState,{catalog:ModelCatalog;selections:SessionState['selections'];agents:Record<AgentId,AgentDef>}>();
+  const agentSnapshots = new WeakMap<
+    SessionState,
+    { catalog: ModelCatalog; selections: SessionState['selections']; agents: Record<AgentId, AgentDef> }
+  >();
   function normalizedAgents(session: SessionState): Record<AgentId, AgentDef> {
-    const old=agentSnapshots.get(session);
-    if(old?.catalog===model.catalog && sameFields(old.selections,session.selections))return old.agents;
-    const agents=perAgent((id) => agentDefinition(id, model.catalog[id], session.selections[id]));
-    agentSnapshots.set(session,{catalog:model.catalog,selections:{...session.selections},agents});
+    const old = agentSnapshots.get(session);
+    if (old?.catalog === model.catalog && sameFields(old.selections, session.selections)) return old.agents;
+    const agents = perAgent((id) => agentDefinition(id, model.catalog[id], session.selections[id]));
+    agentSnapshots.set(session, { catalog: model.catalog, selections: { ...session.selections }, agents });
     return agents;
   }
 
@@ -2255,9 +2415,7 @@ function createChatStore() {
     // A running turn keeps its own provider and approvals. Queued messages
     // already carry their own target and permission snapshot.
     if (session.isWorking) return;
-    const activeAgent = model.available.includes(session.activeAgent)
-      ? session.activeAgent
-      : defaultPreferredAgent();
+    const activeAgent = model.available.includes(session.activeAgent) ? session.activeAgent : defaultPreferredAgent();
     const pendingSwitch =
       session.pendingSwitch && session.pendingSwitch !== activeAgent && model.available.includes(session.pendingSwitch)
         ? session.pendingSwitch
@@ -2312,7 +2470,8 @@ function createChatStore() {
     model.available = AGENT_ORDER.filter((id) => enabled(id) && model.catalog[id].length > 0);
     const warnings = model.unavailable.filter(enabled);
     model.catalogWarning = warnings.length
-      ? `无法读取 ${warnings.map((id) => AGENT_NAMES[id]).join('、')} 的模型，请检查登录状态或 CLI 版本。` : '';
+      ? `无法读取 ${warnings.map((id) => AGENT_NAMES[id]).join('、')} 的模型，请检查登录状态或 CLI 版本。`
+      : '';
     for (const entry of Object.values(model.entries)) {
       for (const group of allGroups(entry.workbench.root)) {
         for (const tab of group.tabs) {
@@ -2356,7 +2515,7 @@ function createChatStore() {
     commit();
     try {
       const next = await AppService.updateAgentCLI(agent, row.version);
-      model.cliRows = model.cliRows.map((r) => r.agent === agent ? next : r);
+      model.cliRows = model.cliRows.map((r) => (r.agent === agent ? next : r));
       if (next.version === row.version) {
         notifyToast(next.problem || `${AGENT_NAMES[agent]} 当前没有可用更新`);
       } else {
@@ -2365,7 +2524,7 @@ function createChatStore() {
       }
     } catch (error) {
       const problem = errorText(error);
-      model.cliRows = model.cliRows.map((r) => r.agent === agent ? { ...r, problem } : r);
+      model.cliRows = model.cliRows.map((r) => (r.agent === agent ? { ...r, problem } : r));
       notifyToast(problem);
     } finally {
       model.cliUpdating = null;
@@ -2384,7 +2543,7 @@ function createChatStore() {
     try {
       const result = await AppService.catalog.with({ signal: controller.signal })();
       if (controller.signal.aborted) return;
-      const grouped = perAgent((id) => AGENT_ORDER.includes(id) ? result.models.filter((entry) => entry.agent === id) : []);
+      const grouped = perAgent((id) => (AGENT_ORDER.includes(id) ? result.models.filter((entry) => entry.agent === id) : []));
       model.catalog = grouped;
       model.unavailable = AGENT_ORDER.filter((id) => result.unavailable.includes(id));
       syncAvailableAgents(true);
@@ -2401,7 +2560,7 @@ function createChatStore() {
   }
 
   function applyWorkspaceSelection(workspace: Workspace) {
-    if (workspace.path!==model.workspace.path || workspace.branch!==model.workspace.branch)drafts.flush();
+    if (workspace.path !== model.workspace.path || workspace.branch !== model.workspace.branch) drafts.flush();
     const key = workspaceKey(workspace);
     if (key === model.activeKey) {
       activeEntry().workspace = workspace;
@@ -2409,6 +2568,7 @@ function createChatStore() {
       acknowledgeGroupTransfer(workspace.path);
       return;
     }
+    snapshots.flushAll();
     const previousEntry = activeEntry();
     // An automatic rename keeps the checkout and its running panes. Transfer
     // the entry and navigation history together, including in sibling windows.
@@ -2418,8 +2578,13 @@ function createChatStore() {
       if (old?.workspace.generatedWorktreeId) {
         drafts.flush();
         savedDrafts.renameScope(oldKey, key);
+        if (old.workbench.commitDraft) updateCommit(old.workbench, old.workbench.commitDraft, key);
         for (const group of allGroups(old.workbench.root)) {
           for (const tab of group.tabs) {
+            if (tab.kind === 'file' && tab.editorScope) {
+              tab.editorScope.workspace = fileScopeOf(workspace);
+              snapshotFile(tab, true);
+            }
             if (tab.kind !== 'chat') continue;
             const target = draftTargets.get(tab.session);
             if (target?.scope === oldKey) target.scope = key;
@@ -2441,7 +2606,8 @@ function createChatStore() {
     if (existing) {
       existing.workspace = workspace;
     } else if (
-      !initialPayload && !previousEntry.workspace.path &&
+      !initialPayload &&
+      !previousEntry.workspace.path &&
       allGroups(previousEntry.workbench.root).some((group) =>
         group.tabs.some((tab) => tab.kind === 'chat' && tab.session.messages.length > 0),
       )
@@ -2458,7 +2624,13 @@ function createChatStore() {
       const workbench = restored ?? newWorkbench(source, wasEmptied(key) && !source?.draft && !source?.attachments.length);
       const group = firstGroup(workbench.root);
       let destinationTab = restored ? undefined : group?.tabs.find((tab) => tab.kind === 'chat');
-      if (restored && group && source && !previousEntry.workspace.path && (source.draft || source.attachments.length || source.replyTarget)) {
+      if (
+        restored &&
+        group &&
+        source &&
+        !previousEntry.workspace.path &&
+        (source.draft || source.attachments.length || source.replyTarget)
+      ) {
         // Keep an unsent welcome-screen draft separate from restored threads.
         const tab = newChatTab(source);
         workbench.root = mapGroupNode(workbench.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
@@ -2484,10 +2656,12 @@ function createChatStore() {
           savedDrafts.save(target, destination.draft);
         }
       }
-      if (startupTransferPath !== workspace.path && !workbench.rememberedEmpty && !destination?.draft) recoverDrafts(workspace, workbench);
+      if (startupTransferPath !== workspace.path && !workbench.rememberedEmpty && !destination?.draft)
+        recoverDrafts(workspace, workbench);
       model.entries[key] = { workspace, workbench };
     }
     model.activeKey = key;
+    if (!existing && workspace.path) loadCommit(activeWorkbench(), key);
     activeWorkbench().visited = Date.now();
     acknowledgeGroupTransfer(workspace.path);
     model.pinnedTabClose = null;
@@ -2513,13 +2687,27 @@ function createChatStore() {
       .with({ signal: controller.signal })(workspace.path, workspace.branch, workspace.detached)
       .then((raw) => {
         if (detailsLoad !== controller || model.activeKey !== key) return;
-        const { recent, branches, branchVersion, indexVersion, files, changes, gitWarning, operation, isSparse, sparseDirectories } =
-          normalizeWorkspace(raw);
+        const {
+          recent,
+          branches,
+          branchVersion,
+          indexVersion,
+          files,
+          changes,
+          gitWarning,
+          operation,
+          isSparse,
+          sparseDirectories,
+        } = normalizeWorkspace(raw);
         const { operation: _previousOperation, indexVersion: _previousIndexVersion, ...selection } = model.workspace;
         lastDetails = { key, at: performance.now() };
         applyWorkspaceSelection({
           ...selection,
-          ...(recent.length && recent.length===selection.recent.length && recent.every((p,i)=>p.path===selection.recent[i]?.path) ? {recent}:{}),
+          ...(recent.length &&
+          recent.length === selection.recent.length &&
+          recent.every((p, i) => p.path === selection.recent[i]?.path)
+            ? { recent }
+            : {}),
           ...(operation ? { operation } : {}),
           ...(indexVersion ? { indexVersion } : {}),
           ...(branchVersion ? { branchVersion } : {}),
@@ -2608,7 +2796,10 @@ function createChatStore() {
       const tasks = await RemoteService.tasks();
       if (revision !== remoteRevision || key !== model.activeKey) return;
       for (const task of tasks) {
-        if (task.workspace !== model.workspace.path || (requested ? task.id !== requested : restoredTasks.has(task.id) || !needsSubscription(task.id, task.done)))
+        if (
+          task.workspace !== model.workspace.path ||
+          (requested ? task.id !== requested : restoredTasks.has(task.id) || !needsSubscription(task.id, task.done))
+        )
           continue;
         const agent = AGENT_ORDER.find((a) => a === task.agent);
         if (task.kind === 'terminal') {
@@ -2657,7 +2848,7 @@ function createChatStore() {
   }
   const refreshWorkspace = async () => {
     lastDetails = undefined;
-    await changeWorkspace(() => hydrated ? AppService.workspace('') : readInitialWorkspace(), true);
+    await changeWorkspace(() => (hydrated ? AppService.workspace('') : readInitialWorkspace()), true);
   };
   const chooseProject = async (selected?: (path: string) => void) => {
     await changeWorkspace(
@@ -2670,12 +2861,27 @@ function createChatStore() {
     path === model.workspace.path ? Promise.resolve(true) : changeWorkspace(() => AppService.selectWorkspace(path));
   const switchBranch = async (name: string, kind: 'local' | 'remote' | 'create') => {
     if (workspaceHasActivity()) return;
+    if (
+      allGroups(activeWorkbench().root).some((g) =>
+        g.tabs.some((t) => t.kind === 'file' && (t.saving || t.moving || t.reloading || isDirtyFileTab(t) || notebookBusy(t))),
+      )
+    ) {
+      notifyToast('请先保存或放弃当前文件的编辑，并等待笔记本和文件操作结束后再切换分支');
+      return;
+    }
     await changeWorkspace(() => AppService.switchBranch(model.workspace.path, model.workspace.branch, name, kind));
   };
 
   async function refreshFocusedWorkspace() {
     if (document.hidden || (lastDetails?.key === model.activeKey && performance.now() - lastDetails.at < 3000)) return;
-    if (!isMyGo() || model.workspaceBusy || model.workspaceDetailsBusy || model.gitBusy || !model.workspace.path || workspaceHasActivity())
+    if (
+      !isMyGo() ||
+      model.workspaceBusy ||
+      model.workspaceDetailsBusy ||
+      model.gitBusy ||
+      !model.workspace.path ||
+      workspaceHasActivity()
+    )
       return;
     const request = ++workspaceRequest;
     const key = model.activeKey;
@@ -2888,7 +3094,7 @@ function createChatStore() {
   function orchestrationSeed(context: SessionContext | null, goal?: string): WorkerSeed {
     const session = context?.session;
     const current = session ? targetAgent(session) : model.defaultAgent;
-    const agent = workerAgents.includes(current) ? current : model.available.find((id) => workerAgents.includes(id)) ?? 'pi';
+    const agent = workerAgents.includes(current) ? current : (model.available.find((id) => workerAgents.includes(id)) ?? 'pi');
     return {
       goal: goal ?? '',
       create: goal !== undefined,
@@ -2896,7 +3102,7 @@ function createChatStore() {
       agent,
       selection: session?.selections[agent] ?? selectModel(model.catalog[agent]),
       context: session ? workerContext(session.messages.slice(session.historyStart)) : '',
-      ...(agent === 'codex' && session?.codexResume ? {sourceThread: session.codexResume} : {}),
+      ...(agent === 'codex' && session?.codexResume ? { sourceThread: session.codexResume } : {}),
       sourceTab: context?.tabId ?? '',
       originalDraft: goal === undefined ? '' : (session?.draft ?? ''),
     };
@@ -2918,12 +3124,17 @@ function createChatStore() {
     const seed = orchestrationSeed(context, message);
     const fresh = newOrchestration(seed, path);
     const previous = session.planning;
-    const reuse = previous?.draft.workspacePath === path && previous.branch === branch && previous.draft.coordinator.agent === agent;
+    const reuse =
+      previous?.draft.workspacePath === path && previous.branch === branch && previous.draft.coordinator.agent === agent;
     const config = reuse ? { ...previous.draft, coordinator: fresh.coordinator } : fresh;
     if (agent === 'codex' && session.codexResume) config.sourceThread = session.codexResume;
     const choice = session.selections[agent];
     const item: QueuedMessage = {
-      id: newId(), markdown: markdown.trim(), images: [], timestamp: Date.now(), targetAgent: agent,
+      id: newId(),
+      markdown: markdown.trim(),
+      images: [],
+      timestamp: Date.now(),
+      targetAgent: agent,
       settings: { model: choice.model, effort: choice.effort ?? '', fast: choice.fastMode ?? false, plan: true },
     };
     session.coordinatorTarget = undefined;
@@ -2962,21 +3173,24 @@ function createChatStore() {
     const version = session.draftVersion;
     session.planning = starting;
     commit();
-    void AppService.startOrchestration(safeWorkerOptions(c)).then((run) => {
-      if (findChatTabById(tabId)?.session !== session) return;
-      if (typed && session.draftVersion === version && session.draft === typed) {
-        session.draft = '';
-        session.draftVersion++;
-        saveWorkspaceDraft(session, '');
-      }
-      if (!run.completedAt && session.planning === starting) session.coordinatorTarget = { id: run.id, continueCompleted: false };
-      shellActions.publishWorkerReport(run);
-      commit();
-    }).catch((err) => {
-      if (findChatTabById(tabId)?.session !== session || session.planning !== starting) return;
-      session.planning = plan;
-      failSession(session, errorText(err));
-    });
+    void AppService.startOrchestration(safeWorkerOptions(c))
+      .then((run) => {
+        if (findChatTabById(tabId)?.session !== session) return;
+        if (typed && session.draftVersion === version && session.draft === typed) {
+          session.draft = '';
+          session.draftVersion++;
+          saveWorkspaceDraft(session, '');
+        }
+        if (!run.completedAt && session.planning === starting)
+          session.coordinatorTarget = { id: run.id, continueCompleted: false };
+        shellActions.publishWorkerReport(run);
+        commit();
+      })
+      .catch((err) => {
+        if (findChatTabById(tabId)?.session !== session || session.planning !== starting) return;
+        session.planning = plan;
+        failSession(session, errorText(err));
+      });
   }
 
   function runSlashFor(groupId: string, name: string, argument = ''): boolean {
@@ -3095,29 +3309,46 @@ function createChatStore() {
   }
 
   const directing = new WeakSet<SessionState>();
-  async function directCoordinator({tabId, session}:SessionContext, target:NonNullable<Conversation['coordinatorTarget']>, markdown:string) {
+  async function directCoordinator(
+    { tabId, session }: SessionContext,
+    target: NonNullable<Conversation['coordinatorTarget']>,
+    markdown: string,
+  ) {
     if (directing.has(session)) return;
-    if (session.attachments.length || session.replyTarget || session.pickedSkills.length || markdown.trimStart().startsWith('/')) {
-      failSession(session,'协调指令只接收文字。发送附件、引用或技能前，请切回普通聊天。');
+    if (
+      session.attachments.length ||
+      session.replyTarget ||
+      session.pickedSkills.length ||
+      markdown.trimStart().startsWith('/')
+    ) {
+      failSession(session, '协调指令只接收文字。发送附件、引用或技能前，请切回普通聊天。');
       return;
     }
-    const version=session.draftVersion;
+    const version = session.draftVersion;
     directing.add(session);
     try {
-      const receipt=await AppService.guideOrchestration(target.id,tabId,crypto.randomUUID(),markdown,target.continueCompleted);
-      if (findChatTabById(tabId)?.session!==session) return;
-      if (session.coordinatorTarget===target && target.continueCompleted) session.coordinatorTarget={id:target.id,continueCompleted:false};
-      if(session.draftVersion===version && session.draft===markdown) {
-        session.draft='';
+      const receipt = await AppService.guideOrchestration(
+        target.id,
+        tabId,
+        crypto.randomUUID(),
+        markdown,
+        target.continueCompleted,
+      );
+      if (findChatTabById(tabId)?.session !== session) return;
+      if (session.coordinatorTarget === target && target.continueCompleted)
+        session.coordinatorTarget = { id: target.id, continueCompleted: false };
+      if (session.draftVersion === version && session.draft === markdown) {
+        session.draft = '';
         session.draftVersion++;
-        saveWorkspaceDraft(session,'');
+        saveWorkspaceDraft(session, '');
       }
-      const id='orchestration:'+target.id+':'+receipt.id;
-      if(!session.messages.some(m=>m.id===id)) session.messages=[...session.messages, {id, role:'user',markdown:receipt.body,timestamp:receipt.createdAt}];
+      const id = 'orchestration:' + target.id + ':' + receipt.id;
+      if (!session.messages.some((m) => m.id === id))
+        session.messages = [...session.messages, { id, role: 'user', markdown: receipt.body, timestamp: receipt.createdAt }];
       session.revealLatestVersion++;
       commit();
     } catch (err) {
-      if(findChatTabById(tabId)?.session===session) failSession(session,errorText(err));
+      if (findChatTabById(tabId)?.session === session) failSession(session, errorText(err));
     } finally {
       directing.delete(session);
     }
@@ -3137,13 +3368,15 @@ function createChatStore() {
         const text = markdown.trim();
         const id = session.planning.draft.sourceMessage!;
         if (!images.length && !session.replyTarget && !session.pickedSkills.length) {
-          if (/^(?:取消编排|退出编排|取消计划|取消|切回普通聊天)[。！!]?$/u.test(text)) return decidePlan(context, id, 'cancel', markdown);
-          if (/^(?:确认执行|确认并开始编排|确认计划|确认|开始执行)[。！!]?$/u.test(text)) return decidePlan(context, id, 'start', markdown);
+          if (/^(?:取消编排|退出编排|取消计划|取消|切回普通聊天)[。！!]?$/u.test(text))
+            return decidePlan(context, id, 'cancel', markdown);
+          if (/^(?:确认执行|确认并开始编排|确认计划|确认|开始执行)[。！!]?$/u.test(text))
+            return decidePlan(context, id, 'start', markdown);
         }
         return beginDiscussion(context, markdown, text);
       }
     }
-    if(fromDraft && session.coordinatorTarget && !isRemote) {
+    if (fromDraft && session.coordinatorTarget && !isRemote) {
       void directCoordinator(context, session.coordinatorTarget, markdown);
       return;
     }
@@ -3163,11 +3396,7 @@ function createChatStore() {
       return;
     }
     const pickedSkills = fromDraft
-      ? retainedPicks(
-          markdown.trim(),
-          draftSkills(session, session.pickedSkills),
-          markdown.trimStart().length - markdown.length,
-        )
+      ? retainedPicks(markdown.trim(), draftSkills(session, session.pickedSkills), markdown.trimStart().length - markdown.length)
       : [];
     const item: QueuedMessage = {
       ...(pickedSkills.length ? { pickedSkills } : {}),
@@ -3180,7 +3409,9 @@ function createChatStore() {
         model: choice.model,
         effort: choice.effort ?? '',
         fast: choice.fastMode ?? false,
-        ...(session.interactionMode !== 'plan' && AGENT_PERMISSION_MODES[agent].includes(permissionMode) ? { permissionMode } : {}),
+        ...(session.interactionMode !== 'plan' && AGENT_PERMISSION_MODES[agent].includes(permissionMode)
+          ? { permissionMode }
+          : {}),
         plan: session.interactionMode === 'plan',
       },
       ...(reply
@@ -3252,7 +3483,13 @@ function createChatStore() {
     context: SessionContext,
     item: QueuedMessage,
     remaining: QueuedMessage[],
-    { consumeDraft, automatic, reviewNotes, restored, discussion }: {
+    {
+      consumeDraft,
+      automatic,
+      reviewNotes,
+      restored,
+      discussion,
+    }: {
       consumeDraft?: boolean;
       automatic?: boolean;
       reviewNotes?: boolean;
@@ -3378,25 +3615,30 @@ function createChatStore() {
       session.replyTarget = null;
     }
     commit();
-    let assistantIndex=session.messages.length-1;
-    let lastPreview=performance.now(),preview='';
-    const buffer=createStreamBuffer(patch=>{
-      if(turnByTab.get(tabId)!==controller)return;
+    let assistantIndex = session.messages.length - 1;
+    let lastPreview = performance.now(),
+      preview = '';
+    const buffer = createStreamBuffer((patch) => {
+      if (turnByTab.get(tabId) !== controller) return;
       // A history load can prepend older messages while the answer streams.
-      if(session.messages[assistantIndex]?.id!==assistant.id)assistantIndex=session.messages.findIndex(m=>m.id===assistant.id);
-      const current=session.messages[assistantIndex];
-      if(!current?.streaming)return;
-      const next=applyStreamPatch(current,patch);
-      const messages=session.messages.slice();messages[assistantIndex]=next;
-      updateStreamSummary(session.messages,messages,assistantIndex);
-      session.messages=messages;
-      const now=performance.now();
-      if(now-lastPreview>=500 && next.markdown.slice(0,240)!==preview){
-        lastPreview=now;preview=next.markdown.slice(0,240);commit();
-      }else channels(session).transcript.notify();
+      if (session.messages[assistantIndex]?.id !== assistant.id)
+        assistantIndex = session.messages.findIndex((m) => m.id === assistant.id);
+      const current = session.messages[assistantIndex];
+      if (!current?.streaming) return;
+      const next = applyStreamPatch(current, patch);
+      const messages = session.messages.slice();
+      messages[assistantIndex] = next;
+      updateStreamSummary(session.messages, messages, assistantIndex);
+      session.messages = messages;
+      const now = performance.now();
+      if (now - lastPreview >= 500 && next.markdown.slice(0, 240) !== preview) {
+        lastPreview = now;
+        preview = next.markdown.slice(0, 240);
+        commit();
+      } else channels(session).transcript.notify();
     });
-    streams.set(tabId,buffer);
-    const accepted=()=>turnByTab.get(tabId)===controller;
+    streams.set(tabId, buffer);
+    const accepted = () => turnByTab.get(tabId) === controller;
     try {
       const result = await requestReply(
         workspace,
@@ -3404,9 +3646,25 @@ function createChatStore() {
         item,
         history,
         controller.signal,
-        (delta) => {if(accepted()){confirmDraft();startNaming(delta);buffer.text(delta);}},
-        (delta) => {if(accepted()){confirmDraft();buffer.reasoning(delta);}},
-        (update) => {if(accepted()){confirmDraft();buffer.tool(update);}},
+        (delta) => {
+          if (accepted()) {
+            confirmDraft();
+            startNaming(delta);
+            buffer.text(delta);
+          }
+        },
+        (delta) => {
+          if (accepted()) {
+            confirmDraft();
+            buffer.reasoning(delta);
+          }
+        },
+        (update) => {
+          if (accepted()) {
+            confirmDraft();
+            buffer.tool(update);
+          }
+        },
         (configWarning) => {
           if (turnByTab.get(tabId) !== controller || !isSessionAlive(tabId)) return;
           // A provider warning can arrive before the first turn is accepted.
@@ -3464,8 +3722,14 @@ function createChatStore() {
       startNaming();
       if (discussion && result.proposal) {
         const proposal = result.proposal;
-        const draft = { ...discussion.config, requestId: crypto.randomUUID(), sourceMessage: assistant.id,
-          previewId: proposal.previewId, projectPath: proposal.projectPath, goal: proposal.goal || discussion.config.goal };
+        const draft = {
+          ...discussion.config,
+          requestId: crypto.randomUUID(),
+          sourceMessage: assistant.id,
+          previewId: proposal.previewId,
+          projectPath: proposal.projectPath,
+          goal: proposal.goal || discussion.config.goal,
+        };
         if (agent === 'codex' && session.codexResume) draft.sourceThread = session.codexResume;
         if (proposal.plan) Object.assign(draft, planTasks(draft, proposal.plan, model.catalog));
         session.planning = { draft, ready: !!proposal.plan, branch: discussion.branch, starting: false };
@@ -3526,8 +3790,13 @@ function createChatStore() {
         });
       }
       if (!partial && !restored) {
-        const restoreDraft = consumeDraft && !wasQueued && !draftTargets.has(session) && !session.draft &&
-          !session.attachments.length && !session.replyTarget;
+        const restoreDraft =
+          consumeDraft &&
+          !wasQueued &&
+          !draftTargets.has(session) &&
+          !session.draft &&
+          !session.attachments.length &&
+          !session.replyTarget;
         restoreBeforeSend();
         if (restoreDraft) {
           session.draft = item.markdown;
@@ -3679,12 +3948,13 @@ function createChatStore() {
       setDraft: (draft, skills = []) => {
         const context = resolveSession(groupId);
         if (!context) return;
-        const starter=starterSessions.delete(context.session);
+        const starter = starterSessions.delete(context.session);
         context.session.draft = draft;
         context.session.pickedSkills = draftSkills(context.session, skills);
         draftOwner = context.tabId;
         drafts.schedule(draftTarget(context.session), draft);
-        if(starter)commit();else channels(context.session).pane.notify();
+        if (starter) commit();
+        else channels(context.session).pane.notify();
       },
       appendQuote: (quote) => {
         const context = resolveSession(groupId);
@@ -3969,16 +4239,27 @@ function createChatStore() {
     projectName: string,
     forHandoff = false,
   ): SessionRecord | null {
-    const summary=chatSummary(tab.session.messages);
-    const { first,firstUser,last:msgs }=summary;
+    const summary = chatSummary(tab.session.messages);
+    const { first, firstUser, last: msgs } = summary;
     if (!first) return null;
     const last = msgs.at(-1)!;
     const agent = tab.session.codexResume ? 'codex' : tab.session.activeAgent;
     const selectedModel = tab.session.selections[agent]?.model || '';
     const title = tabTitle(tab);
-    const cached=liveRecords.get(tab);
-    if(!forHandoff && cached && cached.messages===tab.session.messages && cached.record.title===title && cached.record.agent===agent && cached.record.model===selectedModel && cached.record.projectPath===projectPath && cached.record.projectName===projectName && cached.record.id==='live:'+tab.id)return cached.record;
-    const record:SessionRecord = {
+    const cached = liveRecords.get(tab);
+    if (
+      !forHandoff &&
+      cached &&
+      cached.messages === tab.session.messages &&
+      cached.record.title === title &&
+      cached.record.agent === agent &&
+      cached.record.model === selectedModel &&
+      cached.record.projectPath === projectPath &&
+      cached.record.projectName === projectName &&
+      cached.record.id === 'live:' + tab.id
+    )
+      return cached.record;
+    const record: SessionRecord = {
       id: `live:${tab.id}`,
       agent,
       title: forHandoff ? tab.title?.trim() || firstUser?.markdown.trim().slice(0, 100) || tabTitle(tab) : tabTitle(tab),
@@ -3997,7 +4278,7 @@ function createChatStore() {
       createdAt: first.timestamp ?? Date.now(),
       updatedAt: last.timestamp ?? Date.now(),
     };
-    if(!forHandoff)liveRecords.set(tab,{messages:tab.session.messages,record});
+    if (!forHandoff) liveRecords.set(tab, { messages: tab.session.messages, record });
     return record;
   }
 
@@ -4189,6 +4470,7 @@ function createChatStore() {
       const kept = new Set(remaining.map((tab) => tab.id));
       for (const tab of group.tabs) {
         if (kept.has(tab.id)) continue;
+        if (tab.kind === 'file') snapshots.clear(tab);
         if (tab.kind === 'chat') workbench.lastClosed = tab;
         // Read regular files afresh. Never replay a terminal command or resurrect a trashed log.
         if (tab.kind === 'file' && tab.blankReceipt) {
@@ -4814,6 +5096,7 @@ function createChatStore() {
       pinned: false,
       path: relativePath,
       projectPath: model.workspace.path,
+      editorScope: { workspace: fileScopeOf(model.workspace), identity: '' },
       content: '',
       ...(revealLocation ? { revealLocation } : {}),
       ...(blankReceipt ? { blankReceipt } : {}),
@@ -4925,6 +5208,7 @@ function createChatStore() {
               continue;
             }
             tab.path = renamePath(tab.path, action.path, result.path);
+            snapshotFile(tab, true);
             tab.title = (tab.markdownMode === 'preview' ? '预览 ' : '') + fileName(tab.path);
             if (!isMarkdown(tab.path) && tab.markdownMode !== 'preview') delete tab.markdownMode;
             if (tab.status !== 'ready') void loadFileTab(tab.id);
@@ -4958,6 +5242,73 @@ function createChatStore() {
     commit();
   }
 
+  function restoreIntoWorkbench(row: RecoveryRow) {
+    const wb = activeWorkbench();
+    const group = findGroup(wb.root, wb.activeGroupId);
+    if (!group) throw new Error('工作区不可用');
+    if (row.kind === 'commit') {
+      if (wb.commitDraft && wb.commitDraft !== row.text) throw new Error('提交框已有其他内容，请先处理或复制草稿');
+      wb.commitDraft = row.text;
+      snapshots.bind(wb, row.revision);
+      setSidebarVisibility('right', true);
+      chooseRightTool('changes');
+      commit();
+      return;
+    }
+    if (row.kind === 'chat') {
+      const tab = newChatTab(
+        null,
+        AGENT_ORDER.find((a) => a === row.agent),
+      );
+      tab.session.draft = row.text;
+      tab.session.draftVersion++;
+      tab.title = '找回的草稿';
+      wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
+      wb.rememberedEmpty = false;
+      commit();
+      return;
+    }
+    if (row.kind !== 'file') return;
+    for (const g of allGroups(wb.root)) {
+      const other = g.tabs.find((t) => t.kind === 'file' && t.path === row.object && !t.readOnly);
+      if (other?.kind === 'file') {
+        if (
+          other.status !== 'ready' ||
+          other.saving ||
+          other.reloading ||
+          other.moving ||
+          other.documentPreview ||
+          other.content !== row.base ||
+          other.editorScope?.identity !== row.identity ||
+          notebookBusy(other) ||
+          (isDirtyFileTab(other) && other.draft !== row.text)
+        )
+          throw new Error('编辑器已有不同内容或正在使用，请保留当前内容并恢复副本');
+        snapshots.bind(other, row.revision);
+        other.draft = row.text;
+        delete other.preview;
+        activateTabFor(g.id, other.id, true);
+        commit();
+        return;
+      }
+    }
+    const tab: FileTabState = {
+      id: newId(),
+      kind: 'file',
+      title: fileName(row.object),
+      path: row.object,
+      projectPath: row.path,
+      editorScope: { workspace: fileScopeOf(model.workspace), identity: row.identity },
+      diskVersion: row.version ?? '',
+      status: 'ready',
+      error: '',
+      content: row.base,
+      draft: row.text,
+    };
+    snapshots.bind(tab, row.revision);
+    placeEditor(group, tab, 'permanent');
+  }
+
   async function loadFileTab(tabId: string) {
     const tab = findFileTab(tabId);
     if (!tab) return;
@@ -4977,6 +5328,8 @@ function createChatStore() {
         current.readOnly = true;
       }
       if (document.kind === 'text') {
+        if (current.editorScope) current.editorScope.identity = document.identity ?? '';
+        current.diskVersion = document.version;
         current.content = document.content;
         delete current.documentPreview;
       } else {
@@ -5036,6 +5389,9 @@ function createChatStore() {
         commit();
         return;
       }
+      if (tab.editorScope && tab.editorScope.identity !== (document.identity ?? ''))
+        throw new Error('工作树已被替换，请重新打开文件');
+      if (!isDirtyFileTab(tab)) tab.diskVersion = document.version;
       disk = document.content;
     } catch (e) {
       if (!isCurrent()) return;
@@ -5074,7 +5430,10 @@ function createChatStore() {
     if (disk === tab.content && !tab.diskChange && !tab.documentPreview) return;
     delete tab.documentPreview;
     tab.content = disk;
-    if (tab.draft === disk) delete tab.draft;
+    if (tab.draft === disk) {
+      delete tab.draft;
+      snapshots.clear(tab);
+    }
     delete tab.diskChange;
     commit();
   }
@@ -5125,6 +5484,7 @@ function createChatStore() {
           // Restore the old save baseline as well as the draft; undo is not permission to overwrite disk.
           tab.content = baseline;
           tab.draft = draft;
+          snapshotFile(tab, true);
           if (tab.diskChange?.kind !== 'unavailable') {
             if (latest !== baseline) tab.diskChange = { kind: 'changed', content: latest };
             else delete tab.diskChange;
@@ -5143,20 +5503,22 @@ function createChatStore() {
       return false;
     } finally {
       pendingFileReloads.delete(tab);
+      snapshotFile(tab, true);
       delete tab.reloading;
       commit();
     }
   }
 
-  function editFile(tabId: string, text: string, preserveBytes = false) {
+  function editFile(tabId: string, text: string, preserveBytes = false, output = false) {
     const tab = findFileTab(tabId);
-    if (!tab || tab.status !== 'ready' || tab.readOnly || tab.documentPreview || tab.moving || tab.saving) return;
+    if (!tab || tab.status !== 'ready' || tab.readOnly || tab.documentPreview || tab.moving || (tab.saving && !output)) return;
     finishBlank(tab, false);
     pendingFileReloads.delete(tab);
     if (toastUndo?.tabId === tabId) clearToast();
     delete tab.preview;
     tab.draft = preserveBytes ? text : diskText(tab.content, text, editorPreferences().endOfLine, windowsHost);
-    if (tab.draft === tab.content) delete tab.draft;
+    if (!tab.saving && tab.draft === tab.content) delete tab.draft;
+    snapshotFile(tab, output);
     delete tab.saveError;
     commit();
   }
@@ -5194,9 +5556,14 @@ function createChatStore() {
         );
         if (tab.path === trash.action.path) tab.savedVersion = trash.action.version;
         else delete tab.savedVersion;
-      } else tab.savedVersion = await AppService.saveWorkspaceText(tab.projectPath, tab.path, expected, text);
+      } else {
+        if (!tab.editorScope) throw new Error('无法核实工作区，请保留草稿并重新打开文件');
+        tab.savedVersion = await AppService.saveEditorText(tab.editorScope, tab.path, expected, text);
+      }
+      tab.diskVersion = tab.savedVersion ?? '';
       tab.content = text;
-      if (tab.draft === draft) delete tab.draft;
+      if (tab.draft === draft || tab.draft === text) delete tab.draft;
+      snapshotFile(tab, true);
       delete tab.diskChange;
       return true;
     } catch (e) {
@@ -5277,7 +5644,8 @@ function createChatStore() {
   async function runCommitAction(run: (path: string) => Promise<GitActionResult>, graph: boolean) {
     const key = model.activeKey;
     const { path } = model.workspace;
-    if (!isMyGo() || !path || model.workspaceBusy || model.workspaceDetailsBusy || model.gitBusy || workspaceHasActivity()) return false;
+    if (!isMyGo() || !path || model.workspaceBusy || model.workspaceDetailsBusy || model.gitBusy || workspaceHasActivity())
+      return false;
     lastDetails = undefined;
     model.gitBusy = true;
     commit();
@@ -5317,7 +5685,8 @@ function createChatStore() {
   }
 
   async function stageAllChanges(stage: boolean, changes: Workspace['changes']) {
-    if (!(await mutateGit((path) => AppService.stageAllChanges(path, stage, stageEntries(changes, stage))))) void refreshWorkspace();
+    if (!(await mutateGit((path) => AppService.stageAllChanges(path, stage, stageEntries(changes, stage)))))
+      void refreshWorkspace();
   }
 
   async function stageSelectedChanges(changes: Workspace['changes'], stage: boolean) {
@@ -5376,7 +5745,7 @@ function createChatStore() {
       },
       () => {
         if (!outcome) return;
-        if (outcome.committed && wb.commitDraft === request?.message) delete wb.commitDraft;
+        if (outcome.committed && wb.commitDraft === request?.message) updateCommit(wb, '', '');
         if (outcome.failure) {
           const error = cleanDiagnostic(outcome.failure);
           if (outcome.stage === 'commit' && request?.message) {
@@ -5415,7 +5784,7 @@ function createChatStore() {
         return AppService.commitChanges(path, message, checkedCommitVersion(changes, indexVersion));
       },
       () => {
-        if (wb.commitDraft === message) delete wb.commitDraft;
+        if (wb.commitDraft === message) updateCommit(wb, '', '');
         setToastInternal('已提交更改');
       },
       (reason) => {
@@ -5456,11 +5825,15 @@ function createChatStore() {
       if (isMyGo()) {
         const applyRecords = (rows: SessionRecord[]) => {
           model.sessionHistory = Array.isArray(rows)
-            ? rows.filter((record) => AGENT_ORDER.some((id) => id === record.agent) && !trashedSessionLogs.has(sessionLogKey(record)))
+            ? rows.filter(
+                (record) => AGENT_ORDER.some((id) => id === record.agent) && !trashedSessionLogs.has(sessionLogKey(record)),
+              )
             : [];
         };
         if (startup && !isRemote && !model.sessionHistory.length) {
-          const cached = await AppService.cachedSessionHistory.with({ signal: controller.signal })(requestedDepth).catch(() => []);
+          const cached = await AppService.cachedSessionHistory
+            .with({ signal: controller.signal })(requestedDepth)
+            .catch(() => []);
           if (historyScan !== scan) return;
           if (cached?.length) {
             applyRecords(cached);
@@ -6229,13 +6602,15 @@ function createChatStore() {
     runGitRemote,
     stageSelectedChanges,
     setCommitDraft: (value) => {
-      activeWorkbench().commitDraft = value;
+      updateCommit(activeWorkbench(), value, model.activeKey);
       commit();
     },
     applyGitChanges: (action, version) => mutateGit((path) => AppService.applyGitChanges(path, action, version)),
     applyCommitAction: (req) => runCommitAction((path) => AppService.applyCommitAction(path, req), true),
     applyGitGraphAction: (root, token) =>
-      root === model.workspace.path ? runCommitAction((path) => AppService.applyGitGraphAction(path, token), true) : Promise.resolve(false),
+      root === model.workspace.path
+        ? runCommitAction((path) => AppService.applyGitGraphAction(path, token), true)
+        : Promise.resolve(false),
     recoverGitOperation: (operation, action) =>
       runCommitAction((path) => AppService.recoverGitOperation(path, operation.kind, operation.identity, action), false),
     runGraphAnalysis,
@@ -6258,7 +6633,7 @@ function createChatStore() {
     goForward: () => navigateHistory(1),
     createTab: (groupId, requested) => {
       const choices = shellSnapshot.launchAgents;
-      const agent = requested ?? (choices.includes(model.defaultAgent) ? model.defaultAgent : choices[0] ?? model.defaultAgent);
+      const agent = requested ?? (choices.includes(model.defaultAgent) ? model.defaultAgent : (choices[0] ?? model.defaultAgent));
       if (!model.agentPrefs.overrides[agent].enabled) return;
       if (!choices.includes(agent) && !model.catalogBusy && model.cliRows.some((row) => row.agent === agent)) {
         shellActions.openSettings('agents');
@@ -6357,6 +6732,7 @@ function createChatStore() {
           pendingDiskChecks.delete(tab);
           finishBlank(tab, false);
           tab.path = nextPath;
+          snapshotFile(tab, true);
           tab.title = (tab.markdownMode === 'preview' ? '预览 ' : '') + fileName(tab.path);
           updated = true;
           if (tab.status !== 'ready') void loadFileTab(tab.id);
@@ -6403,7 +6779,33 @@ function createChatStore() {
     keepFileEdits: (tabId, reviewedDisk) => resolveFileFromDisk(tabId, { reviewedDisk }),
     overwriteFileFromDraft: (tabId, resolution) => saveFile(tabId, resolution),
     editFile,
-    editDocument: (tabId, expected, text) => {
+    flushSnapshots: () => {
+      drafts.flush();
+      snapshots.flushAll();
+    },
+    restoreSnapshot: async (revision) => {
+      snapshots.flushAll();
+      const row = recovery.read(revision);
+      if (!row || model.workspaceBusy || row.scope !== recoveryScope(model.workspace))
+        throw new Error('请先打开草稿对应的项目和分支');
+      if (row.kind === 'file') {
+        const document = await AppService.readRecoverySource(
+          { workspace: fileScopeOf(model.workspace), identity: row.identity },
+          row.object,
+        );
+        if (
+          document.kind !== 'text' ||
+          document.linked ||
+          document.content !== row.base ||
+          (row.version && row.version !== document.version)
+        )
+          throw new Error('磁盘版本已变更，请比较后恢复副本');
+        if (row.scope !== recoveryScope(model.workspace) || model.workspaceBusy || !recovery.read(revision))
+          throw new Error('工作区或草稿已变化，请刷新');
+      }
+      restoreIntoWorkbench(row);
+    },
+    editDocument: (tabId, expected, text, output = false) => {
       const tab = findFileTab(tabId);
       if (
         !tab ||
@@ -6411,14 +6813,14 @@ function createChatStore() {
         tab.readOnly ||
         tab.documentPreview ||
         tab.moving ||
-        tab.saving ||
+        (tab.saving && !(output && notebookBusy(tab) && structuredView(tab.path) === 'notebook')) ||
         tab.reloading ||
         (tab.draft ?? tab.content) !== expected
       ) {
         notifyToast('文件内容或状态已变化，请确认后重试');
         return false;
       }
-      if (text !== expected) editFile(tabId, text, true);
+      if (text !== expected) editFile(tabId, text, true, output);
       return true;
     },
     saveFile,
@@ -6578,7 +6980,9 @@ function createChatStore() {
     },
     openOrchestration: (runId, taskId, acceptance) =>
       leaveSettings(() => {
-        model.orchestration = orchestrationSeed(model.automationPage || model.pluginPage || model.settingsOpen ? null : resolveSession(activeWorkbench().activeGroupId));
+        model.orchestration = orchestrationSeed(
+          model.automationPage || model.pluginPage || model.settingsOpen ? null : resolveSession(activeWorkbench().activeGroupId),
+        );
         if (runId) model.orchestration.runId = runId;
         if (taskId) model.orchestration.taskId = taskId;
         if (acceptance) model.orchestration.acceptance = true;
@@ -6591,18 +6995,23 @@ function createChatStore() {
       model.orchestration = null;
       commit();
     },
-    addressCoordinator: (tabId, id, continueCompleted=false) => {
-      const session=findChatTabById(tabId)?.session;
-      if(!session || isRemote) return;
+    addressCoordinator: (tabId, id, continueCompleted = false) => {
+      const session = findChatTabById(tabId)?.session;
+      if (!session || isRemote) return;
       if (id && session.planning?.starting) return;
       if (id) session.planning = undefined;
-      session.coordinatorTarget = id ? {id,continueCompleted}:undefined;
+      session.coordinatorTarget = id ? { id, continueCompleted } : undefined;
       commit();
     },
     workerReportNeeded: (tabId, runId, completedAt) => {
       const session = findChatTabById(tabId)?.session;
       const id = 'orchestration:' + runId;
-      return !!session && !session.messages.some((m) => m.streaming || (completedAt && (m.id===id || m.id===id+':'+completedAt) && m.timestamp === completedAt));
+      return (
+        !!session &&
+        !session.messages.some(
+          (m) => m.streaming || (completedAt && (m.id === id || m.id === id + ':' + completedAt) && m.timestamp === completedAt),
+        )
+      );
     },
     publishWorkerReport: (run) => {
       const { sourceTab, coordinator } = run.config;
@@ -6613,23 +7022,32 @@ function createChatStore() {
         session.planning = undefined;
         if (!run.completedAt && run.config.autonomous) session.coordinatorTarget = { id: run.id, continueCompleted: false };
       }
-      const messages=orchestrationMessages(run).filter(m=>!session.messages.some(existing=>existing.id===m.id));
-      const addressed=session.coordinatorTarget?.id===run.id;
-      const close=run.completedAt && addressed && !session.coordinatorTarget?.continueCompleted;
-      if(close) session.coordinatorTarget=undefined;
-      if(!messages.length && !close && !planned) return;
-      if(coordinator.agent==='codex' && run.coordinatorThread && !session.codexResume && targetAgent(session)==='codex' && run.config.workspacePath===model.workspace.path && !run.config.parentRunId && !run.config.sourceThread) {
-        session.codexResume=run.coordinatorThread;
-        session.sourceSessionId='codex:'+run.coordinatorThread.threadId;
+      const messages = orchestrationMessages(run).filter((m) => !session.messages.some((existing) => existing.id === m.id));
+      const addressed = session.coordinatorTarget?.id === run.id;
+      const close = run.completedAt && addressed && !session.coordinatorTarget?.continueCompleted;
+      if (close) session.coordinatorTarget = undefined;
+      if (!messages.length && !close && !planned) return;
+      if (
+        coordinator.agent === 'codex' &&
+        run.coordinatorThread &&
+        !session.codexResume &&
+        targetAgent(session) === 'codex' &&
+        run.config.workspacePath === model.workspace.path &&
+        !run.config.parentRunId &&
+        !run.config.sourceThread
+      ) {
+        session.codexResume = run.coordinatorThread;
+        session.sourceSessionId = 'codex:' + run.coordinatorThread.threadId;
       }
-      if(messages.length) {
-        session.messages=[...session.messages,...messages];
-        if(addressed) session.revealLatestVersion++;
+      if (messages.length) {
+        session.messages = [...session.messages, ...messages];
+        if (addressed) session.revealLatestVersion++;
       }
       commit();
     },
     adoptWorkerTerminal: async (run, index) => {
-      const worker = run.workers[index], task = run.config.tasks[index];
+      const worker = run.workers[index],
+        task = run.config.tasks[index];
       const agent = workerAgents.find((a) => a === task?.agent);
       if (!worker?.terminalId || !task || !agent) throw new Error('工作者终端不可用');
       const ok = worker.worktreeId
@@ -6638,7 +7056,13 @@ function createChatStore() {
       if (!ok || model.workspace.path !== worker.workspacePath) throw new Error('无法进入工作者所在的工作区');
       const term = await AppService.adoptOrchestrationTerminal(run.id, worker.id);
       model.orchestration = null;
-      shellActions.openTerminalTab({ workspacePath: worker.workspacePath, agent, model: task.model, title: '工作者 ' + (index + 1), attachedPty: term.id });
+      shellActions.openTerminalTab({
+        workspacePath: worker.workspacePath,
+        agent,
+        model: task.model,
+        title: '工作者 ' + (index + 1),
+        attachedPty: term.id,
+      });
     },
     openWorkerChat: async (run, index) => {
       const worker = run.workers[index],
@@ -6726,7 +7150,8 @@ function createChatStore() {
         model.workspaceBusy ||
         model.orchestration ||
         !prompt.trim()
-      ) throw new Error('插件或项目已变化，请重新打开任务');
+      )
+        throw new Error('插件或项目已变化，请重新打开任务');
       const chosen =
         agent && selection?.model && model.catalog[agent].some((row) => row.value === selection.model)
           ? { agent, selection }
@@ -6759,14 +7184,27 @@ function createChatStore() {
       const agent = AGENT_ORDER.find((candidate) => candidate === operation.agent);
       const wb = activeWorkbench();
       const group = findGroup(wb.root, groupId) ?? findGroup(wb.root, wb.activeGroupId);
-      if (!localPlugins() || !group || !agent || !operation.prompt || !operation.model || operation.kind !== 'agent' ||
-          path !== model.workspace.path || model.workspace.branch !== (operation.branch ?? '') || model.workspaceBusy ||
-          !model.catalog[agent].some((choice) => choice.value === operation.model))
+      if (
+        !localPlugins() ||
+        !group ||
+        !agent ||
+        !operation.prompt ||
+        !operation.model ||
+        operation.kind !== 'agent' ||
+        path !== model.workspace.path ||
+        model.workspace.branch !== (operation.branch ?? '') ||
+        model.workspaceBusy ||
+        !model.catalog[agent].some((choice) => choice.value === operation.model)
+      )
         throw new Error('工作区或模型已变更，请重新审阅任务');
       const tab = newChatTab(null, agent);
       const permission = agent === 'pi' ? 'full-access' : 'ask';
       tab.session.permissions[agent] = permission;
-      tab.session.selections[agent] = { model: operation.model, effort: operation.effort ?? 'default', fastMode: !!operation.fast };
+      tab.session.selections[agent] = {
+        model: operation.model,
+        effort: operation.effort ?? 'default',
+        fastMode: !!operation.fast,
+      };
       const reason = sendBlockFor(tab.session);
       if (reason) throw new Error(reason);
       model.settingsOpen = false;
@@ -6777,18 +7215,32 @@ function createChatStore() {
       wb.expandedGroupId = null;
       commit();
       const item: QueuedMessage = {
-        id: newId(), pluginRequest: id, markdown: operation.prompt, images: [], timestamp: Date.now(), targetAgent: agent,
-        settings: { model: operation.model, effort: operation.effort ?? '', fast: !!operation.fast, permissionMode: permission, plan: false },
+        id: newId(),
+        pluginRequest: id,
+        markdown: operation.prompt,
+        images: [],
+        timestamp: Date.now(),
+        targetAgent: agent,
+        settings: {
+          model: operation.model,
+          effort: operation.effort ?? '',
+          fast: !!operation.fast,
+          permissionMode: permission,
+          plan: false,
+        },
       };
       // Like a reviewed note, this one-use request must never enter the retry queue or consume the source draft.
       void deliverFor({ groupId: group.id, session: tab.session, tabId: tab.id }, item, tab.session.queue, { reviewNotes: true });
       return tab.id;
     },
-    openRemoteTask: async (id,path) => {
+    openRemoteTask: async (id, path) => {
       if (!isRemote || !(await openProject(path))) return;
       for (const group of allGroups(activeWorkbench().root)) {
-        const tab = group.tabs.find(t=>t.kind==='chat' && t.session.remoteTaskId===id);
-        if(tab){shellActions.activateTab(group.id,tab.id);return;}
+        const tab = group.tabs.find((t) => t.kind === 'chat' && t.session.remoteTaskId === id);
+        if (tab) {
+          shellActions.activateTab(group.id, tab.id);
+          return;
+        }
       }
       await restoreRemoteTasks(id);
     },
@@ -6921,16 +7373,20 @@ function createChatStore() {
           const closed = item.workbench.lastClosed;
           return closed?.kind === 'chat' && closed.id === route.tab;
         });
-        if (entry && (entry === activeEntry() || (await openProject(entry.workspace.path) && entry === activeEntry()))) {
+        if (entry && (entry === activeEntry() || ((await openProject(entry.workspace.path)) && entry === activeEntry()))) {
           const closed = entry.workbench.lastClosed;
           if (closed?.kind === 'chat' && closed.id === route.tab) reopenClosedTab();
         }
         // Reopened chats keep message IDs but receive a new tab ID.
         for (const item of Object.values(model.entries)) {
           if (item.workspace.path !== route.path) continue;
-          const tab = allGroups(item.workbench.root).flatMap((group) => group.tabs)
+          const tab = allGroups(item.workbench.root)
+            .flatMap((group) => group.tabs)
             .find((candidate) => candidate.kind === 'chat' && candidate.session.messages.some((m) => m.id === route.message));
-          if (tab) { live = findChatTabById(tab.id); break; }
+          if (tab) {
+            live = findChatTabById(tab.id);
+            break;
+          }
         }
       }
       if (live && live.entry.workspace.path === route.path) {
@@ -6947,7 +7403,8 @@ function createChatStore() {
         return;
       }
       if (route.session) {
-        const record = model.sessionHistory.find((row) => row.id === route.session) ??
+        const record =
+          model.sessionHistory.find((row) => row.id === route.session) ??
           (await AppService.sessionHistoryDepth(1000)).find((row) => row.id === route.session);
         if (record && !trashedSessionLogs.has(sessionLogKey(record))) {
           leaveRailPages();
@@ -7026,8 +7483,10 @@ function createChatStore() {
       model.agentPrefs = readAgentPreferences(next);
       if (AGENT_ORDER.some((id) => previous.overrides[id].enabled !== model.agentPrefs.overrides[id].enabled)) {
         if (!model.agentPrefs.overrides[model.defaultAgent].enabled) {
-          model.defaultAgent = model.available.find((id) => model.agentPrefs.overrides[id].enabled)
-            ?? AGENT_ORDER.find((id) => model.agentPrefs.overrides[id].enabled) ?? 'pi';
+          model.defaultAgent =
+            model.available.find((id) => model.agentPrefs.overrides[id].enabled) ??
+            AGENT_ORDER.find((id) => model.agentPrefs.overrides[id].enabled) ??
+            'pi';
         }
         syncAvailableAgents(false);
       }
@@ -7103,7 +7562,7 @@ function createChatStore() {
                 handoff: { prompt: options.handoff.prompt, status: 'waiting' as const },
               }
             : {}),
-          ...(options?.pluginRequest ? {pluginRequest:options.pluginRequest}:{}),
+          ...(options?.pluginRequest ? { pluginRequest: options.pluginRequest } : {}),
           ptyId: options?.attachedPty ?? null,
           status: options?.attachedPty ? 'running' : 'starting',
           error: '',
@@ -7268,19 +7727,37 @@ function createChatStore() {
     },
     loadLineStats(workspace: Workspace, signal: AbortSignal) {
       if (!workspace.lineStatsPending || isRemote || workspace !== model.workspace) return;
-      void AppService.workspaceChangeStats.with({ signal })(workspace.path, workspace.branch, workspace.detached)
-        .then(changes => {
+      void AppService.workspaceChangeStats
+        .with({ signal })(workspace.path, workspace.branch, workspace.detached)
+        .then((changes) => {
           if (signal.aborted || model.workspace !== workspace || model.gitBusy || model.workspaceBusy) return;
           // A fresh status may have seen a different checkout. Only merge the
           // counts, never replace file identities used for write operations.
-          if (changes.length !== workspace.changes.length || changes.some((change,i)=>{
-            const old=workspace.changes[i]!;
-            return change.path!==old.path || change.oldPath!==old.oldPath || change.staged!==old.staged || change.status!==old.status || change.conflict!==old.conflict;
-          }))return;
-          const enriched=workspace.changes.map((old,i)=>({...old,added:changes[i]!.added,removed:changes[i]!.removed}));
-          applyWorkspaceSelection({...workspace,lineStatsPending:false,changes:enriched});
+          if (
+            changes.length !== workspace.changes.length ||
+            changes.some((change, i) => {
+              const old = workspace.changes[i]!;
+              return (
+                change.path !== old.path ||
+                change.oldPath !== old.oldPath ||
+                change.staged !== old.staged ||
+                change.status !== old.status ||
+                change.conflict !== old.conflict
+              );
+            })
+          )
+            return;
+          const enriched = workspace.changes.map((old, i) => ({
+            ...old,
+            added: changes[i]!.added,
+            removed: changes[i]!.removed,
+          }));
+          applyWorkspaceSelection({ ...workspace, lineStatsPending: false, changes: enriched });
           commit();
-        }).catch(()=>{ /* The normal change list remains usable. Refresh or reopen to retry. */ });
+        })
+        .catch(() => {
+          /* The normal change list remains usable. Refresh or reopen to retry. */
+        });
     },
     windowCloseTargets: () => {
       const files: (FileTabState & { draft: string })[] = [];
@@ -7308,10 +7785,10 @@ function createChatStore() {
       };
     },
     getBound,
-    localSubscription(groupId:string,tabId:string){
-      const group=findGroup(activeWorkbench().root,groupId);
-      const tab=group?.tabs.find(item=>item.id===tabId);
-      return tab?.kind==='chat'?channels(tab.session):undefined;
+    localSubscription(groupId: string, tabId: string) {
+      const group = findGroup(activeWorkbench().root, groupId);
+      const tab = group?.tabs.find((item) => item.id === tabId);
+      return tab?.kind === 'chat' ? channels(tab.session) : undefined;
     },
     initialize() {
       const onReconnect = () => {
@@ -7330,9 +7807,12 @@ function createChatStore() {
         initialCheckPending = document.hidden;
         if (!initialCheckPending && !model.cliChecking) void checkAgentCLIs();
       }, 1200);
-      const cliTimer = window.setInterval(() => {
-        if (model.agentPrefs.checkUpdates && !document.hidden && !model.cliChecking) void checkAgentCLIs();
-      }, 60 * 60 * 1000);
+      const cliTimer = window.setInterval(
+        () => {
+          if (model.agentPrefs.checkUpdates && !document.hidden && !model.cliChecking) void checkAgentCLIs();
+        },
+        60 * 60 * 1000,
+      );
       void refreshWorkspace();
       void refreshModels();
       void refreshSessionHistory(undefined, false, true);
@@ -7383,7 +7863,9 @@ function createChatStore() {
           return;
         }
         if (model.settingsOpen) return;
-        const editing = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]');
+        const editing = target?.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]',
+        );
         const prompt = target?.closest('[data-native-chat-prompt-editor]');
         if (editing && !prompt && !target?.closest('.xterm, .monaco-editor textarea.inputarea')) return;
         const page = model.automationPage || model.pluginPage;
@@ -7403,11 +7885,23 @@ function createChatStore() {
         if (action === 'toggle-right') {
           event.preventDefault();
           shellActions.toggleRightSidebar();
-        } else if (action === 'show-files' || action === 'show-changes' || action === 'show-history' || action === 'show-search' || action === 'show-search-panel') {
+        } else if (
+          action === 'show-files' ||
+          action === 'show-changes' ||
+          action === 'show-history' ||
+          action === 'show-search' ||
+          action === 'show-search-panel'
+        ) {
           // Revealing a panel twice keeps it visible. Follow the current explorer dock.
           event.preventDefault();
-          const tab = action === 'show-changes' ? 'changes' : action === 'show-history' ? 'ai-vault' :
-            action === 'show-search-panel' ? 'search' : 'files';
+          const tab =
+            action === 'show-changes'
+              ? 'changes'
+              : action === 'show-history'
+                ? 'ai-vault'
+                : action === 'show-search-panel'
+                  ? 'search'
+                  : 'files';
           if (tab === 'files') {
             if (action === 'show-search') requestExplorerFind(model.workspace, event.target);
             showExplorer();
@@ -7430,16 +7924,32 @@ function createChatStore() {
       const onDraftStorage = (event: StorageEvent) => {
         if (!event.key?.startsWith(draftPrefix) || event.newValue !== null || !event.oldValue || drafts.hasPending()) return;
         const session = resolveSession(activeWorkbench().activeGroupId)?.session;
-        if (!session || session.isWorking || session.attachments.length || session.replyTarget || session.editingQueueId || session.pickedSkills.length) return;
+        if (
+          !session ||
+          session.isWorking ||
+          session.attachments.length ||
+          session.replyTarget ||
+          session.editingQueueId ||
+          session.pickedSkills.length
+        )
+          return;
         const target = draftTargets.get(session);
         if (!target || target.revision !== event.key || target.scope !== model.activeKey) return;
         if (document.hasFocus() && document.activeElement?.closest('[data-native-chat-prompt-editor]')) return;
         try {
           if (JSON.parse(event.oldValue)?.text !== session.draft) return;
-        } catch { return; }
-        const replacement = savedDrafts.load(model.workspace.path, model.activeKey).find(item =>
-          item.id === target.id && item.agent === target.agent && item.source === target.source && item.revision !== target.revision
-        );
+        } catch {
+          return;
+        }
+        const replacement = savedDrafts
+          .load(model.workspace.path, model.activeKey)
+          .find(
+            (item) =>
+              item.id === target.id &&
+              item.agent === target.agent &&
+              item.source === target.source &&
+              item.revision !== target.revision,
+          );
         if (!replacement) return;
         const { text, ...next } = replacement;
         draftTargets.set(session, next);
@@ -7447,7 +7957,11 @@ function createChatStore() {
         session.draftVersion++;
         channels(session).pane.notify();
       };
-      const flushPending=()=>{drafts.flush();for(const stream of streams.values())stream.flush();};
+      const flushPending = () => {
+        drafts.flush();
+        snapshots.flushAll();
+        for (const stream of streams.values()) stream.flush();
+      };
       const onVisibility = () => {
         if (document.hidden) flushPending();
         else if (initialCheckPending) {
@@ -7456,10 +7970,10 @@ function createChatStore() {
         }
       };
       window.addEventListener('storage', onDraftStorage);
-      window.addEventListener('blur',flushPending);
-      window.addEventListener('pagehide',flushPending);
-      window.addEventListener('beforeunload',flushPending);
-      document.addEventListener('visibilitychange',onVisibility);
+      window.addEventListener('blur', flushPending);
+      window.addEventListener('pagehide', flushPending);
+      window.addEventListener('beforeunload', flushPending);
+      document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('focus', refresh);
       media.addEventListener('change', onMediaChange);
       compact.addEventListener('change', onCompactChange);
@@ -7486,11 +8000,12 @@ function createChatStore() {
         window.clearInterval(cliTimer);
         window.removeEventListener('work:reconnected', onReconnect);
         window.removeEventListener('storage', onDraftStorage);
-        window.removeEventListener('blur',flushPending);
-        window.removeEventListener('pagehide',flushPending);
-        window.removeEventListener('beforeunload',flushPending);
-        document.removeEventListener('visibilitychange',onVisibility);
-        flushPending();streams.clear();
+        window.removeEventListener('blur', flushPending);
+        window.removeEventListener('pagehide', flushPending);
+        window.removeEventListener('beforeunload', flushPending);
+        document.removeEventListener('visibilitychange', onVisibility);
+        flushPending();
+        streams.clear();
         window.removeEventListener('focus', refresh);
         media.removeEventListener('change', onMediaChange);
         compact.removeEventListener('change', onCompactChange);
@@ -7512,7 +8027,7 @@ function createChatStore() {
 export type ChatStore = ReturnType<typeof createChatStore>;
 
 const StoreContext = createContext<ChatStore | null>(null);
-const TranscriptContext=createContext<NonNullable<ReturnType<ChatStore['localSubscription']>>['transcript']|null>(null);
+const TranscriptContext = createContext<NonNullable<ReturnType<ChatStore['localSubscription']>>['transcript'] | null>(null);
 const ChatContext = createContext<{ state: ChatState; actions: ChatActions } | null>(null);
 
 function SaveAfterPause({ tab, delay, save }: { tab: FileTabState; delay: number; save: ShellActions['saveFile'] }) {
@@ -7547,15 +8062,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [starting]);
   const runningNotebook = useRunningNotebooks();
   const targets = store.windowCloseTargets();
-  const needsLineStats = !!shell.workspace.lineStatsPending && !shell.workspaceBusy && !shell.workspaceDetailsBusy && !shell.gitBusy && !shell.settingsOpen && !shell.automationPage && !shell.pluginPage && (
-    (shell.rightSidebarOpen && shell.rightSidebarTab==='changes') || allGroups(shell.root).some(group=>group.tabs.some(tab=>tab.id===group.activeTabId && tab.kind==='file' && (tab.gitView?.kind==='changes'||tab.gitView?.kind==='file')))
-  );
-  useEffect(()=>{
-    if(!needsLineStats)return;
-    const controller=new AbortController();
+  const needsLineStats =
+    !!shell.workspace.lineStatsPending &&
+    !shell.workspaceBusy &&
+    !shell.workspaceDetailsBusy &&
+    !shell.gitBusy &&
+    !shell.settingsOpen &&
+    !shell.automationPage &&
+    !shell.pluginPage &&
+    ((shell.rightSidebarOpen && shell.rightSidebarTab === 'changes') ||
+      allGroups(shell.root).some((group) =>
+        group.tabs.some(
+          (tab) =>
+            tab.id === group.activeTabId &&
+            tab.kind === 'file' &&
+            (tab.gitView?.kind === 'changes' || tab.gitView?.kind === 'file'),
+        ),
+      ));
+  useEffect(() => {
+    if (!needsLineStats) return;
+    const controller = new AbortController();
     store.loadLineStats(shell.workspace, controller.signal);
-    return ()=>controller.abort();
-  },[store,needsLineStats,shell.workspace]);
+    return () => controller.abort();
+  }, [store, needsLineStats, shell.workspace]);
   const closing = useEditorClose(
     { ...targets, running: targets.chat || (shell.confirmRunningClose && runningNotebook) },
     store.shellActions,
@@ -7583,52 +8112,58 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function useChatStore(){
-  const store=useContext(StoreContext);
-  if(!store)throw new Error('无法读取工作区状态');
+function useChatStore() {
+  const store = useContext(StoreContext);
+  if (!store) throw new Error('无法读取工作区状态');
   return store;
 }
 
-export function useShellActions(){return useChatStore().shellActions;}
+export function useShellActions() {
+  return useChatStore().shellActions;
+}
 
-export function useShell(){
-  const store=useChatStore();
-  const shell=useSyncExternalStore(store.subscribe,store.shellSnapshot);
-  return {shell,actions:store.shellActions};
+export function useShell() {
+  const store = useChatStore();
+  const shell = useSyncExternalStore(store.subscribe, store.shellSnapshot);
+  return { shell, actions: store.shellActions };
 }
 
 // Use immutable fields only. The workbench tree is edited in place and is
 // deliberately excluded so that a file/tab mutation cannot be missed.
-export function useShellFields<K extends Exclude<keyof ShellState,'root'>>(...keys:K[]){
-  const store=useChatStore();
-  const key=keys.join(',');
-  const read=useMemo(()=>{
-    const fields=key.split(',') as K[];
-    let last:Pick<ShellState,K>|undefined;
-    return ()=>{
-      const next=store.shellSnapshot();
-      if(last&&fields.every(field=>Object.is(last![field],next[field])))return last;
-      const selected={} as Pick<ShellState,K>;
-      for(const field of fields)selected[field]=next[field];
-      last=selected;
+export function useShellFields<K extends Exclude<keyof ShellState, 'root'>>(...keys: K[]) {
+  const store = useChatStore();
+  const key = keys.join(',');
+  const read = useMemo(() => {
+    const fields = key.split(',') as K[];
+    let last: Pick<ShellState, K> | undefined;
+    return () => {
+      const next = store.shellSnapshot();
+      if (last && fields.every((field) => Object.is(last![field], next[field]))) return last;
+      const selected = {} as Pick<ShellState, K>;
+      for (const field of fields) selected[field] = next[field];
+      last = selected;
       return selected;
     };
-  },[store,key]);
-  const shell=useSyncExternalStore(store.subscribe,read);
-  return {shell,actions:store.shellActions};
+  }, [store, key]);
+  const shell = useSyncExternalStore(store.subscribe, read);
+  return { shell, actions: store.shellActions };
 }
 
-const ignoreStream=()=>()=>{};
-const noRevision=()=>0;
+const ignoreStream = () => () => {};
+const noRevision = () => 0;
 export function BoundChat({ groupId, tabId, children }: { groupId: string; tabId: string; children: ReactNode }) {
-  const store=useChatStore();
-  useSyncExternalStore(store.subscribe,store.shellSnapshot);
+  const store = useChatStore();
+  useSyncExternalStore(store.subscribe, store.shellSnapshot);
   // Session objects may be replaced under a restored tab id.
-  const subscription=store.localSubscription(groupId,tabId);
-  useSyncExternalStore(subscription?.pane.subscribe??ignoreStream,subscription?.pane.snapshot??noRevision);
+  const subscription = store.localSubscription(groupId, tabId);
+  useSyncExternalStore(subscription?.pane.subscribe ?? ignoreStream, subscription?.pane.snapshot ?? noRevision);
   const bound = store.getBound(groupId, tabId);
-  if (!bound||!subscription) return null;
-  return <TranscriptContext.Provider value={subscription.transcript}><ChatContext.Provider value={bound}>{children}</ChatContext.Provider></TranscriptContext.Provider>;
+  if (!bound || !subscription) return null;
+  return (
+    <TranscriptContext.Provider value={subscription.transcript}>
+      <ChatContext.Provider value={bound}>{children}</ChatContext.Provider>
+    </TranscriptContext.Provider>
+  );
 }
 
 export function useChat() {
@@ -7637,9 +8172,12 @@ export function useChat() {
   return value;
 }
 
-const noMessages:readonly ChatMessage[]=[];
-export function useTranscriptMessages(enabled:boolean,initial:readonly ChatMessage[]=noMessages){
-  const source=useContext(TranscriptContext);
-  if(!source)throw new Error('无法读取聊天状态');
-  return useSyncExternalStore<readonly ChatMessage[]>(enabled?source.subscribe:ignoreStream,enabled?source.snapshot:()=>initial);
+const noMessages: readonly ChatMessage[] = [];
+export function useTranscriptMessages(enabled: boolean, initial: readonly ChatMessage[] = noMessages) {
+  const source = useContext(TranscriptContext);
+  if (!source) throw new Error('无法读取聊天状态');
+  return useSyncExternalStore<readonly ChatMessage[]>(
+    enabled ? source.subscribe : ignoreStream,
+    enabled ? source.snapshot : () => initial,
+  );
 }

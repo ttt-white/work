@@ -1,3 +1,4 @@
+import { WorkflowSnapshot } from './workflow-snapshot';
 import { Textarea } from '@/chat/ui/textarea';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from '@/chat/ui/dialog';
@@ -212,7 +213,7 @@ export default function AutomationEditor({
           inert={saving}
           className="scrollbar-sleek flex min-h-0 flex-1 flex-col @max-[35rem]:overflow-y-auto @min-[35rem]:flex-row"
         >
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-6 py-4 @max-[35rem]:px-4 @max-[35rem]:flex-none">
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-6 py-4 @max-[35rem]:flex-none @max-[35rem]:px-4">
             <div className="group/title mb-4 flex max-w-full min-w-0 items-start gap-1">
               <Textarea
                 ref={title}
@@ -258,6 +259,7 @@ export default function AutomationEditor({
                 <Prompt ref={prompt} value={config.prompt} change={(prompt) => update({ prompt })} />
               </Suspense>
             </div>
+            <WorkflowSnapshot raw={config.workflow} />
             {attempted && invalidPrompt && (
               <p role="alert" id="automation-prompt-error" className="text-destructive mt-1 text-xs">
                 请输入自动化要执行的任务。

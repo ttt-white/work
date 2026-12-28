@@ -1,3 +1,5 @@
+import { lazy, Suspense } from 'react';
+const Workflows = lazy(() => import('./workflows'));
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { GitBranch, LoaderCircle, Plus, Send, Trash2, WandSparkles } from 'lucide-react';
@@ -64,7 +66,9 @@ export function WorkerModel({
             model: model ?? task.model,
             fast: fast ?? task.fast,
             effort: effort ?? task.effort,
-            ...((agent && agent !== task.agent) || (surface && surface !== task.surface) ? { allowEdits: false, reviewEdits: false, nativeApproval: false } : {}),
+            ...((agent && agent !== task.agent) || (surface && surface !== task.surface)
+              ? { allowEdits: false, reviewEdits: false, nativeApproval: false }
+              : {}),
           })
         }
         chatOnly={coordinator}
@@ -109,7 +113,9 @@ export function WorkerPermission({
       value={taskPermission(task)}
       options={options}
       disabled={blocked || !editable}
-      change={(value) => patch({ allowEdits: value === 'edit', reviewEdits: value === 'review', nativeApproval: value === 'native' })}
+      change={(value) =>
+        patch({ allowEdits: value === 'edit', reviewEdits: value === 'review', nativeApproval: value === 'native' })
+      }
     />
   );
 }
@@ -133,6 +139,7 @@ export function OrchestrationEditor({
   originPath: string;
 }) {
   const [draft, edit] = useState(initial);
+  const [templates, showTemplates] = useState(false);
 
   const [planned, setPlanned] = useState(!!initial.previewId && !!initial.tasks[0]?.prompt);
   const attempted = useRef(false);
@@ -202,14 +209,20 @@ export function OrchestrationEditor({
   };
   const ready =
     !isRemote && !!draft.goal.trim() && !!draft.projectPath && !!draft.workspacePath && !!project && !shell.workspaceBusy;
-  const coordinatorIssue=workerModelIssue(draft.coordinator,shell.catalog);
+  const coordinatorIssue = workerModelIssue(draft.coordinator, shell.catalog);
+  const missingDependency =
+    draft.mode === 'graph' && shownTasks.some((task) => task.when === 'failure' && !task.dependsOn?.length);
   const graphValid = !(separate || draft.mode === 'graph') || workerGraphValid(shownTasks);
   const valid =
     ready &&
-    graphValid && !coordinatorIssue &&
+    graphValid &&
+    !missingDependency &&
+    !coordinatorIssue &&
     (!separate || !!base) &&
     (single || shownTasks.every((t) => t.prompt.trim())) &&
-    shownTasks.every((t) => !workerModelIssue(t, shell.catalog) && (!t.reviewEdits || approval) && (!t.newWorktree || t.baseBranch));
+    shownTasks.every(
+      (t) => !workerModelIssue(t, shell.catalog) && (!t.reviewEdits || approval) && (!t.newWorktree || t.baseBranch),
+    );
   const initialPlan = useEffectEvent(() => {
     if (!attempted.current && !controller.current) {
       attempted.current = true;
@@ -222,7 +235,10 @@ export function OrchestrationEditor({
     return () => window.clearTimeout(timer);
   }, [autoPlan, ready]);
   const generate = () => {
-    if (draft.tasks.length > 1 || draft.tasks.some((task) => task.prompt.trim() || task.allowEdits || task.reviewEdits || task.nativeApproval))
+    if (
+      draft.tasks.length > 1 ||
+      draft.tasks.some((task) => task.prompt.trim() || task.allowEdits || task.reviewEdits || task.nativeApproval)
+    )
       confirmReplace(true);
     else void run(true);
   };
@@ -240,6 +256,18 @@ export function OrchestrationEditor({
               <p role="status" className="text-muted-foreground text-xs">
                 已生成可编辑计划。请核对依赖、工作区和权限，确认后开始执行。
               </p>
+            )}
+            {!isRemote && !draft.parentRunId && !draft.followUp && (
+              <>
+                <Button size="xs" variant="outline" aria-expanded={templates} onClick={() => showTemplates(!templates)}>
+                  工作流模板
+                </Button>
+                {templates && (
+                  <Suspense fallback={<p>正在加载模板…</p>}>
+                    <Workflows key={draft.projectPath} draft={draft} apply={update} />
+                  </Suspense>
+                )}
+              </>
             )}
             <Field label="目标">
               <Textarea
@@ -276,11 +304,7 @@ export function OrchestrationEditor({
               const patch = (p: Partial<WorkerTask>) => updateTask(i, p);
               const issue = workerModelIssue(task, shell.catalog);
               return (
-                <section
-                  key={i}
-                  data-worker-task={i}
-                  className="bg-(--work-field) grid min-w-0 gap-3 rounded-lg p-3"
-                >
+                <section key={i} data-worker-task={i} className="grid min-w-0 gap-3 rounded-lg bg-(--work-field) p-3">
                   <header className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-medium">工作者 {i + 1}</span>
                     <div className="flex min-w-0 items-center gap-1">
@@ -303,10 +327,30 @@ export function OrchestrationEditor({
                       )}
                     </div>
                   </header>
+                  {draft.mode === 'graph' && (
+                    <SelectField
+                      label={'步骤 ' + (i + 1) + ' 执行条件'}
+                      value={task.when || 'success'}
+                      options={{ success: '前置成功', failure: '前置失败', always: '前置结束后始终执行' }}
+                      change={(v) => patch({ when: v === 'success' ? '' : v })}
+                    />
+                  )}
                   <WorkerModel task={task} patch={patch} lockedAgent={draft.followUp} />
-                  {task.nativeApproval && <p className={hint}>{task.surface==='terminal'?'终端需要操作时，在原聊天核对画面并手动选择按键。':'按智能体的权限设置运行。需要你确认的操作会显示在原聊天中，协调者不能代为批准。'}</p>}
-                  {task.allowEdits && task.agent === 'codex' && <p className={hint}>Codex 可在工作区沙箱内写入文件和运行命令。</p>}
-                  {issue && <p role="alert" className="text-destructive text-xs">{task.agent} · {issue}</p>}
+                  {task.nativeApproval && (
+                    <p className={hint}>
+                      {task.surface === 'terminal'
+                        ? '终端需要操作时，在原聊天核对画面并手动选择按键。'
+                        : '按智能体的权限设置运行。需要你确认的操作会显示在原聊天中，协调者不能代为批准。'}
+                    </p>
+                  )}
+                  {task.allowEdits && task.agent === 'codex' && (
+                    <p className={hint}>Codex 可在工作区沙箱内写入文件和运行命令。</p>
+                  )}
+                  {issue && (
+                    <p role="alert" className="text-destructive text-xs">
+                      {task.agent} · {issue}
+                    </p>
+                  )}
                   {!single && !separate && (
                     <WorkerPlacement
                       catalog={catalog}
@@ -403,9 +447,20 @@ export function OrchestrationEditor({
             )}
             {parallel && <p className={hint}>同一目录的编辑任务需按依赖顺序执行。并行编辑请使用独立工作树。</p>}
             {separate && <p className={hint}>结束后保留各工作树，不会自动合并、推送或发布变更。</p>}
-            {coordinatorIssue && <p role="alert" className="text-destructive text-xs">协调者 · {coordinatorIssue}</p>}
+            {coordinatorIssue && (
+              <p role="alert" className="text-destructive text-xs">
+                协调者 · {coordinatorIssue}
+              </p>
+            )}
             {!draft.followUp && (
-              <Field label="协调者" help={draft.sourceThread ? '确认后在当前 Codex 线程协调。编辑交接上下文将改用独立线程。' : '确认后可在原聊天中追加要求、调整分工或继续任务。'}>
+              <Field
+                label="协调者"
+                help={
+                  draft.sourceThread
+                    ? '确认后在当前 Codex 线程协调。编辑交接上下文将改用独立线程。'
+                    : '确认后可在原聊天中追加要求、调整分工或继续任务。'
+                }
+              >
                 <WorkerModel
                   coordinator
                   task={draft.coordinator}
@@ -443,7 +498,11 @@ export function OrchestrationEditor({
                   onCheckedChange={(autonomous) => update({ autonomous })}
                 />
               </label>
-              <p className={hint}>{draft.autonomous ? '确认后，协调者可通过命令行派发任务、答复提问、追加检查并汇总结果。新增项目、智能体或权限需再次确认。' : '只按你指定的分工和依赖执行，遇到需要决定的问题会等你答复。'}</p>
+              <p className={hint}>
+                {draft.autonomous
+                  ? '确认后，协调者可通过命令行派发任务、答复提问、追加检查并汇总结果。新增项目、智能体或权限需再次确认。'
+                  : '只按你指定的分工和依赖执行，遇到需要决定的问题会等你答复。'}
+              </p>
             </div>
             {!draft.autonomous && !single && (
               <label className="flex items-center justify-between gap-2 text-sm">
@@ -459,6 +518,11 @@ export function OrchestrationEditor({
         </div>
       </div>
       <div className="border-border flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3">
+        {missingDependency && (
+          <p role="alert" className="text-destructive mr-auto text-xs">
+            失败处理步骤需要前置任务。
+          </p>
+        )}
         {!graphValid && (
           <p role="alert" className="text-destructive mr-auto text-xs">
             依赖形成循环，请调整任务关系。

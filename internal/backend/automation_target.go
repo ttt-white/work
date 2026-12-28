@@ -113,7 +113,15 @@ func (s *AppService) automationTarget(ctx context.Context, c AutomationConfig) (
 }
 
 func normalizeAutomation(c *AutomationConfig) error {
+	if c.Workflow != "" {
+		if _, e := workflowRequest(*c, "validation"); e != nil {
+			return e
+		}
+	}
 	c.Name = strings.TrimSpace(c.Name)
+	if c.Retries < 0 || c.Retries > 2 {
+		return errors.New("重试次数为 0 到 2 次")
+	}
 	c.Prompt = strings.TrimSpace(c.Prompt)
 	c.Precheck = strings.TrimSpace(c.Precheck)
 	c.Rule = strings.TrimSpace(c.Rule)
@@ -158,6 +166,15 @@ func normalizeAutomation(c *AutomationConfig) error {
 func (s *AppService) validateAutomation(ctx context.Context, c *AutomationConfig) (string, error) {
 	if err := normalizeAutomation(c); err != nil {
 		return "", err
+	}
+	if c.Workflow != "" {
+		req, e := workflowRequest(*c, "workflow_validation_01")
+		if e != nil {
+			return "", e
+		}
+		if e = s.prepareWorkerTasks(ctx, &req); e != nil {
+			return "", e
+		}
 	}
 	if c.PluginAction != "" || c.PluginHash != "" {
 		if s.plugins == nil {

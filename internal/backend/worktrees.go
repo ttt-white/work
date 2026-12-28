@@ -206,6 +206,9 @@ func (s *AppService) ListWorktrees(ctx context.Context, repositoryPath string) (
 // A selection only needs a fresh membership check. Do not collect branches,
 // dirty state or removal keys for every checkout on the navigation path.
 func ReadWorktrees(s *AppService, ctx context.Context, repositoryPath, selectID string) (WorkspaceBoard, error) {
+	return readWorktreeDetails(s, ctx, repositoryPath, selectID, false)
+}
+func readWorktreeDetails(s *AppService, ctx context.Context, repositoryPath, selectID string, details bool) (WorkspaceBoard, error) {
 	p := s.Projects
 	p.Mu.Lock()
 	registered := slices.Contains(p.Paths, repositoryPath) && ValidDirectory(repositoryPath)
@@ -283,7 +286,10 @@ func ReadWorktrees(s *AppService, ctx context.Context, repositoryPath, selectID 
 			continue
 		}
 		id := worktreeID(commonDir, gitDir)
-		if selectID != "" {
+		if selectID != "" && id != selectID {
+			continue
+		}
+		if selectID != "" && !details {
 			if id == selectID {
 				// SelectWorktree revalidates the root, common directory and ID
 				// under the project lock before it registers the checkout.
@@ -576,6 +582,9 @@ func (s *AppService) RemoveWorktree(ctx context.Context, repositoryPath, id, rem
 		if insideWorktree(session.Workspace, target.Path) {
 			return WorkspaceBoard{}, errors.New("工作树仍有运行中的终端，请先关闭")
 		}
+	}
+	if reason := s.worktreeLife(ctx, *target).Block; reason != "" {
+		return WorkspaceBoard{}, errors.New(reason)
 	}
 	if err := s.Projects.RemoveLinkedWorktree(ctx, repositoryPath, *target); err != nil {
 		return WorkspaceBoard{}, err

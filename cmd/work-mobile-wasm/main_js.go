@@ -73,7 +73,7 @@ func dispatch(ctx context.Context, n *remote.Node, r request) (any, error) {
 			// Use the host's batch methods, including its index and disk version checks.
 		case "generateCommitMessage":
 			// The host reads the staged patch locally. Only the draft comes back.
-		case "watchTaskStates", "selectWorkspace":
+		case "mobileRuns", "mobileAction", "watchTaskStates", "selectWorkspace":
 		case "startTurn":
 			// The mobile composer only supports restricted and per-operation approval.
 			var args []json.RawMessage

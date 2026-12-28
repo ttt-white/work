@@ -250,3 +250,73 @@ func TestGraphManagementBisect(t *testing.T) {
 		t.Fatal("bisect changed checkout or failed to finish")
 	}
 }
+
+func TestGraphManagementBatchDelete(t *testing.T) {
+	r := graphFixture(t)
+	ctx := t.Context()
+	base := r.git("rev-parse", "HEAD")
+	tip := r.commit("tracked", "updated")
+	r.git("branch", "topic/测试")
+	r.git("tag", "dev")
+	r.git("update-ref", "refs/remotes/origin/dev", base)
+	dev := backend.GitHistoryRef{ID: "refs/heads/dev", Revision: base, Name: "dev"}
+	topic := backend.GitHistoryRef{ID: "refs/heads/topic/测试", Revision: tip, Name: "topic/测试"}
+	req := backend.GitGraphAction{Head: tip, Branch: "main", Action: "branches-delete", Branches: []backend.GitHistoryRef{dev, topic}}
+	for _, bad := range [][]backend.GitHistoryRef{nil, {dev, dev}, {dev, {ID: "refs/heads/main", Revision: tip}}, {dev, {ID: "refs/tags/dev", Revision: base}}, {dev, {ID: "refs/remotes/origin/dev", Revision: base}}, {dev, {ID: "refs/heads/topic/测试", Revision: base}}, {dev, {ID: "refs/heads/unknown", Revision: base}}, {dev, {ID: "refs/heads/topic/测试", Name: "other", Revision: tip}}} {
+		invalid := req
+		invalid.Branches = bad
+		if _, err := r.s.PreviewGitGraphAction(ctx, r.root, invalid); err == nil {
+			t.Fatal("accepted invalid batch", bad)
+		}
+	}
+	p := r.preview(req)
+	if len(p.Details) != 2 || !strings.Contains(p.Details[1], "topic/测试") || r.git("branch", "--list", "work-recovery/*") != "" {
+		t.Fatal(p)
+	}
+	r.git("branch", "-f", "topic/测试", base)
+	if _, err := r.s.ApplyGitGraphAction(ctx, r.root, p.Token); err == nil {
+		t.Fatal("accepted changed branch")
+	}
+	r.git("branch", "-f", "topic/测试", tip)
+	p = r.preview(req)
+	other := filepath.Join(t.TempDir(), "linked")
+	r.git("worktree", "add", other, "topic/测试")
+	if _, err := r.s.ApplyGitGraphAction(ctx, r.root, p.Token); err == nil {
+		t.Fatal("accepted busy branch")
+	}
+	if _, err := r.s.PreviewGitGraphAction(ctx, r.root, req); err == nil {
+		t.Fatal("previewed busy branch")
+	}
+	r.git("worktree", "remove", other)
+	if r.git("rev-parse", "refs/heads/dev") != base || r.git("branch", "--list", "work-recovery/*") != "" {
+		t.Fatal("stale preview changed refs")
+	}
+	r.apply(req)
+	if r.git("branch", "--list", "dev", "topic/测试") != "" || r.git("rev-parse", "HEAD") != tip || r.git("rev-parse", "refs/tags/dev") != tip || r.git("rev-parse", "refs/remotes/origin/dev") != base {
+		t.Fatal("wrong branches removed")
+	}
+	if r.git("branch", "--list", "work-recovery/*") == "" {
+		t.Fatal("no recovery branch")
+	}
+}
+func TestGraphManagementRejectUnmergedBatch(t *testing.T) {
+	r := graphFixture(t)
+	ctx := t.Context()
+	head := r.git("rev-parse", "HEAD")
+	r.git("switch", "-c", "feature")
+	tip := r.commit("new", "feature")
+	r.git("switch", "main")
+	req := backend.GitGraphAction{Action: "branches-delete", Head: head, Branch: "main", Branches: []backend.GitHistoryRef{{ID: "refs/heads/dev", Revision: head}, {ID: "refs/heads/feature", Revision: tip}}}
+	if _, err := r.s.PreviewGitGraphAction(ctx, r.root, req); err == nil || !strings.Contains(err.Error(), "feature") {
+		t.Fatal("unmerged branch", err)
+	}
+	r.git("merge", "--ff-only", "feature")
+	req.Head = tip
+	r.git("branch", "--set-upstream-to=dev", "feature")
+	if _, err := r.s.PreviewGitGraphAction(ctx, r.root, req); err == nil || !strings.Contains(err.Error(), "上游") {
+		t.Fatal("upstream protection", err)
+	}
+	if r.git("rev-parse", "refs/heads/dev") != head || r.git("rev-parse", "refs/heads/feature") != tip {
+		t.Fatal("changed a branch")
+	}
+}

@@ -1,4 +1,6 @@
-import {hostStorageKey} from './remote-window';
+import { lifeKey, lifePreferences, cleanupTargets, draftBlock } from './worktree-life';
+import { recovery } from './recovery-drafts';
+import { hostStorageKey } from './remote-window';
 import {
   globalVisibilityKey,
   visibilityOptions,
@@ -40,7 +42,18 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 type Catalog = { request: string; boards: WorkspaceBoard[]; columns: WorkspaceColumn[]; failures: string[] };
 
 export function useWorktreeCatalog() {
-  const { shell, actions } = useShellFields('workspace', 'automationPage', 'pluginPage', 'gitBusy', 'settingsOpen', 'sidebarBody', 'sidebarOpen', 'workspaceActivity', 'workspaceBusy', 'workspaceView');
+  const { shell, actions } = useShellFields(
+    'workspace',
+    'automationPage',
+    'pluginPage',
+    'gitBusy',
+    'settingsOpen',
+    'sidebarBody',
+    'sidebarOpen',
+    'workspaceActivity',
+    'workspaceBusy',
+    'workspaceView',
+  );
   const { workspace } = shell;
   const [details, updateDetails] = useSidebarPreferences(worktreeDetailsKey, worktreeDetails);
   const [projectMeta, updateProjectMeta] = useSidebarPreferences(projectMetaKey, projectMetadata);
@@ -61,7 +74,10 @@ export function useWorktreeCatalog() {
     setOpen(false);
     document.querySelector<HTMLButtonElement>('[data-workspace-board-trigger]')?.focus({ preventScroll: true });
   }, []);
-  if (open && (shell.settingsOpen || shell.automationPage || shell.pluginPage || shell.sidebarBody === 'activity' || !shell.sidebarOpen))
+  if (
+    open &&
+    (shell.settingsOpen || shell.automationPage || shell.pluginPage || shell.sidebarBody === 'activity' || !shell.sidebarOpen)
+  )
     setOpen(false);
   const toggle = () => {
     if (open) close();
@@ -78,8 +94,8 @@ export function useWorktreeCatalog() {
     return rows.filter((project) => project.branch);
   }, [workspace.branch, workspace.path, workspace.recent]);
   const paths = JSON.stringify(projects.map((row) => row.path));
-  const starting=shell.workspaceView==='starting';
-  const updatedAt=useRef(0);
+  const starting = shell.workspaceView === 'starting';
+  const updatedAt = useRef(0);
   const request = `${key}:${version}`;
   useEffect(() => {
     if (!isMyGo() || starting || shell.workspaceBusy || writing || request === snapshot?.request) return;
@@ -119,7 +135,7 @@ export function useWorktreeCatalog() {
       if (boards.some((board) => board.worktrees.some((tree) => !columns.some((column) => column.id === tree.status)))) {
         failures.push('看板状态已变化，请刷新后重试');
       }
-      updatedAt.current=performance.now();
+      updatedAt.current = performance.now();
       setSnapshot({ request, boards, columns, failures });
     };
     void load();
@@ -132,7 +148,9 @@ export function useWorktreeCatalog() {
       setPreferences(latestSettings.current);
     };
     window.addEventListener('storage', syncPreferences);
-    const onFocus=()=>{if(performance.now()-updatedAt.current>3000)refresh();};
+    const onFocus = () => {
+      if (performance.now() - updatedAt.current > 3000) refresh();
+    };
     window.addEventListener('focus', onFocus);
     return () => {
       window.removeEventListener('storage', syncPreferences);
@@ -342,7 +360,9 @@ export function useWorktreeCatalog() {
         actions.revealActiveWorkspace();
       } else await actions.refreshWorkspace();
     });
+  const [life, saveLife] = useSidebarPreferences(lifeKey, lifePreferences);
   const block = (card: BoardCard) =>
+    (life.keep.includes(card.id) ? '已标记保留' : undefined) ??
     (card.registeredPath === workspace.path ? '窗口正在使用此工作树' : removalBlock(card)) ??
     actions.worktreeRemovalBlock(card.path) ??
     (card.registeredPath ? actions.worktreeRemovalBlock(card.registeredPath) : undefined);
@@ -350,12 +370,19 @@ export function useWorktreeCatalog() {
     mutate(async () => {
       const issue = removalIssue(targets, allCards, block);
       if (issue) throw new Error(issue);
+      await AppService.preflightWorktrees(cleanupTargets(targets));
+      const verify = (card: BoardCard) => {
+        const reason = readSidebarPreference(lifeKey, lifePreferences).keep.includes(card.id)
+          ? '已标记保留'
+          : (block(card) ?? draftBlock(card, recovery.list()));
+        if (reason) throw new Error(card.name + ' · ' + reason);
+      };
+      targets.forEach(verify);
       const removed = new Set<string>();
       try {
         // Descendants first. A failure stops the batch; never retry a destructive call.
         for (const card of removalPlan(targets)) {
-          const reason = block(card);
-          if (reason) throw new Error(reason);
+          verify(card);
           await AppService.removeWorktree(card.repository.path, card.id, card.removalKey);
           removed.add(card.id);
         }
@@ -414,6 +441,8 @@ export function useWorktreeCatalog() {
     create,
     remove,
     pin,
+    life,
+    saveLife,
     block,
   };
 }

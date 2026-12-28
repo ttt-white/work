@@ -44,6 +44,29 @@ func (s *AppService) SaveEditorText(ctx context.Context, scope EditorScope, rela
 	return s.saveEditor(ctx, scope.Workspace.Path, relativePath, expected, content, &scope)
 }
 
+func (s *AppService) ReadRecoverySource(ctx context.Context, scope EditorScope, path string) (WorkspaceDocument, error) {
+	p := s.Projects
+	p.Mu.Lock()
+	root, err := p.fileRoot(ctx, scope.Workspace.Path)
+	p.Mu.Unlock()
+	if err != nil {
+		return WorkspaceDocument{}, err
+	}
+	defer root.Close()
+	if _, err = workspaceItem(root, path); err != nil {
+		return WorkspaceDocument{}, err
+	}
+	doc, err := readDocument(ctx, root, filepath.FromSlash(path), "", false)
+	if err != nil {
+		return WorkspaceDocument{}, err
+	}
+	if err = scope.check(ctx, root); err != nil {
+		return WorkspaceDocument{}, err
+	}
+	doc.Identity = scope.Identity
+	return doc, nil
+}
+
 // A recovery copy never replaces a file or follows an editor's read-only link.
 func (s *AppService) RecoverEditorCopy(ctx context.Context, scope EditorScope, name, content string) error {
 	if _, err := validateRelativeGitPath(name); err != nil {

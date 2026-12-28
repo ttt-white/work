@@ -38,6 +38,8 @@ type GitHistoryRequest struct {
 	Offset      int      `json:"offset"`
 	Token       string   `json:"token"`
 	FirstParent bool     `json:"firstParent,omitempty"`
+	DateOrder   bool     `json:"dateOrder,omitempty"`
+	HideRemotes bool     `json:"hideRemotes,omitempty"`
 }
 
 type GitHistoryPage struct {
@@ -59,6 +61,7 @@ type pinnedHistory struct {
 	refs, revisions            []string
 	head, currentRef, upstream string
 	firstParent                bool
+	dateOrder, hideRemotes     bool
 	labels                     map[string][]GitHistoryRef
 	Touched                    time.Time
 	size                       int
@@ -72,7 +75,8 @@ func (c *gitHistoryCache) get(path string, req GitHistoryRequest) (pinnedHistory
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i, entry := range c.Entries {
-		if entry.token == req.Token && entry.path == path && req.Mode == entry.mode && req.FirstParent == entry.firstParent && slices.Equal(entry.refs, req.Refs) && time.Since(entry.Touched) < 15*time.Minute {
+		if entry.token == req.Token && entry.path == path && req.Mode == entry.mode && req.FirstParent == entry.firstParent &&
+			req.DateOrder == entry.dateOrder && req.HideRemotes == entry.hideRemotes && slices.Equal(entry.refs, req.Refs) && time.Since(entry.Touched) < 15*time.Minute {
 			entry.Touched = time.Now()
 			c.Entries = append(slices.Delete(c.Entries, i, i+1), entry)
 			return entry, true
@@ -200,7 +204,7 @@ func readHistoryRefs(ctx context.Context, path, query, contains string) ([]GitHi
 }
 
 func (s *AppService) GitHistory(ctx context.Context, path string, req GitHistoryRequest) (GitHistoryPage, error) {
-	page := GitHistoryPage{GraphVersion: 1, Items: []WorkspaceCommit{}, ResolvedRefs: []string{}}
+	page := GitHistoryPage{GraphVersion: 5, Items: []WorkspaceCommit{}, ResolvedRefs: []string{}}
 	if err := s.checkGitWorkspace(ctx, path); err != nil {
 		return page, err
 	}
@@ -225,10 +229,13 @@ func (s *AppService) GitHistory(ctx context.Context, path string, req GitHistory
 		}
 		page.Token = req.Token
 	} else {
-		snapshot = pinnedHistory{path: path, mode: req.Mode, refs: []string{}, firstParent: req.FirstParent, labels: make(map[string][]GitHistoryRef)}
+		snapshot = pinnedHistory{
+			path: path, mode: req.Mode, refs: []string{}, labels: make(map[string][]GitHistoryRef),
+			firstParent: req.FirstParent, dateOrder: req.DateOrder, hideRemotes: req.HideRemotes,
+		}
 		snapshot.head, _ = Git(ctx, path, "rev-parse", "--verify", "HEAD^{commit}")
 		snapshot.currentRef, _ = Git(ctx, path, "symbolic-ref", "--quiet", "HEAD")
-		if snapshot.currentRef != "" {
+		if snapshot.currentRef != "" && !req.HideRemotes {
 			snapshot.upstream, _ = Git(ctx, path, "rev-parse", "--symbolic-full-name", "@{upstream}")
 		}
 		if err := ctx.Err(); err != nil {
@@ -252,6 +259,14 @@ func (s *AppService) GitHistory(ctx context.Context, path string, req GitHistory
 			snapshot.refs = req.Refs
 		}
 		for _, ref := range refs {
+			if req.HideRemotes && strings.HasPrefix(ref.ID, "refs/remotes/") {
+				// Track explicit choices even when temporarily hidden, so showing
+				// remotes again restores the user's selection.
+				if _, listed := slices.BinarySearch(req.Refs, ref.ID); req.Mode == "chosen" && listed {
+					snapshot.refs = append(snapshot.refs, strings.Clone(ref.ID))
+				}
+				continue
+			}
 			ref.ID = strings.Clone(ref.ID)
 			ref.Name = historyRefName(ref.ID)
 			ref.Revision = strings.Clone(ref.Revision)
@@ -280,7 +295,7 @@ func (s *AppService) GitHistory(ctx context.Context, path string, req GitHistory
 	if len(snapshot.revisions) == 0 {
 		return page, nil
 	}
-	rows, more, err := readHistoryWindow(ctx, path, snapshot.revisions, req.Offset, snapshot.firstParent)
+	rows, more, err := readHistoryWindow(ctx, path, snapshot.revisions, req.Offset, snapshot.firstParent, snapshot.dateOrder)
 	if err != nil && req.Token != "" && ctx.Err() == nil {
 		page.HistoryChanged = true
 		return page, nil
@@ -293,15 +308,22 @@ func (s *AppService) GitHistory(ctx context.Context, path string, req GitHistory
 }
 
 func readGitHistory(ctx context.Context, path string, revisions []string, offset int) ([]WorkspaceCommit, bool, error) {
-	return readHistoryWindow(ctx, path, revisions, offset, false)
+	return readHistoryWindow(ctx, path, revisions, offset, false, false)
 }
 
 func (p pinnedHistory) decorations(hash string) []GitHistoryRef {
 	return append([]GitHistoryRef{}, p.labels[hash]...)
 }
 
-func readHistoryWindow(ctx context.Context, path string, revisions []string, offset int, firstParent bool) ([]WorkspaceCommit, bool, error) {
-	args := []string{"log", "--topo-order", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--decorate=full", "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%D%x00%B", "-z", "--skip=" + strconv.Itoa(offset), "-n" + strconv.Itoa(historyPageSize+1), "--stdin", "--"}
+func historyOrder(dateOrder bool) string {
+	if dateOrder {
+		return "--date-order"
+	}
+	return "--topo-order"
+}
+
+func readHistoryWindow(ctx context.Context, path string, revisions []string, offset int, firstParent, dateOrder bool) ([]WorkspaceCommit, bool, error) {
+	args := []string{"log", historyOrder(dateOrder), "--no-show-signature", "--no-color", "--encoding=UTF-8", "--decorate=full", "--format=%H%x00%P%x00%aN%x00%aE%x00%at%x00%D%x00%B", "-z", "--skip=" + strconv.Itoa(offset), "-n" + strconv.Itoa(historyPageSize+1), "--stdin", "--"}
 	if firstParent {
 		args = slices.Insert(args, 1, "--first-parent")
 	}

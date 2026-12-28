@@ -1,3 +1,4 @@
+import { recovery, recoveryError } from '../lib/recovery-drafts';
 import { useId, useState } from 'react';
 import { PluginService, type Contribution, type Manifest } from '../../mygo';
 import { Button } from '../ui/button';
@@ -77,12 +78,18 @@ function inputError(value: string, spec: Spec) {
   return '';
 }
 
+let selectedSetting = '';
+export function selectSettingDraft(revision: string) {
+  selectedSetting = revision;
+}
 export function PluginSetting({
+  scope,
   entry,
   manifest,
   raw,
   handlers: { busy, run },
 }: {
+  scope: string;
   entry: Contribution;
   manifest: Manifest;
   raw: string | undefined;
@@ -91,7 +98,42 @@ export function PluginSetting({
   const spec = readSpec(entry.setting);
   const stored = spec && raw !== undefined ? readValue(raw, spec) : undefined;
   const initial = stored ?? spec?.default;
-  const [value, setValue] = useState(String(initial ?? ''));
+  const object = JSON.stringify([manifest.key, entry.key]);
+  const identity = manifest.hash;
+  const [warning, warn] = useState('');
+  const [draft, change] = useState<{ text: string; base: string; revision: string } | undefined>(() => {
+    try {
+      const saved = recovery
+        .list()
+        .filter((r) => r.kind === 'plugin' && r.scope === scope && r.object === object && r.identity === identity);
+      return saved.find((r) => r.revision === selectedSetting) ?? saved[0];
+    } catch {
+      return undefined;
+    }
+  });
+  const value = draft?.text ?? String(initial ?? '');
+  const conflict = !!draft && draft.base !== (raw ?? '');
+  function discard() {
+    try {
+      if (draft) recovery.remove(draft.revision);
+      change(undefined);
+      warn('');
+    } catch (e) {
+      warn(recoveryError(e));
+    }
+  }
+  function setValue(text: string) {
+    if (text === String(initial ?? '')) return discard();
+    const base = draft?.base ?? raw ?? '';
+    let revision = draft?.revision ?? '';
+    try {
+      revision = recovery.save({ scope, object, identity, kind: 'plugin', base, text }, revision);
+      warn('');
+    } catch (e) {
+      warn(recoveryError(e));
+    }
+    change({ text, base, revision });
+  }
   const hint = useId();
   if (!spec)
     return (
@@ -103,7 +145,16 @@ export function PluginSetting({
   const changed = String(initial ?? '') !== value;
   const error = changed ? inputError(value, spec) : '';
   const save = (next?: Scalar) =>
-    run(() => PluginService.setSetting(manifest.key, manifest.hash, entry.key, next === undefined ? '' : JSON.stringify(next), raw ?? ''));
+    run(async () => {
+      await PluginService.setSetting(
+        manifest.key,
+        manifest.hash,
+        entry.key,
+        next === undefined ? '' : JSON.stringify(next),
+        raw ?? '',
+      );
+      discard();
+    });
   const field = {
     value,
     disabled: busy,
@@ -158,13 +209,26 @@ export function PluginSetting({
               </p>
             )}
           </div>
+          {warning && (
+            <p role="alert" className="text-destructive basis-full text-xs">
+              {warning}
+            </p>
+          )}
+          {conflict && (
+            <div role="alert" className="text-status-warning-text basis-full text-xs break-all">
+              其他窗口已修改此设置。最新值为 {String(initial ?? '空')}
+              <Button size="xs" variant="outline" disabled={busy} onClick={discard}>
+                使用最新值
+              </Button>
+            </div>
+          )}
           <Button
             size="sm"
             variant="secondary"
             disabled={busy || !changed || !!error}
             onClick={() => save(numeric ? Number(value) : value)}
           >
-            保存
+            {conflict ? '确认覆盖' : '保存'}
           </Button>
         </div>
       )}

@@ -88,10 +88,10 @@ test('PR 筛选组合作者、编号、标题、状态和分支，进行中包�
   assert.deepEqual(numbers('all', ' @uma   #13 快捷 检查失败'), [13]);
   assert.deepEqual(numbers('open', 'GUEST/UI feature/Menu'), [14]);
   assert.deepEqual(numbers('open'), [13, 14]);
-  assert.deepEqual(numbers('unread'), [13, 8]);
+  assert.deepEqual(numbers('unread'), [13]);
   assert.deepEqual(numbers('review'), [13]);
-  assert.deepEqual(numbers('merged'), [8]);
-  assert.deepEqual(numbers('closed'), [2]);
+  assert.deepEqual(numbers('all'), [13, 14]);
+  assert.deepEqual(numbers('all', '#2'), []);
   assert.deepEqual(numbers('unread', 'Draft'), []);
 });
 

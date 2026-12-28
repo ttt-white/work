@@ -15,8 +15,8 @@ export class CommitFileCache {
   private readonly root: string;
   private readonly hash: string;
   readonly base: string;
-  constructor(root: string, hash: string, base='') {
-    this.base=base;
+  constructor(root: string, hash: string, base = '') {
+    this.base = base;
     this.root = root;
     this.hash = hash;
   }
@@ -27,7 +27,9 @@ export class CommitFileCache {
       this.files.set(path, cached);
       return cached;
     }
-    const result = this.base ? await AppService.readComparedFileDiff.with({signal})(this.root,this.base,this.hash,path,oldPath) : await AppService.readCommitFileDiff.with({ signal })(this.root, this.hash, path, oldPath);
+    const result = this.base
+      ? await AppService.readComparedFileDiff.with({ signal })(this.root, this.base, this.hash, path, oldPath)
+      : await AppService.readCommitFileDiff.with({ signal })(this.root, this.hash, path, oldPath);
     if (signal.aborted) return result;
     if (result.kind === 'text' && limitDiffText(result.original, result.modified)) {
       result.kind = 'large';
@@ -53,6 +55,7 @@ type Props = {
   oldPath?: string | undefined;
   options: DiffPreferences;
   cache: CommitFileCache;
+  preview?: boolean;
   measure?: (height: number) => void;
   onViewed?: (path: string) => void;
 };
@@ -92,7 +95,7 @@ function ImageComparison({ data, measure }: { data: CommitFileDiff; measure: Pro
   );
 }
 
-export function CommitDiffContent({ path, oldPath, options, measure, onViewed, cache }: Props) {
+export function CommitDiffContent({ path, oldPath, options, measure, onViewed, cache, preview }: Props) {
   const [attempt, retry] = useState(0);
   const load = useCallback((signal: AbortSignal) => cache.read(signal, path, oldPath ?? ''), [cache, path, oldPath]);
   const { value: data, error } = useGitRead(true, load, attempt);
@@ -133,7 +136,7 @@ export function CommitDiffContent({ path, oldPath, options, measure, onViewed, c
     <Suspense fallback={waiting}>
       <MonacoCommitDiff
         path={path}
-        allowNotes={!cache.base}
+        allowNotes={!cache.base && !preview}
         original={data.original}
         modified={data.modified}
         options={options}

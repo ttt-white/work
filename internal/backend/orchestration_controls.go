@@ -153,7 +153,10 @@ func (s *AppService) HoldOrchestrationTask(runID, taskID string, hold bool) erro
 	if _, err := s.orchestrationLocked(); err != nil {
 		return err
 	}
-	r := o.runs[runID]
+	return s.holdLocked(o.runs[runID], taskID, hold)
+}
+func (s *AppService) holdLocked(r *OrchestrationRun, taskID string, hold bool) error {
+	o := &s.orchestration
 	if r == nil || r.Manual || r.Legacy || r.CompletedAt != 0 {
 		return errRunGone
 	}

@@ -1,3 +1,5 @@
+import { lazy, Suspense } from 'react';
+const Debug = lazy(() => import('./debug'));
 import { useRef, useLayoutEffect, Fragment, useState } from 'react';
 import {
   ArrowLeft,
@@ -23,6 +25,7 @@ import { PluginService, type Manifest, type PluginSnapshot, type Release } from 
 import { useShell } from '../store';
 import { Button } from '../ui/button';
 import { SelectField } from '../ui/select';
+import { recoveryScope } from '../lib/recovery-drafts';
 import { PluginSetting } from './plugin-setting';
 import { requestPlugin } from './client';
 import { InstalledActions, type CatalogCardHandlers } from './cards';
@@ -140,6 +143,7 @@ export function Details({
   const selectedIcons = icons.find((c) => snapshot.selected['iconThemes'] === contributionKey(m, c));
   const settings = m.items.filter((c) => c.kind === 'settings');
   const logs = snapshot.logs.filter((l) => l.key === m.key);
+  const [debug, toggleDebug] = useState('');
   const [version, setVersion] = useState('');
   const alt = alternatives.find((c) => releaseKey(c) === version);
   const s = release.source;
@@ -273,6 +277,23 @@ export function Details({
           )}
         </div>
       </div>
+      {i && !readOnly && (
+        <div className="mt-3">
+          <Button
+            variant="outline"
+            size="xs"
+            aria-expanded={debug === m.hash}
+            onClick={() => toggleDebug(debug === m.hash ? '' : m.hash)}
+          >
+            {debug === m.hash ? '关闭调试' : '开发者调试'}
+          </Button>
+          {debug === m.hash && (
+            <Suspense fallback={<p>加载调试工具…</p>}>
+              <Debug key={JSON.stringify(ref)} snapshot={snapshot} install={i} />
+            </Suspense>
+          )}
+        </div>
+      )}
       {row.otherInstall && (
         <p className="text-muted-foreground text-sm">此插件已从其他来源安装。更换来源前请检查发布者与权限，并卸载已有版本。</p>
       )}
@@ -459,7 +480,16 @@ export function Details({
             <Section title="插件设置">
               {settings.map((c) => {
                 const raw = Object.hasOwn(i.settings, c.key) ? i.settings[c.key] : undefined;
-                return <PluginSetting key={JSON.stringify([c.key, raw])} entry={c} manifest={m} raw={raw} handlers={handlers} />;
+                return (
+                  <PluginSetting
+                    scope={recoveryScope(shell.workspace)}
+                    key={JSON.stringify([recoveryScope(shell.workspace), m.key, m.hash, c.key])}
+                    entry={c}
+                    manifest={m}
+                    raw={raw}
+                    handlers={handlers}
+                  />
+                );
               })}
             </Section>
           )}

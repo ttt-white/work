@@ -57,6 +57,77 @@ func TestGraphSearchAndLocatePinnedHistory(t *testing.T) {
 	}
 }
 
+func TestGraphDisplayOptionsPinHistoryAndNavigation(t *testing.T) {
+	s, root, git, _ := testGitWorkspace(t)
+	ctx := t.Context()
+	// Interleaving two independent histories makes date order differ from topology order.
+	var stream strings.Builder
+	for i := range 60 {
+		ref := "refs/heads/main"
+		if i%2 != 0 {
+			ref = "refs/remotes/origin/topic"
+		}
+		fmt.Fprintf(&stream, "commit %s\ncommitter Test <test@example.invalid> %d +0000\ndata 5\n%05d\n", ref, 1800000000+i, i)
+		if i < 2 {
+			stream.WriteString("from refs/heads/main^0\n")
+		}
+		stream.WriteString("\n")
+	}
+	if _, err := backend.GitWithInput(ctx, root, strings.NewReader(stream.String()), "fast-import", "--quiet"); err != nil {
+		t.Fatal(err)
+	}
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	req := backend.GitHistoryRequest{Mode: "all", DateOrder: true}
+	page, err := s.GitHistory(ctx, root, req)
+	if err != nil || !page.More || len(page.Items) != 50 || page.GraphVersion < 5 {
+		t.Fatal(page, err)
+	}
+	want := strings.Fields(git("log", "--all", "--date-order", "--format=%H"))
+	req.Token = page.Token
+	req.Offset = 50
+	second, err := s.GitHistory(ctx, root, req)
+	if err != nil || second.HistoryChanged || len(second.Items) != len(want)-50 {
+		t.Fatal(second, err)
+	}
+	for i, item := range append(page.Items, second.Items...) {
+		if item.Hash != want[i] {
+			t.Fatalf("date order mismatch at %d: %v", i, item)
+		}
+	}
+	search, err := s.SearchGitHistory(ctx, root, req, backend.GitSearchQuery{})
+	if err != nil || len(search.Items) == 0 || search.Items[0].Hash != want[50] {
+		t.Fatal(search, err)
+	}
+	location, err := s.LocateGitCommit(ctx, root, req, want[51])
+	if err != nil || location.Offset != 51 {
+		t.Fatal(location, err)
+	}
+	req.DateOrder = false
+	if stale, err := s.GitHistory(ctx, root, req); err != nil || !stale.HistoryChanged {
+		t.Fatal(stale, err)
+	}
+	req.DateOrder, req.HideRemotes = true, true
+	if stale, err := s.SearchGitHistory(ctx, root, req, backend.GitSearchQuery{}); err != nil || !stale.HistoryChanged {
+		t.Fatal(stale, err)
+	}
+	req.Token, req.Offset = "", 0
+	local, err := s.GitHistory(ctx, root, req)
+	if err != nil || len(local.Items) != 31 || local.More || local.Upstream != "" {
+		t.Fatal(local, err)
+	}
+	for _, item := range local.Items {
+		for _, ref := range item.Refs {
+			if strings.HasPrefix(ref.ID, "refs/remotes/") {
+				t.Fatal(ref)
+			}
+		}
+	}
+	chosen, err := s.GitHistory(ctx, root, backend.GitHistoryRequest{Mode: "chosen", Refs: []string{"refs/remotes/origin/topic"}, HideRemotes: true})
+	if err != nil || len(chosen.Items) != 0 || !slices.Equal(chosen.ResolvedRefs, []string{"refs/remotes/origin/topic"}) {
+		t.Fatal(chosen, err)
+	}
+}
+
 func TestGraphCompareAndTrace(t *testing.T) {
 	s, root, git, write := testGitWorkspace(t)
 	ctx := t.Context()

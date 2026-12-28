@@ -1,3 +1,27 @@
+import type { AcceptanceFile, WorkerExchange, OrchestrationSummary } from '../../mygo';
+export type MobileWorker = {
+  id: string;
+  index: number;
+  dispatch: string;
+  agent: string;
+  status: string;
+  held?: boolean;
+  done: boolean;
+  dependencies?: number[];
+  files?: AcceptanceFile[];
+  pending?: WorkerExchange;
+  output: string;
+  error: string;
+};
+export type MobileRuns = {
+  grant: string;
+  revision: number;
+  runs?: OrchestrationSummary[];
+  workers?: MobileWorker[];
+  summary?: string;
+  received?: boolean;
+  failure?: string;
+};
 import type { AppService, Device, RemoteTask, Status, TurnRequest, TurnResult, TurnUpdate, Workspace } from '../../mygo';
 
 type BuiltIn = Pick<
@@ -54,6 +78,19 @@ export type TaskChange = {
 export type TaskChanges = { changes: TaskChange[]; truncated: boolean };
 export const unsupported = (error: unknown) => /远程窗口不支持此操作|手机端不支持此操作/.test(message(error));
 type Methods = BuiltIn & {
+  mobileRuns(project: string, id: string, receipt: string): Promise<MobileRuns>;
+  mobileAction(op: {
+    project: string;
+    id: string;
+    run: string;
+    revision: number;
+    grant: string;
+    worker: string;
+    dispatch: string;
+    exchange: string;
+    action: string;
+    answer: string;
+  }): Promise<void>;
   watchTaskStates(revision: number): Promise<{ revision: number; states?: TaskState[] }>;
   readTaskChanges(id: string, changeId: string): Promise<TaskChanges>;
   resolveTurnApproval(id: string, allow: boolean): Promise<void>;

@@ -84,3 +84,40 @@ test('活动按项目和时间筛选，双窗口同步已读与稍后提醒，�
   await row(page).waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[data-worker-run]').count(), 0);
 });
+test('用量排行和项目预算提示', async (t) => {
+  const { page, url } = await previewPage(t);
+  const init = () => {
+    const old = window.mygo.callWith;
+    window.mygo.callWith = async (method, ...args) =>
+      method === 'AppService.ReadUsage'
+        ? {
+            version: 1,
+            revision: 0,
+            prices: {},
+            budgets: { '/alpha': 1 },
+            records: [
+              {
+                id: 'one',
+                project: '/alpha',
+                task: 'a',
+                agent: 'pi',
+                model: 'demo',
+                input: 2000000,
+                output: 0,
+                cache: 0,
+                total: 2000000,
+                at: Date.now(),
+                price: { input: 1, cache: 0, output: 0 },
+              },
+            ],
+          }
+        : old(method, ...args);
+  };
+  await page.addInitScript({ content: '(' + desktop + ')({theme:"dark",agent:"codex"});(' + init + ')()' });
+  await page.goto(url);
+  await page.locator('[data-app-rail-item="activity"]').click();
+  await page.getByRole('button', { name: '成本与用量' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText(/本月已达预算/).waitFor();
+  await dialog.getByText('2.000000', { exact: true }).waitFor();
+});

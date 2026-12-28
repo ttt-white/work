@@ -1,4 +1,11 @@
-import { AppService as local, RemoteService, type ProjectAdmission, type TurnRequest, type TurnUpdate, type TurnResult } from '../mygo';
+import {
+  AppService as local,
+  RemoteService,
+  type ProjectAdmission,
+  type TurnRequest,
+  type TurnUpdate,
+  type TurnResult,
+} from '../mygo';
 import type { CallOptions, Channel } from 'mygo-runtime';
 import { isRemote, hostStorageKey } from './lib/remote-window';
 
@@ -9,6 +16,7 @@ export * from '../mygo';
 // operation against the client machine.
 const clientOnly = new Set<keyof typeof local>([
   'info',
+  'exportMetrics',
   'appUpdateStatus',
   'checkForAppUpdates',
   'setAppUpdateChecks',

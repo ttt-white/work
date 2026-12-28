@@ -12,7 +12,7 @@ export function explainCommitPrompt({ hash, subject }: Pick<WorkspaceCommit, 'ha
   ].join('\n');
 }
 
-export type GraphFilter = 'all' | 'head' | string[] | {exclude:string[]};
+export type GraphFilter = 'all' | 'head' | string[] | { exclude: string[] };
 export const commitActions = ['checkout', 'create-branch', 'cherry-pick', 'revert'] as const;
 export type GraphAction = (typeof commitActions)[number] | 'checkout-branch';
 export const actionNames: Record<GraphAction, string> = {
@@ -48,18 +48,20 @@ export function graphPreference(raw: unknown): { filter: GraphFilter } {
     value.length &&
     value.length <= 1000 &&
     value.every((name) => typeof name === 'string' && /^refs\/(heads|remotes|tags)\//.test(name) && validRefName(name))
-  )
-    { const refs=[...new Set<string>(value)].sort(); return { filter: excluding ? {exclude:refs} : refs }; }
+  ) {
+    const refs = [...new Set<string>(value)].sort();
+    return { filter: excluding ? { exclude: refs } : refs };
+  }
   return { filter: value === 'head' ? 'head' : 'all' };
 }
 export function resolveGraphFilter(filter: GraphFilter, page: Pick<GitHistoryPage, 'resolvedRefs'>): GraphFilter {
   if (!Array.isArray(filter)) return filter;
   return page.resolvedRefs.length ? page.resolvedRefs : 'head';
 }
-export function graphBadges(refs: GitHistoryRef[], current: string, workspaces: ReadonlyMap<string, unknown>) {
+export function graphBadges(refs: GitHistoryRef[], current: string, workspaces: ReadonlyMap<string, unknown>, limit = 2) {
   const shown = refs.filter((ref) => ref.id === current);
-  for (const ref of refs) if (shown.length < 2 && ref.id !== current && workspaces.has(ref.id)) shown.push(ref);
-  for (const ref of refs) if (shown.length < 2 && !shown.includes(ref)) shown.push(ref);
+  for (const ref of refs) if (shown.length < limit && ref.id !== current && workspaces.has(ref.id)) shown.push(ref);
+  for (const ref of refs) if (shown.length < limit && !shown.includes(ref)) shown.push(ref);
   return { shown, overflow: refs.filter((ref) => !shown.includes(ref)) };
 }
 export function graphColumnWidth(width: number, max: number) {
@@ -71,17 +73,23 @@ type LaneCommit = Pick<WorkspaceCommit, 'hash' | 'parents'> & Partial<Pick<Works
 
 // Each first parent continues the existing line. Two histories with a common
 // parent keep both lines up to the row where they actually join.
-export function graphLanes(commits: readonly LaneCommit[], current = '', upstream = '', previous?: {rows:GraphRow[]; colorIndex:number}, firstParent=false): GraphRow[] {
+export function graphLanes(
+  commits: readonly LaneCommit[],
+  current = '',
+  upstream = '',
+  previous?: { rows: GraphRow[]; colorIndex: number },
+  firstParent = false,
+): GraphRow[] {
   const labels = new Map<string, string>();
   for (const item of commits) {
     if (item.refs?.some((ref) => ref.id === current)) labels.set(item.hash, 'git-graph-ref');
     else if (item.refs?.some((ref) => ref.id === upstream)) labels.set(item.hash, 'git-graph-remote-ref');
   }
-  const cached=previous?.rows??[];
-  let frontier: GraphLane[] = cached.at(-1)?.output??[];
-  let colorIndex = previous?.colorIndex??0;
-  const fresh=commits.slice(cached.length).map(({ hash, parents: allParents }) => {
-    const parents=firstParent?allParents.slice(0,1):allParents;
+  const cached = previous?.rows ?? [];
+  let frontier: GraphLane[] = cached.at(-1)?.output ?? [];
+  let colorIndex = previous?.colorIndex ?? 0;
+  const fresh = commits.slice(cached.length).map(({ hash, parents: allParents }) => {
+    const parents = firstParent ? allParents.slice(0, 1) : allParents;
     const input = frontier,
       output: GraphLane[] = [];
     const found = input.findIndex((node) => node.id === hash);
@@ -99,7 +107,7 @@ export function graphLanes(commits: readonly LaneCommit[], current = '', upstrea
     const color = (!parents.length ? input[at]?.color : output[at]?.color) ?? 'git-graph-ref';
     return { at, color, input, output, columns: Math.max(1, input.length, output.length) };
   });
-  if(previous) previous.colorIndex=colorIndex;
+  if (previous) previous.colorIndex = colorIndex;
   return cached.concat(fresh);
 }
 

@@ -170,7 +170,8 @@ export function matchesText(query: string, parts: string[]) {
   return parts.some((part) => part.normalize('NFC').toLowerCase().includes(q));
 }
 /** A delayed scheduled run belongs to its scheduled slot, including across a restart. */
-export const listedAt = (run: AutomationRun) => (run.rerunOf ? run.createdAt : run.scheduledFor || run.createdAt);
+export const listedAt = (run: Pick<AutomationRun, 'rerunOf' | 'createdAt' | 'scheduledFor'>) =>
+  run.rerunOf ? run.createdAt : run.scheduledFor || run.createdAt;
 export function automationGroups(
   items: Automation[],
   runs: AutomationRun[],
@@ -228,7 +229,7 @@ export function automationGroups(
   }
   return { groups, last };
 }
-export function runStats(runs: AutomationRun[], now: number) {
+export function runStats(runs: Pick<AutomationRun, 'status' | 'rerunOf' | 'createdAt' | 'scheduledFor'>[], now: number) {
   const counts = { daySuccess: 0, dayFailed: 0, weekSuccess: 0, weekFailed: 0 };
   for (const r of runs) {
     const elapsed = now - listedAt(r);

@@ -1,3 +1,5 @@
+import { ReviewOptions } from './cross-review';
+import type { ReviewPlan } from '@/mygo';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ClipboardCopy, FileDiff, RefreshCw, Square } from 'lucide-react';
 import {
@@ -63,7 +65,7 @@ function AcceptanceDetail({ run, index, edit }: Props & { index: number }) {
   const op = useOperation(refresh);
   const [commands, setCommands] = useState<string>();
   const [reason, setReason] = useState('');
-  const [confirmation, confirm] = useState<{ target: AcceptanceTarget; commands: string[] }>();
+  const [confirmation, confirm] = useState<{ target: AcceptanceTarget; commands: string[]; plan?: ReviewPlan }>();
   const { actions } = useShell();
   useEffect(() => {
     if (loading || error) return;
@@ -189,6 +191,11 @@ function AcceptanceDetail({ run, index, edit }: Props & { index: number }) {
           )}
         </div>
       </section>
+      <ReviewOptions
+        task={run.config.tasks[index]!}
+        disabled={disabled || !lines.length}
+        submit={(plan) => confirm({ target, commands: lines, plan })}
+      />
       {confirmation && (
         <Decision
           title="确认在本机执行这些命令？"
@@ -196,13 +203,28 @@ function AcceptanceDetail({ run, index, edit }: Props & { index: number }) {
           onCancel={() => confirm(undefined)}
           busy={op.busy}
           onConfirm={() =>
-            void op.run(() => AcceptanceService.start(confirmation.target, confirmation.commands)).then(() => confirm(undefined))
+            void op
+              .run(() =>
+                confirmation.plan
+                  ? AcceptanceService.crossReview(confirmation.target, confirmation.commands, confirmation.plan)
+                  : AcceptanceService.start(confirmation.target, confirmation.commands),
+              )
+              .then(() => confirm(undefined))
           }
         >
           <span className="block break-all">{w.workspacePath}</span>
           <code className="mt-2 block max-h-48 overflow-auto whitespace-pre-wrap select-text">
             {confirmation.commands.join('\n')}
           </code>
+          {confirmation.plan && (
+            <span className="block break-all">
+              将向所选模型发送差异和测试日志。
+              {confirmation.plan.repairs
+                ? '允许修改文件并重复执行上述命令，最多修复 ' + confirmation.plan.repairs + ' 轮'
+                : '仅审查，不授权自动修复'}{' '}
+              · {confirmation.plan.minutes} 分钟 · {confirmation.plan.tokens} Token
+            </span>
+          )}
           命令具有本机终端权限，请先核对内容和工作目录。
         </Decision>
       )}
@@ -215,6 +237,24 @@ function AcceptanceDetail({ run, index, edit }: Props & { index: number }) {
               {acceptanceStatus(a.decision || a.status)} · {new Date(a.startedAt || a.decidedAt).toLocaleString()} ·{' '}
               {a.version.slice(0, 8)}
             </summary>
+            {a.review && (
+              <div className="my-2 wrap-anywhere whitespace-pre-wrap select-text">
+                交叉审查 · {a.review.used} Token {a.review.problem}
+                {a.review.rounds.map((round, n) => (
+                  <div key={n} className="border-border mt-2 border-t pt-2">
+                    第 {n + 1} 轮 · {round.version.slice(0, 8)}
+                    {round.findings?.map((f, k) => (
+                      <p key={k}>
+                        {f.severity} · {f.file} L{f.line} · {f.detail}
+                      </p>
+                    ))}
+                    <p>{round.tests}</p>
+                    <p>{round.summary}</p>
+                    <p>{round.repair}</p>
+                  </div>
+                ))}
+              </div>
+            )}
             {a.reason && <p className="mt-2 wrap-anywhere whitespace-pre-wrap select-text">{a.reason}</p>}
             {a.checks.map((check, k) => (
               <div className="mt-2 flex flex-col gap-1" key={k}>

@@ -10,25 +10,25 @@ async function markdown(t, content) {
     window.documents = { 'notes.md': initial, 'other.md': 'Other document' };
     window.saved = [];
     const call = window.mygo.callWith.bind(window.mygo);
-    window.mygo.callWith = async (method,args) => {
+    window.mygo.callWith = async (method, args) => {
       const files = Object.keys(window.documents);
       switch (method.replace('AppService.', '')) {
         case 'SelectWorkspace':
         case 'Workspace':
         case 'WorkspaceDetails':
-          return { ...await call(method,args), files };
+          return { ...(await call(method, args)), files };
         case 'ListWorkspaceDirectory':
-          return files.map(path => ({ path, directory: false, identity: path, ignored: false, symlink: false, version: '1' }));
+          return files.map((path) => ({ path, directory: false, identity: path, ignored: false, symlink: false, version: '1' }));
         case 'ReadEditorPreview':
         case 'ReadEditorDocument':
           return { kind: 'text', content: window.documents[args[1]], linked: false };
-        case 'SaveWorkspaceText':
+        case 'SaveEditorText':
           if (window.documents[args[1]] !== args[2]) throw new Error('baseline changed');
           window.documents[args[1]] = args[3];
           window.saved.push(args[3]);
           return '2';
         default:
-          return call(method,args);
+          return call(method, args);
       }
     };
   }, content);
@@ -39,13 +39,13 @@ async function markdown(t, content) {
   if (!(await tree.isVisible())) await toggle.click();
   const file = (name) => tree.locator('[data-tree-file="' + name + '.md"]');
   await file('notes').waitFor();
-  const editor = page.getByRole('textbox', {name:'富文本编辑器'});
+  const editor = page.getByRole('textbox', { name: '富文本编辑器' });
   return { page, file, editor };
 }
 
 test('rich list edits keep adjacent lists, source markers and CRLF through a desktop save and reopen', async (t) => {
   const original = '* first\r\n- second\r\n';
-  const {page, file, editor} = await markdown(t, original);
+  const { page, file, editor } = await markdown(t, original);
   await file('notes').click();
   await editor.waitFor();
   assert.equal(await editor.locator('ul').count(), 2);
@@ -63,32 +63,38 @@ test('rich list edits keep adjacent lists, source markers and CRLF through a des
 });
 
 test('a dense Markdown file defaults to source and can be opened explicitly', async (t) => {
-  const {page, file, editor} = await markdown(t, ('x'.repeat(18)+'\n\n').repeat(5000));
+  const { page, file, editor } = await markdown(t, ('x'.repeat(18) + '\n\n').repeat(5000));
   const measure = async (name, ready) => {
     await page.evaluate(() => {
       window.maxFrame = 0;
       window.from = window.frame = performance.now();
       const check = () => {
         const now = performance.now();
-        window.maxFrame = Math.max(window.maxFrame, now-window.frame);
+        window.maxFrame = Math.max(window.maxFrame, now - window.frame);
         window.frame = now;
         window.raf = requestAnimationFrame(check);
       };
       window.raf = requestAnimationFrame(check);
     });
     await file(name).click();
-    await ready.waitFor({timeout:15000});
-    t.diagnostic(name+' '+JSON.stringify(await page.evaluate(async () => {
-      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      cancelAnimationFrame(window.raf);
-      return { elapsedMs: performance.now()-window.from, longestFrameMs: window.maxFrame };
-    })));
+    await ready.waitFor({ timeout: 15000 });
+    t.diagnostic(
+      name +
+        ' ' +
+        JSON.stringify(
+          await page.evaluate(async () => {
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            cancelAnimationFrame(window.raf);
+            return { elapsedMs: performance.now() - window.from, longestFrameMs: window.maxFrame };
+          }),
+        ),
+    );
   };
-  const notice=page.getByText(/段落较多/);
-  await measure('notes',notice);
-  await measure('other',editor.getByText('Other document'));
-  await measure('notes',notice);
-  await page.getByRole('button',{name:'仍然打开'}).click();
-  await editor.waitFor({timeout:15000});
+  const notice = page.getByText(/段落较多/);
+  await measure('notes', notice);
+  await measure('other', editor.getByText('Other document'));
+  await measure('notes', notice);
+  await page.getByRole('button', { name: '仍然打开' }).click();
+  await editor.waitFor({ timeout: 15000 });
   assert.equal(await editor.locator('p').count(), 5000);
 });

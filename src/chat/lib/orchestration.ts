@@ -83,7 +83,8 @@ export function defaultTask(agent: string, selection?: AgentSelection): WorkerTa
     effort: selection?.effort === 'default' ? '' : (selection?.effort ?? ''),
     fast: !!selection?.fastMode,
     allowEdits: false,
-    reviewEdits: false, nativeApproval: false,
+    reviewEdits: false,
+    nativeApproval: false,
     prompt: '',
     dependsOn: [],
   };
@@ -117,18 +118,32 @@ export function replanOrchestration(run: OrchestrationRun, sourceTab: string): O
   delete config.previewId;
   // A coordinator can add work to a single handoff, or change the dependency
   // graph of an initially sequential plan. Preserve those actual edges.
-  const graph = config.tasks.length > 1 && config.mode !== 'worktrees' && (solo(config.mode) ||
-    config.tasks.some((task,i)=>{
-      const expected = config.mode === 'sequence' && i > 0 ? [i-1] : [];
-      return task.dependsOn?.length!==expected.length || task.dependsOn?.some((n,j)=>n!==expected[j]);
-    }));
+  const graph =
+    config.tasks.length > 1 &&
+    config.mode !== 'worktrees' &&
+    (solo(config.mode) ||
+      config.tasks.some((task, i) => {
+        const expected = config.mode === 'sequence' && i > 0 ? [i - 1] : [];
+        return task.dependsOn?.length !== expected.length || task.dependsOn?.some((n, j) => n !== expected[j]);
+      }));
   return {
     ...config,
-    mode: graph?'graph':config.mode,
+    mode: graph ? 'graph' : config.mode,
     sourceTab,
     requestId: crypto.randomUUID(),
-    setupHash: '', parentRunId: '', parentWorkerId: '', followUp:false,
-    tasks:config.tasks.map(t=>({...t,allowEdits:false,reviewEdits:false,nativeApproval:false,setupHash:'',parentId:'',dependsOn:[...(t.dependsOn??[])]})),
+    setupHash: '',
+    parentRunId: '',
+    parentWorkerId: '',
+    followUp: false,
+    tasks: config.tasks.map((t) => ({
+      ...t,
+      allowEdits: false,
+      reviewEdits: false,
+      nativeApproval: false,
+      setupHash: '',
+      parentId: '',
+      dependsOn: [...(t.dependsOn ?? [])],
+    })),
   };
 }
 export function nextWorkerRun(run: OrchestrationRun, index: number, followUp: boolean): OrchestrationRequest {
@@ -172,14 +187,23 @@ export function withoutTask(tasks: WorkerTask[], index: number) {
 // permission, unlike text, should never be restored behind the user's back.
 export function updateWorkerDraft(current: OrchestrationRequest, patch: Partial<OrchestrationRequest>): OrchestrationRequest {
   const draft = { ...current, ...patch };
-  if(current.workspacePath !== draft.workspacePath || current.projectPath !== draft.projectPath) delete draft.previewId;
+  if (current.workspacePath !== draft.workspacePath || current.projectPath !== draft.projectPath) delete draft.previewId;
   // Editing the handoff or changing the destination must not reintroduce
   // omitted context through an existing native thread.
-  if (!draft.autonomous || draft.coordinator.agent !== 'codex' || current.workspacePath !== draft.workspacePath || current.projectPath !== draft.projectPath || current.context !== draft.context) {
+  if (
+    !draft.autonomous ||
+    draft.coordinator.agent !== 'codex' ||
+    current.workspacePath !== draft.workspacePath ||
+    current.projectPath !== draft.projectPath ||
+    current.context !== draft.context
+  ) {
     delete draft.sourceThread;
   }
   if (patch.mode && !solo(patch.mode) && solo(current.mode) && draft.tasks.length === 1 && !patch.tasks) {
-    draft.tasks = [...draft.tasks, { ...draft.coordinator, prompt: '', allowEdits: false, reviewEdits: false, nativeApproval: false, dependsOn: [] }];
+    draft.tasks = [
+      ...draft.tasks,
+      { ...draft.coordinator, prompt: '', allowEdits: false, reviewEdits: false, nativeApproval: false, dependsOn: [] },
+    ];
     draft.summarize = true;
   }
   const resetsPlacement =
@@ -202,7 +226,8 @@ export function updateWorkerDraft(current: OrchestrationRequest, patch: Partial<
       newWorktree: false,
       childWorktree: false,
       allowEdits: false,
-      reviewEdits: false, nativeApproval: false,
+      reviewEdits: false,
+      nativeApproval: false,
     }));
   }
   if (sharedParallel(draft) || current.projectPath !== draft.projectPath || current.workspacePath !== draft.workspacePath) {
@@ -221,6 +246,7 @@ export function safeWorkerOptions(c: OrchestrationRequest): OrchestrationRequest
     baseBranch: c.mode === 'worktrees' ? c.baseBranch : '',
     tasks: tasks.map((t, i) => ({
       ...t,
+      ...(c.mode !== 'graph' && t.when ? { when: '' } : {}),
       dependsOn: c.mode === 'graph' || c.mode === 'worktrees' ? t.dependsOn : [],
       ...(workerSharesPath(c, i) ? { allowEdits: false, reviewEdits: false, nativeApproval: false } : {}),
     })),
@@ -241,24 +267,44 @@ export function orchestrationReport(r: OrchestrationRun) {
 }
 
 export function orchestrationMessages(run: OrchestrationRun): ChatMessage[] {
-  const {coordinator, sourceTab, workspacePath} = run.config;
+  const { coordinator, sourceTab, workspacePath } = run.config;
   const agent = workerAgents.find((a) => a === coordinator.agent) ?? 'pi';
   const id = 'orchestration:' + run.id;
   const messages: ChatMessage[] = [];
-  const assistant = {role:'assistant' as const, agent, model:coordinator.model, sourceWorkspacePath:workspacePath};
+  const assistant = { role: 'assistant' as const, agent, model: coordinator.model, sourceWorkspacePath: workspacePath };
   if (sourceTab && run.config.sourceMessage && !run.config.parentRunId && !run.manual && !run.legacy) {
-    messages.push({...assistant,id:id+':workflow',markdown:'已创建编排 `'+run.id+'`，'+run.config.goal,timestamp:run.createdAt});
+    messages.push({
+      ...assistant,
+      id: id + ':workflow',
+      markdown: '已创建编排 `' + run.id + '`，' + run.config.goal,
+      timestamp: run.createdAt,
+    });
   }
   if (sourceTab && run.config.autonomous && !run.config.parentRunId && !run.manual && !run.legacy) {
-    if (!run.config.sourceMessage) messages.push({id:id+':goal', role:'user', markdown:'/orchestration ' + run.config.goal, timestamp:run.createdAt});
+    if (!run.config.sourceMessage)
+      messages.push({ id: id + ':goal', role: 'user', markdown: '/orchestration ' + run.config.goal, timestamp: run.createdAt });
     for (const message of run.messages ?? []) {
-      const item = { id:id+':'+message.id, markdown:message.body, timestamp:message.createdAt };
-      if(message.type==='directive' && message.from==='user' && message.to==='run:'+run.id) messages.push({...item,role:'user'});
-      if(message.type==='coordinator_report' && message.from==='run:'+run.id && message.to==='tab:'+sourceTab) messages.push({...assistant,id:id+':'+message.createdAt,markdown:orchestrationReport({...run,summary:message.body}),timestamp:message.createdAt});
-      if(message.type==='coordinator_note' && message.from==='run:'+run.id && message.to==='tab:'+sourceTab) messages.push({...item,...assistant});
+      const item = { id: id + ':' + message.id, markdown: message.body, timestamp: message.createdAt };
+      if (message.type === 'directive' && message.from === 'user' && message.to === 'run:' + run.id)
+        messages.push({ ...item, role: 'user' });
+      if (message.type === 'coordinator_report' && message.from === 'run:' + run.id && message.to === 'tab:' + sourceTab)
+        messages.push({
+          ...assistant,
+          id: id + ':' + message.createdAt,
+          markdown: orchestrationReport({ ...run, summary: message.body }),
+          timestamp: message.createdAt,
+        });
+      if (message.type === 'coordinator_note' && message.from === 'run:' + run.id && message.to === 'tab:' + sourceTab)
+        messages.push({ ...item, ...assistant });
     }
   }
-  if(run.completedAt) messages.push({ ...assistant,id:id+':'+run.completedAt, markdown:orchestrationReport(run),timestamp:run.completedAt });
+  if (run.completedAt)
+    messages.push({
+      ...assistant,
+      id: id + ':' + run.completedAt,
+      markdown: orchestrationReport(run),
+      timestamp: run.completedAt,
+    });
   return messages;
 }
 
@@ -276,7 +322,10 @@ export function workerSharesPath(c: OrchestrationRequest, i: number) {
 // Older planners only provide task text. Recognize a named assignee at the
 // start of a clause, without interpreting API, a file name or a quoted report.
 function namedWorker(text: string) {
-  const match = /^(?:\d+[.)、]\s*)?(?:(?:然后|接着|最后|先|再|请|让|交给|安排|由|使用|用|委托|ask|have|use)\s*)*@?(claude(?:\s+code)?|codex|pi|antigravity|agy)(?![a-z0-9_./-])/i.exec(text.trim());
+  const match =
+    /^(?:\d+[.)、]\s*)?(?:(?:然后|接着|最后|先|再|请|让|交给|安排|由|使用|用|委托|ask|have|use)\s*)*@?(claude(?:\s+code)?|codex|pi|antigravity|agy)(?![a-z0-9_./-])/i.exec(
+      text.trim(),
+    );
   const id = match?.[1]?.toLowerCase();
   return id?.startsWith('claude') ? 'claude' : id === 'agy' ? 'antigravity' : id;
 }
@@ -284,14 +333,18 @@ function namedWorker(text: string) {
 type WorkerCatalog = Partial<Record<AgentId, Model[]>>;
 
 export function planTasks(draft: OrchestrationRequest, plan: OrchestrationPlan, catalog: WorkerCatalog = {}) {
-  const named = draft.goal.split(/[，,；;。\n]/).map(namedWorker).filter(Boolean);
+  const named = draft.goal
+    .split(/[，,；;。\n]/)
+    .map(namedWorker)
+    .filter(Boolean);
   const coordinator = draft.coordinator;
   return {
     mode: plan.mode,
     summarize: !solo(plan.mode),
     tasks: plan.prompts.map((prompt, i) => {
       const assignment = plan.assignments?.[i];
-      const requested = assignment?.agent?.toLowerCase() || namedWorker(prompt) || (named.length === plan.prompts.length ? named[i] : undefined);
+      const requested =
+        assignment?.agent?.toLowerCase() || namedWorker(prompt) || (named.length === plan.prompts.length ? named[i] : undefined);
       const agent = workerAgents.find((id) => id === (requested || coordinator.agent));
       if (!agent) throw new Error('计划中包含不支持的智能体，请重新生成');
       const models = catalog[agent] ?? [];
@@ -307,7 +360,8 @@ export function planTasks(draft: OrchestrationRequest, plan: OrchestrationPlan, 
         surface: 'chat',
         prompt,
         allowEdits: false,
-        reviewEdits: false, nativeApproval: false,
+        reviewEdits: false,
+        nativeApproval: false,
         dependsOn: plan.dependencies?.[i] ?? [],
       };
     }),
@@ -318,7 +372,7 @@ export function workerModelIssue(task: WorkerTask, catalog: WorkerCatalog) {
   const agent = workerAgents.find((id) => id === task.agent);
   const models = agent && catalog[agent];
   if (!models?.length) return '此智能体不可用，请检查安装和登录状态或重新选择';
-  const model = task.model ? models.find((m) => m.value === task.model) : models.find((m) => m.default) ?? models[0];
+  const model = task.model ? models.find((m) => m.value === task.model) : (models.find((m) => m.default) ?? models[0]);
   if (!model || (task.fast && !model.fast) || (task.effort && task.effort !== 'default' && !model.efforts?.includes(task.effort)))
     return '所选模型或推理设置不可用，请重新选择';
   return '';
@@ -341,7 +395,7 @@ export function planExecutionLabel(c: OrchestrationRequest) {
   // A DAG has a unique ordering only if each step has a single ready node.
   const completed = new Set<number>();
   while (completed.size < c.tasks.length) {
-    const ready = c.tasks.flatMap((t, i) => !completed.has(i) && (t.dependsOn ?? []).every(d => completed.has(d)) ? [i] : []);
+    const ready = c.tasks.flatMap((t, i) => (!completed.has(i) && (t.dependsOn ?? []).every((d) => completed.has(d)) ? [i] : []));
     if (!ready.length) return '请核对依赖';
     if (ready.length > 1) return '可并行';
     completed.add(ready[0]!);
@@ -368,28 +422,30 @@ export function workerElapsed(start: number, end: number) {
   const seconds = Math.floor((end - start) / 1000);
   const pad = (n: number) => String(n).padStart(2, '0');
   if (seconds < 60) return seconds + '秒';
-  return (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + pad(Math.floor((seconds % 3600) / 60)) + ':' + pad(seconds % 60);
+  return (
+    (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + pad(Math.floor((seconds % 3600) / 60)) + ':' + pad(seconds % 60)
+  );
 }
 
 // Each row is drawn once. A join stays at the greatest dependency depth,
 // while its detail lists every incoming edge, including non-tree edges.
 export function workerOrder(run: OrchestrationRun) {
-  const rows: { index:number; depth:number }[]=[];
-  const depth = new Map<number,number>();
-  const visit=(index:number):number=>{
-    const existing=depth.get(index);
-    if(existing !== undefined) return existing;
-    const task=run.config.tasks[index];
-    if(!task || !run.workers[index]) return -1;
-    depth.set(index,0);
-    const parent=task.parentId ? run.tasks?.findIndex((row)=>row.id===task.parentId) : -1;
-    const parents=[...(task.dependsOn??[])];
-    if (parent!==undefined && parent>=0) parents.push(parent);
-    const level=1+Math.max(-1,...parents.map(visit));
-    depth.set(index,level);
-    rows.push({index,depth:level});
+  const rows: { index: number; depth: number }[] = [];
+  const depth = new Map<number, number>();
+  const visit = (index: number): number => {
+    const existing = depth.get(index);
+    if (existing !== undefined) return existing;
+    const task = run.config.tasks[index];
+    if (!task || !run.workers[index]) return -1;
+    depth.set(index, 0);
+    const parent = task.parentId ? run.tasks?.findIndex((row) => row.id === task.parentId) : -1;
+    const parents = [...(task.dependsOn ?? [])];
+    if (parent !== undefined && parent >= 0) parents.push(parent);
+    const level = 1 + Math.max(-1, ...parents.map(visit));
+    depth.set(index, level);
+    rows.push({ index, depth: level });
     return level;
   };
-  run.workers.forEach((_,index)=>visit(index));
+  run.workers.forEach((_, index) => visit(index));
   return rows;
 }

@@ -47,7 +47,7 @@ type mobileFixture struct {
 }
 
 func (f *mobileFixture) Handle(ctx context.Context, peer, method string, body json.RawMessage) (any, error) {
-	if f.legacy.Load() && (method == "watchTaskStates" || method == "readTaskChanges" || method == "selectWorkspace") {
+	if f.legacy.Load() && (method == "mobileRuns" || method == "watchTaskStates" || method == "readTaskChanges" || method == "selectWorkspace") {
 		return nil, errRemoteUnsupported
 	}
 	if method == "selectWorkspace" && f.benchmarkFull.Load() {
@@ -98,6 +98,13 @@ func TestMobileBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	project := filepath.Join(base, "手机工作区")
+	// Resolve MyGo SQLite from the normal runtime cache before isolating HOME.
+	app := &AppService{Projects: &ProjectStore{File: filepath.Join(base, "projects.json"), Paths: []string{project}, Current: project}, Terminals: NewTerminalManager(), Models: &ModelCatalog{Models: []Model{{Agent: "claude", Value: "fixture", Label: "Claude · 验收", Default: true, Efforts: []string{"medium", "high"}, DefaultEffort: "medium"}}}}
+	defer StopOrchestrations(app)
+	if _, err := app.ListOrchestrations(); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HOME", base)
 	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -134,7 +141,6 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 	if err = os.Chmod(filepath.Join(base, "claude"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	project := filepath.Join(base, "手机工作区")
 	other := filepath.Join(base, "另一个 项目")
 	if err = os.Mkdir(other, 0700); err != nil {
 		t.Fatal(err)
@@ -174,7 +180,6 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 	}()
 	fp := sha256.Sum256(server.Certificate().Raw)
 	route := remote.Route{Relay: "wss" + strings.TrimPrefix(server.URL, "https"), Pin: hex.EncodeToString(fp[:])}
-	app := &AppService{Projects: &ProjectStore{Paths: []string{project}, Current: project}, Terminals: NewTerminalManager(), Models: &ModelCatalog{Models: []Model{{Agent: "claude", Value: "fixture", Label: "Claude · 验收", Default: true, Efforts: []string{"medium", "high"}, DefaultEffort: "medium"}}}}
 	router := newRemoteRouter(app)
 	trash := filepath.Join(base, "trash")
 	if err = os.Mkdir(trash, 0700); err != nil {

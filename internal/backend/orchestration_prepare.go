@@ -203,6 +203,15 @@ func (s *AppService) prepareWorkerTasks(ctx context.Context, c *OrchestrationReq
 	c.Tasks = slices.Clone(c.Tasks)
 	for i := range c.Tasks {
 		t := &c.Tasks[i]
+		if t.When == "failure" && len(t.DependsOn) == 0 {
+			return errors.New("失败处理步骤需要前置任务")
+		}
+		if t.When != "" && t.When != "always" && t.When != "failure" {
+			return errors.New("未知的工作流执行条件")
+		}
+		if t.When != "" && c.Mode != "graph" {
+			return errors.New("条件步骤需要使用自定义依赖")
+		}
 		t.Prompt = strings.TrimSpace(t.Prompt)
 		if t.Prompt == "" && len(c.Tasks) == 1 {
 			t.Prompt = c.Goal

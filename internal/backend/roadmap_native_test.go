@@ -123,3 +123,52 @@ func TestRoadmapNativeGitHubWindow(t *testing.T) {
 		t.Fatal("routed to an unrelated window")
 	}
 }
+
+func TestRoadmapNativeRecovery(t *testing.T) {
+	dir := nativeRoadmap.Projects.Current
+	if err := os.WriteFile(filepath.Join(dir, "recover.txt"), []byte("base"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	eval := roadmapWebView(t)
+	if got := eval(`const w=await call('AppService.Workspace'), d=await call('AppService.ReadEditorDocument',w.path,'recover.txt','');
+ const scope={workspace:{path:w.path,branch:w.branch,detached:!!w.detached},identity:d.identity};
+ await call('AppService.RecoverEditorCopy',scope,'recovered.txt','copy');
+ await call('AppService.SaveEditorText',scope,'recover.txt',d.content,'saved');
+ return (await call('AppService.ReadRecoverySource',scope,'recover.txt')).content`); got != "saved" {
+		t.Fatal(got)
+	}
+}
+
+func TestRoadmapNativeMetrics(t *testing.T) {
+	eval := roadmapWebView(t)
+	if got := eval(`return Array.isArray(await call('AppService.AutomationMetrics',''))`); got != true {
+		t.Fatal(got)
+	}
+}
+func TestRoadmapNativeUsage(t *testing.T) {
+	eval := roadmapWebView(t)
+	if got := eval(`const l=await call('AppService.ReadUsage');await call('AppService.SetUsagePolicy',l.revision,'m',{input:1,output:2,cache:0.5},'test',4);return (await call('AppService.ReadUsage')).prices.m.input===1`); got != true {
+		t.Fatal(got)
+	}
+}
+
+func TestRoadmapNativePreflight(t *testing.T) {
+	eval := roadmapWebView(t)
+	if got := eval(`try{await call('AppService.PreflightWorktrees',[]);return false}catch(e){return String(e).includes('请先选择工作树')}`); got != true {
+		t.Fatal(got)
+	}
+}
+
+func TestRoadmapNativeReview(t *testing.T) {
+	eval := roadmapWebView(t)
+	if got := eval(`try{await call('AcceptanceService.CrossReview',{},[],{repairs:3});return false}catch(e){return String(e).includes('预算')}`); got != true {
+		t.Fatal(got)
+	}
+}
+
+func TestRoadmapNativeWorkflow(t *testing.T) {
+	eval := roadmapWebView(t)
+	if got := eval(`try{await call('AppService.SaveAutomation','',0,{workflow:JSON.stringify({version:1,tasks:[{agent:'pi',prompt:'x',surface:'chat',allowEdits:true}]}),surface:'chat',workspaceMode:'existing'});return false}catch(e){return String(e).includes('只读聊天步骤')}`); got != true {
+		t.Fatal(got)
+	}
+}

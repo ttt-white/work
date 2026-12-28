@@ -1,3 +1,4 @@
+import { Runs } from './runs';
 import { ChevronLeft, ChevronRight, ClipboardList, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { RemoteTask } from '../../mygo';
@@ -106,6 +107,7 @@ export function TaskCenter({ pane, selected, choose, close, openProject, busy, e
         </>
       ) : (
         <>
+          <Runs key={JSON.stringify([pane.host.device.id, pane.workspace.path])} pane={pane} />
           <div className="flex items-center gap-2">
             <select
               aria-label="按项目筛选任务"

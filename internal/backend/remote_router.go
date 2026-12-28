@@ -43,10 +43,10 @@ func newRemoteRouter(s *AppService) *remoteRouter {
 		"workspace": s.Workspace, "workspaceDetails": s.WorkspaceDetails, "selectWorkspace": s.SelectWorkspace, "selectWorkspaceAtRef": s.SelectWorkspaceAtRef,
 		"listWorktrees": s.ListWorktrees, "selectWorktree": s.SelectWorktree, "selectWorktreeAtBranch": s.SelectWorktreeAtBranch,
 		"createWorkspaceWorktree": s.CreateWorkspaceWorktree, "createWorktree": s.CreateWorktree, "moveWorktrees": s.MoveWorktrees, "removeWorktree": s.RemoveWorktree,
-		"workspaceColumns": s.WorkspaceColumns, "updateWorkspaceColumns": s.UpdateWorkspaceColumns, "inspectWorkspaceSpace": s.InspectWorkspaceSpace,
+		"workspaceColumns": s.WorkspaceColumns, "updateWorkspaceColumns": s.UpdateWorkspaceColumns, "preflightWorktrees": s.PreflightWorktrees, "inspectWorkspaceSpace": s.InspectWorkspaceSpace,
 		"suggestWorktreeBranch": s.SuggestWorktreeBranch, "renameGeneratedBranch": s.RenameGeneratedBranch,
 		"readEditorDocument": s.ReadEditorDocument, "readFile": s.ReadFile, "writeFile": s.WriteFile, "saveWorkspaceText": s.SaveWorkspaceText,
-		"saveEditorText": s.SaveEditorText, "recoverEditorCopy": s.RecoverEditorCopy,
+		"saveEditorText": s.SaveEditorText, "recoverEditorCopy": s.RecoverEditorCopy, "readRecoverySource": s.ReadRecoverySource,
 		"readWorkspaceDragImage": s.ReadWorkspaceDragImage, "readWorkspaceDiff": s.ReadWorkspaceDiff, "listWorkspaceDirectory": s.ListWorkspaceDirectory,
 		"listExplorerFiles": s.ListExplorerFiles, "filterExplorerFiles": s.FilterExplorerFiles, "editWorkspaceItem": s.EditWorkspaceItem,
 		"saveWorkspaceDraftBeforeTrash": s.SaveWorkspaceDraftBeforeTrash, "searchWorkspaceText": s.SearchWorkspaceText, "searchWorkspaceContent": s.SearchWorkspaceContent,
@@ -72,7 +72,7 @@ func newRemoteRouter(s *AppService) *remoteRouter {
 		"desktopResources": s.DesktopResources, "endResourceSessions": s.EndResourceSessions, "resolveTurnApproval": s.ResolveTurnApproval,
 		"notebookEnvironments": s.NotebookEnvironments, "startNotebookKernel": s.StartNotebookKernel, "runNotebookCell": s.RunNotebookCell, "interruptNotebookCell": s.InterruptNotebookCell, "stopNotebookKernel": s.StopNotebookKernel,
 		"readOrchestrationSetup": s.ReadOrchestrationSetup, "listOrchestrations": s.ListOrchestrations, "readOrchestration": s.ReadOrchestration,
-		"listAutomations": s.ListAutomations, "readAutomationRun": s.ReadAutomationRun,
+		"readUsage": s.ReadUsage, "automationMetrics": s.AutomationMetrics, "listAutomations": s.ListAutomations, "readAutomationRun": s.ReadAutomationRun,
 	}}
 }
 func (r *remoteRouter) owner(request context.Context, peer string) *remoteWorkspace {
@@ -163,6 +163,12 @@ func (r *remoteRouter) Handle(ctx context.Context, peer, method string, body jso
 		fn = w.terminalOutput
 	case "tasks":
 		fn = w.tasks
+	case "mobileRuns":
+		fn = func(project, id, receipt string) (Frame, error) {
+			return r.app.mobileRuns(w, peer, project, id, receipt)
+		}
+	case "mobileAction":
+		fn = func(op mobileOperation) error { return r.app.mobileAction(w, peer, op) }
 	case "watchTaskStates":
 		fn = w.watchTaskStates
 	case "readTaskChanges":

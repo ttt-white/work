@@ -202,6 +202,7 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 		turnCtx, cancel := context.WithCancel(o.lifetime)
 		a.interrupt = cancel
 		req.Resume = r.Workers[i].Thread
+		turnCtx = context.WithValue(turnCtx, usageRunKey{}, snap.ID)
 		turnCtx = s.workerSessionContext(turnCtx, r, i, &req)
 		turnCtx = s.workerApprovals(turnCtx, r, i, env, t, req.AllowEdits)
 		turnCtx = o.withCLI(turnCtx, a.capability)

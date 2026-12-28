@@ -1,7 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { activityMarks, activitySources, changeMark, type ActivityKind } from '../lib/activity';
 import { usePendingActivity } from '../lib/use-pending-activity';
 import {
+  ChartColumn,
+  ArchiveRestore,
   AlarmClock,
   CalendarClock,
   CircleAlert,
@@ -38,6 +40,8 @@ import {
 } from '@/chat/ui/dropdown-menu';
 import { cn } from '@/lib/class-names';
 import { AgentIcon } from './AgentIcon';
+const UsageCenter = lazy(() => import('./usage-center'));
+const RecoveryCenter = lazy(() => import('./recovery-center'));
 const baseFilters = { all: '全部', attention: '需要处理', done: '已完成', failed: '失败' };
 const filters = { ...baseFilters, later: '稍后提醒', ...activitySources };
 const periods = { all: '全部时间', today: '今天', week: '最近 7 天', month: '最近 30 天' };
@@ -65,6 +69,8 @@ type Row = {
 };
 export default function ActivityInbox() {
   const { shell, actions } = useShell();
+  const [usage, showUsage] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const github = useGitHub();
   const [{ unreads, status: savedStatus }, setFilter] = useSidebarPreferences('work:activity-inbox', parse);
   const pending = usePendingActivity();
@@ -226,6 +232,31 @@ export default function ActivityInbox() {
         <span role="status" className="text-muted-foreground/70 mr-auto ml-1 text-xs">
           {unread.length} 未读 · {rows.length}
         </span>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          tooltip="草稿与恢复"
+          aria-label="草稿与恢复"
+          onClick={() => {
+            actions.flushSnapshots();
+            setRecovering(true);
+          }}
+        >
+          <ArchiveRestore />
+        </Button>
+        <Button size="icon-xs" variant="ghost-muted" tooltip="成本与用量" aria-label="成本与用量" onClick={() => showUsage(true)}>
+          <ChartColumn />
+        </Button>
+        {usage && (
+          <Suspense fallback={<span>加载中…</span>}>
+            <UsageCenter close={() => showUsage(false)} />
+          </Suspense>
+        )}
+        {recovering && (
+          <Suspense fallback={<span role="status">加载中…</span>}>
+            <RecoveryCenter close={() => setRecovering(false)} />
+          </Suspense>
+        )}
         <Button
           variant="ghost-muted"
           size="icon-xs"

@@ -35,6 +35,7 @@ type acceptanceBaseline struct {
 	Base, Delivered                acceptanceTree
 }
 type AcceptanceAttempt struct {
+	Review     *ReviewReport     `json:"review,omitempty"`
 	Revision   int               `json:"revision"`
 	Version    string            `json:"version"`
 	Status     string            `json:"status"`
@@ -311,6 +312,9 @@ func (a *AcceptanceService) mutate(ctx context.Context, t AcceptanceTarget, fn f
 	return err
 }
 func (a *AcceptanceService) Start(ctx context.Context, t AcceptanceTarget, commands []string) error {
+	return a.startChecks(ctx, t, commands, nil)
+}
+func (a *AcceptanceService) startChecks(ctx context.Context, t AcceptanceTarget, commands []string, plan *ReviewPlan) error {
 	if len(commands) == 0 || len(commands) > 12 {
 		return errors.New("请确认 1 至 12 条验证命令")
 	}
@@ -327,6 +331,9 @@ func (a *AcceptanceService) Start(ctx context.Context, t AcceptanceTarget, comma
 		}
 		jobCtx, cancel := context.WithCancel(o.lifetime)
 		h.Attempts = append(h.Attempts, AcceptanceAttempt{Revision: t.Revision + 1, Version: t.Version, Commands: commands, Checks: []AutomationCheck{}, Status: "running", StartedAt: time.Now().UnixMilli()})
+		if plan != nil {
+			h.Attempts[len(h.Attempts)-1].Review = &ReviewReport{Plan: *plan, Rounds: []ReviewRound{}}
+		}
 		if err := sc.save(*h); err != nil {
 			cancel()
 			return err
@@ -343,25 +350,32 @@ func (a *AcceptanceService) execute(ctx context.Context, sc acceptanceScope, h a
 	last := &h.Attempts[len(h.Attempts)-1]
 	o := &a.app.orchestration
 	status := "passed"
-	for _, command := range last.Commands {
-		if ctx.Err() != nil {
-			status = "stopped"
-			break
-		}
-		if err := sc.current(ctx, a.app); err != nil {
-			last.Checks = append(last.Checks, AutomationCheck{Command: command, ExitCode: -1, Error: err.Error()})
+	if last.Review != nil {
+		if e := a.review(ctx, sc, h); e != nil {
 			status = "failed"
-			break
+			last.Review.Problem = e.Error()
 		}
-		result := automationCommand(ctx, sc.baseline.Path, command, 600)
-		last.Checks = append(last.Checks, *result)
-		if result.Error != "" || result.ExitCode != 0 {
-			status = "failed"
-			break
-		}
-		if err := sc.save(h); err != nil {
-			status = "interrupted"
-			break
+	} else {
+		for _, command := range last.Commands {
+			if ctx.Err() != nil {
+				status = "stopped"
+				break
+			}
+			if err := sc.current(ctx, a.app); err != nil {
+				last.Checks = append(last.Checks, AutomationCheck{Command: command, ExitCode: -1, Error: err.Error()})
+				status = "failed"
+				break
+			}
+			result := automationCommand(ctx, sc.baseline.Path, command, 600)
+			last.Checks = append(last.Checks, *result)
+			if result.Error != "" || result.ExitCode != 0 {
+				status = "failed"
+				break
+			}
+			if err := sc.save(h); err != nil {
+				status = "interrupted"
+				break
+			}
 		}
 	}
 	o.mu.Lock()
