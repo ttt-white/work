@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordArtifacts } from './perf/artifacts.mjs';
+import { hasMacIdentity } from './release/macos-sign.mjs';
 
 const args = process.argv.slice(2);
 function flag(name) {
@@ -29,6 +30,11 @@ const env = {
   WORK_EMBED_FRONTEND: embed ? '1' : '',
   WORK_WINDOWS_STORED: stored ? '1' : '',
 };
+if (process.platform === 'darwin' && targets.some((t) => t.startsWith('darwin/')) && flag('sign') === undefined) {
+  if (hasMacIdentity(env.WORK_MACOS_KEYCHAIN)) env.WORK_MACOS_SIGN = '1';
+  else if (env.WORK_MACOS_SIGN === '1') throw Error('缺少 Work 固定签名证书，已停止构建。');
+  else console.warn('未安装 Work 固定签名证书，本次本地构建使用临时签名。');
+}
 // Reuse the existing dist but refresh the generated digest when switching
 // archive/embedded modes or architectures without running Vite again.
 if (enabled('skip-build-command')) {

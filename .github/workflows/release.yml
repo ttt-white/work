@@ -52,7 +52,9 @@ jobs:
       - name: Build and check all distributions
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: pnpm release:build
+          WORK_MACOS_CERTIFICATE_P12: ${{ secrets.WORK_MACOS_CERTIFICATE_P12 }}
+          WORK_MACOS_CERTIFICATE_PASSWORD: ${{ secrets.WORK_MACOS_CERTIFICATE_PASSWORD }}
+        run: node scripts/release/build.mjs
       - name: Publish complete release
         env:
           GH_TOKEN: ${{ github.token }}

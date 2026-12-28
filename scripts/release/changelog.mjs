@@ -108,7 +108,7 @@ export function releaseNotes(v) {
     '',
     download('插件开发包', names.plugin) + ' · ' + download('Linux 中继工具包', names.relay),
     '',
-    'macOS 采用临时签名，未经过 Apple 公证。Windows 安装器没有 Authenticode 签名。请在安装前核对来源和校验值。Linux 可将 [install.sh](' +
+    'macOS 采用固定自签名证书，未经 Apple 公证。首次从临时签名版升级时，钥匙串可能会再次请求授权。Windows 安装器没有 Authenticode 签名。请在安装前核对来源和校验值。Linux 可将 [install.sh](' +
       releases +
       '/download/v' +
       v +

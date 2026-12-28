@@ -12,6 +12,9 @@ export default defineConfig(({ command }) => ({
   updates,
   // AppKit selects the language of system panels before the Go app starts.
   macos: {
+    // Sign before MyGo snapshots Work.app for the DMG and automatic updates.
+    signCommand:
+      command === 'build' && process.env.WORK_MACOS_SIGN === '1' ? 'node scripts/release/macos-sign.mjs %1' : undefined,
     infoPlist: {
       // CFBundleName labels the menu bar. Keep the display name MyGo uses for its data directory.
       CFBundleName: command === 'dev' ? 'Work（开发版）' : 'Work',

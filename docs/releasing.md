@@ -28,6 +28,14 @@ git push --atomic origin main refs/tags/v0.1.1
 - 完整本机构建需要 macOS、完整 Xcode、Go（版本见 `go.mod`）、Node.js、pnpm、NSIS、zip 和 unzip。执行 `pnpm install --frozen-lockfile` 后，使用安全的环境变量注入更新私钥并运行 `pnpm release:build`。产物写入 `build/releases/vX.Y.Z/`。运行 `pnpm release:verify` 可独立核对文件、版本、URL、双签名、日志及摘要，无需私钥。
 - 安装包用户可核对发布页的 `SHA256SUMS`。macOS 使用 `shasum -a 256 文件名`，Linux 使用 `sha256sum 文件名`，Windows PowerShell 使用 `Get-FileHash 文件名 -Algorithm SHA256`。
 
+### macOS 固定自签名
+
+Work 0.1.0 和 0.1.1 的公开版采用临时签名。切换到固定签名时，macOS 可能要求再授权一次。保持应用标识 `com.ttjl.work` 和证书不变，已获「始终允许」的钥匙串项目就能跨版本识别 Work。自签名不提供 Apple 公证或 Developer ID 身份，无需将证书加入系统信任列表。
+
+- **本机构建**　将同一份加密的 PKCS#12 备份导入登录钥匙串后，运行 `pnpm build`。脚本按[证书指纹](../scripts/release/macos-sign.mjs)选择身份。没有证书的开发者仍能使用临时签名构建。`pnpm dev` 继续沿用 MyGo 的开发身份和独立钥匙串项目。
+- **自动发布**　`work-release` 环境中的 `WORK_MACOS_CERTIFICATE_P12` 保存加密 P12 的单行 Base64，`WORK_MACOS_CERTIFICATE_PASSWORD` 保存其随机密码（64 位小写十六进制）。保管好两者的独立离线备份，切勿将它们写入仓库或日志。证书丢失时应恢复备份，重新创建同名证书会改变身份。
+- **签名校验**　CI 在临时钥匙串中导入证书，MyGo 打包前签署原生库、内置命令行工具和 `Work.app`，再创建 DMG 和自动更新归档。构建结束即清理临时钥匙串。发布脚本会解开两种架构的 macOS 更新包，逐一验证应用签名。缺少证书或身份不匹配时会停止发布。本机可用 `codesign -d -r- /Applications/Work.app` 检查身份，两个版本的 `designated` 应包含相同的应用标识和证书指纹。
+
 ## 官网
 
 [Homepage 工作流](../.github/workflows/homepage.yml)在推送到 `main` 或 Release 工作流成功后部署到 [GitHub Pages](https://ttt-white.github.io/work/)。构建时读取最新非草稿正式版，并核对全部下载文件名。这样即使源码已经升级版本，官网仍指向可下载的发行版。可在 Actions 中手动运行 Homepage 刷新页面。

@@ -12,7 +12,7 @@ Work 是一款多智能体开发工作台。你可以让 Codex、Claude、Pi 和
 2. 在本机安装并登录需要的智能体命令行工具。启动 Work，打开项目，在「设置 → 智能体」检查可用状态。
 3. 在「设置 → 通用 → Work 更新」检查新版本。支持自行更新的安装默认会在启动后和运行期间每天检查，可选择自动下载并安装。应用在安装前验证更新签名，下次启动使用新版本。通过系统包管理器安装的版本请通过原渠道更新。
 
-首版 macOS 应用采用临时签名，未经 Apple 公证。Windows 安装包未进行发行商签名。请从本仓库的发布页下载，并核对同一版本的 [SHA256SUMS](https://github.com/ttt-white/work/releases/latest/download/SHA256SUMS)。
+macOS 版未经 Apple 公证。首次从临时签名版升级到固定自签名版时，钥匙串可能会再次请求授权。确认请求来自受信任的 Work 后，选择「始终允许」，后续使用同一证书的更新就能沿用授权。Windows 安装包未进行发行商签名。请从本仓库的发布页下载，并核对同一版本的 [SHA256SUMS](https://github.com/ttt-white/work/releases/latest/download/SHA256SUMS)。
 
 [命令行工具](scripts/release/CLI.md)、[插件开发包](packages/plugin-sdk/README.md)和 [Linux 中继工具包](deploy/work-relay/README.md)均可单独下载。开发者可参阅[发布与官网部署指南](docs/releasing.md)。
 
