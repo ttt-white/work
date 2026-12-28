@@ -27,8 +27,9 @@ export function GitHubProvider({ children }: { children: ReactNode }) {
       {children}
       {github.dialog && (
         <GitHubDialog
-          key={JSON.stringify([github.dialog.path, github.dialog.repository])}
+          key={JSON.stringify([github.dialog.path, github.dialog.repository, github.dialogPullNumber])}
           project={github.dialog}
+          initialPullNumber={github.dialogPullNumber}
           onLoadErrorClose={github.close}
         />
       )}
@@ -62,10 +63,10 @@ export function PullBadge({ project, pull }: { project: GitHubProject; pull: Git
   return (
     <Button
       variant="plain"
-      aria-label={'在 GitHub 打开 ' + label}
+      aria-label={'查看 PR ' + label}
       title={[label, pullStatus(pull), pullBranch(pull, project.repository)].join('\n')}
       className="pointer-events-auto inline-flex shrink-0 items-center gap-1 rounded-sm font-mono hover:underline"
-      onClick={() => github.visit(project, pull)}
+      onClick={() => github.openPull(project.path, pull.number)}
     >
       <PullIcon pull={pull} className="size-3" />#{pull.number}
       {pull.unread && <span className="app-project-unread-dot" aria-label="未读" />}

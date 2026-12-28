@@ -103,7 +103,7 @@ export function PluginSetting({
   const changed = String(initial ?? '') !== value;
   const error = changed ? inputError(value, spec) : '';
   const save = (next?: Scalar) =>
-    run(() => PluginService.setSetting(manifest.key, manifest.hash, entry.key, next === undefined ? '' : JSON.stringify(next)));
+    run(() => PluginService.setSetting(manifest.key, manifest.hash, entry.key, next === undefined ? '' : JSON.stringify(next), raw ?? ''));
   const field = {
     value,
     disabled: busy,

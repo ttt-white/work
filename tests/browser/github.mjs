@@ -186,7 +186,7 @@ async function open(t, connected = true) {
   const dialog = page.locator('[data-slot=dialog-content]');
   const activity = page.locator('[data-app-rail-item="activity"]');
   const badge = (project) =>
-    page.locator('[data-worktree-card-id="' + project + '"]').getByRole('button', { name: /^在 GitHub 打开/ });
+    page.locator('[data-worktree-card-id="' + project + '"]').getByRole('button', { name: /^查看 PR/ });
   return { page, button, menu, select, capture, dialog, activity, badge };
 }
 
@@ -222,7 +222,9 @@ test('项目右键关联 origin、修改通知、手动更换仓库与断开', a
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
   await button('关闭设置').click();
   await badge('alpha').click();
-  assert.equal(await page.evaluate(() => window.opened[0][0]), 'https://github.com/other/repo/pull/42');
+  await dialog.getByRole('heading', { name: '修复通知重复显示' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.opened), []);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await menu('/alpha', '查看 GitHub PR');
   await dialog.getByRole('button', { name: 'GitHub 项目设置' }).click();
   await button('断开关联').click();
@@ -293,6 +295,14 @@ test('同号 PR 按项目隔离，源代码控制、搜索、审查、已读及�
   assert.match(await rows.innerText(), /待我审查 · 检查通过/);
   await select('筛选 GitHub PR', '已合并');
   assert.match(await rows.innerText(), /补充开发说明/);
+  await dialog.getByRole('button', { name: /查看 PR #39/ }).click();
+  await dialog.getByRole('heading', { name: '补充开发说明' }).waitFor();
+  assert.equal(
+    await dialog.getByRole('link', { name: '在 GitHub 查看' }).getAttribute('href'),
+    'https://github.com/team/alpha/pull/39',
+  );
+  assert.deepEqual(await page.evaluate(() => window.opened), []);
+  await button('返回 PR 列表').click();
   await select('筛选 GitHub PR', '全部 PR');
   const search = dialog.getByRole('textbox', { name: '搜索 GitHub PR' });
   await search.fill('@KAI #40 menu');
@@ -305,7 +315,10 @@ test('同号 PR 按项目隔离，源代码控制、搜索、审查、已读及�
   await button('将 #42 标为已读').waitFor();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await badge('alpha').click();
+  await dialog.getByRole('heading', { name: '修复通知重复显示' }).waitFor();
   await badge('alpha').locator('[aria-label="未读"]').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.opened), []);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await badge('beta').locator('[aria-label="未读"]').waitFor();
   await dot.waitFor();
   await activity.click();
@@ -318,10 +331,8 @@ test('同号 PR 按项目隔离，源代码控制、搜索、审查、已读及�
   await capture('activity');
   await entries.click();
   await dot.waitFor({ state: 'hidden' });
-  assert.deepEqual(await page.evaluate(() => window.opened.map((args) => args[0])), [
-    'https://github.com/team/alpha/pull/42',
-    'https://github.com/team/beta/pull/42',
-  ]);
+  await dialog.getByRole('heading', { name: '支持在侧边栏切换项目' }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.opened), []);
 });
 
 test('后台事件打开指定项目，限流保留快照，凭证失效清除私有记录', async (t) => {

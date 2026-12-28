@@ -144,7 +144,7 @@ export default function ActivityInbox() {
         failed: isOpenPull(pull) && (pull.checks === 'ERROR' || pull.checks === 'FAILURE'),
         unread: pull.unread,
         current: false,
-        open: () => github.visit(project, pull),
+        open: () => github.openPull(project.path, pull.number),
         mark: pullTarget(project, pull),
       });
     }

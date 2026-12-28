@@ -15,7 +15,7 @@ export function useGitHubState() {
   const actions = useShellActions();
   const enabled = isMyGo() && !isRemote;
   const [revision, setRevision] = useState(0);
-  const [dialog, show] = useState('');
+  const [dialog, show] = useState<{ path: string; pullNumber?: number }>();
   const { value, error } = useScopedRead(enabled, readProjects, revision, 'github');
   const projects = useMemo(() => new Map((Array.isArray(value) ? value : []).map((project) => [project.path, project])), [value]);
   const reload = () => setRevision((n) => n + 1);
@@ -24,7 +24,7 @@ export function useGitHubState() {
     const changed = events.githubInboxChanged.on(reload);
     const clicked = events.githubInboxClicked.on((path) => {
       reload();
-      show(path);
+      show({ path });
     });
     return () => {
       changed();
@@ -38,12 +38,20 @@ export function useGitHubState() {
     return () => window.removeEventListener('focus', reload);
   }, [recoverOnFocus]);
   function settings(path: string) {
-    show('');
+    show(undefined);
     actions.openSettings('project', path, githubSettingsId);
   }
   function open(path: string) {
-    if (projects.has(path)) show(path);
+    if (projects.has(path)) show({ path });
     else settings(path);
+  }
+  function openPull(path: string, pullNumber: number) {
+    const project = projects.get(path);
+    const pull = project?.pulls.find((row) => row.number === pullNumber);
+    if (!project) return settings(path);
+    if (!pull) return open(path);
+    if (pull.unread) mark([pullTarget(project, pull)], true);
+    show({ path, pullNumber });
   }
   function run(task: Promise<void>) {
     void task.catch((cause: unknown) => actions.notifyToast(message(cause))).finally(reload);
@@ -60,9 +68,11 @@ export function useGitHubState() {
     enabled,
     projects,
     error,
-    dialog: projects.get(dialog),
-    close: () => show(''),
+    dialog: dialog ? projects.get(dialog.path) : undefined,
+    dialogPullNumber: dialog?.pullNumber,
+    close: () => show(undefined),
     open,
+    openPull,
     settings,
     reload,
     refresh,

@@ -104,7 +104,7 @@ export function GraphTimeline({root,repository,history,layout,resize,items,selec
        {outgoing.has(item.hash)&&<span title="待推送"><ArrowUpFromLine className="size-3 text-(--git-graph-ref)"/></span>}
        {incoming.has(item.hash)&&<span title="待拉取"><ArrowDownToLine className="size-3 text-(--git-graph-remote-ref)"/></span>}
        <Button variant="plain" className="min-w-0 flex-1 truncate text-left" title={item.message||item.subject} onDoubleClick={()=>view(item)}>{item.subject}</Button>
-       {project&&pull&&<Button size="xs" variant="ghost-muted" className="px-1" title={pull.title+' · '+pullStatus(pull)} aria-label={'打开 PR #'+pull.number+' '+pullStatus(pull)} onClick={e=>{e.stopPropagation();github?.visit(project,pull)}}><GitPullRequest/>#{pull.number}{pull.checks==='SUCCESS'?<CheckCircle2 className="text-(--git-decoration-added)"/>:pull.checks==='FAILURE'||pull.checks==='ERROR'?<XCircle className="text-destructive"/>:pull.checks?<Clock3/>:null}</Button>}
+       {project&&pull&&<Button size="xs" variant="ghost-muted" className="px-1" title={pull.title+' · '+pullStatus(pull)} aria-label={'查看 PR #'+pull.number+' '+pullStatus(pull)} onClick={e=>{e.stopPropagation();github?.openPull(project.path,pull.number)}}><GitPullRequest/>#{pull.number}{pull.checks==='SUCCESS'?<CheckCircle2 className="text-(--git-decoration-added)"/>:pull.checks==='FAILURE'||pull.checks==='ERROR'?<XCircle className="text-destructive"/>:pull.checks?<Clock3/>:null}</Button>}
       </div>
       {columns.author&&<span className="text-muted-foreground truncate pr-2" title={item.author+' <'+item.authorEmail+'>'}>{item.author}</span>}
       {columns.hash&&<code className="text-muted-foreground text-[11px] whitespace-nowrap" title={item.hash}>{item.hash.slice(0,8)}</code>}
