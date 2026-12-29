@@ -14,13 +14,11 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'ttt-white/work' && github.ref_type == 'tag'
+    if: github.repository == 'ttt-white/work-source' && github.ref_type == 'tag'
     # Build both macOS architectures on Intel while ARM64 hosted capacity is constrained.
     runs-on: macos-26-intel
     timeout-minutes: 60
     environment: work-release
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,8 +39,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install build tools
+        timeout-minutes: 10
         run: |
-          command -v makensis || brew install makensis
+          node scripts/release/install-nsis.mjs
           pnpm install --frozen-lockfile
           go mod download
       - name: Test
@@ -56,7 +55,10 @@ jobs:
           WORK_MACOS_CERTIFICATE_P12: ${{ secrets.WORK_MACOS_CERTIFICATE_P12 }}
           WORK_MACOS_CERTIFICATE_PASSWORD: ${{ secrets.WORK_MACOS_CERTIFICATE_PASSWORD }}
         run: node scripts/release/build.mjs
-      - name: Publish complete release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/release/publish.mjs "$GITHUB_REF_NAME"
+      - name: Save verified distributions
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: work-release
+          path: build/releases/${{ github.ref_name }}/
+          if-no-files-found: error
+          retention-days: 7

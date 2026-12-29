@@ -16,14 +16,19 @@ assert.equal(process.argv[2], tag, 'Pass the version tag matching package.json')
 verifyRelease();
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const api = 'repos/' + repo + '/';
-assert.equal(gh(['api', api + 'commits/' + tag, '--jq', '.sha']), head, 'Tag points to another commit');
+const source = 'repos/ttt-white/work-source/';
+assert.equal(gh(['api', source, '--jq', '.private']), 'true', 'Source repository must remain private');
+assert.equal(gh(['api', api, '--jq', '.private']), 'false', 'Distribution repository must be public');
+assert.equal(gh(['api', source + 'commits/' + tag, '--jq', '.sha']), head, 'Source tag points to another commit');
 const published = JSON.parse(gh(['release', 'list', '--json', 'tagName,isLatest,isDraft', '--limit', '100']));
 const latest = published.find((item) => item.isLatest);
 if (latest) assert(compareVersions(version, latest.tagName.slice(1)) > 0, 'A newer or equal version is already published');
 const previous = published.find((item) => item.tagName === tag);
 if (previous) assert(previous.isDraft, 'A published release must never be overwritten');
 const notes = releaseNotes(version);
-const options = ['--verify-tag', '--title', 'Work ' + version, '--notes-file', '-'];
+// Public tags refer only to distribution documentation, never source commits.
+const options = ['--title', 'Work ' + version, '--notes-file', '-'];
+if (!previous) options.push('--target', 'main');
 gh(['release', previous ? 'edit' : 'create', tag, '--draft', ...options], notes);
 const draftID = gh(['release', 'view', tag, '--json', 'databaseId', '--jq', '.databaseId']);
 assert(/^[0-9]+$/.test(draftID), 'Missing release ID');
@@ -49,6 +54,6 @@ for (let attempt = 1; attempt <= 3; attempt++) {
   }
 }
 assert.deepEqual(draft(), hashes, 'GitHub digests do not match the signed distribution');
-assert.equal(gh(['api', api + 'commits/' + tag, '--jq', '.sha']), head, 'Tag changed during upload');
+assert.equal(gh(['api', source + 'commits/' + tag, '--jq', '.sha']), head, 'Source tag changed during upload');
 console.log(gh(['release', 'edit', tag, '--draft=false', '--latest', '--verify-tag']));
 console.log(gh(['release', 'view', tag, '--json', 'url', '--jq', '.url']));

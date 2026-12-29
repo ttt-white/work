@@ -36,29 +36,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p build
-          gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest > build/stable.json
+          gh release list --repo ttt-white/work --exclude-drafts --exclude-pre-releases --json tagName,isLatest > build/stable.json
           if jq -e 'length > 0' build/stable.json >/dev/null; then
-            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > build/published.json
+            gh api repos/ttt-white/work/releases/latest > build/published.json
           else
             echo 'null' > build/published.json
           fi
       - run: pnpm build:homepage
         env:
           WORK_SITE_RELEASE: build/published.json
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
+          name: work-homepage
           path: build/homepage
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+          if-no-files-found: error
+          retention-days: 7

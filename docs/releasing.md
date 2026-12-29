@@ -1,5 +1,18 @@
 # 发布 Work 与部署官网
 
+源码仅保存在私有仓库 `ttt-white/work-source`。公开仓库 `ttt-white/work` 只保存发行包、使用文档和编译后的官网；禁止向该仓库推送源码分支或源码标签。现有下载、更新及官网地址保持不变。两个仓库的同名版本标签分别指向各自的提交。
+
+Release 工作流在私有仓库完成签名和全量校验，然后上传 `work-release` 构建产物，不授予签名任务跨仓库凭据。维护者下载后在对应源码标签执行发布脚本：
+
+```sh
+gh run download RUN_ID --repo ttt-white/work-source --name work-release --dir build/releases/v0.3.1
+node scripts/release/publish.mjs v0.3.1
+```
+
+公开仓库中的版本标签由发布脚本创建，只指向发行文档。发布脚本会核实源码仓库仍为私有，且源码标签与本地 HEAD 一致。旧正式版安装包应原样迁移，并逐个比对 SHA-256，保证已有客户端继续更新。
+
+Intel 构建器使用固定的 NSIS 3.12 Homebrew 历史预编译包；`install-nsis.mjs` 校验下载摘要并实际生成一个安装器，避免最新 Homebrew 公式触发 CMake、MinGW 等依赖的源码构建。
+
 ## 发布正式版
 
 先把待发布的功能和修复提交到 `main`。检查工作区，确保没有准备留在本机的文件，因为 `pnpm commit` 会暂存当前目录内的所有改动。以下用下一个补丁版本举例。
