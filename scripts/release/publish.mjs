@@ -27,8 +27,15 @@ const previous = published.find((item) => item.tagName === tag);
 if (previous) assert(previous.isDraft, 'A published release must never be overwritten');
 const notes = releaseNotes(version);
 // Public tags refer only to distribution documentation, never source commits.
-const options = ['--title', 'Work ' + version, '--notes-file', '-'];
-if (!previous) options.push('--target', 'main');
+const refs = JSON.parse(gh(['api', api + 'git/matching-refs/tags/' + tag]));
+if (!refs.some((ref) => ref.ref === 'refs/tags/' + tag)) {
+  const documentation = gh(['api', api + 'git/ref/heads/main', '--jq', '.object.sha']);
+  gh(
+    ['api', api + 'git/refs', '--method', 'POST', '--input', '-'],
+    JSON.stringify({ ref: 'refs/tags/' + tag, sha: documentation }),
+  );
+}
+const options = ['--verify-tag', '--title', 'Work ' + version, '--notes-file', '-'];
 gh(['release', previous ? 'edit' : 'create', tag, '--draft', ...options], notes);
 const draftID = gh(['release', 'view', tag, '--json', 'databaseId', '--jq', '.databaseId']);
 assert(/^[0-9]+$/.test(draftID), 'Missing release ID');

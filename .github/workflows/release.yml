@@ -38,12 +38,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Install build tools
+      - name: Install pinned NSIS
+        timeout-minutes: 3
+        run: node scripts/release/install-nsis.mjs
+      - name: Install dependencies
         timeout-minutes: 10
         run: |
-          node scripts/release/install-nsis.mjs
           pnpm install --frozen-lockfile
           go mod download
+      - name: Prepare plugin SDK
+        timeout-minutes: 5
+        run: pnpm plugin:pack
       - name: Test
         run: |
           pnpm exec mygo native build -target host ./internal/dictation

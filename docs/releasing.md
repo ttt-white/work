@@ -30,7 +30,7 @@ git push --atomic origin main refs/tags/v0.1.1
 - 直接提高 `package.json` 版本号并通过 `pnpm commit` 提交时，Lefthook 也会补齐缺失的条目。提交时建议用 `chore(release): 0.1.1`。单独提交版本号，能让脚本收集此前的全部功能提交。
 - 正式版使用递增的 `X.Y.Z` 版本。插件 SDK 采用自己的版本号。标签必须为匹配的 `vX.Y.Z` 且提交已进入 `main`。CI 会拒绝版本不一致的标签，也不会覆盖已公开的版本。
 
-[Release 工作流](../.github/workflows/release.yml)运行测试，生成六个桌面目标、CLI、SDK、中继包、安装脚本、签名更新清单和校验值。发布脚本先上传到草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
+[Release 工作流](../.github/workflows/release.yml)运行测试，生成六个桌面目标、CLI、SDK、中继包、安装脚本、签名更新清单和校验值，并保存为私有构建产物。维护者下载后执行发布脚本，先上传到公开发行仓库的草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
 
 若上传中断，检查 Actions 和同名草稿，确认没有不明资产，再重新运行失败的工作流。已正式发布的版本需要通过新版本修正，避免替换既有安装包或移动标签。
 
@@ -57,7 +57,7 @@ Work 0.1.0 和 0.1.1 的公开版采用临时签名。切换到固定签名时�
 
 ## 官网
 
-[Homepage 工作流](../.github/workflows/homepage.yml)在推送到 `main` 或 Release 工作流成功后部署到 [GitHub Pages](https://ttt-white.github.io/work/)。构建时读取最新非草稿正式版，并核对全部下载文件名。这样即使源码已经升级版本，官网仍指向可下载的发行版。可在 Actions 中手动运行 Homepage 刷新页面。
+[Homepage 工作流](../.github/workflows/homepage.yml)在推送到 `main` 或 Release 工作流成功后构建官网并保存为私有产物，不在源码仓库启用 Pages。正式版公开后，在对应源码版本运行 `node scripts/release/deploy-homepage.mjs`：脚本读取公开仓库的最新正式版，核对下载文件名，构建并只上传生成的静态文件到公开发行仓库的 `gh-pages` 分支，再启用 [GitHub Pages](https://ttt-white.github.io/work/)。它拒绝上传源映射和 Go、TypeScript 等源码文件。公开仓库的 `main` 分支仅保存使用文档。
 
 ```sh
 pnpm dev:homepage
