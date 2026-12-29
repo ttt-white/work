@@ -1,3 +1,4 @@
+import { useChatExtension } from '../components/chat-extension';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Editor } from '@tiptap/react';
 import { isMyGo } from 'mygo-runtime';
@@ -47,14 +48,41 @@ export function useVoiceCapability(check: boolean, preference: string) {
 
 export function useComposerDictation(editorRef: RefObject<Editor | null>) {
   const { state, actions } = useChat();
-  const scope=JSON.stringify([state.groupId,state.tabId,state.workspace.path,state.workspace.branch,state.draftVersion,state.editingQueueId,state.pendingSwitch??state.activeAgent]);
-  return usePromptDictation(editorRef,{
-    scope,active:state.isActiveGroup,blocked:state.workspaceBusy?'工作区切换中':'',
-    capture:()=>actions.captureDictationTarget(state.tabId),deliver:intent=>actions[intent](),
+  const extension = useChatExtension();
+  const scope = JSON.stringify([
+    state.groupId,
+    state.tabId,
+    state.workspace.path,
+    state.workspace.branch,
+    state.draftVersion,
+    state.editingQueueId,
+    state.pendingSwitch ?? state.activeAgent,
+  ]);
+  return usePromptDictation(editorRef, {
+    scope,
+    active: !extension && state.isActiveGroup,
+    blocked: extension ? '此聊天未启用听写' : state.workspaceBusy ? '工作区切换中' : '',
+    capture: () => actions.captureDictationTarget(state.tabId),
+    deliver: (intent) => actions[intent](),
   });
 }
 
-export function usePromptDictation(editorRef: RefObject<Editor|null>,{scope,active,blocked,capture,deliver}:{scope:string;active:boolean;blocked:string;capture:()=>((text:string)=>boolean)|null;deliver:(intent:DictationIntent)=>void}) {
+export function usePromptDictation(
+  editorRef: RefObject<Editor | null>,
+  {
+    scope,
+    active,
+    blocked,
+    capture,
+    deliver,
+  }: {
+    scope: string;
+    active: boolean;
+    blocked: string;
+    capture: () => ((text: string) => boolean) | null;
+    deliver: (intent: DictationIntent) => void;
+  },
+) {
   const { shell, actions: shellActions } = useShell();
   const { voice } = shell;
   const { language, reason } = useVoiceCapability(voice.enabled, voice.language);
@@ -68,12 +96,7 @@ export function usePromptDictation(editorRef: RefObject<Editor|null>,{scope,acti
       held.current = null;
       current.current?.cancel();
     },
-    [
-      scope,
-      shell.settingsOpen,
-      voice,
-      language,
-    ],
+    [scope, shell.settingsOpen, voice, language],
   );
   useLayoutEffect(() => {
     if (!active) current.current?.cancel();
@@ -160,7 +183,8 @@ export function usePromptDictation(editorRef: RefObject<Editor|null>,{scope,acti
   });
   const release = useEffectEvent((event?: KeyboardEvent) => {
     const press = held.current;
-    if (press && event && event.key.toLowerCase() !== press.key && !['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return;
+    if (press && event && event.key.toLowerCase() !== press.key && !['Control', 'Alt', 'Shift', 'Meta'].includes(event.key))
+      return;
     held.current = null;
     if (voice.mode === 'hold' || (press && performance.now() - press.at >= 300)) finish();
   });
@@ -187,7 +211,17 @@ export function usePromptDictation(editorRef: RefObject<Editor|null>,{scope,acti
       document.removeEventListener('visibilitychange', hidden);
     };
   }, []);
-  return { enabled: voice.enabled, view, hold: voice.mode === 'hold', unavailable: view ? '' : unavailable, start, finish, toggle, cancel, send };
+  return {
+    enabled: voice.enabled,
+    view,
+    hold: voice.mode === 'hold',
+    unavailable: view ? '' : unavailable,
+    start,
+    finish,
+    toggle,
+    cancel,
+    send,
+  };
 }
 
 export type ComposerDictation = ReturnType<typeof useComposerDictation>;

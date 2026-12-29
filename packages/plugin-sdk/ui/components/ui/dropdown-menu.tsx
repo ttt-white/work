@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { CheckIcon, ChevronRightIcon, CircleIcon } from 'lucide-react';
 import * as DropdownMenuPrimitive from 'radix-ui/dropdown-menu';
 
@@ -15,6 +16,7 @@ const ROW_ICON =
   "[&_svg:not([class*='size-'])]:size-[15px] [&_svg:not([class*='text-'])]:text-muted-foreground [&_svg]:stroke-[1.5]";
 
 const DropdownMenuCloseContext = React.createContext<() => void>(() => {});
+const DropdownMenuSubContext = React.createContext<{ open: boolean; change: (open: boolean) => void } | null>(null);
 
 function DropdownMenu({
   open: controlledOpen,
@@ -36,7 +38,7 @@ function DropdownMenu({
   const close = React.useCallback(() => setOpen(false), [setOpen]);
   return (
     <DropdownMenuCloseContext value={close}>
-      <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} open={open} onOpenChange={setOpen} />
+      <DropdownMenuPrimitive.Root data-slot="dropdown-menu" modal={false} {...props} open={open} onOpenChange={setOpen} />
     </DropdownMenuCloseContext>
   );
 }
@@ -175,15 +177,35 @@ function DropdownMenuSeparator({ className, ...props }: React.ComponentProps<typ
   );
 }
 
-function DropdownMenuSub(props: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
-  return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />;
+function DropdownMenuSub({
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  const [uncontrolled, setUncontrolled] = React.useState(defaultOpen);
+  const open = controlledOpen ?? uncontrolled;
+  const change = React.useCallback(
+    (next: boolean) => {
+      if (controlledOpen === undefined) setUncontrolled(next);
+      onOpenChange?.(next);
+    },
+    [controlledOpen, onOpenChange],
+  );
+  return (
+    <DropdownMenuSubContext value={{ open, change }}>
+      <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} open={open} onOpenChange={change} />
+    </DropdownMenuSubContext>
+  );
 }
 
 function DropdownMenuSubTrigger({
   className,
   children,
+  onPointerEnter,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger>) {
+  const submenu = React.useContext(DropdownMenuSubContext);
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
@@ -196,6 +218,14 @@ function DropdownMenuSubTrigger({
         className,
       )}
       {...props}
+      onPointerEnter={(event) => {
+        onPointerEnter?.(event);
+        if (event.defaultPrevented || props.disabled || event.pointerType !== 'mouse' || !submenu || submenu.open) return;
+        event.currentTarget.focus({ preventScroll: true });
+        // Commit before Radix's pointermove handler: no hover timer, while its
+        // focus navigation, sibling switching and pointer grace area stay intact.
+        flushSync(() => submenu.change(true));
+      }}
     >
       {children}
       <ChevronRightIcon className="ml-auto size-3.5 opacity-70" />
@@ -210,7 +240,7 @@ function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<ty
         data-slot="dropdown-menu-sub-content"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         className={cn(
-          'scrollbar-sleek z-[70] min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden',
+          'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) min-w-[min(11rem,var(--radix-dropdown-menu-content-available-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
           MENU_SURFACE_CLASS,
           className,
         )}

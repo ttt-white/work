@@ -7,14 +7,20 @@ import { useShell, type ShellState } from '@/chat/store';
 import { buildSessionHandoffPrompt, type SessionHandoffContext } from '@/chat/lib/session-handoff';
 import { vaultMessages, vaultPreviewText } from '@/chat/lib/vault-view';
 import { Button } from '@/chat/ui/button';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/chat/ui/dialog';
+import { ActionPopover } from './action-popover';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectGroup, SelectItem } from '@/chat/ui/select';
 import { AgentLaunchPicker, type LaunchOptions } from './automations/agent-picker';
 
 // One mounted dialog owns one request, including any pending transcript read.
-export function SessionHandoffDialog({ request }: { request: NonNullable<ShellState['handoffRequest']> }) {
+export function SessionHandoffDialog({
+  request,
+  close: onClose,
+}: {
+  request: NonNullable<ShellState['handoffRequest']>;
+  close: () => void;
+}) {
   const { shell, actions } = useShell();
-  const { record, groupId, nonce, trigger } = request;
+  const { record, groupId, anchor } = request;
   const field = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | null>(null);
   const started = useRef(false);
@@ -41,7 +47,7 @@ export function SessionHandoffDialog({ request }: { request: NonNullable<ShellSt
   const canStart = !!agent && (!current.model || shell.catalog[agent].some((row) => row.value === current.model)) && !disabled;
   const close = () => {
     pending.current?.abort();
-    actions.consumeSessionHandoff(nonce);
+    onClose();
   };
   const focusField = () => {
     const node = field.current;
@@ -76,7 +82,11 @@ export function SessionHandoffDialog({ request }: { request: NonNullable<ShellSt
         transcript = vaultMessages(detail);
         if (!transcript.some((message) => message.markdown.trim())) throw new Error('没有可用于在新会话中继续的上下文');
       }
-      const prompt = buildSessionHandoffPrompt({ ...record, messages: vaultMessages(record), agent: sourceLabel }, mode, transcript);
+      const prompt = buildSessionHandoffPrompt(
+        { ...record, messages: vaultMessages(record), agent: sourceLabel },
+        mode,
+        transcript,
+      );
       const selection = selectModel(
         shell.catalog[agent],
         current.model ? { model: current.model, effort: current.effort || 'default', fastMode: current.fast } : undefined,
@@ -101,98 +111,89 @@ export function SessionHandoffDialog({ request }: { request: NonNullable<ShellSt
     }
   };
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
+    <ActionPopover
+      anchor={anchor}
+      title="交接给其他智能体"
+      wide
+      onClose={close}
+      data-session-handoff=""
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        focusField();
+      }}
+      onCloseAutoFocus={(event) => {
+        if (started.current) event.preventDefault();
       }}
     >
-      <DialogContent
-        data-session-handoff=""
-        data-size="form"
-        showClose={false}
-        className="grid max-w-[480px] grid-cols-[minmax(0,1fr)] gap-3 bg-(--dialog-surface) p-4"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          focusField();
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!started.current && trigger?.isConnected) trigger.focus({ preventScroll: true });
-        }}
-      >
-        <DialogHeader className="gap-0.5">
-          <DialogTitle className="text-[15px] leading-[22px] font-semibold break-words">交接给其他智能体</DialogTitle>
-          <DialogDescription className="text-muted-foreground text-xs leading-normal wrap-anywhere">
-            {sourceLabel ? '来自 ' + sourceLabel + ' · ' : ''}
-            {title} · 原会话保持不变
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid min-w-0 gap-1.5 outline-none" ref={field} tabIndex={-1} role="group" aria-label="智能体">
-          <span className="text-[13px] leading-5 font-medium">智能体</span>
-          <AgentLaunchPicker
-            handoff
-            disabled={disabled || !agent}
-            c={current}
-            update={(change) => {
-              setError('');
-              setPick({ ...current, ...change });
-            }}
-          />
-          {shell.catalogBusy ? (
-            <p className="text-muted-foreground text-xs">正在此工作区主机上检测智能体…</p>
-          ) : !agent ? (
-            <p className="text-muted-foreground text-xs">
-              未在此工作区主机上检测到已启用的智能体。
-              <Button type="button" variant="link" size="xs" onClick={() => void actions.refreshModels()}>
-                重试
-              </Button>
-            </p>
-          ) : null}
-        </div>
-        <div className="grid min-w-0 gap-1.5">
-          <span className="text-[13px] leading-5 font-medium">上下文</span>
-          <Select
-            value={mode}
-            disabled={disabled}
-            onValueChange={(value) => {
-              if (value === 'full' || value === 'focused') {
-                setMode(value);
-                setError('');
-              }
-            }}
-          >
-            <SelectTrigger aria-label="交接上下文" size="sm" className="w-full min-w-0">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="focused">最新状态（推荐）</SelectItem>
-                <SelectItem value="full" disabled={!hasFull}>
-                  完整记录
-                </SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          {mode === 'full' && <p className="text-muted-foreground text-xs">速度较慢，并会消耗更多套餐额度或 API 额度</p>}
-        </div>
-        {error && (
-          <p role="alert" className="text-destructive text-[13px] break-words">
-            {error}
-          </p>
-        )}
-        <DialogFooter className="mt-2 flex-wrap [&_[data-slot=button]]:text-[13px]">
-          <DialogClose asChild>
-            <Button type="button" variant="outline" size="sm">
-              取消
+      <header className="flex flex-col gap-0.5">
+        <h2 className="text-[15px] leading-[22px] font-semibold break-words">交接给其他智能体</h2>
+        <p className="text-muted-foreground text-xs leading-normal wrap-anywhere">
+          {sourceLabel ? '来自 ' + sourceLabel + ' · ' : ''}
+          {title} · 原会话保持不变
+        </p>
+      </header>
+      <div className="grid min-w-0 gap-1 outline-none" ref={field} tabIndex={-1} role="group" aria-label="智能体">
+        <span className="text-[13px] leading-5 font-medium">智能体</span>
+        <AgentLaunchPicker
+          handoff
+          disabled={disabled || !agent}
+          c={current}
+          update={(change) => {
+            setError('');
+            setPick({ ...current, ...change });
+          }}
+        />
+        {shell.catalogBusy ? (
+          <p className="text-muted-foreground text-xs">正在此工作区主机上检测智能体…</p>
+        ) : !agent ? (
+          <p className="text-muted-foreground text-xs">
+            未在此工作区主机上检测到已启用的智能体。
+            <Button type="button" variant="link" size="xs" onClick={() => void actions.refreshModels()}>
+              重试
             </Button>
-          </DialogClose>
-          <Button type="button" size="sm" disabled={!canStart} onClick={() => void start()}>
-            {spinning && starting && <Loader2 className="size-3.5 animate-spin" />}
-            {starting ? '正在启动…' : '开始会话'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </p>
+        ) : null}
+      </div>
+      <div className="grid min-w-0 gap-1.5">
+        <span className="text-[13px] leading-5 font-medium">上下文</span>
+        <Select
+          value={mode}
+          disabled={disabled}
+          onValueChange={(value) => {
+            if (value === 'full' || value === 'focused') {
+              setMode(value);
+              setError('');
+            }
+          }}
+        >
+          <SelectTrigger aria-label="交接上下文" size="sm" className="w-full min-w-0">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="focused">最新状态（推荐）</SelectItem>
+              <SelectItem value="full" disabled={!hasFull}>
+                完整记录
+              </SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        {mode === 'full' && <p className="text-muted-foreground text-xs">速度较慢，并会消耗更多套餐额度或 API 额度</p>}
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive text-[13px] break-words">
+          {error}
+        </p>
+      )}
+      <footer className="mt-2 flex flex-wrap justify-end gap-2 [&_[data-slot=button]]:text-[13px]">
+        <Button type="button" variant="outline" size="sm" onClick={close}>
+          取消
+        </Button>
+        <Button type="button" size="sm" disabled={!canStart} onClick={() => void start()}>
+          {spinning && starting && <Loader2 className="size-3.5 animate-spin" />}
+          {starting ? '正在启动…' : '开始会话'}
+        </Button>
+      </footer>
+    </ActionPopover>
   );
 }

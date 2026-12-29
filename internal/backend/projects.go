@@ -175,6 +175,9 @@ func ValidDirectory(path string) bool {
 type remoteWindowKey struct{}
 
 func workspaceWindowID(ctx context.Context) int {
+	if c, ok := ctx.Value(executionCallerKey{}).(executionCaller); ok {
+		return c.window
+	}
 	if id, ok := ctx.Value(remoteWindowKey{}).(int); ok && id < -1 {
 		return id
 	}
@@ -324,6 +327,7 @@ func publishAppSettings(path string, data []byte, publish func(string, string) e
 }
 
 func (s *AppService) ChooseProject(ctx context.Context) (Workspace, error) {
+	defer s.trackPluginProjectRemovals()()
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: "选择项目文件夹", ButtonLabel: "打开项目", Directory: true})
 	if err != nil {
 		return Workspace{}, errors.New("无法打开文件夹选择器")

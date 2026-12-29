@@ -153,6 +153,31 @@ type remoteTaskChanges struct {
 }
 type remoteChangeKey struct{}
 
+// A turn has at most one local or remote receiver. Only structured tool
+// completions supply patch data, independently of the model's text stream.
+type toolChangeSink interface {
+	changePath(string) string
+	recordChange(callID, path, kind, patch string)
+}
+
+func toolPatchLines(patch string) (added, removed int) {
+	inHunk := false
+	hasHeaders := strings.Contains(patch, "\n+++ ") && strings.Contains(patch, "\n@@")
+	for line := range strings.SplitSeq(patch, "\n") {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			inHunk = true
+		case hasHeaders && !inHunk && (strings.HasPrefix(line, "+++ ") || strings.HasPrefix(line, "--- ")):
+			continue
+		case strings.HasPrefix(line, "+"):
+			added++
+		case strings.HasPrefix(line, "-"):
+			removed++
+		}
+	}
+	return
+}
+
 func (t *remoteTurn) changePath(path string) string {
 	path = strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(t.task.Workspace)+"/")
 	return strings.TrimPrefix(path, "./")
@@ -161,10 +186,12 @@ func (t *remoteTurn) changePath(path string) string {
 // Only provider completion handlers can publish changes. In particular neither
 // model text that resembles a tool chunk nor an approval preview is a patch.
 func recordRemoteChange(ctx context.Context, callID, path, kind, patch string) {
-	t, _ := ctx.Value(remoteChangeKey{}).(*remoteTurn)
-	if t == nil || path == "" {
-		return
+	t, _ := ctx.Value(remoteChangeKey{}).(toolChangeSink)
+	if t != nil && path != "" {
+		t.recordChange(callID, path, kind, patch)
 	}
+}
+func (t *remoteTurn) recordChange(callID, path, kind, patch string) {
 	t.mu.Lock()
 	if t.task.Done {
 		t.mu.Unlock()
@@ -210,20 +237,7 @@ func recordRemoteChange(ctx context.Context, callID, path, kind, patch string) {
 	}
 	change.Patch = strings.Clone(patch)
 	change.HasPatch = patch != ""
-	inHunk := false
-	hasHeaders := strings.Contains(patch, "\n+++ ") && strings.Contains(patch, "\n@@")
-	for line := range strings.SplitSeq(patch, "\n") {
-		switch {
-		case strings.HasPrefix(line, "@@"):
-			inHunk = true
-		case hasHeaders && !inHunk && (strings.HasPrefix(line, "+++ ") || strings.HasPrefix(line, "--- ")):
-			continue
-		case strings.HasPrefix(line, "+"):
-			change.Added++
-		case strings.HasPrefix(line, "-"):
-			change.Removed++
-		}
-	}
+	change.Added, change.Removed = toolPatchLines(patch)
 	if change == old {
 		t.mu.Unlock()
 		return
@@ -297,7 +311,7 @@ func recordCodexChange(ctx context.Context, call, path, kind, patch string) {
 // Claude may attach a structured patch to the user frame for a single
 // tool result. Never infer the edited file from a textual tool message.
 func recordClaudePatch(ctx context.Context, call StreamedToolEvent, raw json.RawMessage) {
-	t, _ := ctx.Value(remoteChangeKey{}).(*remoteTurn)
+	t, _ := ctx.Value(remoteChangeKey{}).(toolChangeSink)
 	if t == nil || len(raw) == 0 || call.Kind != "edit" || call.State != "completed" || call.FilePath == "" {
 		return
 	}

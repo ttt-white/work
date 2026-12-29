@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 
 import { desktop } from './support/desktop.mjs';
 
@@ -9,7 +10,7 @@ async function open(t, theme = 'light', agent = 'codex') {
   await page.addInitScript(desktop, { leftSidebarView: 'workspaces', theme, agent });
   await page.goto(url);
   await page.locator('[data-sidebar-worktree-id="gamma"]').waitFor();
-  const editor = page.locator('[data-native-chat-dock-pinned] [data-native-chat-prompt-editor]');
+  const editor = page.locator('[data-active-group] [data-native-chat-dock-pinned] [data-native-chat-prompt-editor]');
   const row = (name) => page.locator('[data-sidebar-row-path="/' + name + '"]');
   const active = (name) => page.locator('[data-sidebar-active-path="/' + name + '"]').waitFor();
   const pick = async (query, key = 'Enter') => {
@@ -24,7 +25,7 @@ async function open(t, theme = 'light', agent = 'codex') {
 }
 
 test('picked skills stay inline across workspace switches and send the original tokens and paths', async (t) => {
-  const { page, editor, row, active, pick } = await open(t);
+  const { page, editor, active, pick } = await open(t);
   await editor.fill('请用 ');
   await pick('$orch');
   const skill = editor.locator('[data-native-chat-skill="$orchestration"]');
@@ -36,10 +37,10 @@ test('picked skills stay inline across workspace switches and send the original 
   await editor.getByText('Create Pet (Work Pets)', { exact: true }).waitFor();
   await page.keyboard.insertText('配置');
   await page.locator('[data-worktree-agent-mark-stack]').waitFor();
-  await row('beta').click();
+  await openWorkspace(page, 'beta');
   await active('beta');
   assert.equal(await editor.locator('[data-native-chat-skill]').count(), 0);
-  await row('alpha').click();
+  await openWorkspace(page, 'alpha');
   await active('alpha');
   await skill.waitFor();
   assert.equal(await editor.locator('[data-native-chat-skill]').count(), 2);
@@ -63,16 +64,16 @@ function sidebarLayout(page) {
 }
 
 test('a failed switch leaves the confirmed workspace selected and its card in place', async (t) => {
-  const { page, row, active } = await open(t);
+  const { page, active } = await open(t);
   const before = await sidebarLayout(page);
   await page.evaluate(() => {
     window.unavailablePath = '/beta';
   });
-  await row('beta').click();
+  await openWorkspace(page, 'beta');
   await page.getByText('工作区离线', { exact: true }).waitFor();
   await active('alpha');
   assert.deepEqual(await sidebarLayout(page), before);
-  await row('gamma').click();
+  await openWorkspace(page, 'gamma');
   await active('gamma');
 });
 
@@ -80,7 +81,7 @@ for (const theme of ['light', 'dark']) {
   test(theme + ' workspace switch keeps the sidebar stationary and fully visible while selecting', async (t) => {
     const { page, row, active } = await open(t, theme);
     const before = await sidebarLayout(page);
-    await row('beta').click();
+    await openWorkspace(page, 'beta');
     await active('beta');
     assert.deepEqual(await sidebarLayout(page), before, 'an automatic empty chat must not push other rows down');
     await row('alpha').hover();
@@ -109,10 +110,16 @@ for (const theme of ['light', 'dark']) {
         return [...issues];
       };
     });
-    await row('alpha').click();
+    await openWorkspace(page, 'alpha');
     await page.waitForFunction(() => window.selectNow);
-    assert.equal(await row('gamma').getAttribute('aria-disabled'), 'true');
-    await row('gamma').dispatchEvent('click');
+    assert.equal(await row('gamma').getAttribute('aria-disabled'), null);
+    await row('gamma').click();
+    assert.equal(await row('gamma').getAttribute('aria-expanded'), 'true');
+    await row('gamma').click({ button: 'right' });
+    assert.equal(await page.getByRole('menuitem', { name: '打开工作区', exact: true }).getAttribute('aria-disabled'), 'true');
+    await page.keyboard.press('Escape');
+    await row('gamma').click();
+    assert.equal(await row('gamma').getAttribute('aria-expanded'), 'false');
     assert.deepEqual(await page.evaluate(() => window.selections), ['/beta', '/alpha']);
     await active('beta');
     await page.evaluate(
@@ -307,40 +314,42 @@ test('a queue edit removes only the selected occurrence of a same-name skill', a
   assert.deepEqual(request.skills, [{ name: 'audit', path: '/home/audit/SKILL.md' }]);
 });
 
-test('同一项目双聊天刷新后分别恢复，清空当前草稿不删除另一份',async(t)=>{
-  const {page, editor, active} = await open(t);
+test('同一项目双聊天刷新后分别恢复，清空当前草稿不删除另一份', async (t) => {
+  const { page, editor, active, row } = await open(t);
   await editor.fill('第一份草稿');
-  await page.locator('[data-chat-header-action="new-chat"]').click();
+  await row('alpha').hover();
+  await page.getByRole('button', { name: '在 alpha 中新建会话', exact: true }).click();
   await editor.fill('第二份草稿');
   await page.reload();
   await active('alpha');
-  const tabs=page.locator('[data-tab-id]');
-  await tabs.nth(1).waitFor();
-  assert.equal(await tabs.count(),2);
-  assert.equal(await editor.innerText(),'第二份草稿');
-  await tabs.nth(0).click();
-  assert.equal(await editor.innerText(),'第一份草稿');
-  await tabs.nth(1).click();
+  const drafts = page.locator('[data-project-path="/alpha"] [data-sidebar-agent-tab]');
+  await drafts.nth(1).waitFor();
+  assert.equal(await drafts.count(), 2);
+  assert.equal(await editor.innerText(), '第二份草稿');
+  await drafts.filter({ hasText: '找回的草稿 1' }).click();
+  assert.equal(await editor.innerText(), '第一份草稿');
+  await drafts.filter({ hasText: '找回的草稿 2' }).click();
+  assert.equal(await editor.innerText(), '第二份草稿');
   await editor.fill('');
   await page.reload();
   await active('alpha');
   await editor.waitFor();
-  assert.equal(await editor.innerText(),'第一份草稿');
-  assert.equal(await tabs.count(),1);
-  assert.equal(await page.evaluate(()=>window.requests.length),0);
+  assert.equal(await editor.innerText(), '第一份草稿');
+  assert.equal(await drafts.count(), 1);
+  assert.equal(await page.evaluate(() => window.requests.length), 0);
 });
 
-test('发送中的草稿只在确认后移除，迟到的回复不清空新输入', async(t)=>{
-  const {page, editor, active}=await open(t);
+test('发送中的草稿只在确认后移除，迟到的回复不清空新输入', async (t) => {
+  const { page, editor, active } = await open(t);
   await editor.fill('等待');
   await editor.press('Enter');
-  await page.waitForFunction(()=>!!window.finishTurn);
+  await page.waitForFunction(() => !!window.finishTurn);
   await editor.fill('新的文字');
-  await page.evaluate(()=>window.finishTurn());
-  await page.getByText('完成',{exact:true}).first().waitFor();
+  await page.evaluate(() => window.finishTurn());
+  await page.getByText('完成', { exact: true }).first().waitFor();
   await page.reload();
   await active('alpha');
   await editor.waitFor();
-  assert.equal(await editor.innerText(),'新的文字');
-  assert.equal(await page.locator('[data-tab-id]').count(),1);
+  assert.equal(await editor.innerText(), '新的文字');
+  assert.equal(await page.locator('[data-tab-id]').count(), 1);
 });

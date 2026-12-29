@@ -22,6 +22,7 @@ import {
 import { Button } from '@/chat/ui/button';
 import { cn } from '@/lib/class-names';
 import type { Automation, AutomationRun } from '@/mygo';
+import { readPlan } from '@/chat/lib/automation-build';
 import { AgentLabel, automationHost, FilterSearch, gutter, TemplateCards } from './shared';
 
 const grid = cn(
@@ -270,7 +271,7 @@ export function TaskList({
                           aria-label={c.name + ', ' + schedule}
                           className={cn(
                             grid,
-                            'bg-background hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 group relative min-h-12 cursor-pointer scroll-mt-8 py-1.5 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none',
+                            'bg-background hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 group relative min-h-12 cursor-pointer scroll-mt-8 py-1.5 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
                             selected && 'bg-accent text-accent-foreground',
                           )}
                           onFocus={() => {
@@ -307,6 +308,17 @@ export function TaskList({
                             <span className="flex min-w-0 flex-col">
                               <span className="truncate font-medium">{c.name}</span>
                               <span className="text-muted-foreground truncate text-xs" title={c.timezone || undefined}>
+                                {c.surface === 'plugin'
+                                  ? '插件动作 · '
+                                  : c.pluginPlan
+                                    ? '成功后执行插件 · '
+                                    : c.surface === 'build'
+                                      ? readPlan(c.buildPlan)?.mode === 'inspect'
+                                        ? '巡检 · '
+                                        : '构建 · '
+                                      : c.buildPlan
+                                        ? '成功后构建 · '
+                                        : ''}
                                 {schedule}
                               </span>
                             </span>

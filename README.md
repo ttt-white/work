@@ -1,177 +1,224 @@
+[![Work · 多个智能体，一个工作台](docs/assets/work-banner.webp)](https://ttt-white.github.io/work/)
+
+<p align="center">
+  <a href="https://ttt-white.github.io/work/#downloads"><strong>下载 Work</strong></a> ·
+  <a href="https://ttt-white.github.io/work/#workspace">工作台预览</a> ·
+  <a href="https://github.com/ttt-white/work/releases/latest">GitHub Releases</a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="https://github.com/ttt-white/work/issues">反馈问题</a>
+</p>
+
 # Work
 
-[官网](https://ttt-white.github.io/work/) · [下载桌面应用和工具包](https://ttt-white.github.io/work/#downloads) · [GitHub Releases](https://github.com/ttt-white/work/releases/latest) · [更新日志](CHANGELOG.md)
+Work 是一款多智能体开发工作台，支持 macOS、Windows 和 Linux。你可以把一个需求拆给 Codex、Claude、Pi 和 Antigravity，让它们在独立的 Git 工作树里并行开发。回到同一个窗口，查看对话、终端和文件差异，决定哪些改动可以合并。
 
-Work 是一款多智能体开发工作台。你可以让 Codex、Claude、Pi 和 Antigravity 在独立的 Git 工作树中处理不同任务，再回到同一个窗口查看文件、终端、代码差异和 GitHub 拉取请求。桌面端使用 [MyGo](https://mygo.run/zh/docs/getting-started)、React 19、TypeScript、Vite 和 Tailwind CSS 4 构建。
+[快速开始](#快速开始) · [并行开发示例](#并行开发示例) · [GitHub PR](#github-pr) · [插件](#插件) · [远程访问](#远程访问) · [源码开发](#源码开发)
 
-![Work 桌面工作区与智能体对话](homepage/public/workspace.webp)
+## 快速开始
 
-## 安装与更新
+### 1. 安装桌面应用
 
-1. 在[下载中心](https://ttt-white.github.io/work/#downloads)选择系统和处理器架构。macOS 提供 Apple 芯片和 Intel 版本，Windows 与 Linux 提供 x64 和 ARM64 版本。Linux 的 DEB、RPM 包也可从[发布页](https://github.com/ttt-white/work/releases/latest)获取。
-2. 在本机安装并登录需要的智能体命令行工具。启动 Work，打开项目，在「设置 → 智能体」检查可用状态。
-3. 在「设置 → 通用 → Work 更新」检查新版本。支持自行更新的安装默认会在启动后和运行期间每天检查，可选择自动下载并安装。应用在安装前验证更新签名，下次启动使用新版本。通过系统包管理器安装的版本请通过原渠道更新。
+在[下载中心](https://ttt-white.github.io/work/#downloads)选择系统和处理器架构。首次下载建议核对同一版本的 [SHA256SUMS](https://github.com/ttt-white/work/releases/latest/download/SHA256SUMS)。
 
-macOS 版未经 Apple 公证。首次从临时签名版升级到固定自签名版时，钥匙串可能会再次请求授权。确认请求来自受信任的 Work 后，选择「始终允许」，后续使用同一证书的更新就能沿用授权。Windows 安装包未进行发行商签名。请从本仓库的发布页下载，并核对同一版本的 [SHA256SUMS](https://github.com/ttt-white/work/releases/latest/download/SHA256SUMS)。
+| 系统 | 如何选择 | 安装说明 |
+| --- | --- | --- |
+| macOS 13+ | 在「关于本机」查看 Apple 芯片或 Intel | 打开 DMG，将 Work 拖入「应用程序」。应用使用自签名证书，尚未经过 Apple 公证 |
+| Windows 11 | 在「设置 → 系统 → 系统信息」查看 x64 或 ARM64 | 运行 EXE 安装包。需要 WebView2，安装包尚未进行发行商签名 |
+| Linux | 运行 `uname -m`，输出 `x86_64` 时选 x64，输出 `aarch64` 时选 ARM64 | 需要 GTK 4.14+ 和 WebKitGTK 6.0。将 `install.sh` 与 TAR.GZ 包放在同一目录，运行 `sh install.sh`。也可从[发布页](https://github.com/ttt-white/work/releases/latest)获取 DEB 或 RPM |
 
-[命令行工具](scripts/release/CLI.md)、[插件开发包](packages/plugin-sdk/README.md)和 [Linux 中继工具包](deploy/work-relay/README.md)均可单独下载。开发者可参阅[发布与官网部署指南](docs/releasing.md)。
+### 2. 连接智能体
 
-## 从旧版升级
+打开「设置 → 智能体」。任选一个智能体，按界面提示在本机安装对应的命令行工具并登录。刷新状态，选择默认智能体、打开方式和权限。模型服务和账号由各自的提供方管理。
 
-新安装使用 `com.ttjl.work`。若只有旧版配置目录，Work 会继续在原位置读取项目、插件和远程配置。两个目录同时存在时，优先使用新目录，不自动合并。桌面端在同一 WebView 存储空间内会迁移旧偏好和草稿，系统为新应用分配独立存储时，建议在升级前先保存未发送的草稿。
+### 3. 打开项目
 
-命令行工具改为 `work`，配对链接使用 `work://pair/v1#`。Work 仍可读取旧版配对链接。自建中继或手机网页的部署脚本、服务名和环境变量请参见[中继部署说明](deploy/work-relay/README.md)和[手机端部署说明](deploy/work-mobile/README.md)。
+点「添加项目 → 浏览文件夹…」选择本机 Git 仓库，或用「从 URL 克隆…」拉取项目。先在聊天里试一个只读任务，例如「找到全局搜索的入口和测试文件，说明快捷键在哪里注册」。
 
-## 接收和合并项目的 GitHub PR
+在本机桌面端打开「消息 → Work Bot」即可提问。选择项目后，明确的执行请求默认按只读权限派单。需要先看分工时，可在「Work Bot 设置 → 本机」开启「派单前先确认建议」。消息页右上角可打开收件箱和 Work Bot 设置，右侧面板支持折叠和调宽。收件箱可处理提问和交付，输入框的「＋」可创建协作卡片或自定义任务，话题右上角可设置定时跟进。详见 [Work Bot 使用说明与九格执行规则](docs/work-bot-plan.md) 和 [Bot 场景对照与界面实测](docs/work-bot-migration.md)。
 
-在本机桌面端右键侧栏中的项目名，选择「连接 GitHub」。也可以从「设置 → Git 与代码审查 → 项目拉取请求」进入当前项目的设置。
+![Work 桌面工作区，左侧切换项目和工作树，中间查看 Codex 回复，右侧浏览项目文件](homepage/public/workspace.webp)
 
-1. 选择 Git 远端（默认优先选中 `origin`，其次是 `upstream`），或手动填写 `owner/repo`、HTTPS 地址或 SSH 地址。使用 fork 时，请选择接收 PR 的目标仓库。
-2. GitHub.com 公开仓库可以免登录读取。合并 PR、访问私有仓库或查看 CI 和审查状态时，先在本机终端运行 `gh auth login --hostname github.com --web`，登录后点刷新。GitHub Enterprise 需先在 GitHub CLI 登录对应主机，并使用项目中已有的远端。
-3. 连接后，右键项目选择「查看 GitHub PR」。可按编号、标题、作者和分支搜索，也能筛选未读、待我审查、已合并等状态。工作树上匹配到的 PR 编号可直接在浏览器打开。
+<details>
+<summary>安装校验、自动更新与旧版迁移</summary>
 
-Work 运行期间会按项目定期拉取最近更新的 50 个 PR，以及最近更新的 50 个未关闭 PR，合并重复项。已登录时约每 2 分钟同步一次，公开免登录时至少间隔 5 分钟，项目较多或遇到限流时会延长。列表底部可以跳转到 GitHub 查看全部 PR。
+- **校验安装包**　在 macOS 运行 `shasum -a 256 文件名`，在 Linux 运行 `sha256sum 文件名`，在 Windows PowerShell 运行 `Get-FileHash 文件名 -Algorithm SHA256`。将输出与该版本的 `SHA256SUMS` 比较。
+- **更新**　在「设置 → 通用 → Work 更新」手动检查。支持自行更新的安装默认会在启动后及运行期间每天检查一次。开启自动下载并安装后，Work 会验证更新签名，下次启动使用新版本。通过系统包管理器安装的版本请从原渠道更新。
+- **macOS 钥匙串**　从临时签名版首次升级到固定自签名版时，钥匙串可能重新请求授权。确认请求来自受信任的 Work 后，可选择「始终允许」。后续使用同一证书的版本可沿用授权。
+- **配置与草稿**　新安装使用 `com.ttjl.work`。只有旧版 `com.ttjl.chat` 目录时，Work 会沿用其中的项目、插件和远程配置。两处同时存在时优先使用新目录，不自动合并。相同 WebView 存储空间内的旧偏好和草稿会迁移。系统可能分配新的存储空间，升级前请先保存未发送的草稿。
+- **旧版工具**　命令行工具现名为 `work`，新配对链接以 `work://pair/v1#` 开头。旧版配对链接仍可读取。
 
-首次同步不会提醒历史记录。之后的新增和更新会出现在「活动」中，选择「GitHub PR」筛选可查看全部已同步记录。可在项目设置中打开「桌面通知」，Work 在后台时会提示项目名和更新数量。
+</details>
 
-关联和已读状态保存在本机。Work 通过 GitHub CLI 使用当前登录账号，不保存令牌或 PR 标题、作者、分支。修改 Git 远端不会自动切换订阅。标记已读、更换仓库和断开关联只影响 Work。
+## 并行开发示例
 
-### 源代码管理中的 GitHub 入口
+以给项目添加全局搜索为例，在本机项目的聊天框输入以下指令。
 
-GitHub 入口默认隐藏，关联仓库后也不会自动显示。隐藏入口不影响 PR 同步、通知或右键查看 PR。
+```text
+/orchestration 为项目添加全局搜索。分成搜索逻辑、快捷键和回归测试三个任务，分别使用独立工作树。先约定调用接口，再列出每项任务的验收条件。
+```
 
-- **当前项目**　点「所有更改」右侧的「…」，勾选「显示 GitHub 入口」。此设置在本机保存，同一项目的所有工作树共享。
-- **未关联项目**　如需显示连接提示，可在「设置 → Git 与代码审查」开启「未关联时显示『连接 GitHub』」。
-- **恢复默认**　在「项目设置 → GitHub 拉取请求」中将「源代码管理中的 GitHub 入口」改回「默认」。单独选择的「显示」或「隐藏」优先于全局设置。
+1. **核对计划**　在「编排方式」选择「为每个工作者创建独立工作树」，确认项目和基础分支。也可以从「新建编排 → 工作流模板」开始。
+2. **分配任务**　为每个工作者选择智能体、模型和权限。可以让 Codex 写搜索逻辑，Claude 处理快捷键，Pi 补回归测试。需要先拿到其他任务的结果时，在「等待完成」中选择依赖。
+3. **启动和跟进**　点「确认并开始编排」。在原聊天查看进度，在「活动」处理待审批操作、待验收任务和失败提醒。
+4. **验收交付**　逐个工作者查看变更、运行检查，或请其他智能体交叉审查。编排结束后保留各工作树，合并和推送由你决定。
 
-### 合并 PR
+| [工作区看板](homepage/public/board.webp) | [代码审查](homepage/public/review.webp) |
+| --- | --- |
+| ![工作区看板中的待办、进行中和待审查分支](homepage/public/board.webp) | ![按文件查看搜索组件的 Git 增删行](homepage/public/review.webp) |
+| 按状态查看各个分支，切换工作区继续对话。 | 查看文件差异，在 Git 图谱比较提交并标记已审阅的文件。 |
 
-在进行中的非草稿 PR 右侧点「合并」。选择仓库和目标分支允许的方式（创建合并提交、压缩并合并、变基并合并），核对账号、仓库、分支、提交和 CI 提示后点「确认合并」。此操作会直接更新 GitHub 上的目标分支。
+**重复任务**可以放进「自动化」。选好智能体、项目和执行计划后，比较各次运行结果。插件还可以在任务成功后收集结果，生成工作日志。
 
-同一仓库的 PR 默认勾选「合并后删除远程来源分支」。Work 只在确认合并成功后删除该分支，保留本地分支和工作树。可以为本次合并取消勾选，GitHub 自身的自动删除设置仍然生效。
+**命令行**可以单独[下载 Work CLI](https://ttt-white.github.io/work/#downloads)。解压后把 `work` 或 `work.exe` 加入 `PATH`，先启动同一用户下的 Work 桌面应用，再在项目目录执行以下命令。详见 [CLI 使用说明](scripts/release/CLI.md)。
 
-Work 会保留跨仓库 PR 的来源分支、默认分支、目标分支以及仍有其他进行中 PR 使用的分支。若来源分支有新提交、权限或保护规则限制删除，或无法确认删除结果，Work 会单独说明原因，并保留已合并状态。
+```sh
+work orchestration --help
+work skills --help
+```
 
-Work 在提交前复查权限、审查和分支规则，并要求 GitHub 校验来源提交 SHA。遇到新提交、冲突、缺少审批等情况，请处理后刷新列表。如需合并队列，请使用「在 GitHub 查看」。如果网络中断导致结果不明，先核对 GitHub 上的状态，Work 不会自动重试合并。
+## GitHub PR
+
+1. 右键侧栏里的项目名，选「连接 GitHub」，也可以进入「设置 → Git 与代码审查 → 项目拉取请求」。选择远端或填写 `owner/repo`、HTTPS、SSH 地址。使用 fork 时，选接收 PR 的目标仓库。
+2. GitHub.com 公开仓库可免登录读取。访问私有仓库、查看 CI 和审查状态或合并 PR 时，在本机运行 `gh auth login --hostname github.com --web`，随后刷新。GitHub Enterprise 需先通过 GitHub CLI 登录对应主机，并使用已有的项目远端。
+3. 右键项目选择「查看 GitHub PR」，按编号、标题、作者或分支搜索。打开进行中的非草稿 PR，选择仓库允许的合并方式，核对账号、目标分支、提交和检查结果后点「确认合并」。**这会直接更新 GitHub 上的目标分支。**
+
+<details>
+<summary>同步、通知和源代码管理入口</summary>
+
+- Work 优先选择 `origin`，其次是 `upstream`。更改 Git 远端不会自动切换订阅。关联和已读状态保存在本机，Work 通过 GitHub CLI 使用当前登录账号，不保存令牌或 PR 标题、作者和分支。
+- 每个项目会同步最近更新的 50 个 PR 和最近更新的 50 个未关闭 PR，并对结果去重。登录后约每 2 分钟同步，公开免登录时至少间隔 5 分钟。项目较多或遇到限流时，间隔会延长。列表底部可跳到 GitHub 查看全部记录。
+- 首次同步不提醒历史记录。后续更新可在「活动 → GitHub PR」中查看。需要后台提醒时，在项目设置中打开「桌面通知」。标记已读、更换仓库和断开关联只影响 Work。
+- 源代码管理中的 GitHub 入口默认隐藏，PR 同步、通知和项目右键菜单仍可使用。点「所有更改」右侧的「…」勾选「显示 GitHub 入口」，同一项目的工作树共用设置。
+- 在「设置 → Git 与代码审查」可以开启「未关联时显示『连接 GitHub』」。项目单独设置的「显示」或「隐藏」优先。要恢复全局设置，在「项目设置 → GitHub 拉取请求」将入口改回「默认」。
+
+</details>
+
+<details>
+<summary>合并方式、分支清理和异常处理</summary>
+
+- 合并方式包括创建合并提交、压缩并合并、变基并合并。Work 提交前会复查权限、审查和分支规则，并要求 GitHub 校验来源提交 SHA。
+- 同一仓库的 PR 默认勾选「合并后删除远程来源分支」。Work 确认合并成功后才会删除，保留本地分支和工作树。可为本次操作取消勾选，GitHub 自身的自动删除设置仍会生效。
+- Work 会保留跨仓库 PR 的来源分支、默认分支、目标分支及其他进行中 PR 使用的分支。新提交、权限或保护规则阻止删除，或无法确认删除结果时，会单独说明原因，保留合并状态。
+- 遇到新提交、冲突或审批不足，处理后刷新列表。需要合并队列时使用「在 GitHub 查看」。网络中断导致结果不明时，先核对 GitHub 上的状态，Work 不会自动重试合并。
+
+</details>
 
 ## 插件
 
-从侧栏或「设置 → 插件」进入插件市场。Work 默认订阅 [Work 插件目录](https://github.com/ttt-white/work-plugin)，可以搜索钉钉助手、TAPD、工作日历和构建中心。插件需自行确认安装。可在「插件设置 → 目录来源」管理订阅，或在「添加插件」选择本地文件夹或 Git URL。详见[插件安装、权限和开发示例](docs/work-plugin.md)。
+在本机桌面端从侧栏或「设置 → 插件」打开市场。默认订阅的 [Work 插件目录](https://github.com/ttt-white/work-plugin)包含钉钉助手、TAPD、工作日历和构建中心。安装前请核对来源和权限。也可在「插件设置 → 目录来源」管理订阅，或从本地文件夹、Git URL 添加插件。
 
-在已安装插件的「详情 → 插件功能」中，可分别开关聊天任务、右侧的「侧栏面板」和左侧菜单中的「菜单面板」。点「打开页面」进入完整页面。关闭插件总开关会保留各项选择。
+在「详情 → 插件功能」分别开关聊天任务、右侧的「侧栏面板」和左侧的「菜单面板」。停用插件会保留这些选择。文件图标主题可在「设置 → 外观 → 文件图标主题」切换，应用到文件树、标签、搜索结果和 Git 更改列表。
 
-升级会移除内置「转为任务」和旧版 Orca 目录。已经保存的独立自动化不受影响。旧格式插件会停用，保留本机数据。卸载插件会清除它的私有存储，请按需先备份。
+> 卸载会清除插件的私有存储，请先备份。旧格式插件升级后会停用并保留数据。升级会移除内置「转为任务」和旧版 Orca 目录，已保存的独立自动化继续运行。
 
 ### 开发自己的插件
 
-打开「插件 → 添加插件 → 插件开发公共包」。点「下载公共包」可离线下载完整 ZIP，其中包含 [work-plugin-ui 开发 Skill](packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md)、React 19 与 shadcn/ui 组件、TypeScript 接口、便签面板、聊天命令、构建脚本和[开发指南](packages/plugin-sdk/README.md)。
+进入「插件 → 添加插件 → 插件开发公共包」。可以下载离线 ZIP，也可以填写名称和唯一 ID，选择菜单渲染方式后点「生成到当前项目」。Work 在 `plugins/<id>/` 下生成示例，保留已有目录和修改。
 
-`work-plugin` 1.6.0 将插件信息、权限、面板、菜单页面、命令和设置统一放在 [`src/work-plugin.json`](packages/plugin-sdk/src/work-plugin.json) 中。桌面端只接受这一份 v2 清单，不加载 Orca 插件或旧版双清单插件。
+仓库中的 `work-plugin` 1.7.0 使用一份 [`work-plugin.json` v2 清单](packages/plugin-sdk/src/work-plugin.json)声明权限、面板、菜单页面、命令和设置。旧版双清单和 Orca 插件无法加载。
 
-在本机项目中，可以填好插件名称和 ID，选择「菜单渲染方式」，点「生成到当前项目」。Work 会新建 `plugins/<id>/` 并保留已有目录。默认使用沙箱 iframe。选择[宿主 React](packages/plugin-sdk/README.md#选择-iframe-或宿主-react) 后，菜单可直接使用宿主 React 和 hooks。插件代码能访问工作台数据和本机接口，只有单独确认完全信任该版本后才会运行。两种模式均复用当前项目最近打开的 4 个已连接菜单页，已有 iframe 插件无需改动。
+| 菜单渲染方式 | 适用场景 | 示例入口 |
+| --- | --- | --- |
+| 沙箱 iframe（默认） | 在独立页面中运行，已有 iframe 插件可以继续使用 | [`ui/page.tsx`](packages/plugin-sdk/ui/page.tsx) |
+| [声明式界面](packages/plugin-sdk/README.md#声明式界面) | 用 JSON 配置内置的笔记、清单、表单或只读仪表盘 | [`src/note.json`](packages/plugin-sdk/src/note.json) |
+| [宿主 React](packages/plugin-sdk/README.md#选择-iframe-或宿主-react) | 使用宿主 React 和 Hooks，可访问工作台数据与本机接口。只在完全信任该版本后单独授权 | [`ui/notebook.react.tsx`](packages/plugin-sdk/ui/notebook.react.tsx) |
 
-点「审核并加载」确认安装后，打开「插件面板 → 随手记」或用 `/quick-note` 生成笔记草稿。在插件根目录可用 `$work-plugin-ui` 辅助开发。首次开发先运行 `pnpm install --frozen-lockfile`，再用 `pnpm dev` 监听右侧面板 `ui/panel.tsx` 和左侧菜单整页 `ui/notebook.react.tsx`。默认 iframe 通过 `ui/page.tsx` 挂载相同的笔记组件。两处共用一份已保存的便签。Work 从 `src/` 重载界面。
+<details>
+<summary>运行「随手记」、调试界面和打包</summary>
+
+1. 点「审核并加载」并确认安装。打开「插件面板 → 随手记」保存一条便签，在左侧菜单打开整页查看同一份内容。也可以在聊天中输入 `/quick-note 明天复查搜索测试` 生成笔记草稿。
+2. 在生成的插件根目录使用 [`$work-plugin-ui`](packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md) 辅助开发。声明式菜单可直接编辑 `src/note.json`。修改 TSX 前运行 `pnpm install --frozen-lockfile` 和 `pnpm dev`，监听右侧 `ui/panel.tsx` 和左侧 `ui/notebook.react.tsx`。默认 iframe 通过 `ui/page.tsx` 挂载相同的笔记组件。Work 从 `src/` 重载界面。
+3. 三种模式均复用当前项目最近访问的 4 个已连接菜单页。超出容量后，声明式页面和新版随手记可从内存恢复草稿。切换项目、停用或更新插件会清理缓存，请及时保存。
+
+以下命令在 **Work 仓库根目录**执行。
 
 ```sh
-pnpm plugin:typecheck  # 检查 shadcn 组件规范、TypeScript 接口与示例
+pnpm plugin:typecheck  # 检查组件规范、类型和示例
 pnpm plugin:test       # 验证组件规则、离线包和项目生成
-pnpm plugin:build      # 生成含 Skill 的完整开发目录 plugins/<id>/
-pnpm plugin:pack       # 在 build/plugins/ 生成与市场下载内容相同的 ZIP
+pnpm plugin:build      # 生成含开发 Skill 的 plugins/<id>/
+pnpm plugin:pack       # 在 build/plugins/ 生成开发包 ZIP
 ```
 
-仓库只忽略默认示例的生成目录 `plugins/quick-note/`。开发自己的插件时，请先改用唯一的 ID。再次生成时，相同内容会跳过，已有改动会保留。
+仓库只忽略默认示例 `plugins/quick-note/`。自己的插件请使用唯一 ID。通过 `automationActions` 可以为已有自动化添加成功动作或生成当天工作总结。跨项目日志需要单独授权，从授权时开始记录，卸载后仍保留本机日志。
 
-公共包支持在 `work-plugin.json` 中声明 `automationActions`。用户可以在已有自动化中选择成功后接收结果或独立生成当天工作总结。跨项目日志需要单独授权，从授权时间开始记录，卸载后仍保留本机日志。详见[成功动作与工作日志面板](packages/plugin-sdk/README.md#给已有自动化添加成功动作)。
+</details>
 
-### 文件图标主题
+[插件安装与权限](docs/work-plugin.md) · [SDK 开发指南](packages/plugin-sdk/README.md) · [成功动作与工作日志](packages/plugin-sdk/README.md#给已有自动化添加成功动作)
 
-从「添加插件 → 本地文件夹」选择图标主题包，或在已添加的目录中搜索图标主题。安装并启用后，文件树、标签页、搜索结果和 Git 变更列表会使用这套图标。可在「设置 → 外观 → 文件图标主题」切换，也可在插件详情页应用或恢复内置图标。早期版本中已启用但未选中的单一图标主题，在有安装记录且未手动调整过图标时会自动应用。
+## 远程访问
 
-## 远程主机
+| 设备 | 连接方式 |
+| --- | --- |
+| 另一台电脑 | 两端安装同一版本的 Work。在「设置 → 远程主机」开启共享并配对。支持局域网直连、[自建 Linux 中继](deploy/work-relay/README.md)和自动选择 |
+| 手机浏览器 | 在中继服务器部署[手机网页与接入服务](deploy/work-mobile/README.md)，确认电脑显示「中继已连接」后生成配对链接。用手机扫码，核对两端指纹并授权。仅局域网模式不生成手机二维码 |
 
-两台电脑安装 Work 后，在「设置 → 远程主机」中开启共享和配对。支持局域网直连、通过自建中继跨网连接，以及自动选择。共享只适合可信设备，远程终端具有主机当前用户的权限。运行 `./deploy/work-relay/build.sh` 可打包独立的 Linux 中继，详见[部署、配对与断线恢复](deploy/work-relay/README.md)。
-
-## 环境要求
-
-- Go >= 1.27
-- Node.js >= 24
-- pnpm >= 10
-- 当前平台所需的系统 WebView。macOS 自带 WKWebView，Linux 需 GTK 4.14+ 与 WebKitGTK 6.0，Windows 需 Microsoft Edge WebView2 Runtime。
-
-### Windows 11
-
-Windows 11 x64 优先验收，ARM64 同步构建并单独验收。安装器缺少 WebView2 时会提示获取运行时，静默模式返回错误码 `2`。Git 功能需安装 Git for Windows。端口面板只允许停止当前窗口启动且归属明确的服务子进程，其他服务只读。
-
-```powershell
-pnpm install --frozen-lockfile
-pnpm dev:windows       # Windows 本机启动开发模式
-pnpm build:windows     # 构建 x64 和 ARM64 两套安装包
-pnpm check:windows     # 核对架构、前端和安装包摘要
-pnpm test:windows      # 在对应架构的 Windows 11 上运行原生测试
-```
-
-安装包分别位于 `build/windows-amd64/` 与 `build/windows-arm64/`。交叉打包需要 `makensis`。平台差异、安装器测试、已验证范围和待验收项见 [Windows 兼容计划](docs/windows-compatibility-plan.md)。
-
-## 开发命令
-
-```bash
-# 安装依赖
-pnpm install
-
-# 启动桌面应用开发模式（mygo dev + Vite 热更新）
-pnpm dev
-
-# 仅启动 Web 开发服务器（地址由 vite.config.ts 与 mygo.config.ts 统一配置）
-pnpm dev:web
-
-# 构建前端资源
-pnpm build:web
-
-# 构建桌面安装包（输出到 build/<os>-<arch>/）
-pnpm build
-
-# 根据 Go 绑定重新生成 TypeScript 客户端 src/mygo.ts
-pnpm generate
-
-# 仅做 TypeScript 类型检查
-pnpm typecheck
-```
-
-`pnpm dev:mac`、`pnpm dev:desktop` 是 `pnpm dev` 的兼容别名，`pnpm build:desktop` 是 `pnpm build` 的兼容别名。移动端开发可使用 `pnpm dev:ios` 与 `pnpm dev:android`。
-
-## 项目结构
-
-```text
-main.go                 Go 应用入口和 MyGo 服务绑定
-internal/backend/       Go 应用逻辑、窗口生命周期和桌面服务
-internal/backend/prompts/  前端预览和 Go 生成共用的 Git 提示词
-internal/dictation/     MyGo 原生语音模块及生成的绑定
-tests/go/               Go 测试（go test ./...）
-tests/*.test.mts        前端单元测试
-mygo.config.ts          MyGo 应用配置（名称、标识符、版本、前后端构建命令等）
-go.mod / go.sum         Go 依赖
-resources/icon.png      应用图标（1024×1024 PNG）
-src/                    React 前端
-src/mygo.ts             由 mygo generate 生成的类型安全客户端（勿手动修改）
-vite.config.ts          Vite 配置（端口与 mygo.config.ts 的 devUrl 一致）
-```
-
-- 前端通过 `src/mygo.ts` 调用 Go 中 `mygo.Bind` 的服务，例如 `AppService.info()`。
-- 修改 Go 绑定后运行 `pnpm generate`（`mygo dev` / `mygo build` 也会自动生成）。
-- 应用名称、标识符（`com.ttjl.work`）、版本和打包配置在 `mygo.config.ts` 中调整。
+远程终端具有主机当前用户的权限。只授权可信设备，妥善保管配对链接。经电脑授权后，手机可跟进任务、答复提问、处理审批或暂停和继续编排。在仓库运行 `./deploy/work-relay/build.sh` 可将 Linux 中继打包到 `build/remote/`。
 
 ## 本地笔记本
 
-打开和编辑 `.ipynb` 文件无需 Python。运行 Python 单元格时，桌面端从笔记本所在目录向上搜索到项目根目录的 `.venv`，也列出 `PATH` 中的 Python。请选择已安装 `ipykernel` 和 `jupyter_client` 的解释器。应用只在确认信任后启动内核，代码以当前用户的权限运行。
+打开和编辑 `.ipynb` 文件无需 Python。执行代码时，选择已安装 `ipykernel` 和 `jupyter_client` 的解释器。Work 会从笔记本所在目录向上查找到项目根目录的 `.venv`，并列出 `PATH` 中的 Python。确认信任后，内核以当前用户的权限运行。
 
-在笔记本中按 Shift+Enter 运行当前代码单元格。切换标签保留变量，重启或关闭内核会清空变量。运行输出进入编辑草稿，随文件保存。
+按 <kbd>Shift</kbd> + <kbd>Enter</kbd> 运行当前单元格。切换标签页会保留变量，重启或关闭内核会清空变量。输出先进入编辑草稿，保存文件后写入笔记本。
 
-## 运行测试
+## 源码开发
 
-```bash
+桌面端使用 [MyGo](https://mygo.run/zh/docs/getting-started)、React 19、TypeScript、Vite 和 Tailwind CSS 4。需要 [Go 1.27.5 或更高版本](go.mod)、Node.js 24+、pnpm 10+、Git 和平台对应的 WebView。macOS 自带 WKWebView，Windows 和 Linux 的运行环境见[快速开始](#快速开始)。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev          # 运行桌面应用，启动 Vite 热更新
+```
+
+| 任务                    | 命令                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| 仅启动桌面端的 Web 界面 | `pnpm dev:web`，默认端口 `9000`                                                           |
+| 构建前端或桌面安装包    | `pnpm build:web` 或 `pnpm build`，桌面产物在 `build/<os>-<arch>/`                         |
+| 重新生成 Go 服务绑定    | `pnpm generate`                                                                           |
+| 类型和代码检查          | `pnpm typecheck`、`pnpm lint`                                                             |
+| 移动端开发              | `pnpm dev:ios`、`pnpm dev:android`                                                        |
+| 开发和构建官网          | `pnpm dev:homepage`，默认端口 `9173`。执行 `pnpm build:homepage` 输出到 `build/homepage/` |
+
+`pnpm dev:mac` 和 `pnpm dev:desktop` 是 `pnpm dev` 的别名，`pnpm build:desktop` 是 `pnpm build` 的别名。
+
+<details>
+<summary>Windows 11 构建和验收</summary>
+
+```powershell
+pnpm dev:windows       # 在 Windows 上启动开发模式
+pnpm build:windows     # 构建 x64 和 ARM64 安装包
+pnpm check:windows     # 检查架构、前端和安装包摘要
+pnpm test:windows      # 在对应架构的 Windows 11 上运行原生测试
+```
+
+安装包分别位于 `build/windows-amd64/` 和 `build/windows-arm64/`。交叉打包需要 `makensis`。缺少 WebView2 时安装器会提示获取运行时，静默模式返回错误码 `2`。Git 功能需要 Git for Windows。端口面板只允许停止当前窗口启动且归属明确的服务子进程。x64 优先验收，ARM64 单独验收，详见 [Windows 兼容计划](docs/windows-compatibility-plan.md)。
+
+</details>
+
+### 项目结构
+
+| 路径 | 用途 |
+| --- | --- |
+| [`main.go`](main.go) 和 [`mygo.config.ts`](mygo.config.ts) | 桌面入口、`mygo.Bind` 服务绑定、应用标识和打包配置 |
+| [`internal/backend/`](internal/backend/) | 工作区、智能体编排、自动化和桌面服务 |
+| [`internal/dictation/`](internal/dictation/) | 原生语音模块及绑定 |
+| [`src/`](src/) | React 工作台和手机界面。修改 Go 服务后重新生成 `src/mygo.ts`，请勿手工编辑生成文件 |
+| [`packages/plugin-sdk/`](packages/plugin-sdk/) | 插件清单、SDK 和示例 |
+| [`homepage/`](homepage/) | 独立官网。构建时通过[发布目录](scripts/release/catalog.mjs)生成各平台下载链接 |
+| [`tests/`](tests/) | Go 测试、前端单元测试和浏览器测试 |
+
+### 运行测试
+
+```sh
 go test -count=1 ./...
 node --experimental-strip-types --test tests/*.test.mts
 
-# 可选。使用已安装上述依赖的独立 Python 环境验证内核执行、中断和退出
+# 官网测试使用生产构建。首次运行需安装浏览器。
+pnpm exec playwright install chromium webkit
+pnpm build:homepage
+pnpm test:homepage
+
+# 可选。使用装好笔记本依赖的独立环境验证内核执行、中断和退出。
 WORK_TEST_NOTEBOOK_PYTHON="$(pwd)/.venv/bin/python" go test -count=1 -run '^TestNotebook' ./tests/go
 ```
+
+本地官网预览采用检出的源码版本。GitHub Pages 构建时读取已发布的正式版，并核对下载文件。版本准备、签名、校验和部署步骤见[发布与官网部署指南](docs/releasing.md)。

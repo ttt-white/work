@@ -15,24 +15,28 @@ const groups = [
   },
   { id: 'two', activeTabId: 'elsewhere', tabs: [{ id: 'elsewhere', kind: 'file' }], recentTabIds: [] },
 ] as const;
-test('recent tab order repairs stale active IDs and duplicate history without entering other panes', () => {
+test('recent order ignores stale and duplicate IDs and includes other panes', () => {
   const { items, active } = orderedTabs(groups, 'one', 'mru');
   assert.deepEqual(
     items.map((x) => x.tab.id),
-    ['doc', 'chat', 'pty', 'diff'],
+    ['doc', 'chat', 'pty', 'diff', 'elsewhere'],
   );
   assert.equal(cycleTab(items, active, { kind: 'recent', direction: 1 })?.tab.id, 'chat');
-  assert.equal(cycleTab(items, active, { kind: 'recent', direction: -1 })?.tab.id, 'diff');
-  assert.equal(cycleTab(items, 'gone', { kind: 'recent', direction: -1 })?.tab.id, 'diff');
+  assert.equal(cycleTab(items, active, { kind: 'recent', direction: -1 })?.tab.id, 'elsewhere');
+  assert.equal(cycleTab(items, 'gone', { kind: 'recent', direction: -1 })?.tab.id, 'elsewhere');
+  assert.deepEqual(
+    orderedTabs(groups, 'one', 'mru', new Map([['elsewhere', 9]])).items.map((row) => row.tab.id),
+    ['doc', 'elsewhere', 'pty', 'chat', 'diff'],
+  );
   assert.equal(orderedTabs(groups, 'missing', 'sequential').items.length, 0);
 });
 test('strip, same-type and terminal + chat navigation match corresponding scopes', () => {
   const { items, active } = orderedTabs(groups, 'one', 'sequential');
   assert.deepEqual(
     items.map((x) => x.tab.id),
-    ['pty', 'doc', 'chat', 'diff'],
+    ['pty', 'doc', 'chat', 'diff', 'elsewhere'],
   );
-  assert.equal(cycleTab(items, active, { kind: 'same', direction: -1 })?.tab.id, 'diff');
+  assert.equal(cycleTab(items, active, { kind: 'same', direction: -1 })?.tab.id, 'elsewhere');
   assert.equal(cycleTab(items, 'pty', { kind: 'same', direction: 1 }), undefined);
   assert.equal(cycleTab(items, 'pty', { kind: 'terminal', direction: 1 })?.tab.id, 'chat');
   assert.equal(cycleTab(items, 'chat', { kind: 'terminal', direction: 1 })?.tab.id, 'pty');

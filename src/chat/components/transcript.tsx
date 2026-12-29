@@ -1,5 +1,7 @@
+import { useChatExtension } from './chat-extension';
 import { focusChatComposer } from '@/chat/lib/message-reveal';
-import { requestPlugin, usePlugins } from '../plugins/client';
+import { getPlugins, requestPlugin, usePlugins } from '../plugins/client';
+import { desktopDraft, desktopDraftTargets } from '../plugins/desktop-draft';
 import { chatCommands } from '../plugins/model';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -56,7 +58,8 @@ function useTranscriptContent(active: boolean) {
 
 function EmptyState() {
   const { state } = useChat();
-  const name = agentLabel(state.pendingSwitch ?? state.activeAgent);
+  const extension = useChatExtension();
+  const name = extension?.title ?? agentLabel(state.pendingSwitch ?? state.activeAgent);
   return (
     <div className="native-chat-empty-state h-full min-h-0 w-full overflow-hidden">
       <div
@@ -70,7 +73,9 @@ function EmptyState() {
             </div>
           </div>
           <p className="text-chat-foreground-strong text-sm font-medium">开始与 {name} 聊天</p>
-          <p className="text-chat-foreground-faint max-w-sm text-xs text-balance">让 {name} 检查代码、解释输出或进行修改</p>
+          <p className="text-chat-foreground-faint max-w-sm text-xs text-balance">
+            {extension ? '选择资料范围，输入问题，回答将附带可核对的来源。' : <>让 {name} 检查代码、解释输出或进行修改</>}
+          </p>
         </div>
       </div>
     </div>
@@ -173,7 +178,10 @@ function toCodeClipboardText(text: string): string {
 }
 
 export function Transcript() {
-  const {labels: {'split-right': splitRightShortcut, 'split-down': splitDownShortcut, 'close-tab': closeTabShortcut}} = useKeyboardBindings();
+  const extension = useChatExtension();
+  const {
+    labels: { 'split-right': splitRightShortcut, 'split-down': splitDownShortcut, 'close-tab': closeTabShortcut },
+  } = useKeyboardBindings();
   const { state, actions } = useChat();
   const shellActions = useShellActions();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -346,6 +354,26 @@ export function Transcript() {
       pluginSnapshot?.project === state.workspace.path &&
       (!message?.sourceWorkspacePath || message.sourceWorkspacePath === state.workspace.path)
     ) {
+      if (
+        quotable &&
+        selection?.rangeCount === 1 &&
+        message?.role === 'assistant' &&
+        quoteSource?.closest('[data-native-chat-message-id]') === messageRow &&
+        new TextEncoder().encode(quotable).length <= 120 * 1024
+      ) {
+        for (const target of desktopDraftTargets(pluginSnapshot)) {
+          items.push({
+            id: 'desktop-draft:' + target.scope.key + ':' + target.panel,
+            label: '作为测试草稿',
+            description: target.name + ' · ' + target.scope.key,
+            icon: <Puzzle className="size-3.5" />,
+            onSelect: () => {
+              const page = desktopDraft.stage(getPlugins(), target, quotable);
+              if (page) requestPlugin({ kind: 'page', ...page });
+            },
+          });
+        }
+      }
       for (const { manifest, task } of chatCommands(pluginSnapshot)) {
         if (!task.messageAction) continue;
         items.push({
@@ -444,6 +472,7 @@ export function Transcript() {
       { id: 'pane-separator', kind: 'separator' },
       {
         id: 'split-right',
+        disabled: !state.canSplit.row,
         label: '向右拆分',
         icon: <Columns2 className="size-3.5" />,
         shortcut: splitRightShortcut,
@@ -451,6 +480,7 @@ export function Transcript() {
       },
       {
         id: 'split-down',
+        disabled: !state.canSplit.column,
         label: '向下拆分',
         icon: <Rows2 className="size-3.5" />,
         shortcut: splitDownShortcut,
@@ -473,7 +503,11 @@ export function Transcript() {
     setMenu({
       x: event.clientX,
       y: event.clientY,
-      items,
+      items: extension
+        ? items.filter((item) =>
+            ['copy-selection', 'add-selection-to-chat', 'copy-code', 'copy-message', 'reply', 'find'].includes(item.id),
+          )
+        : items,
       label: message?.role === 'assistant' ? '回复菜单' : '消息菜单',
     });
   };

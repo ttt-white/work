@@ -69,7 +69,7 @@ test('local PDF maps survive repeated offline open, Chinese search and close', a
     await preview.getByRole('button', { name: '在 PDF 中查找' }).click();
     await preview.getByRole('textbox', { name: '在 PDF 中查找' }).fill('中文');
     await preview.getByRole('status').filter({ hasText: '1 / 1' }).waitFor();
-    await page.getByRole('button', { name: '关闭选项卡 sample.pdf', exact: true }).click();
+    await page.getByRole('button', { name: '关闭 sample.pdf', exact: true }).click();
     await preview.waitFor({ state: 'detached' });
   }
   assert.deepEqual([...external], []);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 
 async function open(t) {
   const { page, url } = await previewPage(t);
@@ -9,14 +10,14 @@ async function open(t) {
   await page.goto(url);
   const active = (name) => page.locator('[data-sidebar-active-path="/' + name + '"]').waitFor();
   const row = (name) => page.locator('[data-sidebar-row-path="/' + name + '"]');
-  const editor = page.locator('[data-native-chat-prompt-editor]:visible');
+  const editor = page.locator('[data-active-group] [data-native-chat-prompt-editor]');
   const send = async (text) => {
     await editor.fill(text);
     await editor.press('Enter');
   };
   const switchTo = async (name) => {
     assert.equal(await row(name).getAttribute('aria-disabled'), null);
-    await row(name).click();
+    await openWorkspace(page, name);
     await active(name);
   };
   await active('alpha');
@@ -66,13 +67,14 @@ async function open(t) {
 }
 
 test('同一项目两个对话与另一项目同时运行，切回和停止只影响目标对话', async (t) => {
-  const { page, active, editor, requests, send, switchTo, working } = await open(t);
-  const branch = page.getByRole('button', { name: /^切换分支：/ });
+  const { page, active, editor, requests, row, send, switchTo, working } = await open(t);
+  const branch = page.locator('[data-active-group]').getByRole('button', { name: /^切换分支：/ });
   await send('甲项目第一项');
   await requests(1);
   await working('alpha').waitFor();
   assert.equal(await branch.isDisabled(), true);
-  await page.locator('[data-chat-header-action="new-chat"]').click();
+  await row('alpha').hover();
+  await page.getByRole('button', { name: '在 alpha 中新建会话', exact: true }).click();
   await send('甲项目第二项');
   await requests(2);
   await switchTo('beta');
@@ -88,7 +90,7 @@ test('同一项目两个对话与另一项目同时运行，切回和停止只�
     window.turns[0].emit({ delta: '第一项输出' });
     window.turns[1].emit({ delta: '第二项输出' });
   });
-  const pane = page.locator('[data-native-chat-pane]:visible');
+  const pane = page.locator('[data-active-group] [data-native-chat-pane]');
   await pane.getByText('乙项目输出', { exact: true }).waitFor();
   assert.doesNotMatch(await pane.innerText(), /第一项输出|第二项输出/);
   await editor.fill('乙项目未发送');
@@ -96,7 +98,7 @@ test('同一项目两个对话与另一项目同时运行，切回和停止只�
   await active('alpha');
   assert.equal(await pane.getAttribute('data-native-chat-pane'), second.tabId);
   await pane.getByText('第二项输出', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '停止生成', exact: true }).click();
+  await pane.getByRole('button', { name: '停止生成', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.turns.map((turn) => turn.signal.aborted)), [false, true, false]);
   await page.evaluate(() => {
     window.turns[1].finish('不应出现的迟到回复');
@@ -128,7 +130,7 @@ test('后台自动续发沿用原目录、分支、标签页和线程，切换�
   await page.evaluate(() => {
     window.delaySelection = true;
   });
-  await row('gamma').click();
+  await openWorkspace(page, 'gamma');
   await page.waitForFunction(() => window.selectNow);
   await page.evaluate(() => {
     window.turns[0].emit({ resume: { threadId: 'alpha-thread', filePath: '/alpha/log' } });
@@ -181,18 +183,20 @@ test('两个项目同时等待审批，切换标签页后各自独立答复', as
     window.turns[0].emit({ approval: { id: 'a', title: '运行命令', detail: '甲命令' } });
     window.turns[1].emit({ approval: { id: 'b', title: '运行命令', detail: '乙命令' } });
   });
-  const card = page.getByRole('region', { name: /请求批准/ });
+  const card = page.locator('[data-active-group]').getByRole('region', { name: /请求批准/ });
   const waiting = (name) => row(name).locator('[aria-label="等待批准"]');
   await waiting('alpha').waitFor();
   await waiting('beta').waitFor();
-  await page.locator('[data-tab-id] [aria-label="等待批准"]').waitFor();
+  await page.locator('[data-active-group] [data-tab-id] [aria-label="等待批准"]').waitFor();
   await card.getByText('乙命令').waitFor();
   await card.getByRole('button', { name: '拒绝' }).click();
   await page.evaluate(() => window.turns[1].emit({ approvalResolved: 'b' }));
   await working('beta').waitFor();
   await waiting('alpha').waitFor();
-  await page.locator('[data-worktree-card-id="alpha"] [data-worktree-agent-mark-stack]').click();
-  await page.locator('[data-sidebar-agent-tab="' + first.tabId + '"]').click();
+  const session = page.locator('[data-sidebar-agent-tab="' + first.tabId + '"]');
+  if (!(await session.isVisible()))
+    await page.locator('[data-worktree-card-id="alpha"] [data-worktree-agent-mark-stack]').click();
+  await session.click();
   await card.getByText('甲命令').waitFor();
   await card.getByRole('button', { name: '批准', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.decisions), [
@@ -226,7 +230,7 @@ test('工作区看板可切换项目，活动列表能直接回到后台等待�
   await page.getByRole('menuitemradio', { name: '需要处理' }).click();
   await entry(other.tabId).waitFor({ state: 'hidden' });
   await entry(first.tabId).click();
-  const card = page.getByRole('region', { name: /请求批准/ });
+  const card = page.locator('[data-active-group]').getByRole('region', { name: /请求批准/ });
   await card.getByText('甲的文件').waitFor();
   await card.getByRole('button', { name: '批准', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.turns.map((turn) => turn.signal.aborted)), [false, false]);
@@ -234,14 +238,15 @@ test('工作区看板可切换项目，活动列表能直接回到后台等待�
     window.turns[1].finish('乙完成');
     window.turns[0].finish('甲完成');
   });
-  await page.locator('[data-native-chat-pane]:visible').getByText('甲完成', { exact: true }).waitFor();
+  await page.locator('[data-active-group] [data-native-chat-pane]').getByText('甲完成', { exact: true }).waitFor();
 });
 
 test('进入项目只读取当前标签页，其他对话仍有未读标记', async (t) => {
   const { page, send, requests, row, switchTo, working } = await open(t);
   await send('甲的第一项');
   await requests(1);
-  await page.locator('[data-chat-header-action="new-chat"]').click();
+  await row('alpha').hover();
+  await page.getByRole('button', { name: '在 alpha 中新建会话', exact: true }).click();
   await send('甲的第二项');
   const [first, second] = await requests(2);
   await switchTo('beta');
@@ -272,10 +277,10 @@ test('后台发送失败只恢复原项目草稿，保留当前项目的新输�
   await page.evaluate(() => window.turns[0].reject(new Error('甲连接失败')));
   await row('alpha').locator('[aria-label="未读"]').waitFor();
   assert.equal(await editor.innerText(), '乙新输入的草稿');
-  assert.equal(await page.getByText('甲连接失败', { exact: true }).count(), 0);
+  assert.equal(await page.locator('[data-active-group]').getByText('甲连接失败', { exact: true }).count(), 0);
   await switchTo('alpha');
   assert.equal(await editor.innerText(), '甲未能发送的原稿');
-  await page.getByText('甲连接失败', { exact: true }).first().waitFor();
+  await page.locator('[data-active-group]').getByText('甲连接失败', { exact: true }).first().waitFor();
   await switchTo('beta');
   assert.equal(await editor.innerText(), '乙新输入的草稿');
   assert.equal(await page.evaluate(() => window.requests.length), 1);

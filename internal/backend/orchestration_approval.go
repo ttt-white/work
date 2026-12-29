@@ -57,7 +57,7 @@ func (s *AppService) answerWorker(id, workerID, exchangeID, decision, answer, by
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.runs[id]
-	if r == nil {
+	if r == nil || r.Execution != nil {
 		return errRunGone
 	}
 	next := r.snapshot()
@@ -89,6 +89,9 @@ func (m *orchestrationStore) prepareAnswer(r *OrchestrationRun, workerID, exchan
 		return nil, errors.New("请求已处理或已经失效")
 	}
 	record := &w.Exchanges[len(w.Exchanges)-1]
+	if r.Execution != nil && decision == "allow" && (r.Execution.Scheduled || record.Kind == "edit" || !r.Config.Tasks[index].needsExclusiveAccess()) {
+		return nil, errors.New("不能超出已确认的 Execution 权限，请修改计划后重新派单")
+	}
 	if record.ID != exchangeID || record.AnsweredAt != 0 {
 		return nil, errors.New("请求已在其他窗口处理")
 	}
@@ -156,11 +159,18 @@ func (m *orchestrationStore) prepareAnswer(r *OrchestrationRun, workerID, exchan
 	reply := *record
 	return func() { delete(live.answers, exchangeID); pending <- reply }, nil
 }
-func (s *AppService) workerExchange(ctx context.Context, r *OrchestrationRun, index int, env workerEnvironment, kind, question string, delegate bool) (WorkerExchange, error) {
+func (s *AppService) workerExchange(ctx context.Context, r *OrchestrationRun, index int, env workerEnvironment, kind, question string, delegate bool, spec ...*ExecutionCardSpec) (WorkerExchange, error) {
 	m := &s.orchestration
 	ch := make(chan WorkerExchange, 1)
 	ex := WorkerExchange{ID: rand.Text(), Kind: kind, Question: question, CreatedAt: time.Now().UnixMilli()}
 	m.mu.Lock()
+	if r.Execution != nil && kind == "ask" && len(spec) > 0 {
+		ex.ExecutionQuestion = spec[0]
+	}
+	if r.Execution != nil && (r.Execution.Scheduled || kind == "edit") {
+		m.mu.Unlock()
+		return ex, errors.New("任务需要额外授权，请在计划中确认后重新派单")
+	}
 	if err := ctx.Err(); err != nil {
 		m.mu.Unlock()
 		return ex, err

@@ -36,7 +36,7 @@ func (a *AcceptanceService) Inbox(ctx context.Context) ([]PendingWork, error) {
 	items := []PendingWork{}
 	var candidates []PendingWork
 	for _, r := range o.runs {
-		if r.Legacy {
+		if r.Legacy || r.Execution != nil {
 			continue
 		}
 		for _, gate := range r.Gates {

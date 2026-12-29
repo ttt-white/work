@@ -36,11 +36,11 @@ func unpack(t *testing.T) string {
 		".agents/skills/work-plugin-ui/SKILL.md", ".agents/skills/work-plugin-ui/agents/openai.yaml",
 		"AGENTS.md", "README.md", "build.mjs", "check-ui.mjs", "components.json", "package.json", "pnpm-lock.yaml", "styles.mjs", "tsconfig.json", "ui-build.json",
 		"src/panel.css", "src/panel.html", "src/panel.js", "src/sdk.ts", "src/work-plugin.json",
-		"src/page.html", "src/page.js", "src/page.css", "src/notebook.react.mjs", "ui/page.tsx", "ui/notebook.react.tsx", "ui/use-note.ts",
+		"src/note.json", "src/page.html", "src/page.js", "src/page.css", "src/notebook.react.mjs", "ui/page.tsx", "ui/notebook.react.tsx", "ui/use-note.ts",
 		"src/GEIST-LICENSE.txt", "src/SHADCN-LICENSE.md", "src/THIRD-PARTY.md",
 		"tests/ui.test.mjs", "ui/panel.tsx", "ui/env.d.ts", "ui/theme.css", "ui/lib/class-names.ts", "ui/components/ui/use-ime-text-field.ts",
 	}
-	for _, name := range strings.Fields("alert badge button card checkbox dialog dropdown-menu empty field input label popover scroll-area select separator sheet skeleton spinner switch textarea tooltip") {
+	for _, name := range strings.Fields("alert badge button card checkbox dialog dropdown-menu empty field input label popover scroll-area select separator sheet skeleton spinner switch textarea tooltip work-model-picker") {
 		want = append(want, "ui/components/ui/"+name+".tsx")
 	}
 	slices.Sort(want)

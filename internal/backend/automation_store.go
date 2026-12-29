@@ -38,7 +38,7 @@ type legacyAutomationTarget struct {
 // Keep the original rows outside the scheduler when publishing the next edit.
 func decodeAutomationSnapshot(data []byte) (automationSnapshot, error) {
 	var snap automationSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := decodeExecutionRecord(data, &snap); err != nil {
 		return snap, err
 	}
 	var source struct {
@@ -88,8 +88,18 @@ func (snap automationSnapshot) valid() bool {
 		return false
 	}
 	tasks := make(map[string]int, len(snap.Items))
+	executionTopics := make(map[string]string)
 	for _, item := range snap.Items {
 		c := item.Config
+		if src := item.Execution; src != nil {
+			if !src.Scheduled || !validAutomationID(src.TopicID) || src.Scope.Identity != item.TargetIdentity || src.Scope.ProjectPath != c.ProjectPath || src.Scope.WorkspacePath != c.WorkspacePath {
+				return false
+			}
+			if _, err := workflowRequest(c, "checked_workflow"); err != nil {
+				return false
+			}
+			executionTopics[item.ID] = src.TopicID
+		}
 		identity, err := hex.DecodeString(item.TargetIdentity)
 		_, duplicate := tasks[item.ID]
 		if duplicate || !validAutomationID(item.ID) || item.Revision < 1 || item.RunCount < 0 || item.NextRunAt <= 0 || err != nil || len(identity) != 32 || !filepath.IsAbs(c.ProjectPath) {
@@ -118,6 +128,9 @@ func (snap automationSnapshot) valid() bool {
 	}
 	ids := make(map[string]bool, len(snap.Runs))
 	for _, r := range snap.Runs {
+		if r.ExecutionTopic != executionTopics[r.AutomationID] {
+			return false
+		}
 		if ids[r.ID] || !validAutomationID(r.ID) || r.Number < 1 || r.Number > tasks[r.AutomationID] || r.ScheduledFor <= 0 || r.Trigger != "manual" && r.Trigger != "scheduled" {
 			return false
 		}
@@ -277,7 +290,7 @@ func (m *automationManager) detail(run AutomationRun) (AutomationRunDetail, erro
 		return d, errAutomationRunGone
 	}
 	data, err := os.ReadFile(m.detailPath(run.ID))
-	if err != nil || json.Unmarshal(data, &d) != nil || d.Run.ID != run.ID || d.Run.AutomationID != run.AutomationID {
+	if err != nil || decodeExecutionRecord(data, &d) != nil || d.Run.ID != run.ID || d.Run.AutomationID != run.AutomationID {
 		return AutomationRunDetail{}, errors.New("无法读取这次运行的详细记录")
 	}
 	// A partially migrated index can disagree with the original detail. Do
@@ -353,7 +366,10 @@ func (s *AppService) ListAutomations() (AutomationList, error) {
 	if err := m.open(s.Projects.File); err != nil {
 		return AutomationList{}, err
 	}
-	return m.state.copy(), nil
+	list := m.state.copy()
+	list.Automations = slices.DeleteFunc(list.Automations, func(a Automation) bool { return a.Execution != nil })
+	list.Runs = slices.DeleteFunc(list.Runs, func(r AutomationRun) bool { return r.ExecutionTopic != "" })
+	return list, nil
 }
 func (s *AppService) ReadAutomationRun(id string) (AutomationRunDetail, error) {
 	m := &s.automations
@@ -366,10 +382,19 @@ func (s *AppService) ReadAutomationRun(id string) (AutomationRunDetail, error) {
 	if err != nil {
 		return AutomationRunDetail{}, err
 	}
+	if run.ExecutionTopic != "" {
+		return AutomationRunDetail{}, errAutomationRunGone
+	}
 	return m.detail(run)
 }
 
 func (s *AppService) SaveAutomation(ctx context.Context, id string, revision int, config AutomationConfig) (Automation, error) {
+	if config.PluginPlan != "" || config.Surface == pluginSurface {
+		return Automation{}, errActionReview
+	}
+	if config.plan() != "" || config.background() {
+		return Automation{}, errBuildReview
+	}
 	identity, err := s.validateAutomation(ctx, &config)
 	if err != nil {
 		return Automation{}, err
@@ -378,6 +403,7 @@ func (s *AppService) SaveAutomation(ctx context.Context, id string, revision int
 }
 
 func (s *AppService) saveValidatedAutomation(ctx context.Context, id string, revision int, config AutomationConfig, identity string) (Automation, error) {
+
 	var err error
 	m := &s.automations
 	m.mu.Lock()
@@ -398,6 +424,9 @@ func (s *AppService) saveValidatedAutomation(ctx context.Context, id string, rev
 			return Automation{}, err
 		}
 		a = next.Automations[idx]
+		if a.Execution != nil {
+			return Automation{}, errAutomationChanged
+		}
 	} else if revision != 0 {
 		return Automation{}, errAutomationChanged
 	}
@@ -426,6 +455,9 @@ func (s *AppService) saveValidatedAutomation(ctx context.Context, id string, rev
 // Pausing and deleting must still work if a CLI has been removed or the
 // workspace is offline. Resuming never adopts a new directory at an old path.
 func (s *AppService) SetAutomationEnabled(id string, revision int, enabled bool) (Automation, error) {
+	return s.setAutomationEnabled(id, revision, enabled, "")
+}
+func (s *AppService) setAutomationEnabled(id string, revision int, enabled bool, topic string) (Automation, error) {
 	m := &s.automations
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -438,6 +470,9 @@ func (s *AppService) SetAutomationEnabled(id string, revision int, enabled bool)
 	}
 	next := m.state.copy()
 	a := next.Automations[idx]
+	if topic == "" && a.Execution != nil || topic != "" && (a.Execution == nil || a.Execution.TopicID != topic) {
+		return Automation{}, errAutomationChanged
+	}
 	if enabled == a.Config.Enabled {
 		return a, nil
 	}
@@ -448,6 +483,7 @@ func (s *AppService) SetAutomationEnabled(id string, revision int, enabled bool)
 			return Automation{}, err
 		}
 		a.NextRunAt = times[0]
+
 	}
 	a.Config.Enabled = enabled
 	a.Revision++
@@ -469,6 +505,9 @@ func (s *AppService) DeleteAutomation(id string, revision int) error {
 	idx, err := m.state.index(id, revision)
 	if err != nil {
 		return err
+	}
+	if m.state.Automations[idx].Execution != nil {
+		return errAutomationChanged
 	}
 	if m.busy(id) {
 		return errors.New("请先取消正在执行的运行，或等待它完成后再删除任务")

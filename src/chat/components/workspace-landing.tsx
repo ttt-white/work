@@ -1,4 +1,4 @@
-import {AddProjectMenu} from './add-project-menu';
+import { AddProjectMenu } from './add-project-menu';
 import { FolderPlus, GitBranchPlus, PanelLeft } from 'lucide-react';
 import logo from '../icons/workbench.svg?no-inline';
 import { useShell } from '@/chat/store';
@@ -8,7 +8,7 @@ import { ShortcutKeyCombo } from '@/chat/ui/shortcut-key-combo';
 import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
 import { shortcutParts } from '@/chat/lib/keyboard-bindings';
 
-export function WorkspaceLanding({ onCreate }: { onCreate: () => void }) {
+export function WorkspaceLanding({ onCreate }: { onCreate: (trigger: HTMLButtonElement) => void }) {
   const { shell, actions } = useShell();
   const projects = shell.workspace.recent;
   const create = projects.length && projects.every((project) => project.branch) ? '创建工作树' : '创建工作区';
@@ -43,25 +43,33 @@ export function WorkspaceLanding({ onCreate }: { onCreate: () => void }) {
             {projects.length ? '从侧边栏中选择一个工作区开始' : '添加一个项目以开始'}
           </p>
           <div className="flex max-w-full flex-wrap items-center justify-center gap-2 @max-xs:w-full @max-xs:flex-col">
-            <AddProjectMenu><Button variant="landing" size="landing" disabled={disabled}>
-              <FolderPlus data-icon="inline-start" />
-              添加项目
-            </Button></AddProjectMenu>
-            <Button variant="landing" size="landing" disabled={disabled} onClick={onCreate}>
+            <AddProjectMenu>
+              <Button variant="landing" size="landing" disabled={disabled}>
+                <FolderPlus data-icon="inline-start" />
+                添加项目
+              </Button>
+            </AddProjectMenu>
+            <Button variant="landing" size="landing" disabled={disabled} onClick={(event) => onCreate(event.currentTarget)}>
               <GitBranchPlus data-icon="inline-start" />
               {create}
             </Button>
           </div>
           <div className="mt-4 flex w-full max-w-xs flex-col gap-2 @max-xs:mt-2">
-            {shortcuts.map(({ label, chord }) => chord && (
-              <div
-                key={label}
-                className="grid grid-cols-[1fr_auto] items-center gap-3 @max-xs:grid-cols-1 @max-xs:justify-items-center @max-xs:gap-1 @max-xs:text-center"
-              >
-                <span className="text-muted-foreground text-[13px]">{label}</span>
-                <ShortcutKeyCombo keys={shortcutParts(chord)} className="@max-xs:max-w-full @max-xs:flex-wrap @max-xs:justify-center" />
-              </div>
-            ))}
+            {shortcuts.map(
+              ({ label, chord }) =>
+                chord && (
+                  <div
+                    key={label}
+                    className="grid grid-cols-[1fr_auto] items-center gap-3 @max-xs:grid-cols-1 @max-xs:justify-items-center @max-xs:gap-1 @max-xs:text-center"
+                  >
+                    <span className="text-muted-foreground text-[13px]">{label}</span>
+                    <ShortcutKeyCombo
+                      keys={shortcutParts(chord)}
+                      className="@max-xs:max-w-full @max-xs:flex-wrap @max-xs:justify-center"
+                    />
+                  </div>
+                ),
+            )}
           </div>
         </div>
       </div>

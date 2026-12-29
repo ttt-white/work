@@ -56,8 +56,21 @@ export interface AcceptanceTarget {
   revision: number;
 }
 
+export interface ActionPreview {
+  plan: string;
+  token: string;
+}
+
+export interface AgentAvailability {
+  agent: string;
+  state: string;
+  chat: boolean;
+  problem?: string;
+}
+
 /** Installation is independent of account sign-in and model discovery. */
 export interface AgentCLI {
+  installMethod: string;
   agent: string;
   path: string;
   version: string;
@@ -66,6 +79,29 @@ export interface AgentCLI {
   updateCommand: string;
   manual: boolean;
   problem: string;
+}
+
+export interface AgentCLIInstallation {
+  id: string;
+  agent: string;
+  method: string;
+  command: string;
+  phase: string;
+  problem: string;
+  cli?: AgentCLI;
+}
+
+export interface AgentSessionModels {
+  agent: string;
+  models: Model[];
+  current: string;
+}
+
+export interface AgentSessionRef {
+  agent: string;
+  id: string;
+  workspace: string;
+  profile: string;
 }
 
 /** AppInfo describes the application. */
@@ -89,6 +125,7 @@ export interface Approval {
 }
 
 export interface Automation {
+  executionSource?: ExecutionRunSource;
   id: string;
   revision: number;
   config: AutomationConfig;
@@ -116,6 +153,8 @@ export interface AutomationCheck {
  * are minted by the local owner and cannot be moved by a stale WebView.
  */
 export interface AutomationConfig {
+  pluginPlan?: string;
+  buildPlan?: string;
   workflow?: string;
   retries?: number;
   pluginAction?: string;
@@ -161,6 +200,7 @@ export interface AutomationMetric {
 }
 
 export interface AutomationRun {
+  executionTopic?: string;
   retry?: number;
   pluginResult?: string;
   id: string;
@@ -241,7 +281,13 @@ export interface Branch {
   remote: boolean;
 }
 
+export interface BuildPreset {
+  id: string;
+  name: string;
+}
+
 export interface Catalog {
+  agents?: AgentAvailability[];
   models: Model[];
   unavailable: string[];
 }
@@ -307,6 +353,7 @@ export interface ContinueInTerminalResult {
 }
 
 export interface Contribution {
+  queryMethods?: string[];
   defaultEnabled?: boolean;
   kind: string;
   id: string;
@@ -405,6 +452,97 @@ export interface Event {
   runId: string;
   kind: string;
   at: number;
+}
+
+export interface ExecutionCardSpec {
+  kind: string;
+  title: string;
+  options?: string[];
+  multiple?: boolean;
+  allowText?: boolean;
+  skippable?: boolean;
+  people?: string[];
+  fields?: string[];
+  allowEdit?: boolean;
+  anonymous?: boolean;
+  deadline?: number;
+}
+
+export interface ExecutionFile {
+  id: string;
+  path: string;
+  kind: string;
+  added: number;
+  removed: number;
+}
+
+export interface ExecutionRunSource {
+  pluginKey: string;
+  originSeq?: number;
+  members?: string[];
+  private?: unknown;
+  targets?: ExecutionScope[];
+  topicId: string;
+  scope: ExecutionScope;
+  revision: number;
+  scheduled: boolean;
+  web: boolean[];
+}
+
+export interface ExecutionScope {
+  projectPath: string;
+  workspacePath: string;
+  branch: string;
+  identity: string;
+}
+
+export interface ExecutionTaskBinding {
+  profileId: string;
+  originSeq?: number;
+  requiresWeb?: boolean;
+  target?: ExecutionScope;
+  saving?: boolean;
+  ref: ExecutionTaskRef;
+  createdAt: number;
+  completedAt: number;
+  topicId: string;
+  goal: string;
+  scope: ExecutionScope;
+  scheduled: boolean;
+  owner: boolean;
+  unclaimed: boolean;
+  ready: boolean;
+  held: boolean;
+  pauseable: boolean;
+  status: string;
+  index: number;
+  total: number;
+  name: string;
+  agent: string;
+  model: string;
+  prompt: string;
+  dependsOn: number[];
+  permission: string;
+  error: string;
+  revision: number;
+}
+
+export interface ExecutionTaskRef {
+  runId: string;
+  taskId: string;
+  dispatchId: string;
+}
+
+export interface ExecutionTool {
+  id: string;
+  label: string;
+  state: string;
+  detail: string;
+  path: string;
+  added: number;
+  removed: number;
+  at: number;
+  web: boolean;
 }
 
 export interface ExplorerFiles {
@@ -795,6 +933,7 @@ export interface Image {
 }
 
 export interface Manifest {
+  service?: PluginServiceSpec;
   listing?: CatalogListing;
   hasCover: boolean;
   requiresIsolation: boolean;
@@ -950,6 +1089,8 @@ export interface OrchestrationRequest {
 }
 
 export interface OrchestrationRun {
+  /** Set only by the desktop Execution service or its confirmed workflow. */
+  execution?: ExecutionRunSource;
   commandLog?: OrchestrationCommand[];
   coordinatorSession?: string;
   coordinatorThread?: CodexResume;
@@ -1042,6 +1183,7 @@ export interface OrchestrationUpdates {
 }
 
 export interface OrchestrationWorker {
+  executionWants?: string;
   editGranted?: boolean;
   attached?: boolean;
   inject?: boolean;
@@ -1128,13 +1270,27 @@ export interface PluginDocument {
   bytes: boolean;
 }
 
+export interface PluginExecutionPanes {
+  panel: string;
+  allocate: boolean;
+  tasks: ExecutionTaskBinding[];
+}
+
 export interface PluginGrant {
+  /**
+   * Empty Project and Identity mean explicit unified consent. Nonempty
+   * legacy records are retained for review/removal, never used as grants.
+   */
   project: string;
   identity: string;
   capability: string;
 }
 
 export interface PluginInstall {
+  presentation?: PluginPresentation;
+  transition?: PluginTransition;
+  badge?: number;
+  draining?: string;
   updateError?: string;
   updateFailedAt?: number;
   worklogSince?: number;
@@ -1143,6 +1299,7 @@ export interface PluginInstall {
   update?: Release;
   enabled: boolean;
   disabledFeatures?: Record<string, boolean>;
+  projectLinks?: string[];
   reactTrustHash?: string;
   trusted: boolean;
   running: boolean;
@@ -1181,6 +1338,11 @@ export interface PluginOperation {
   data?: string;
 }
 
+export interface PluginPresentation {
+  panel: string;
+  allocate: boolean;
+}
+
 /**
  * PluginRef is always constructed by the workbench, never by an iframe or a
  * Worker. The caller window is read from MyGo and is never part of this DTO.
@@ -1211,6 +1373,12 @@ export interface PluginScaffold {
   id: string;
   name: string;
   menuFrame?: string;
+}
+
+export interface PluginServiceSpec {
+  migrations?: string[];
+  scope: string;
+  protocol: number;
 }
 
 export interface PluginSignal {
@@ -1249,6 +1417,11 @@ export interface PluginStatus {
   visible?: boolean;
   tone?: string;
   icon?: string;
+}
+
+export interface PluginTransition {
+  action: string;
+  release?: Release;
 }
 
 export interface Project {
@@ -1658,6 +1831,7 @@ export interface TurnRequest {
   displayHistory?: SessionMessagePreview[];
   skills?: TurnSkill[];
   tabId?: string;
+  agentSession?: AgentSessionRef;
   resume?: CodexResume;
   history?: SessionMessagePreview[];
   path: string;
@@ -1691,6 +1865,8 @@ export interface TurnSkill {
  * when the user interrupts the stream before the RPC can return a result.
  */
 export interface TurnUpdate {
+  session?: AgentSessionRef;
+  models?: AgentSessionModels;
   approval?: TurnApproval;
   approvalResolved?: string;
   delta?: string;
@@ -1701,6 +1877,18 @@ export interface TurnUpdate {
 export interface TurnUsage {
   tokens: number;
   window: number;
+}
+
+export interface UsageBucket {
+  date: string;
+  values: Record<string, number>;
+  total: number;
+}
+
+export interface UsageGroup {
+  key: string;
+  totals: UsageTotals;
+  share: number;
 }
 
 export interface UsageLedger {
@@ -1718,6 +1906,17 @@ export interface UsagePrice {
   cache: number;
 }
 
+export interface UsageQuery {
+  period: string;
+  start: string;
+  end: string;
+  agent: string;
+  model: string;
+  project: string;
+  source: string;
+  group: string;
+}
+
 export interface UsageRecord {
   id: string;
   at: number;
@@ -1733,6 +1932,54 @@ export interface UsageRecord {
   price?: UsagePrice;
 }
 
+export interface UsageScanStatus {
+  scanning: boolean;
+  updatedAt: number;
+  error: string;
+}
+
+export interface UsageSnapshot {
+  totals: UsageTotals;
+  legacy: UsageTotals;
+  groups: UsageGroup[];
+  series: UsageBucket[];
+  sources: UsageSource[];
+  scan: UsageScanStatus;
+  agents: string[];
+  models: string[];
+  projects: string[];
+  start: string;
+  end: string;
+  grain: string;
+  timezone: string;
+  undated: number;
+  warning: string;
+}
+
+export interface UsageSource {
+  agent: string;
+  label: string;
+  status: string;
+  detail: string;
+  files: number;
+  records: number;
+  updatedAt: number;
+}
+
+export interface UsageTotals {
+  total: number;
+  input: number;
+  uncached: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  requests: number;
+  records: number;
+  known: Record<string, number>;
+  cacheRecords: number;
+  cacheHitRate: number;
+}
+
 /**
  * Tool activity is a live preview keyed by dispatch. Neither arguments nor
  * tool results are fed back to the coordinator or written to the run journal.
@@ -1746,6 +1993,11 @@ export interface WorkerActivity {
 }
 
 export interface WorkerDispatch {
+  executionFiles?: ExecutionFile[];
+  executionWebSuccess?: boolean;
+  executionToolsTruncated?: boolean;
+  executionTools?: ExecutionTool[];
+  executionTranscript?: string[];
   forQuestion?: string;
   terminalOutput?: string;
   id: string;
@@ -1765,6 +2017,7 @@ export interface WorkerDispatch {
 }
 
 export interface WorkerExchange {
+  executionQuestion?: ExecutionCardSpec;
   id: string;
   kind: string;
   question: string;
@@ -1798,6 +2051,7 @@ export interface WorkerGrant {
 }
 
 export interface WorkerMessage {
+  executionWants?: string;
   createdMicros?: number;
   id: string;
   from: string;
@@ -2126,6 +2380,7 @@ export const AppService = {
    * always follows, and does not depend on the availability of SQLite.
    */
   cachedSessionHistory: bind<[number], SessionRecord[]>("AppService.CachedSessionHistory", (depth: number) => [depth]),
+  cancelAgentCLIInstallation: bind<[string], void>("AppService.CancelAgentCLIInstallation", (id: string) => [id]),
   cancelAutomationRun: bind<[string], void>("AppService.CancelAutomationRun", (id: string) => [id]),
   cancelDictation: bind<[string], void>("AppService.CancelDictation", (id: string) => [id]),
   cancelOrchestration: bind<[string, string], void>("AppService.CancelOrchestration", (id: string, workerID: string) => [id, workerID]),
@@ -2191,6 +2446,7 @@ export const AppService = {
   finishBlankMarkdown: bind<[string, boolean], void>("AppService.FinishBlankMarkdown", (receipt: string, discard: boolean) => [receipt, discard]),
   finishDictation: bind<[string], void>("AppService.FinishDictation", (id: string) => [id]),
   generateCommitMessage: bind<[string, string, CommitMessageRecipe], string>("AppService.GenerateCommitMessage", (path: string, branch: string, recipe: CommitMessageRecipe) => [path, branch, recipe]),
+  getAgentCLIInstallation: bind<[string], AgentCLIInstallation>("AppService.GetAgentCLIInstallation", (id: string) => [id]),
   getAwakeStatus: bind<[], AwakeStatus>("AppService.GetAwakeStatus", () => []),
   gitBisectStatus: bind<[string], GitBisectState>("AppService.GitBisectStatus", (path: string) => [path]),
   gitCommitReferences: bind<[string, string], GitHistoryRef[]>("AppService.GitCommitReferences", (root: string, hash: string) => [root, hash]),
@@ -2227,6 +2483,11 @@ export const AppService = {
    * absolute worktree path. Run only on demand and respect cancellation per page.
    */
   inspectWorkspaceSpace: bind<[string, string, boolean], WorkspaceSpace>("AppService.InspectWorkspaceSpace", (repository: string, worktreeID: string, measure: boolean) => [repository, worktreeID, measure]),
+  /**
+   * InstallAgentCLI accepts registry identities only. Installation is local and
+   * shares the update lock across every window until the process and check finish.
+   */
+  installAgentCLI: bind<[string, string], AgentCLIInstallation>("AppService.InstallAgentCLI", (agent: string, method: string) => [agent, method]),
   installOrchestrationSkill: bind<[], OrchestrationSetup>("AppService.InstallOrchestrationSkill", () => []),
   installWorkerGuide: bind<[string], OrchestrationSetup>("AppService.InstallWorkerGuide", (agent: string) => [agent]),
   interruptNotebookCell: bind<[string], void>("AppService.InterruptNotebookCell", (id: string) => [id]),
@@ -2351,6 +2612,7 @@ export const AppService = {
   /** ReadTranscriptImage admits only bounded raster images inside registered projects or local temp directories. */
   readTranscriptImage: bind<[string, string], string>("AppService.ReadTranscriptImage", (projectPath: string, source: string) => [projectPath, source]),
   readUsage: bind<[], UsageLedger>("AppService.ReadUsage", () => []),
+  readUsageStats: bind<[UsageQuery], UsageSnapshot>("AppService.ReadUsageStats", (q: UsageQuery) => [q]),
   readWorkspaceDiff: bind<[string, string, boolean], WorkspaceDiff>("AppService.ReadWorkspaceDiff", (projectPath: string, relativePath: string, staged: boolean) => [projectPath, relativePath, staged]),
   /**
    * ReadWorkspaceDirectoryEntries returns just the direct children affected by
@@ -2367,6 +2629,11 @@ export const AppService = {
   recoverEditorCopy: bind<[EditorScope, string, string], void>("AppService.RecoverEditorCopy", (scope: EditorScope, name: string, content: string) => [scope, name, content]),
   recoverGitOperation: bind<[string, string, string, string], GitActionResult>("AppService.RecoverGitOperation", (path: string, kind: string, identity: string, action: string) => [path, kind, identity, action]),
   refreshGitHubProject: bind<[string], void>("AppService.RefreshGitHubProject", (path: string) => [path]),
+  /**
+   * RefreshUsageSources starts at most one host-wide scan. It returns immediately
+   * so a large first import never holds a WebView request open.
+   */
+  refreshUsageSources: bind<[], UsageScanStatus>("AppService.RefreshUsageSources", () => []),
   removeRecentProject: bind<[string], void>("AppService.RemoveRecentProject", (path: string) => [path]),
   /**
    * Remove a project from the application only. All registered checkouts under
@@ -2406,8 +2673,11 @@ export const AppService = {
    */
   runNotebookCell: bind<[string, string], string>("AppService.RunNotebookCell", (id: string, code: string) => [id, code]),
   saveAutomation: bind<[string, number, AutomationConfig], Automation>("AppService.SaveAutomation", (id: string, revision: number, config: AutomationConfig) => [id, revision, config]),
+  /** The ordinary SaveAutomation and Worker proposals cannot supply a build grant. */
+  saveBuildAutomation: bind<[string, number, AutomationConfig, string, boolean, boolean], Automation>("AppService.SaveBuildAutomation", (id: string, revision: number, c: AutomationConfig, token: string, confirmed: boolean, deploy: boolean) => [id, revision, c, token, confirmed, deploy]),
   saveEditorText: bind<[EditorScope, string, string, string], string>("AppService.SaveEditorText", (scope: EditorScope, relativePath: string, expected: string, content: string) => [scope, relativePath, expected, content]),
   saveOrchestrationPreferences: bind<[OrchestrationPreferences], OrchestrationPreferences>("AppService.SaveOrchestrationPreferences", (prefs: OrchestrationPreferences) => [prefs]),
+  savePluginAutomation: bind<[string, number, AutomationConfig, string, boolean, boolean], Automation>("AppService.SavePluginAutomation", (id: string, revision: number, c: AutomationConfig, token: string, confirmed: boolean, write: boolean) => [id, revision, c, token, confirmed, write]),
   /** SavePreviewImage writes the rendered bytes only to a path chosen in the native dialog. */
   savePreviewImage: bind<[string, string], boolean>("AppService.SavePreviewImage", (dataURL: string, displayName: string) => [dataURL, displayName]),
   /**
@@ -2660,23 +2930,41 @@ export const PluginService = {
   draft: bind<[PluginRef, string, string, boolean], string>("PluginService.Draft", (ref: PluginRef, command: string, text: string, fromMessage: boolean) => [ref, command, text, fromMessage]),
   event: bind<[string, string, string, string], void>("PluginService.Event", (identity: string, epoch: string, name: string, value: string) => [identity, epoch, name, value]),
   /**
+   * Window clients can refresh private plugin panes without keeping a plugin's
+   * menu mounted. The host derives ownership; callers cannot impersonate it.
+   */
+  executionPanes: bind<[string, string, string[]], PluginExecutionPanes>("PluginService.ExecutionPanes", (key: string, hash: string, tracked: string[]) => [key, hash, tracked]),
+  /**
    * ExportDraft is a workbench-only recovery action. A plugin never receives
    * the destination, nor can it choose or replace an existing file.
    */
   exportDraft: bind<[string, boolean, string], boolean>("PluginService.ExportDraft", (name: string, binary: boolean, data: string) => [name, binary, data]),
   frameCall: bind<[PluginRef, string, string, string, string], string>("PluginService.FrameCall", (ref: PluginRef, surface: string, instance: string, method: string, raw: string) => [ref, surface, instance, method, raw]),
   /**
+   * GenerateModel streams assistant text to the calling window over a private
+   * channel. The final return value also covers providers with a single reply.
+   */
+  generateModel: bind<[string, Channel<string>], string>("PluginService.GenerateModel", (token: string, output: Channel<string>) => [token, output]),
+  /**
    * GenerateWorklog consumes the same kind of per-window approval used for
    * other plugin actions. No plugin-supplied method can confirm its own review.
    */
   generateWorklog: bind<[string], string>("PluginService.GenerateWorklog", (token: string) => [token]),
   grant: bind<[PluginRef, string, string, boolean], void>("PluginService.Grant", (ref: PluginRef, capability: string, project: string, allow: boolean) => [ref, capability, project, allow]),
+  /**
+   * Hiding a cached menu page invalidates in-flight requests even if the iframe
+   * stops responding. The instance survives solely so the draft can be edited.
+   */
+  hideDesktopFrame: bind<[string], void>("PluginService.HideDesktopFrame", (instance: string) => [instance]),
   inspect: bind<[Source, string, string], PluginReview>("PluginService.Inspect", (source: Source, key: string, hash: string) => [source, key, hash]),
   install: bind<[string, boolean], void>("PluginService.Install", (request: string, confirm: boolean) => [request, confirm]),
   list: bind<[], PluginSnapshot>("PluginService.List", () => []),
+  listBuildPresets: bind<[string, string], BuildPreset[]>("PluginService.ListBuildPresets", (action: string, hash: string) => [action, hash]),
   manage: bind<[string, string, string], void>("PluginService.Manage", (key: string, hash: string, action: string) => [key, hash, action]),
   methods: bind<[PluginRef, string, string, string], string[]>("PluginService.Methods", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
   openIsolated: bind<[string], void>("PluginService.OpenIsolated", (token: string) => [token]),
+  previewAutomationBuild: bind<[string, string, string], ActionPreview>("PluginService.PreviewAutomationBuild", (action: string, hash: string, input: string) => [action, hash, input]),
+  previewPluginAutomation: bind<[string, string, string], ActionPreview>("PluginService.PreviewPluginAutomation", (action: string, hash: string, input: string) => [action, hash, input]),
   /**
    * Never return executable host code through Asset. Verify the installed tree
    * off the registry lock, then register a live instance only if the same review,
@@ -2685,6 +2973,11 @@ export const PluginService = {
   reactPanel: bind<[PluginRef, string, string, string], ReactPanelModule>("PluginService.ReactPanel", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
   /** A refresh from a source row never inspects an unrelated folder or Git install. */
   refreshCatalog: bind<[string], void>("PluginService.RefreshCatalog", (url: string) => [url]),
+  /**
+   * ResolveDesktopReview is only reachable from the trusted Work renderer. The
+   * frame bridge withholds the picker list and review ticket from the sandbox.
+   */
+  resolveDesktopReview: bind<[string, string, string, boolean], string>("PluginService.ResolveDesktopReview", (instance: string, ticket: string, choice: string, approved: boolean) => [instance, ticket, choice, approved]),
   review: bind<[PluginRef, PluginOperation], PluginRequest>("PluginService.Review", (ref: PluginRef, op: PluginOperation) => [ref, op]),
   runTask: bind<[string, string, Channel<TurnUpdate>], TurnResult>("PluginService.RunTask", (token: string, tab: string, output: Channel<TurnUpdate>) => [token, tab, output]),
   runTerminal: bind<[string], TerminalStartResult>("PluginService.RunTerminal", (token: string) => [token]),
@@ -2720,6 +3013,7 @@ export const events = {
   remoteStatusChanged: event<boolean>("remote-status-changed"),
   workspaceNotificationClicked: event<string>("workspace-notification-clicked"),
   openInApplicationsChanged: event<boolean>("open-in-applications-changed"),
+  usageChanged: event<boolean>("usage-changed"),
   workspaceConfirmationRequested: event<WorkspaceConfirmation>("workspace-confirmation-requested"),
   workspaceConfirmationClosed: event<string>("workspace-confirmation-closed"),
   workspaceFilesDropped: event<WorkspaceDrop>("workspace-files-dropped"),

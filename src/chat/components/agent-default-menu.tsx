@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Star } from 'lucide-react';
-import * as ContextMenu from 'radix-ui/context-menu';
+import * as ContextMenu from '@/chat/ui/context-menu';
 import type { AgentId } from '@/chat/types';
 
 export type AgentDefaults = { current: AgentId; set: (id: AgentId) => void };

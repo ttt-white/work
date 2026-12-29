@@ -1,5 +1,6 @@
 import PLUGIN_FRAME_DOCUMENT_SCRIPT from '../../../internal/pluginwindow/bridge/document.js.txt?raw';
 import { panelAPIVersion } from './panel-host';
+import { maxPageState, type PageState } from './page-memory';
 
 // Executed only in the opaque-origin iframe, before any plugin markup. Hand
 // the parent a private port. The frame receives no MyGo bindings or host IDs.
@@ -29,23 +30,89 @@ const bridge = String.raw`
   async function emit(name,payload){await Promise.all(Array.from(listeners.get(name)||[],fn=>fn(payload)))}
   function post(message){port.postMessage(message)}
   function has(method){return C.methods.includes(method)||C.panelMethods.includes(method)}
+  // A linked model can start once during the actual submit gesture. Do not
+  // carry the browser's activation window over to timers or background work.
+  let submitEvent=null;
+  const submit=e=>{
+    if(!e.isTrusted||e.isComposing||e.repeat||(e.type==='keydown'&&e.key!=='Enter'))return;
+    submitEvent=e;
+    setTimeout(()=>{if(submitEvent===e)submitEvent=null},0);
+  };
+  window.addEventListener('click',submit,true);
+  window.addEventListener('keydown',submit,true);
   function call(method,params={},opts={}){
     if(!has(method))return Promise.reject(new Error('Unsupported method '+method));
     if(opts?.signal?.aborted||pending.size>=32)return Promise.reject(new Error('Cancelled or busy'));
+    if(method==='model.begin'||method==='model.pick'||method==='project.select'){
+      if(!submitEvent?.eventPhase)return Promise.reject(new Error('请在插件面板中主动操作'));
+      submitEvent=null;
+    }
     const id=++seq;
     return new Promise((ok,fail)=>{
-      const stop=()=>done({error:'Cancelled'});
-      const timeout=setTimeout(()=>done({error:'Host timed out'}),method==='worklog.generate'||method==='worklog.export'?300000:method==='plugin.request'?125000:30000);
+      const cancel=error=>{
+        if(method==='model.generate'||method==='model.pick')post({kind:'evt',event:'model.cancel',id});
+        done({error});
+      };
+      const stop=()=>cancel('Cancelled');
+      const timeout=setTimeout(()=>cancel('Host timed out'),method==='model.generate'||method==='model.pick'||method==='project.select'||method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
       function done(reply){
         pending.delete(id);clearTimeout(timeout);opts?.signal?.removeEventListener('abort',stop);
         if(reply.error)fail(new Error(reply.error));else ok(reply.result);
       }
+      if(method==='model.generate' && typeof opts?.onDelta==='function')done.delta=opts.onDelta;
       pending.set(id,done);opts?.signal?.addEventListener('abort',stop,{once:true});
       try{post({kind:'req',id,method,params})}catch(e){done({error:e.message})}
     });
   }
+  let visible=true, savedState=C.state, changed=false, stateTimer=0, scroll=C.scroll;
+  const flushState=()=>{
+    if(!stateTimer)return;
+    clearTimeout(stateTimer);stateTimer=0;
+    // Scroll notifications must not repeatedly copy large drafts across the port.
+    post({kind:'evt',event:'page.state',data:changed?savedState:undefined,scroll});
+    changed=false;
+  };
+  const queueState=()=>{if(!stateTimer)stateTimer=setTimeout(flushState,120)};
+  const pageState=C.pageMemory ? Object.freeze({
+    get:()=>JSON.parse(savedState),
+    set(value){
+      const text=JSON.stringify(value);
+      if(!text || text.length>C.maxState)throw new Error('菜单临时状态过大');
+      if(text!==savedState){savedState=text;changed=true;queueState()}
+    }
+  }) : null;
+  function restoreScroll(){
+    if(!pageState || !scroll || !visible || scrollY===scroll)return;
+    // An async UI can mount after the load event. Stop trying when the user
+    // scrolls, the view is hidden, or the original position is reachable.
+    const target=scroll;
+    const restore=()=>{
+      if(!visible || scroll!==target || scrollY===target)return true;
+      if(document.documentElement.scrollHeight-innerHeight<target)return false;
+      window.scrollTo(0,target);
+      return true;
+    };
+    if(restore())return;
+    const observer=new ResizeObserver(()=>{if(restore())stop()});
+    const timer=setTimeout(stop,2000);
+    function stop(){clearTimeout(timer);observer.disconnect()}
+    observer.observe(document.body);
+  }
+  if(pageState){
+    window.addEventListener('scroll',()=>{
+      // Chromium can report a spurious zero when the parent hides the iframe,
+      // before the visibility notification reaches this port.
+      if(!visible || scroll===scrollY || (!scrollY && !document.body?.scrollHeight))return;
+      scroll=scrollY;queueState();
+    },{passive:true});
+    if(scroll>0) window.addEventListener('load',()=>requestAnimationFrame(restoreScroll),{once:true});
+  }
   const work={api:Object.freeze(C.api),locale:'zh-CN',surface:C.surface,on,
-    host:Object.freeze({call,has}),
+    get visible(){return visible},...(pageState?{pageState}:{}),
+    host:Object.freeze({call,has,get reviewsTestRuns(){
+      return C.surface==='page'&&C.methods.includes('testing.runs.start')&&
+        ['testing.trial.status','testing.desktop.select','testing.api.debug','testing.capture.start'].some(m=>C.methods.includes(m));
+    }}),
     plugin:Object.freeze({
       request:async(name,input,options)=>(await call('plugin.request',{name,input},options)).output,
       on:(name,fn)=>on('post:'+name,fn),
@@ -75,11 +142,20 @@ const bridge = String.raw`
     void emit('theme',{colorScheme:data.colorScheme});
   }
   port.onmessage=async({data:m})=>{
+    if(m.kind==='evt'&&m.event==='visibility.changed'){
+      visible=m.payload.visible;
+      if(!visible)flushState();
+      else if(scroll>0)requestAnimationFrame(restoreScroll);
+    }
     if(m.kind==='panelMethods'){
       if(JSON.stringify(C.panelMethods)!==JSON.stringify(m.methods)){
         C.panelMethods=m.methods;
         await emit('host.methodsChanged');
       }
+      return;
+    }
+    if(m.kind==='delta'){
+      if(typeof m.text==='string')pending.get(m.id)?.delta?.(m.text);
       return;
     }
     if(m.kind==='res')return pending.get(m.id)?.(m);
@@ -110,6 +186,7 @@ export function frameHTML(
   nonce: string,
   surface: 'editor' | 'page' | 'panel',
   panelMethods: string[] = [],
+  state?: PageState,
 ) {
   const csp =
     "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -119,6 +196,10 @@ export function frameHTML(
     surface,
     panelMethods,
     methods: surface === 'editor' ? [...methods, 'editor.applyEdit'] : methods,
+    pageMemory: !!state,
+    state: state?.getSerialized() ?? 'null',
+    scroll: state?.getScroll() ?? 0,
+    maxState: maxPageState,
     viewStateMaxChars: 16384,
     editor: { applyEdit: 'editor.applyEdit', flush: 'editor.flush' },
   };

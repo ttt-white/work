@@ -2,9 +2,14 @@ import { retryableDialog } from './retryable-lazy';
 import type { QuickCommandEdit as Editor, EditorProps } from './quick-command-dialog';
 import { Input } from '@/chat/ui/input';
 import { shortcutAction } from '@/chat/lib/keyboard-bindings';
-import { listenForWorkbenchKeys, shortcutCovered, terminalOwnsShortcut, workbenchShortcutTargetAllows } from '@/chat/lib/workbench-shortcuts';
+import {
+  listenForWorkbenchKeys,
+  shortcutCovered,
+  terminalOwnsShortcut,
+  workbenchShortcutTargetAllows,
+} from '@/chat/lib/workbench-shortcuts';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Copy, Pencil, Play, Plus, Search, SquareTerminal, Trash2 } from 'lucide-react';
+import { Copy, Pencil, Plus, Search, SquareTerminal, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/class-names';
 import { AGENT_NAMES } from '@/chat/data';
 import { useShell, type WorkbenchGroup } from '@/chat/store';
@@ -12,7 +17,7 @@ import { quickCommandMatches, searchQuickCommands } from '@/chat/lib/quick-comma
 import { WorktreeCatalogContext, type WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import type { QuickCommand } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
+import { Popover, PopoverContent, PopoverAnchor } from '@/chat/ui/popover';
 import { AgentIcon } from './AgentIcon';
 import { copyTextToClipboard } from './context-menu';
 import { SettingsRow } from './settings-layout';
@@ -33,12 +38,14 @@ export function useProjectQuickCommands() {
   };
 }
 
-const CommandEditor = retryableDialog('快捷命令', () => import('./quick-command-dialog'), ({ close }) => close());
+const CommandEditor = retryableDialog(
+  '快捷命令',
+  () => import('./quick-command-dialog'),
+  ({ close }) => close(),
+);
 
 export function QuickCommandDialog(props: EditorProps) {
-  return (
-    <CommandEditor {...props} />
-  );
+  return <CommandEditor {...props} />;
 }
 
 function RowActions({ item, edit }: { item: QuickCommand; edit: (state: Editor) => void }) {
@@ -88,7 +95,7 @@ export function QuickCommandSettings({ catalog }: { catalog: WorktreeCatalog }) 
   return (
     <>
       {!shell.quickCommands.length && (
-        <p className="text-muted-foreground px-5 py-4 text-xs">还没有快捷命令。添加后可从标签栏运行。</p>
+        <p className="text-muted-foreground px-5 py-4 text-xs">还没有快捷命令。添加后可从窗格菜单运行。</p>
       )}
       {shell.quickCommands.map((item) => (
         <SettingsRow
@@ -186,7 +193,7 @@ function QuickCommandList({
             aria-expanded="true"
             aria-controls={listId}
             aria-activedescendant={attr}
-            className="h-9 min-w-0 flex-1 bg-transparent py-2 text-xs outline-none"
+            className="h-8 min-w-0 flex-1 bg-transparent py-0 text-xs outline-none"
             placeholder="搜索快捷命令..."
             aria-label="搜索快捷命令"
             value={query}
@@ -259,54 +266,52 @@ function QuickCommandList({
   );
 }
 
-export function QuickCommandStrip({ group, focused }: { group: WorkbenchGroup; focused: boolean }) {
+export function QuickCommandPopover({
+  group,
+  focused,
+  open,
+  setOpen,
+}: {
+  group: WorkbenchGroup;
+  focused: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const { shell } = useShell();
   const { commands, run, project } = useProjectQuickCommands();
   const [editor, setEditor] = useState<Editor>();
-  const [open, setOpen] = useState(false);
   const recent = commands.find((c) => c.id === group.recentQuickCommandId) ?? commands[0];
   const available = focused && !!project && !!recent && !shell.settingsOpen && shell.workspaceView === 'workspace';
   useEffect(() => {
     if (!available) return;
     return listenForWorkbenchKeys((event) => {
       if (shortcutAction(event) !== 'quick-commands' || terminalOwnsShortcut(event, 'quick-commands')) return;
-      if (!open && (shortcutCovered() || (!workbenchShortcutTargetAllows(event) && !(event.target instanceof Element &&
-        event.target.closest('[data-native-chat-prompt-editor], .xterm, .monaco-editor textarea.inputarea'))))) return;
+      if (
+        !open &&
+        (shortcutCovered() ||
+          (!workbenchShortcutTargetAllows(event) &&
+            !(
+              event.target instanceof Element &&
+              event.target.closest('[data-native-chat-prompt-editor], .xterm, .monaco-editor textarea.inputarea')
+            )))
+      )
+        return;
       event.preventDefault();
       setOpen(!open);
     });
-  }, [available, open]);
-  if (!available && open) setOpen(false);
+  }, [available, open, setOpen]);
+  useEffect(() => {
+    if (!available && open) setOpen(false);
+  }, [available, open, setOpen]);
   if (!project || !recent) return null;
   const launch = (item: QuickCommand) => {
     setOpen(false);
     run(item, group.id);
   };
   return (
-    <div className="border-border/60 text-muted-foreground my-auto flex h-6 shrink-0 items-stretch overflow-hidden rounded-md border [--app-region:no-drag]">
-      <Button
-        variant="plain"
-        type="button"
-        disabled={shell.workspaceBusy}
-        className="hover:bg-accent/50 hover:text-foreground flex items-center gap-1.5 px-1.5"
-        title={recent.command}
-        aria-label={'运行快捷命令 ' + recent.title}
-        onClick={() => launch(recent)}
-      >
-        <Play className="size-3 shrink-0" fill="currentColor" strokeWidth={0} />
-        <span className="max-w-40 truncate text-xs font-medium @max-[480px]/tab-strip:hidden">{recent.title}</span>
-      </Button>
+    <>
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="plain"
-            type="button"
-            className="border-border/60 hover:bg-accent/50 hover:text-foreground flex items-center border-l px-1"
-            shortcut="quick-commands" tooltipSide="bottom" aria-label="更多快捷命令"
-          >
-            <ChevronDown className="size-3.5" />
-          </Button>
-        </PopoverTrigger>
+        <PopoverAnchor className="pointer-events-none absolute right-6 bottom-0" />
         <PopoverContent
           tone="menu"
           align="end"
@@ -337,6 +342,6 @@ export function QuickCommandStrip({ group, focused }: { group: WorkbenchGroup; f
         </PopoverContent>
       </Popover>
       {editor && <QuickCommandDialog current={editor} project={project} close={() => setEditor(undefined)} />}
-    </div>
+    </>
   );
 }

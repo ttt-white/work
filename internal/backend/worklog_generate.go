@@ -151,7 +151,30 @@ func workAgentArgs(agent, model string) ([]string, error) {
 	}
 	return args, nil
 }
+
+type worklogEffort struct{}
+
 func (s *AppService) generateWorkText(ctx context.Context, agent, model, prompt string) (string, error) {
+	if effort, _ := ctx.Value(worklogEffort{}).(string); effort != "" {
+		if _, err := s.Models.Lookup(agent, model, effort); err != nil {
+			return "", err
+		}
+		var text strings.Builder
+		err := s.pluginModelTurn(ctx, TurnRequest{Agent: agent, Model: model, Effort: effort, Prompt: prompt}, func(delta string) error {
+			if strings.HasPrefix(delta, ReasoningChunkPrefix) || strings.HasPrefix(delta, CodexWarningPrefix) {
+				return nil
+			}
+			if strings.HasPrefix(delta, ToolChunkPrefix) || !utf8.ValidString(delta) || strings.ContainsRune(delta, 0) {
+				return errors.New("模型返回内容无效")
+			}
+			if text.Len()+len(delta) > 48<<10 {
+				return errors.New("模型返回内容过长")
+			}
+			text.WriteString(delta)
+			return ctx.Err()
+		})
+		return text.String(), err
+	}
 	if _, err := s.Models.Lookup(agent, model, ""); err != nil {
 		return "", err
 	}

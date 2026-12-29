@@ -92,13 +92,19 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 	c := a.Config
 	r := &d.Run
 	answer := &finalAnswer{}
-	if s.plugins != nil && (s.plugins.journal.enabled() || c.PluginAction != "") {
+	if s.plugins != nil && (s.plugins.journal.enabled() || c.PluginAction != "" && c.plan() == "") {
 		ctx = context.WithValue(ctx, finalAnswerKey{}, answer)
 	}
 	defer func() {
 		if ctx.Err() != nil {
 			r.Status = "cancelled"
 			r.Error = "运行已取消"
+			if c.Surface == pluginSurface {
+				r.Error = "已停止后台动作，已经完成的操作不会撤销。"
+			}
+			if c.Surface == buildSurface {
+				r.Error = "后台执行已停止。已提交的 Jenkins 构建不会取消，请在构建中心核对。"
+			}
 		}
 		if r.active() {
 			r.Status = "dispatch_failed"
@@ -107,7 +113,7 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 			}
 		}
 		r.CompletedAt = time.Now().UnixMilli()
-		if r.Status == "completed" && c.PluginAction != "" {
+		if r.Status == "completed" && c.PluginAction != "" && !c.background() {
 			r.PluginResult = pluginActionRunning
 		}
 		if m.checkpoint(d) == nil {
@@ -126,6 +132,10 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 		return
 	}
 	s.recordAutomation(d, "")
+	if a.Execution != nil {
+		r.Error = "此记录已由独立插件接管"
+		return
+	}
 	target, err := s.automationTarget(ctx, c)
 	if err != nil || target.identity != a.TargetIdentity {
 		r.Status = "skipped_unavailable"
@@ -146,6 +156,23 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 		}
 	}
 	if ctx.Err() != nil {
+		return
+	}
+	if c.background() {
+		if s.plugins == nil || !s.currentActionRun(d) {
+			r.Error = errActionUnavailable.Error()
+			return
+		}
+		r.Status = "dispatched"
+		if m.checkpoint(d) != nil {
+			return
+		}
+		d.Output, err = s.plugins.runBackground(ctx, d)
+		if err != nil {
+			r.Error = err.Error()
+			return
+		}
+		r.Status = "completed"
 		return
 	}
 	model, err := s.automationModel(ctx, c)
@@ -205,7 +232,7 @@ func (s *AppService) executeAutomation(ctx context.Context, a Automation, d Auto
 		return
 	}
 	if c.Workflow != "" {
-		err = s.runWorkflow(ctx, &d)
+		err = s.runWorkflow(ctx, &d, a.Execution)
 	} else if c.Surface == "terminal" {
 		err = s.runAutomationTerminal(ctx, &d, target)
 	} else {

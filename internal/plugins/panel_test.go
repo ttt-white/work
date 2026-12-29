@@ -158,3 +158,43 @@ func TestReactPanelEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclarativePanelEntries(t *testing.T) {
+	const base = `{"manifestVersion":2,"id":"notes","name":"Notes","version":"1.0.0","execution":"declarative","engines":{"work":">=1.7.0"},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"notes","title":"Note","frame":"declarative","entry":"view.json"}]},"leftSidebar":[{"panel":"notes","title":"Notes"}]}`
+	const note = `{"view":"note","title":"便签","field":"note"}`
+	tree := Tree{Hash: "checked", Files: map[string][]byte{"panel.html": []byte("hello")}}
+	parse := func(manifest, view string) (Manifest, error) {
+		tree.Files["view.json"] = []byte(view)
+		tree.Files["work-plugin.json"] = []byte(manifest)
+		return Parse(&tree, "")
+	}
+	for _, view := range []string{note, `{"view":"list","title":"清单","field":"todos","placeholder":"新增"}`, `{"view":"form","title":"设置","field":"prefs","fields":[{"id":"active","label":"启用","type":"switch"}]}`, `{"view":"dashboard","title":"摘要","field":"stats","fields":[{"id":"open","label":"未完成"}]}`} {
+		m, err := parse(base, view)
+		if err != nil || len(m.Problems) > 0 {
+			t.Fatal(err, m.Problems)
+		}
+		for _, surface := range []string{"leftSidebar", "panels"} {
+			c, err := m.FindAsset(surface, "notes")
+			if err != nil || c.Frame != "declarative" {
+				t.Fatal(c, err)
+			}
+			body, err := tree.Asset(c)
+			if err != nil || body != view {
+				t.Fatal(body, err)
+			}
+			if _, err := tree.ReactModule(m, surface, "notes"); err == nil {
+				t.Fatal("data treated as module")
+			}
+		}
+	}
+	for _, bad := range []string{`{}`, note + note, strings.Replace(note, "note", "unknown", 1), strings.Replace(note, `"note"}`, `"constructor"}`, 1), strings.Replace(note, `"field"`, `"onClick":"go","field"`, 1), `{"view":"form","field":"x","title":"X","fields":[]}`, `{"view":"dashboard","field":"x","title":"X","fields":[{"id":"a","label":"A","type":"script"}]}`, `{"view":"form","field":"x","title":"X","fields":[{"id":"a","label":"A","type":"text"},{"id":"a","label":"B","type":"switch"}]}`, strings.Repeat(" ", 32<<10) + note} {
+		if _, err := parse(base, bad); err == nil {
+			t.Fatalf("accepted invalid view %.100s", bad)
+		}
+	}
+	for _, bad := range []string{strings.Replace(base, "1.7.0", "1.6.0", 1), strings.Replace(base, "storage:own", "settings:own", 1), strings.Replace(base, "view.json", "../view.json", 1), strings.Replace(base, "view.json", "panel.html", 1), strings.Replace(base, `"frame":"declarative","entry":"view.json"`, `"frame":"iframe","entry":"panel.html"`, 1), strings.Replace(base, `"panel":"notes"`, `"panel":"notes","frame":"iframe","entry":"panel.html"`, 1), strings.Replace(base, `"execution":"declarative"`, `"execution":"data"`, 1)} {
+		if _, err := parse(bad, note); err == nil {
+			t.Fatalf("accepted invalid manifest %s", bad)
+		}
+	}
+}

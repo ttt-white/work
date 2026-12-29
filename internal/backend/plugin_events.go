@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -12,7 +13,16 @@ import (
 // A fresh port gets a new instance ID. Disposing the port also disposes its
 // event subscriptions. No conversation, prompt or agent output is broadcast.
 type pluginFrame struct {
+	modelSelection            *pluginModelSelection
+	modelRun                  *pluginModelRun
+	desktopEpoch              uint64
+	desktopRevoked            *atomic.Bool
 	react                     bool
+	chatProvider              string
+	chatContext               context.Context
+	chatCancel                context.CancelFunc
+	storageField              string
+	storageWritable           bool
 	key, hash, entry, surface string
 	scope                     pluginScope
 	events                    map[string]bool
@@ -27,6 +37,12 @@ var pluginEventGrants = map[string]string{"workspace.changed": "workspace:read",
 func (s *PluginService) invalidateFramesLocked(invalid func(pluginFrame) bool) {
 	for instance, frame := range s.frames {
 		if invalid(frame) {
+			if frame.chatCancel != nil {
+				frame.chatCancel()
+			}
+			s.closeModelLocked(instance)
+			s.webDetachLocked(instance)
+			s.invalidateDesktopLocked(instance, frame)
 			delete(s.frames, instance)
 		}
 	}
@@ -60,8 +76,34 @@ func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entr
 	if err != nil || c.Frame == "isolated" || (c.Frame == "react") != react || react && !i.trustsReact() {
 		return nil, errPluginChanged
 	}
-	s.frames[instance] = pluginFrame{react: react, key: ref.Key, hash: ref.Hash, scope: scope, entry: entry, surface: surface, events: map[string]bool{}}
-	return availableMethods(surface, i), nil
+	frame := pluginFrame{react: react, key: ref.Key, hash: ref.Hash, scope: scope, entry: entry, surface: surface}
+	if c.Frame == "declarative" {
+		frame.chatProvider = i.Current.Manifest.DeclarativeChat(c.Entry)
+		if frame.chatProvider != "" {
+			if !i.Trusted || !i.has("storage:own") || !i.has("agent:launch") {
+				return nil, errPluginChanged
+			}
+			frame.chatContext, frame.chatCancel = context.WithCancel(s.ctx)
+			s.frames[instance] = frame
+			return []string{"chat.provider", "model.list", "model.begin", "model.generate"}, nil
+		}
+		frame.storageField, frame.storageWritable = i.Current.Manifest.DeclarativeStorage(c.Entry)
+		if frame.storageField == "" || !i.has("storage:own") {
+			return nil, errPluginChanged
+		}
+		s.frames[instance] = frame
+		if !frame.storageWritable {
+			return []string{"storage.get"}, nil
+		}
+		return []string{"storage.get", "storage.set"}, nil
+	}
+	frame.events = map[string]bool{}
+	s.frames[instance] = frame
+	methods := slices.DeleteFunc(availableMethods(surface, i), func(name string) bool { return name == "chat.provider" })
+	if react {
+		methods = slices.DeleteFunc(methods, func(name string) bool { return pluginModelMethod(name) && name != "model.list" || name == pluginProjectSelect })
+	}
+	return methods, nil
 }
 func (s *PluginService) DetachFrame(ctx context.Context, instance string) error {
 	id, err := s.caller(ctx)
@@ -71,6 +113,12 @@ func (s *PluginService) DetachFrame(ctx context.Context, instance string) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.frames[instance].scope.window == id {
+		if cancel := s.frames[instance].chatCancel; cancel != nil {
+			cancel()
+		}
+		s.closeModelLocked(instance)
+		s.webDetachLocked(instance)
+		s.invalidateDesktopLocked(instance, s.frames[instance])
 		delete(s.frames, instance)
 	}
 	return nil

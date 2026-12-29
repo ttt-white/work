@@ -1,3 +1,4 @@
+import { sessionModels, supportsChat, terminalCommand } from '../agent-registry.ts';
 import type { AgentCLI, Model } from '../../mygo.ts';
 import { AGENT_ORDER, AGENT_PERMISSION_MODES, chatPermissionMode, perAgent, PERMISSION_LABELS, selectModel } from '../data.ts';
 import type { AgentId, AgentSelection, PermissionMode } from '../types.ts';
@@ -46,13 +47,14 @@ export function readAgentPreferences(value: unknown): AgentPreferences {
 }
 
 export function agentSurface(prefs: AgentPreferences, id: AgentId) {
-  return prefs.overrides[id].surface || prefs.surface;
+  return supportsChat(id) ? prefs.overrides[id].surface || prefs.surface : 'terminal';
 }
 export function agentPermission(prefs: AgentPreferences, id: AgentId) {
   return chatPermissionMode(id, prefs.overrides[id].permission || prefs.permission);
 }
 export function newAgentSelection(prefs: AgentPreferences, id: AgentId, models: Model[], last?: AgentSelection) {
   const model = prefs.overrides[id].model;
+  if (!models.length && sessionModels(id)) return model ? { model } : (last ?? { model: '' });
   return selectModel(models, model && model !== last?.model ? { model } : last);
 }
 
@@ -60,8 +62,8 @@ export function newAgentSelection(prefs: AgentPreferences, id: AgentId, models: 
 export function launchAgents(prefs: AgentPreferences, available: AgentId[], rows: AgentCLI[]) {
   return AGENT_ORDER.filter((id) => {
     const row = rows.find((entry) => entry.agent === id);
-    if (!prefs.overrides[id].enabled || (row && !row.path)) return false;
-    return available.includes(id) || (!!row && agentSurface(prefs, id) === 'terminal');
+    if (!prefs.overrides[id].enabled) return false;
+    return agentSurface(prefs, id) === 'terminal' ? !!row?.path : available.includes(id);
   });
 }
 
@@ -83,5 +85,5 @@ export function terminalAgentArgs(prefs: AgentPreferences, id: AgentId) {
   return [prefs.overrides[id].args.trim(), cliFlags[id]?.[agentPermission(prefs, id)]].filter(Boolean).join(' ');
 }
 export function agentCommandPreview(prefs: AgentPreferences, id: AgentId) {
-  return [id === 'antigravity' ? 'agy' : id, terminalAgentArgs(prefs, id)].filter(Boolean).join(' ');
+  return [terminalCommand(id), terminalAgentArgs(prefs, id)].filter(Boolean).join(' ');
 }

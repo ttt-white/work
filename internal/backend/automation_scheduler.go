@@ -71,6 +71,7 @@ func StopAutomations(s *AppService) {
 	}
 	m.mu.Unlock()
 	m.wg.Wait()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id := range m.terminals {
@@ -102,6 +103,13 @@ func missedAutomation(c AutomationConfig, now, due, spread int64) bool {
 	return now-due-spread > int64(c.MissedRunGraceMinutes+2)*time.Minute.Milliseconds()
 }
 
+func pendingAutomationDue(a Automation, r AutomationRun, now int64) bool {
+	if r.Status != "pending" || r.Trigger != "scheduled" || r.ScheduledFor > now {
+		return false
+	}
+	return a.Config.Enabled && a.NextRunAt > now
+}
+
 // Only a scheduled occurrence whose dispatch never started can safely be
 // resumed. Its cursor and run number are already durable; keep both unchanged.
 func (s *AppService) settlePending(now int64) error {
@@ -117,9 +125,13 @@ func (s *AppService) settlePending(now int64) error {
 			return errAutomationRunGone
 		}
 		a := m.state.Automations[idx]
+		if a.Execution != nil {
+			delete(m.held, id)
+			continue
+		}
 		d, err := m.detail(r)
-		spread := automationSpread(a.ID, a.NextRunAt-r.ScheduledFor)
-		if err == nil && a.Config.Enabled && d.Config == a.Config && a.NextRunAt > now && r.ScheduledFor <= now && !missedAutomation(a.Config, now, r.ScheduledFor, spread) {
+		spread := a.spread(a.NextRunAt - r.ScheduledFor)
+		if err == nil && d.Config == a.Config && pendingAutomationDue(a, r, now) && !missedAutomation(a.Config, now, r.ScheduledFor, spread) {
 			delete(m.held, id)
 			s.launchAutomation(a, d)
 			continue
@@ -137,6 +149,9 @@ func (s *AppService) settlePending(now int64) error {
 		if err := m.persist(next); err != nil {
 			return err
 		}
+		if r.ExecutionTopic != "" {
+
+		}
 		delete(m.held, id)
 	}
 	return nil
@@ -147,6 +162,13 @@ func (s *AppService) launchAutomation(a Automation, d AutomationRunDetail) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.live[d.Run.ID] = &automationExecution{detail: d, cancel: cancel}
 	m.wg.Go(func() { defer cancel(); s.executeAutomation(ctx, a, d) })
+}
+
+func (a Automation) spread(gap int64) int64 {
+	if a.Execution != nil || a.Config.background() {
+		return 0
+	}
+	return automationSpread(a.ID, gap)
 }
 
 // Stagger hourly/daily jobs by a stable 0–3 minutes, as Orca does. Short
@@ -184,7 +206,7 @@ func TickAutomations(s *AppService, now time.Time) error {
 	for i := range m.state.Automations {
 		a := m.state.Automations[i]
 		c := a.Config
-		if !c.Enabled || a.NextRunAt > now.UnixMilli() {
+		if a.Execution != nil || !c.Enabled || a.NextRunAt > now.UnixMilli() {
 			continue
 		}
 		schedule, err := parseAutomationSchedule(c.Rule, c.Timezone)
@@ -202,7 +224,7 @@ func TickAutomations(s *AppService, now time.Time) error {
 			firstErr = err
 			continue
 		}
-		spread := automationSpread(a.ID, next.UnixMilli()-due.UnixMilli())
+		spread := a.spread(next.UnixMilli() - due.UnixMilli())
 		if due.UnixMilli() < a.NextRunAt || now.UnixMilli() < due.UnixMilli()+spread {
 			continue
 		}
@@ -231,6 +253,9 @@ func (s *AppService) RunAutomation(id string, revision int, rerunOf string) (Aut
 	if err != nil {
 		return AutomationRun{}, err
 	}
+	if m.state.Automations[i].Execution != nil {
+		return AutomationRun{}, errors.New("请在原话题发起新的派单")
+	}
 	if m.busy(id) {
 		return AutomationRun{}, errors.New("此任务正在执行，请等待运行结束")
 	}
@@ -250,6 +275,9 @@ func (s *AppService) RunAutomation(id string, revision int, rerunOf string) (Aut
 // project script, worktree creation or agent can start, even on manual runs.
 func (s *AppService) queueAutomation(idx int, a Automation, trigger string, due, now int64, rerunOf, status, reason string) (AutomationRun, error) {
 	m := &s.automations
+	if a.Execution != nil {
+		return AutomationRun{}, errAutomationChanged
+	}
 	c := a.Config
 	a.RunCount++
 	a.LastRunAt = now
@@ -286,6 +314,9 @@ func (s *AppService) CancelAutomationRun(id string) error {
 	m := &s.automations
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if run, err := m.state.run(id); err == nil && run.ExecutionTopic != "" {
+		return errAutomationRunGone
+	}
 	if live := m.live[id]; live != nil {
 		live.cancel()
 		return nil
@@ -325,7 +356,9 @@ func (m *automationManager) checkpoint(d AutomationRunDetail) error {
 		return errAutomationRunGone
 	}
 	next.Runs[idx] = d.Run
-	if !d.Run.active() {
+	// A post-success build may run for a long time. Keep its cancellation
+	// handle until delivery finishes, including when Work is shutting down.
+	if !d.Run.active() && !(d.Config.plan() != "" && d.Run.PluginResult == pluginActionRunning) {
 		delete(m.live, d.Run.ID)
 	}
 	expired := next.prune(d.Run.AutomationID, false)
@@ -335,6 +368,7 @@ func (m *automationManager) checkpoint(d AutomationRunDetail) error {
 	}
 	if err != nil {
 		if !d.Run.active() {
+			delete(m.live, d.Run.ID)
 			m.state.Runs[idx] = d.Run
 		}
 		m.state.Warning = "无法保存运行结果，请检查磁盘空间和配置目录权限。"

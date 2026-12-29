@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 
 function gitHubDesktop(connected) {
   const call = window.mygo.callWith;
@@ -719,11 +720,11 @@ test('未关联项目默认隐藏 GitHub 入口，手动显示只对当前项目
   await capture('visibility-menu');
   await toggle.click();
   await connect.waitFor();
-  await page.locator('[data-worktree-card-id="beta"]').click();
+  await openWorkspace(page, 'beta');
   await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
   await showSource(page);
   assert.equal(await connect.count(), 0);
-  await page.locator('[data-worktree-card-id="alpha"]').click();
+  await openWorkspace(page, 'alpha');
   await page.locator('[data-sidebar-active-path="/alpha"]').waitFor();
   await showSource(page);
   await connect.waitFor();
@@ -782,7 +783,7 @@ test('已关联项目默认隐藏且保留 PR 和通知，全局连接提示只�
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   assert.equal(await page.evaluate(() => window.gitHubData['/alpha'].notifications), true);
   assert.equal(await page.evaluate(() => window.gitHubCalls.some(([m]) => m === 'AppService.SetGitHubProject')), false);
-  await page.locator('[data-worktree-card-id="gamma"]').click();
+  await openWorkspace(page, 'gamma');
   await page.locator('[data-sidebar-active-path="/gamma"]').waitFor();
   await showSource(page);
   const connect = panel.getByRole('button', { name: '连接 GitHub' });

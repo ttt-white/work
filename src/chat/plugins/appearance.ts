@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useCall
 import { PluginService, type PluginSnapshot } from '../../mygo';
 import { pluginError, usePlugins } from './client';
 import { contributionKey, contributions } from './model';
+import { builtinThemePalette, type ThemeStyle } from '../lib/theme-styles';
 import type { Theme } from '../store';
 import type { IconTheme } from './file-icons';
 import type { ITheme } from '@xterm/xterm';
@@ -79,16 +80,26 @@ function useFont(snapshot: PluginSnapshot | null, notify: (text: string) => void
   }, [asset, family, faces, notify]);
   return family && family === ready ? '"' + family + '", monospace' : undefined;
 }
-export function usePluginResources(theme: Theme, base: (t: Theme | null) => void, notify: (text: string) => void): Appearance {
+export function usePluginResources(
+  theme: Theme,
+  base: (t: Theme | null) => void,
+  notify: (text: string) => void,
+  style: ThemeStyle,
+): Appearance {
   const { snapshot } = usePlugins();
-  const { asset: palette } = useAsset<Palette>(snapshot, 'themes', notify);
+  const { asset: palette, selected: selectedTheme } = useAsset<Palette>(snapshot, 'themes', notify);
+  const builtin = useMemo(() => builtinThemePalette(style, theme), [style, theme]);
   const { asset: icons } = useAsset<IconTheme>(snapshot, 'iconThemes', notify);
-  const { asset: terminal, selected } = useAsset<{ terminal: ITheme; mode: 'dark' | 'light' }>(snapshot, 'terminalThemes', notify);
+  const { asset: terminal, selected } = useAsset<{ terminal: ITheme; mode: 'dark' | 'light' }>(
+    snapshot,
+    'terminalThemes',
+    notify,
+  );
   const font = useFont(snapshot, notify);
   useLayoutEffect(() => {
     base(palette?.base ?? null);
   }, [palette, base]);
-  const active = palette?.base === theme ? palette : undefined;
+  const active: Palette | undefined = palette?.base === theme ? palette : selectedTheme ? undefined : builtin;
   useLayoutEffect(() => {
     if (!active && !font) return;
     const tokens = { ...active?.tokens };
@@ -122,7 +133,8 @@ export function usePluginResources(theme: Theme, base: (t: Theme | null) => void
       theme: active,
       icons,
       font,
-      terminal: terminal && selected ? { colors: terminal.terminal, mode: terminal.mode, name: selected.item.title, clear } : undefined,
+      terminal:
+        terminal && selected ? { colors: terminal.terminal, mode: terminal.mode, name: selected.item.title, clear } : undefined,
     }),
     [active, icons, font, terminal, selected, clear],
   );

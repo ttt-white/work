@@ -305,6 +305,44 @@ func TestPluginNativeMarket(t *testing.T) {
    await mygo.call('PluginService.Manage',key,hash,'uninstall');
    return 'verified native React review, hooks, cached draft and revocation';
  `))
+	t.Log(run(`
+   const {project,identity,epoch} = await mygo.call('PluginService.List');
+   const path = await mygo.call('PluginService.CreatePlugin',{project,identity,epoch,id:'data-note',name:'数据便签',menuFrame:'declarative'});
+   const stage = await mygo.call('PluginService.Inspect',{kind:'folder',path:path+'/src'},'','');
+   await mygo.call('PluginService.Install',stage.id,true);
+   const {key,hash}=stage.release.manifest;
+   const menu=()=>$('[data-app-rail-item="panel:local.data-note/notes"]');
+   const note=() => $('#plugin-page [data-plugin-renderer="declarative"] textarea');
+   const save=() => $('#plugin-page [data-plugin-renderer="declarative"] button');
+   await until(menu);
+   menu().click();
+   await until(note);
+   const initial=note();
+   const edit=value=>{
+     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(note(),value);
+     note().dispatchEvent(new Event('input',{bubbles:true}));
+   };
+   edit('保存到插件存储');
+   await until(()=>!save().disabled);
+   save().click();
+   await until(()=>$('#plugin-page').textContent.includes('已与本机存储同步'));
+   edit('未保存的草稿');
+   await until(()=>!save().disabled);
+   $('[aria-label="关闭 数据便签"]').click();
+   await until(()=>!$('#plugin-page'));
+   menu().click();
+   await until(note);
+   if (note()!==initial || note().value!=='未保存的草稿' || $('#plugin-page iframe')) throw Error('Declarative page was remounted');
+   await mygo.call('PluginService.SetFeatureEnabled',key,hash,'leftSidebar','notes',false);
+   await until(()=>!menu() && !initial.isConnected);
+   await mygo.call('PluginService.SetFeatureEnabled',key,hash,'leftSidebar','notes',true);
+   await until(menu);
+   menu().click();
+   await until(note);
+   if (note().value!=='保存到插件存储' || issues.length) throw Error('Incorrect saved value or stale draft: '+JSON.stringify(issues));
+   await mygo.call('PluginService.Manage',key,hash,'uninstall');
+   return 'verified native declarative scaffold, storage, cached draft and cleanup';
+ `))
 	if calls := offline.requests.Load(); calls != 0 {
 		t.Fatalf("unexpected HTTP requests: %d", calls)
 	}

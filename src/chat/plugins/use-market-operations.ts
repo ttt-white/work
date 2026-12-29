@@ -1,7 +1,8 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { PluginService, type PluginReview, type PluginSnapshot, type Release, type Source } from '../../mygo';
 import { useShellActions } from '../store';
-import { pluginError, refreshPlugins } from './client';
+import { grantPluginAccess, pluginError, refreshPlugins } from './client';
+import { isRead, pluginRef } from './model';
 import { themeChoice } from './theme-choice';
 import type { PluginListEntry as Entry } from './market';
 import type { CatalogCardHandlers } from './cards';
@@ -75,7 +76,9 @@ export function useMarketOperations(
   }
   async function applyAppearance({ manifest }: Release) {
     const mode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-    const install = snapshot?.installed.find(({ current }) => current.manifest.key === manifest.key && current.manifest.hash === manifest.hash);
+    const install = snapshot?.installed.find(
+      ({ current }) => current.manifest.key === manifest.key && current.manifest.hash === manifest.hash,
+    );
     const { choices, label } = themeChoice(manifest, snapshot?.selected ?? {}, mode, install);
     if (!choices.length) return;
     try {
@@ -153,8 +156,12 @@ export function useMarketOperations(
     const { source, manifest } = review.release;
     run(() => check(source, manifest.key, manifest.hash), manifest.key);
   }
-  function accept() {
-    if (!review || needsReview || staged.current !== review.id) return;
+  function accept(access?: 'project' | 'worklog') {
+    if (!review || !snapshot || needsReview || staged.current !== review.id) return;
+    const manifest = review.release.manifest;
+    const scope = pluginRef(snapshot, manifest);
+    const grants = access === 'project' ? manifest.capabilities.filter(isRead) : [];
+    const worklog = access === 'worklog' && manifest.capabilities.includes('worklog:manage');
     const started = session.current;
     run(async () => {
       // Install consumes the approval even when publishing fails. A retry must
@@ -167,6 +174,19 @@ export function useMarketOperations(
         throw e;
       }
       if (started !== session.current) return;
+      if (grants.length || worklog) {
+        await refreshPlugins();
+        if (started !== session.current) return;
+        try {
+          if (worklog) {
+            await PluginService.grant(scope, 'worklog:manage', '', true);
+            await refreshPlugins();
+          } else await grantPluginAccess(scope, grants);
+        } catch (error) {
+          actions.notifyToast('插件已安装，请在插件详情中核对权限。' + pluginError(error));
+        }
+        if (started !== session.current) return;
+      }
       if (!review.replaces && review.release.manifest.execution === 'data') await applyAppearance(review.release);
       if (started !== session.current) return;
       if (queue.length > 1) {

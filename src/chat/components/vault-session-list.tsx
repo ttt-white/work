@@ -1,9 +1,6 @@
-import { Button } from '@/chat/ui/button';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { Fragment, useCallback, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
-import { ChevronRight } from 'lucide-react';
 import type { SessionRecord } from '@/mygo';
-import { cn } from '@/lib/class-names';
 
 interface SessionGroup {
   key: string;
@@ -15,19 +12,13 @@ type Row = { key: string; group: SessionGroup } | { key: string; session: Sessio
 
 export function VaultSessionList({
   groups,
-  collapsed,
-  expanded,
   highlighted,
   listRef,
-  toggleGroup,
   render,
 }: {
   groups: SessionGroup[];
-  collapsed: ReadonlySet<string>;
-  expanded: ReadonlySet<string>;
   highlighted: string | undefined;
   listRef: RefObject<HTMLDivElement | null>;
-  toggleGroup: (key: string) => void;
   render: (record: SessionRecord) => ReactNode;
 }) {
   const [focus, setFocus] = useState<string>();
@@ -38,12 +29,11 @@ export function VaultSessionList({
       if (group.name) {
         headers.push(items.length);
         items.push({ key: 'group:' + group.key, group });
-        if (collapsed.has(group.key)) continue;
       }
       for (const session of group.sessions) items.push({ key: 'session:' + session.id, session });
     }
     return { items, headers: headers.reverse(), keys: new Map(items.map((row, i) => [row.key, i])) };
-  }, [groups, collapsed]);
+  }, [groups]);
   const focused = focus ? keys.get(focus) : undefined;
   const target = highlighted ? keys.get('session:' + highlighted) : undefined;
   const rangeExtractor = useCallback(
@@ -59,14 +49,10 @@ export function VaultSessionList({
     count: items.length,
     getScrollElement: () => listRef.current,
     getItemKey: useCallback((i: number) => items[i]!.key, [items]),
-    estimateSize: (i) => {
-      const row = items[i]!;
-      return 'group' in row ? 28 : expanded.has(row.session.id) ? 264 : 68;
-    },
+    estimateSize: (i) => ('group' in items[i]! ? 28 : 68),
     initialRect: { width: 320, height: 640 },
     scrollPaddingStart: headers.length ? 28 : 0,
     overscan: 8,
-    useAnimationFrameWithResizeObserver: true,
     useFlushSync: false,
     rangeExtractor,
   });
@@ -96,24 +82,15 @@ export function VaultSessionList({
             <div
               data-index={row.index}
               data-vault-key={item.key}
-              ref={list.measureElement}
-              className={cn(row.index === pinned && 'sticky top-0 z-10', 'session' in item && expanded.has(item.session.id) && 'pb-2')}
+              className={row.index === pinned ? 'sticky top-0 z-10' : undefined}
             >
               {'group' in item ? (
-                <Button variant="plain"
-                  type="button"
-                  className="orca-vault-group-header"
-                  aria-expanded={!collapsed.has(item.group.key)}
-                  onClick={() => toggleGroup(item.group.key)}
-                >
+                <div className="orca-vault-group-header">
                   <span className="orca-vault-group-name" title={item.group.path}>
                     {item.group.name}
                   </span>
                   <span className="orca-vault-group-count">{item.group.sessions.length}</span>
-                  <span className="orca-vault-group-chevron">
-                    <ChevronRight className={cn('transition-transform', !collapsed.has(item.group.key) && 'rotate-90')} />
-                  </span>
-                </Button>
+                </div>
               ) : (
                 render(item.session)
               )}

@@ -413,8 +413,12 @@ func (q *cliSession) sendMail(ctx context.Context) (any, error) {
 		if w.TaskID != a["task-id"] || w.DispatchID != a["dispatch-id"] || w.Status != "running" || attempt.reported {
 			return nil, errors.New("dispatch_inactive: 派发无效或已报告")
 		}
+		if r.Execution != nil && r.hasWorkerMail(w.DispatchID) {
+			return nil, errors.New("请先查看刚收到的追加要求再提交结果")
+		}
 		m := r.mail(q.actor, to, kind, subject, body)
 		m.Outcome = a["outcome"]
+		m = r.executionReport(i, m)
 		m.Payload = messagePayload(a)
 		r.Messages[len(r.Messages)-1] = m
 		q.after = func() { attempt.reported = true; attempt.finish <- m }
@@ -422,6 +426,9 @@ func (q *cliSession) sendMail(ctx context.Context) (any, error) {
 	}
 	if slices.Contains([]string{"dispatch", "approval", "reply", "worker_started", "directive", "coordinator_note", "coordinator_report"}, kind) {
 		return nil, errors.New("请使用对应的专用命令")
+	}
+	if r.Execution != nil && q.workerRun != nil && to != "run:"+r.ID {
+		return nil, errors.New("Execution 工作者只能向当前话题报告结果")
 	}
 	if to == "run:"+r.ID {
 		q.schedule = kind == "escalation" || kind == "followup"

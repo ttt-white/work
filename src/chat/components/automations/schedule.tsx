@@ -170,7 +170,7 @@ export function SchedulePreview({ c, update, preview, picker }: PreviewProps) {
 }
 export function Precheck({ c, update }: EditorProps) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <div className="text-muted-foreground flex items-center justify-between gap-2 text-[11px] font-semibold tracking-[0.05em]">
         <span>预检查</span>
         <span className="flex shrink-0 items-center gap-2">

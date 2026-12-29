@@ -1,8 +1,9 @@
+import { ActionPopover } from './action-popover';
+import { menuPopoverAnchor, type ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { requestPlugin, usePlugins } from '../plugins/client';
 import { contributions, fileEditors, contributionKey } from '../plugins/model';
 import { isRemote, windowsHost as windows } from '../lib/remote-window';
 import { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from '@/chat/ui/dialog';
 import {
   Copy,
   ExternalLink,
@@ -79,12 +80,18 @@ export function useExplorerMenu({
     ];
     if (!readOnly && snapshot?.project === path) {
       const directory = row?.directory ? row.path : row?.parent;
+      const trigger = row
+        ? Array.from(document.querySelectorAll<HTMLElement>('[data-row-path]')).find(
+            (node) => node.dataset['rowPath'] === row.path,
+          )
+        : null;
+      const anchor = menuPopoverAnchor({ trigger: trigger ?? null, clientX: x, clientY: y });
       for (const ext of contributions(snapshot, 'newFiles')) {
         items.push({
           id: 'new-plugin:' + contributionKey(ext.manifest, ext.item),
           label: '新建 ' + ext.item.title,
           icon: <FilePlus />,
-          onSelect: () => requestPlugin({ kind: 'create', path: directory ? directory + '/' : '', ...ext }),
+          onSelect: () => requestPlugin({ kind: 'create', path: directory ? directory + '/' : '', anchor, ...ext }),
         });
       }
       if (row && !row.directory && chosen.length <= 1) {
@@ -166,8 +173,9 @@ export function useExplorerMenu({
     }
     if (workspace.branch && !row.linked && !row.symlink && chosen.length === 1) {
       items.push({
-        id:'git-history',label:row.directory?'查看目录历史':'查看文件历史',
-        onSelect:()=>actions.openGitView({kind:'file-history',hash:'HEAD',path:row.path,directory:row.directory}),
+        id: 'git-history',
+        label: row.directory ? '查看目录历史' : '查看文件历史',
+        onSelect: () => actions.openGitView({ kind: 'file-history', hash: 'HEAD', path: row.path, directory: row.directory }),
       });
     }
     const submenu = openIn(row.path, !row.symlink && !row.linked);
@@ -206,7 +214,7 @@ export function useExplorerMenu({
   };
 }
 
-export function AddFolderDialog({ dir, close }: { dir: string; close: () => void }) {
+export function AddFolderDialog({ dir, close, anchor }: { dir: string; close: () => void; anchor: ActionPopoverAnchor }) {
   const {
     shell: { workspace },
     actions,
@@ -237,44 +245,37 @@ export function AddFolderDialog({ dir, close }: { dir: string; close: () => void
   };
   const title = folder ? '作为文件夹打开' : '添加项目';
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !pending) close();
-      }}
-    >
-      <DialogContent className={folder ? 'max-w-sm' : 'max-w-lg'} showClose={!pending}>
-        <DialogHeader>
-          <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
-          <DialogDescription className="text-muted-foreground text-sm">
-            {folder ? (
-              <>
-                此文件夹不是 Git 仓库。你可以使用编辑器、终端和搜索，基于 Git 的功能将不可用。
-                <span className="mt-2 block">已在本机检查此路径。</span>
-              </>
-            ) : (
-              '将此文件夹添加为单独的 Work 项目。'
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="border-border/70 bg-muted/35 text-muted-foreground rounded-md border px-3 py-2 font-mono text-xs break-all select-text">
-          {absoluteFilePath(workspace.path, dir)}
-        </div>
-        {error ? (
-          <p role="alert" className="text-destructive text-xs">
-            {error}
-          </p>
-        ) : null}
-        <DialogFooter>
-          <Button variant="outline" disabled={pending} onClick={close}>
-            取消
-          </Button>
-          <Button disabled={pending} onClick={() => void submit()}>
-            {pending ? <Loader2 className="size-4 animate-spin" /> : !folder ? <FolderPlus /> : null}
-            {title}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ActionPopover anchor={anchor} title={title} busy={pending} onClose={close}>
+      <header className="flex flex-col gap-2">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <p className="text-muted-foreground text-sm">
+          {folder ? (
+            <>
+              此文件夹不是 Git 仓库。你可以使用编辑器、终端和搜索，基于 Git 的功能将不可用。
+              <span className="mt-2 block">已在本机检查此路径。</span>
+            </>
+          ) : (
+            '将此文件夹添加为单独的 Work 项目。'
+          )}
+        </p>
+      </header>
+      <div className="border-border/70 bg-muted/35 text-muted-foreground rounded-md border px-3 py-2 font-mono text-xs break-all select-text">
+        {absoluteFilePath(workspace.path, dir)}
+      </div>
+      {error ? (
+        <p role="alert" className="text-destructive text-xs">
+          {error}
+        </p>
+      ) : null}
+      <footer className="flex justify-end gap-2">
+        <Button variant="outline" disabled={pending} onClick={close}>
+          取消
+        </Button>
+        <Button disabled={pending} onClick={() => void submit()}>
+          {pending ? <Loader2 className="size-4 animate-spin" /> : !folder ? <FolderPlus /> : null}
+          {title}
+        </Button>
+      </footer>
+    </ActionPopover>
   );
 }

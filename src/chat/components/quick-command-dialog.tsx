@@ -19,7 +19,7 @@ export type EditorProps = { current: QuickCommandEdit; close: () => void; projec
 const modal =
   'work-dialog fixed left-1/2 top-1/2 z-[125] flex w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden';
 const field =
-  'border-input bg-background focus-visible:ring-ring/50 h-9 w-full min-w-0 rounded-md border px-3 text-sm outline-none focus-visible:ring-2';
+  'border-input bg-background focus-visible:ring-ring/50 h-8 w-full min-w-0 rounded-md border px-2.5 text-form outline-none focus-visible:ring-2';
 export default function QuickCommandDialog({ current, close, project, catalog }: EditorProps) {
   const { shell, actions } = useShell();
   const active = useContext(WorktreeCatalogContext);
@@ -141,9 +141,9 @@ export default function QuickCommandDialog({ current, close, project, catalog }:
               save();
             }}
           >
-            <div className="scrollbar-sleek flex min-h-0 flex-col gap-4 overflow-y-auto p-4">
+            <div className="scrollbar-sleek flex min-h-0 flex-col gap-3 overflow-y-auto p-3">
               <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <label className="space-y-2 text-sm font-medium">
+                <label className="text-form flex flex-col gap-1 font-medium">
                   <span className="block">名称</span>
                   <Input
                     surface="plain"
@@ -157,9 +157,9 @@ export default function QuickCommandDialog({ current, close, project, catalog }:
                   />
                 </label>
                 {previous?.action !== 'draft' && (
-                  <div className="space-y-2">
+                  <div className="flex flex-col gap-1">
                     <span className="text-sm font-medium">操作</span>
-                    <div className="bg-muted grid h-9 w-[11.5rem] grid-cols-2 rounded-md p-1">
+                    <div className="bg-muted grid h-8 w-[11.5rem] grid-cols-2 rounded-md p-1">
                       {(['terminal-command', 'agent-prompt'] as const).map((kind) => (
                         <Button
                           variant="plain"
@@ -180,7 +180,7 @@ export default function QuickCommandDialog({ current, close, project, catalog }:
                 )}
               </div>
               {action === 'agent-prompt' && (
-                <label className="space-y-2 text-sm font-medium">
+                <label className="text-form flex flex-col gap-1 font-medium">
                   <span className="block">智能体</span>
                   <SelectField
                     label="智能体"
@@ -242,7 +242,7 @@ export default function QuickCommandDialog({ current, close, project, catalog }:
                 <ChevronDown className={cn('size-3.5', advanced && 'rotate-180')} />
               </Button>
               {advanced && (
-                <label className="space-y-2 text-sm">
+                <label className="text-form flex flex-col gap-1">
                   <span className="block">范围</span>
                   <SelectField
                     label="范围"
@@ -261,7 +261,7 @@ export default function QuickCommandDialog({ current, close, project, catalog }:
                 </p>
               )}
             </div>
-            <div className="flex shrink-0 justify-end gap-2 border-t p-4">
+            <div className="flex shrink-0 justify-end gap-2 border-t p-3">
               <Button type="button" size="sm" variant="outline" onClick={close}>
                 取消
               </Button>

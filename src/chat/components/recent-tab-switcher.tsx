@@ -2,14 +2,27 @@ import { FileText, GitCompare, GitGraph, MessageSquare, TerminalSquare } from 'l
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cycleTab, orderedTabs, switcherReleased, tabNavigationIntent, type TabNavTarget } from '@/chat/lib/tab-navigation';
-import { useShell, tabTitle, isDirtyFileTab, type WorkbenchGroup, type WorkbenchNode, type WorkbenchTab } from '@/chat/store';
+import { useShell, tabTitle, isDirtyFileTab, type ShellState, type WorkbenchTab } from '@/chat/store';
 import { cn } from '@/lib/class-names';
 
+import { visiblePanes } from '@/chat/lib/pane-grid';
 import { IS_MAC, shortcutAction } from '@/chat/lib/keyboard-bindings';
 import { shortcutCovered, terminalOwnsShortcut } from '@/chat/lib/workbench-shortcuts';
-export function flattenGroups(node: WorkbenchNode): WorkbenchGroup[] {
-  return node.kind === 'group' ? [node.group] : [...flattenGroups(node.first), ...flattenGroups(node.second)];
+
+function switchTargets(shell: ShellState, order = shell.tabOrder) {
+  // Visible panes come first, followed by content displaced at capacity.
+  const cells = visiblePanes(shell.grid);
+  const keys = [...cells.map((cell) => cell.id), ...cells.flatMap((cell) => cell.background)];
+  const groups = keys.map((id) => shell.paneGroups.get(id)!.group);
+  const recent = new Map<string, number>();
+  if (order === 'mru') {
+    for (const activity of shell.workspaceActivity.values()) {
+      for (const tab of activity.tabs) recent.set(tab.tabId, tab.recency);
+    }
+  }
+  return orderedTabs(groups, shell.activeGroupId, order, recent);
 }
+
 function Icon({ tab }: { tab: WorkbenchTab }) {
   const Glyph =
     tab.kind === 'terminal'
@@ -30,7 +43,7 @@ export function focusTabContent(groupId: string, tabId: string) {
     const target =
       pane.querySelector<HTMLElement>(
         '[data-native-chat-prompt-editor], [data-terminal-active] .xterm-helper-textarea, [data-file-pane] textarea, [data-git-view] [tabindex="0"], [data-markdown-preview]',
-      ) ?? pane.querySelector<HTMLElement>('.tab-item[data-active=true]');
+      ) ?? pane.querySelector<HTMLElement>('.workbench-title[data-active=true]');
     target?.focus({ preventScroll: true });
   });
 }
@@ -67,8 +80,12 @@ export function RecentTabSwitcher() {
       if (!intent) return;
       const action = shortcutAction(e, IS_MAC, true);
       if (!action || terminalOwnsShortcut(e, action)) return;
-      if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable=true], select, [role=textbox]') &&
-          !e.target.closest('.xterm, .monaco-editor, [data-native-chat-prompt-editor], [data-markdown-editor]')) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('input, textarea, [contenteditable=true], select, [role=textbox]') &&
+        !e.target.closest('.xterm, .monaco-editor, [data-native-chat-prompt-editor], [data-markdown-editor]')
+      )
+        return;
       if (shortcutCovered()) {
         cancel();
         return;
@@ -76,11 +93,7 @@ export function RecentTabSwitcher() {
       e.preventDefault();
       e.stopPropagation();
       if (intent.kind !== 'recent' && e.repeat) return;
-      const { items, active } = orderedTabs(
-        flattenGroups(shell.root),
-        shell.activeGroupId,
-        intent.kind === 'recent' ? shell.tabOrder : 'sequential',
-      );
+      const { items, active } = switchTargets(shell, intent.kind === 'recent' ? shell.tabOrder : 'sequential');
       if (intent.kind === 'recent') {
         if (items.length < 2) return;
         const next = cycleTab(items, held.current ?? active, intent);
@@ -98,9 +111,7 @@ export function RecentTabSwitcher() {
       if (!held.current || !switcherReleased(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      const next = orderedTabs(flattenGroups(shell.root), shell.activeGroupId, 'sequential').items.find(
-        (row) => row.tab.id === held.current,
-      );
+      const next = switchTargets(shell, 'sequential').items.find((row) => row.tab.id === held.current);
       cancel();
       if (next && !shortcutCovered()) select(next);
     };
@@ -114,19 +125,19 @@ export function RecentTabSwitcher() {
       window.removeEventListener('blur', cancel);
       window.removeEventListener('pointerdown', cancel, true);
     };
-  }, [actions, shell.activeGroupId, shell.root, shell.settingsOpen, shell.tabOrder, shell.workspaceBusy, shell.workspaceView]);
+  }, [actions, shell]);
   if (!selected) return null;
-  const { items } = orderedTabs(flattenGroups(shell.root), shell.activeGroupId, shell.tabOrder);
+  const { items } = switchTargets(shell);
   if (!items.some((row) => row.tab.id === selected)) return null;
   return createPortal(
     <div className="pointer-events-none fixed inset-0 z-[100] flex items-start justify-center pt-[12vh]">
       <div
         className="work-dialog w-[min(22.5rem,calc(100vw-3rem))] overflow-hidden"
         role="listbox"
-        aria-label="切换标签页"
+        aria-label="切换会话和文件"
         aria-activedescendant={`switch-tab-${selected}`}
       >
-        <div className="text-muted-foreground border-b px-2 py-1 text-[11px] font-semibold">切换标签页</div>
+        <div className="text-muted-foreground border-b px-2 py-1 text-[11px] font-semibold">切换会话和文件</div>
         <div className="max-h-[min(18rem,60vh)] overflow-hidden py-0.5">
           {items.map(({ tab }) => (
             <div

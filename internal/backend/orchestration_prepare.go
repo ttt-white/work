@@ -270,7 +270,7 @@ func (o *orchestrationStore) parent(c OrchestrationRequest, target automationTar
 		return 0, "", nil, errWorkerGone
 	}
 	project, _ := taskPaths(parent.Config, parent.Config.Tasks[i])
-	if parent.Legacy || project != c.ProjectPath {
+	if parent.Legacy || parent.Execution != nil || project != c.ProjectPath {
 		return 0, "", nil, errAutomationTarget
 	}
 	w := &parent.Workers[i]
@@ -289,10 +289,19 @@ func (o *orchestrationStore) parent(c OrchestrationRequest, target automationTar
 	return depth, text, w, nil
 }
 func (s *AppService) StartOrchestration(ctx context.Context, c OrchestrationRequest) (OrchestrationRun, error) {
+	return s.startOrchestration(ctx, c, nil)
+}
+
+func (s *AppService) startOrchestration(ctx context.Context, c OrchestrationRequest, executionSource *ExecutionRunSource) (OrchestrationRun, error) {
 	var empty OrchestrationRun
 	target, err := s.orchestrationTarget(ctx, c)
 	if err != nil {
 		return empty, err
+	}
+	if executionSource != nil {
+		if err = executionSource.bindTargets(&c); err != nil {
+			return empty, err
+		}
 	}
 	if err = s.prepareWorkerTasks(ctx, &c); err != nil {
 		return empty, err
@@ -310,6 +319,11 @@ func (s *AppService) StartOrchestration(ctx context.Context, c OrchestrationRequ
 	if err != nil {
 		return empty, err
 	}
+	if executionSource != nil {
+		if err := executionSource.check(c, target, branch, tasks); err != nil {
+			return empty, err
+		}
+	}
 	raw, _ := json.Marshal(c)
 	signature := fmt.Sprintf("%x", sha256.Sum256(raw))
 	m := &s.orchestration
@@ -321,7 +335,7 @@ func (s *AppService) StartOrchestration(ctx context.Context, c OrchestrationRequ
 	}
 	for _, r := range o.runs {
 		if r.Config.RequestID == c.RequestID {
-			if r.OriginalRequest != signature {
+			if r.OriginalRequest != signature || !sameExecutionSource(r.Execution, executionSource) {
 				return empty, errors.New("此编排请求已派发，内容与上次不同。请查看运行记录或新建编排")
 			}
 			return o.copy(r), nil
@@ -353,6 +367,7 @@ func (s *AppService) StartOrchestration(ctx context.Context, c OrchestrationRequ
 	}
 	r := &OrchestrationRun{ID: "run_" + rand.Text(), Config: c, OriginalRequest: signature, TargetIdentity: target.identity, Branch: branch, CreatedAt: time.Now().UnixMilli(), Depth: depth, Status: "running", Tasks: tasks}
 	r.CoordinatorThread = c.SourceThread
+	r.Execution = executionSource
 	if c.PreviewID != "" && c.Autonomous && c.ParentRunID == "" {
 		r.CoordinatorSession = preview.sessionFor(c)
 	}
@@ -399,6 +414,10 @@ func (s *AppService) StartOrchestration(ctx context.Context, c OrchestrationRequ
 		return empty, err
 	}
 	o.runs[r.ID] = r
+	if executionSource != nil && !executionSource.Scheduled {
+		window := workspaceWindowID(ctx)
+		o.execution(r.ID).executionWindow = &window
+	}
 	if c.PreviewID != "" {
 		delete(o.previews, c.SourceTab)
 	}

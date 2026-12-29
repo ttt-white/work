@@ -26,7 +26,7 @@ export function DialogContent({
           else onEscapeKeyDown?.(event);
         }}
         className={cn(
-          'work-dialog scrollbar-sleek fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto p-4 outline-none',
+          'work-dialog scrollbar-sleek fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto p-3 outline-none',
           className,
         )}
         {...props}
@@ -34,7 +34,7 @@ export function DialogContent({
         {children}
         {showClose && (
           <DialogClose asChild>
-            <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="关闭" className="absolute top-3 right-3">
+            <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="关闭" className="absolute top-2 right-2">
               <X className="size-4" />
             </Button>
           </DialogClose>
@@ -44,7 +44,7 @@ export function DialogContent({
   );
 }
 export function DialogHeader({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="dialog-header" className={cn('flex flex-col gap-2 text-left', className)} {...props} />;
+  return <div data-slot="dialog-header" className={cn('flex flex-col gap-1 text-left', className)} {...props} />;
 }
 export function DialogFooter({ className, ...props }: ComponentProps<'div'>) {
   return <div data-slot="dialog-footer" className={cn('flex shrink-0 items-center justify-end gap-2', className)} {...props} />;

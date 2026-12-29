@@ -96,6 +96,9 @@ func (s *PluginService) setFeatureEnabledLocked(key, hash, kind, id string, enab
 	// Retire just this entry after the write succeeds. Other frames may have
 	// unsaved changes and still need their shared Worker and project grants.
 	if !enabled {
+		if kind == "automationActions" {
+			s.revokeActionsLocked(key, id)
+		}
 		s.invalidateFramesLocked(func(f pluginFrame) bool {
 			return f.key == key && f.surface == kind && f.entry == id
 		})

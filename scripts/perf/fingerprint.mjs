@@ -51,6 +51,7 @@ export function sourceDigest(root = '.') {
     (name) =>
       !/(^|\/)(\.build|\.DS_Store|node_modules|\.swiftpm)(\/|$)/.test(name) &&
       name !== 'packages/plugin-sdk/dist' &&
+      !/^packages\/plugin-sdk\/(sdk_gen\.(zip|json)|\.sdk-[^/]*)$/.test(name) &&
       !/^resources\/[^/]+\/(bin\/(?:work|chat)(\.exe)?|frontend\.zip|\.pack-[^/]*)$/.test(name) &&
       !name.endsWith('_test.go') &&
       !name.startsWith('scripts/perf/'),

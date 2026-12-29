@@ -11,39 +11,17 @@ export function renderPlatforms(links) {
           .map((arch) => {
             const name = arch === 'arm64' ? arm : x64;
             const href = links[kind + '.' + os + '-' + arch];
-            return (
-              '<a href="' +
-              href +
-              '" aria-label="下载 ' +
-              title +
-              ' ' +
-              name +
-              (kind === 'cli' ? ' 命令行工具' : ' 桌面应用') +
-              '"><span>' +
-              name +
-              '</span><em>' +
-              (kind === 'cli' ? 'ZIP' : format) +
-              '</em><svg><use href="#download"/></svg></a>'
-            );
+            const extension = kind === 'cli' ? 'ZIP' : format;
+            const product = kind === 'cli' ? '命令行工具' : '桌面应用';
+            const label = `下载 ${title} ${product} ${name} ${extension}`;
+            return `<a href="${href}" aria-label="${label}"><span>${name}</span> <em>${extension}</em><svg><use href="#download"/></svg></a>`;
           })
           .join('');
-      return (
-        '<article data-os="' +
-        os +
-        '"><div class="platform-name"><svg><use href="#' +
-        icon +
-        '"/></svg><h3>' +
-        title +
-        '</h3></div>' +
-        '<div data-mode="desktop"><p>' +
-        requirements +
-        '</p>' +
-        rows('desktop') +
-        '</div>' +
-        '<div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p>' +
-        rows('cli') +
-        '</div></article>'
-      );
+      return `<article data-os="${os}">
+        <div class="platform-name"><svg><use href="#${icon}"/></svg><h3>${title}</h3></div>
+        <div data-mode="desktop"><p>${requirements}</p>${rows('desktop')}</div>
+        <div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p>${rows('cli')}</div>
+      </article>`;
     })
     .join('');
 }

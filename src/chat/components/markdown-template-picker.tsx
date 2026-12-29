@@ -1,5 +1,6 @@
 import { FileText } from 'lucide-react';
-import * as Dialog from 'radix-ui/dialog';
+import { ActionPopover } from './action-popover';
+import type { ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/chat/ui/command';
 import { markdownTemplateName } from '@/chat/lib/workspace-files';
 
@@ -7,7 +8,13 @@ export default function MarkdownTemplatePicker({
   templates,
   choose,
   close,
+  anchor,
+  busy,
+  error,
 }: {
+  anchor: ActionPopoverAnchor;
+  busy: boolean;
+  error: string;
   templates: string[];
   choose: (template: string) => void;
   close: () => void;
@@ -18,6 +25,7 @@ export default function MarkdownTemplatePicker({
       <CommandItem
         key={template}
         value={template ? name + ' ' + template : 'blank markdown document 空白 Markdown'}
+        disabled={busy}
         onSelect={() => choose(template)}
         className="items-start gap-3"
       >
@@ -30,27 +38,20 @@ export default function MarkdownTemplatePicker({
     );
   };
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/35" />
-        <Dialog.Content className="work-dialog fixed top-1/2 left-1/2 z-[101] w-[520px] max-w-[calc(100%-2rem)] -translate-1/2 overflow-hidden">
-          <Dialog.Title className="sr-only">新建 Markdown</Dialog.Title>
-          <Dialog.Description className="sr-only">选择 Markdown 模板。</Dialog.Description>
-          <Command loop>
-            <CommandInput autoFocus aria-label="搜索模板" placeholder="搜索模板…" />
-            <CommandList>
-              <CommandEmpty>没有匹配的模板。</CommandEmpty>
-              <CommandGroup heading="新建文档">{item('')}</CommandGroup>
-              <CommandGroup heading="模板">{templates.map(item)}</CommandGroup>
-            </CommandList>
-          </Command>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <ActionPopover anchor={anchor} title="新建 Markdown" busy={busy} wide onClose={close} className="p-0">
+      <Command loop>
+        <CommandInput autoFocus aria-label="搜索模板" placeholder="搜索模板…" />
+        <CommandList>
+          <CommandEmpty>没有匹配的模板。</CommandEmpty>
+          <CommandGroup heading="新建文档">{item('')}</CommandGroup>
+          <CommandGroup heading="模板">{templates.map(item)}</CommandGroup>
+        </CommandList>
+      </Command>
+      {error && (
+        <p role="alert" className="text-destructive px-3 pb-3">
+          {error}
+        </p>
+      )}
+    </ActionPopover>
   );
 }

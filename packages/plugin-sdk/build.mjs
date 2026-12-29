@@ -69,6 +69,34 @@ function manifest(files) {
   if (!/^>=(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(value.engines?.work)) {
     throw new Error(name + ' 需要有效的 engines.work，例如 >=1.5.0');
   }
+  if (value.service !== undefined) {
+    const v = value.service;
+    const [major, minor] = value.engines.work.slice(2).split('.').map(Number);
+    if (
+      !v ||
+      v.scope !== 'application' ||
+      v.protocol !== 1 ||
+      value.execution !== 'trusted-worker' ||
+      !value.main ||
+      major < 1 ||
+      (major === 1 && minor < 11) ||
+      Object.keys(v).some((k) => !['scope', 'protocol', 'migrations'].includes(k)) ||
+      (v.migrations !== undefined &&
+        (!Array.isArray(v.migrations) ||
+          v.migrations.length > 16 ||
+          new Set(v.migrations).size !== v.migrations.length ||
+          v.migrations.some((id) => typeof id !== 'string' || id.length > 128 || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id))))
+    )
+      throw Error('应用级服务需要接口 >=1.11.0、trusted-worker、main 和协议 1');
+  }
+  if (
+    value.queries !== undefined &&
+    (!Array.isArray(value.queries) ||
+      value.queries.some(
+        (q) => !q || typeof q.id !== 'string' || !Array.isArray(q.methods) || q.methods.some((m) => typeof m !== 'string' || !m),
+      ))
+  )
+    throw Error('插件查询声明无效');
   const { capabilities = [] } = value;
   if (!Array.isArray(capabilities) || capabilities.some((item) => typeof item !== 'string' || !item.trim())) {
     throw new Error(name + ' 的 capabilities 必须是权限名称字符串数组');
@@ -88,6 +116,61 @@ function manifest(files) {
     }
   }
   return value;
+}
+
+// This mirrors the host schema. No expressions, markup or user-specified actions.
+function validateDeclarative(bytes, entry) {
+  const invalid = () => {
+    throw new Error('声明式界面配置无效 ' + entry);
+  };
+  if (!bytes || bytes.length > 32 * 1024 || !entry.endsWith('.json')) invalid();
+  const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const validID = (s) =>
+    typeof s === 'string' && s.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) && !['prototype', 'constructor'].includes(s);
+  const title = (s) => typeof s === 'string' && !!s.trim() && Buffer.byteLength(s) <= 1024 && !/[\p{Cc}\p{Cf}]/u.test(s);
+  const keys = (item, names) =>
+    item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).every((k) => names.includes(k));
+  if (!title(data?.title)) invalid();
+  if (data.view === 'chat') {
+    if (
+      !keys(data, ['view', 'extends', 'title', 'provider', 'tools']) ||
+      data.extends !== 'work.workspace.chat@1' ||
+      !validID(data.provider) ||
+      (data.tools !== undefined && !validID(data.tools))
+    )
+      invalid();
+    return data;
+  }
+  if (!validID(data.field)) invalid();
+  if (['note', 'list'].includes(data.view)) {
+    if (
+      !keys(data, ['view', 'title', 'field', 'placeholder']) ||
+      (data.placeholder !== undefined && data.placeholder !== '' && !title(data.placeholder))
+    )
+      invalid();
+    return;
+  }
+  const form = data.view === 'form';
+  if (
+    (!form && data.view !== 'dashboard') ||
+    !keys(data, ['view', 'title', 'field', 'fields']) ||
+    !Array.isArray(data.fields) ||
+    !data.fields.length ||
+    data.fields.length > 32
+  )
+    invalid();
+  const seen = new Set();
+  for (const field of data.fields) {
+    if (
+      !keys(field, form ? ['label', 'id', 'type'] : ['label', 'id']) ||
+      !validID(field.id) ||
+      !title(field.label) ||
+      seen.has(field.id)
+    )
+      invalid();
+    if (form && !['text', 'textarea', 'switch'].includes(field.type)) invalid();
+    seen.add(field.id);
+  }
 }
 
 function developmentFiles(runtime) {
@@ -133,7 +216,7 @@ async function build() {
     }
   }
   let files = readSource(join(root, 'src'));
-  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [] } = manifest(files);
+  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [], engines } = manifest(files);
   if (
     typeof id !== 'string' ||
     id.length > 64 ||
@@ -146,8 +229,39 @@ async function build() {
   if (typeof name !== 'string' || !name.trim() || Buffer.byteLength(name) > 1024 || /[\p{Cc}\p{Cf}]/u.test(name)) {
     throw new Error('请输入有效的插件名称');
   }
+  if (capabilities.includes('testing:desktop')) {
+    const [major, minor] = engines.work.slice(2).split('.').map(Number);
+    if (major < 1 || (major === 1 && minor < 7) || execution !== 'sandboxed-ui' || main)
+      throw new Error('本机应用测试仅支持 Work 插件接口 >=1.7.0 的沙箱面板');
+  }
   function validateView(label, entry, frame = 'iframe') {
-    if (frame === 'react') {
+    if (execution === 'declarative' && frame !== 'declarative') throw new Error('声明式插件只能使用声明式界面');
+    if (frame === 'declarative') {
+      const [major, minor] = engines.work.slice(2).split('.').map(Number);
+      if (major < 1 || (major === 1 && minor < 7)) throw new Error('声明式界面需要 Work 插件接口 >=1.7.0');
+      if (
+        !['declarative', 'sandboxed-ui', 'trusted-ui', 'trusted-worker'].includes(execution) ||
+        !capabilities.includes('storage:own') ||
+        capabilities.includes('worklog:manage')
+      )
+        throw new Error('声明式界面需声明 storage:own，且不能用于工作日志');
+      const view = validateDeclarative(files.get(entry), entry);
+      if (view?.view === 'chat') {
+        if (
+          major < 1 ||
+          (major === 1 && minor < 10) ||
+          execution !== 'trusted-worker' ||
+          !main ||
+          !capabilities.includes('agent:launch')
+        )
+          throw new Error('声明式聊天需要接口 >=1.10.0、trusted-worker、main 和 agent:launch');
+        if (
+          view.tools &&
+          !contributes?.panels?.some((panel) => panel.id === view.tools && (panel.frame ?? 'iframe') === 'iframe')
+        )
+          throw new Error('聊天 tools 必须引用当前插件注册的 iframe 面板');
+      }
+    } else if (frame === 'react') {
       if (!['trusted-ui', 'trusted-worker'].includes(execution))
         throw new Error(label + '使用 React 需声明 trusted-ui 或 trusted-worker');
       if (capabilities.includes('worklog:manage')) throw new Error('工作日志仅可由沙箱面板使用');
@@ -168,6 +282,7 @@ async function build() {
     validateView('左侧菜单', entry === undefined ? linked.entry : entry, frame === undefined ? linked.frame : frame);
   }
   const pages = contributes?.customEditors ?? [];
+  if (execution === 'declarative' && (main || pages.length)) throw new Error('声明式插件不支持脚本入口');
   for (const path of [...pages.map((page) => page.entry), ...(main ? [main] : [])]) {
     if (!files.has(path)) throw new Error('缺少插件入口 ' + path);
   }

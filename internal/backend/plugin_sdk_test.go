@@ -187,3 +187,89 @@ func TestPluginSDKReactMenu(t *testing.T) {
 		t.Fatal("could not load prebuilt React menu", err)
 	}
 }
+
+func TestPluginSDKDeclarativeMenu(t *testing.T) {
+	s := pluginTestService(t)
+	scope := s.scope(1)
+	dir, err := s.app.Projects.createPlugin(t.Context(), 1, PluginScaffold{Project: scope.path, Identity: scope.identity, Epoch: scope.epoch, ID: "template-note", Name: "声明式", MenuFrame: "declarative"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: filepath.Join(dir, "src")}).Manifest
+	page, err := m.FindAsset("leftSidebar", "notes")
+	if err != nil || m.Engine != ">=1.7.0" || m.Execution != "sandboxed-ui" || page.Frame != "declarative" || page.Entry != "note.json" {
+		t.Fatal(err, m, page)
+	}
+	panel, err := m.FindAsset("panels", "notes")
+	if err != nil || panel.Frame != "iframe" {
+		t.Fatal(err, panel)
+	}
+	ref := pluginTestRef(s, 1, m.Key)
+	const instance = "declared-view-instance"
+	methods, err := s.methodsLocked(1, ref, "leftSidebar", "notes", instance)
+	if err != nil || strings.Join(methods, ",") != "storage.get,storage.set" {
+		t.Fatal(methods, err)
+	}
+	if _, err := s.reactPanel(t.Context(), 1, ref, "leftSidebar", "notes", "other-instance"); err == nil {
+		t.Fatal("loaded a module for data")
+	}
+	if _, err := s.reviewLocked(1, ref, PluginOperation{Kind: "react", Surface: "leftSidebar", Command: "notes"}); err == nil {
+		t.Fatal("offered React trust for template")
+	}
+	call := func(method string) error {
+		_, err := s.host(t.Context(), scope, m.Key, m.Hash, "leftSidebar", instance, method, []byte(`{"key":"note","value":"draft"}`), nil)
+		return err
+	}
+	if err := call("storage.set"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.host(t.Context(), scope, m.Key, m.Hash, "leftSidebar", instance, "storage.get", []byte(`{"key":"other"}`), nil); err == nil {
+		t.Fatal("read another storage key")
+	}
+	if err := call("storage.delete"); err == nil {
+		t.Fatal("unlisted method exposed to declarative entry")
+	}
+	if err := s.setFeatureEnabledLocked(m.Key, m.Hash, "leftSidebar", "notes", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("storage.get"); err == nil {
+		t.Fatal("disabled view not retired")
+	}
+}
+
+func TestPluginDeclarativeDashboardAccess(t *testing.T) {
+	s := pluginTestService(t)
+	dir := t.TempDir()
+	for file, contents := range map[string]string{
+		"work-plugin.json": `{"manifestVersion":2,"id":"dash","name":"Dashboard","version":"1.0.0","execution":"declarative","engines":{"work":">=1.7.0"},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"stats","title":"概览","frame":"declarative","entry":"view.json"}]},"leftSidebar":[{"panel":"stats","title":"概览"}]}`,
+		"view.json":        `{"view":"dashboard","title":"概览","field":"stats","fields":[{"id":"total","label":"总数"}]}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
+	// Grants are derived again when the registry is reopened.
+	s.loaded = false
+	if err := s.openLocked(); err != nil {
+		t.Fatal(err)
+	}
+	ref := pluginTestRef(s, 1, m.Key)
+	for _, surface := range []string{"panels", "leftSidebar"} {
+		instance := "data-instance-" + surface
+		methods, err := s.methodsLocked(1, ref, surface, "stats", instance)
+		if err != nil || strings.Join(methods, ",") != "storage.get" {
+			t.Fatal(methods, err)
+		}
+		call := func(method, key string) error {
+			_, err := s.host(t.Context(), s.scope(1), m.Key, m.Hash, surface, instance, method, []byte(`{"key":"`+key+`","value":{}}`), nil)
+			return err
+		}
+		if err := call("storage.get", "stats"); err != nil {
+			t.Fatal(err)
+		}
+		if call("storage.get", "other") == nil || call("storage.set", "stats") == nil || call("storage.keys", "stats") == nil {
+			t.Fatal("dashboard permitted an undeclared operation")
+		}
+	}
+}

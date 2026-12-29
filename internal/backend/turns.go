@@ -32,6 +32,7 @@ type TurnRequest struct {
 	DisplayHistory []SessionMessagePreview `json:"displayHistory,omitempty"`
 	Skills         []TurnSkill             `json:"skills,omitempty"`
 	TabID          string                  `json:"tabId,omitempty"`
+	AgentSession   *AgentSessionRef        `json:"agentSession,omitempty"`
 	Resume         *CodexResume            `json:"resume,omitempty"`
 	History        []SessionMessagePreview `json:"history,omitempty"`
 	Path           string                  `json:"path"`
@@ -76,11 +77,13 @@ type TurnResult struct {
 // Thread identity travels separately from untrusted model output, including
 // when the user interrupts the stream before the RPC can return a result.
 type TurnUpdate struct {
-	Approval         *TurnApproval `json:"approval,omitempty"`
-	ApprovalResolved string        `json:"approvalResolved,omitempty"`
-	Delta            string        `json:"delta,omitempty"`
-	Resume           *CodexResume  `json:"resume,omitempty"`
-	Commands         *SlashCatalog `json:"commands,omitempty"`
+	Session          *AgentSessionRef    `json:"session,omitempty"`
+	Models           *AgentSessionModels `json:"models,omitempty"`
+	Approval         *TurnApproval       `json:"approval,omitempty"`
+	ApprovalResolved string              `json:"approvalResolved,omitempty"`
+	Delta            string              `json:"delta,omitempty"`
+	Resume           *CodexResume        `json:"resume,omitempty"`
+	Commands         *SlashCatalog       `json:"commands,omitempty"`
 }
 
 func (s *AppService) Chat(ctx context.Context, req TurnRequest, output *mygo.Channel[TurnUpdate]) (TurnResult, error) {
@@ -127,7 +130,7 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	if err != nil {
 		return usage, err
 	}
-	if req.Fast && !model.Fast {
+	if req.Fast && !model.Fast && !sessionModelAgent(req.Agent) {
 		return usage, errors.New("所选模型不支持快速模式")
 	}
 	if model.TextOnly && len(req.Images) > 0 {
@@ -150,6 +153,12 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 		}
 	}
 	p := s.Projects
+	// Global messages are independent of both the active checkout and the
+	// user's project list. The backend, never the renderer, creates this
+	// one-turn registration. Keep all normal target and identity checks.
+	if turn, ok := ctx.Value(executionTurnKey{}).(executionTurn); ok && req.Plan && turn.chatRoot != "" {
+		p = &ProjectStore{Paths: []string{turn.chatRoot}}
+	}
 	releaseWorkspace, err := p.beginTurn(ctx, req, target)
 	if err != nil {
 		return usage, err
@@ -170,6 +179,16 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	defer cancel()
 	if req.Agent == "codex" && req.Resume != nil && ctx.Value(reservedThreadKey{}) != req.Resume.ThreadID {
 		release, err := s.orchestration.acquireThread(ctx, req.Resume.ThreadID)
+		if err != nil {
+			return usage, err
+		}
+		defer release()
+	}
+	if req.AgentSession != nil && acpAgent(req.Agent) {
+		if err := req.AgentSession.validate(req.Agent, req.Path); err != nil {
+			return usage, err
+		}
+		release, err := s.orchestration.acquireThread(ctx, "acp:"+req.Agent+":"+req.AgentSession.Profile+":"+req.AgentSession.ID)
 		if err != nil {
 			return usage, err
 		}
@@ -200,7 +219,11 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	case "codex":
 		err = codexServerTurn(ctx, req, model, emit, &usage, onThread)
 	default:
-		return usage, errors.New("不支持的智能体")
+		if acpAgent(req.Agent) {
+			err = acpTurn(ctx, req, emit, &usage, onCommands, planInstruction)
+		} else {
+			return usage, errors.New("不支持的智能体")
+		}
 	}
 	if ctx.Err() != nil {
 		if t, ok := ctx.Value(TurnProcessKey{}).(*ActiveTurn); ok && t.Interrupted.Load() {
@@ -216,7 +239,7 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 			return usage, errors.New("Codex 已结束本轮，但未返回回复正文，请重试")
 		}
 	}
-	if errors.Is(err, errPiCommand) || errors.Is(err, errPermissionUnavailable) || err != nil && (req.Agent == "opencode" || req.Agent == "cursor" || req.Agent == "antigravity") {
+	if errors.Is(err, errPiCommand) || errors.Is(err, errPermissionUnavailable) || err != nil && acpAgent(req.Agent) {
 		return usage, err
 	}
 	if err != nil || !wrote {
@@ -542,9 +565,10 @@ func PiTurn(ctx context.Context, req TurnRequest, send func(string) error, usage
 			}
 		case "message_end":
 			var message struct {
-				Role, StopReason string
-				Display          bool
-				Usage            struct {
+				Role, StopReason  string
+				Model, ResponseID string
+				Display           bool
+				Usage             struct {
 					TotalTokens                          int
 					Input, Output, CacheRead, CacheWrite *int
 				}
@@ -575,6 +599,20 @@ func PiTurn(ctx context.Context, req TurnRequest, send func(string) error, usage
 				cached = &v
 			}
 			captureUsage(ctx, req.Model, u.TotalTokens, u.Input, u.Output, cached, true)
+			r := newUsageReceipt(req.Agent, usageParseState{Model: message.Model}, time.Now().UnixMilli())
+			r.Total = int64(u.TotalTokens)
+			if r.Total <= 0 {
+				r.Total = -1
+			}
+			r.Input = usagePointer(u.Input)
+			r.Output = usagePointer(u.Output)
+			r.CacheRead = usagePointer(u.CacheRead)
+			r.CacheWrite = usagePointer(u.CacheWrite)
+			request := ""
+			if message.ResponseID != "" {
+				request = "response:" + message.ResponseID
+			}
+			captureUsageReceipt(ctx, r, request, true)
 			var parts []struct{ Type, Text, Thinking string }
 			_ = json.Unmarshal(message.Content, &parts)
 			if message.StopReason == "stop" {
@@ -628,6 +666,9 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 	switch {
 	case req.PermissionMode == "":
 		tools, restricted := "Read,Grep,Glob", "dontAsk"
+		if turn, ok := ctx.Value(executionTurnKey{}).(executionTurn); ok && turn.web && !req.Plan {
+			tools += ",WebSearch,WebFetch"
+		}
 		if isolated {
 			tools = ""
 		}
@@ -772,6 +813,12 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 				return false, send(e.Event.Delta.Text)
 			}
 		}
+		if e.Type == "assistant" {
+			var row map[string]any
+			if json.Unmarshal(line, &row) == nil {
+				captureUsageFrame(ctx, row)
+			}
+		}
 		if e.Type == "assistant" || e.Type == "user" {
 			var parts []struct {
 				Type, ID, Name string
@@ -844,6 +891,9 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 
 func CodexTurn(ctx context.Context, req TurnRequest, model Model, send func(string) error) error {
 	args := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--model", req.Model}
+	if isExecutionTurn(ctx) {
+		args = append(args, "--ephemeral")
+	}
 	if req.Fast && model.FastTier != "" {
 		args = append(args, "-c", `service_tier="`+strings.ReplaceAll(model.FastTier, `"`, ``)+`"`)
 	}
@@ -857,10 +907,10 @@ func CodexTurn(ctx context.Context, req TurnRequest, model Model, send func(stri
 		var e struct {
 			Type string
 			Item struct {
-				ID, Type, Text, Command, Status string
-				Output                          *string `json:"aggregated_output"`
-				ExitCode                        *int    `json:"exit_code"`
-				Changes                         []struct {
+				ID, Type, Text, Command, Status, Query string
+				Output                                 *string `json:"aggregated_output"`
+				ExitCode                               *int    `json:"exit_code"`
+				Changes                                []struct {
 					Path string `json:"path"`
 					Diff string
 					Kind string `json:"kind"`
@@ -869,6 +919,13 @@ func CodexTurn(ctx context.Context, req TurnRequest, model Model, send func(stri
 		}
 		if json.Unmarshal(line, &e) != nil {
 			return false, nil
+		}
+		if e.Item.Type == "web_search" && (e.Type == "item.started" || e.Type == "item.completed") {
+			event := StreamedToolEvent{CallID: e.Item.ID, Kind: "search", Label: "联网搜索", Detail: workerText(e.Item.Query, 256), State: "running"}
+			if e.Type == "item.completed" {
+				event.State = toolCallState(e.Item.Status != "" && e.Item.Status != "completed")
+			}
+			return false, updateToolCall(ctx, calls, send, event, nil)
 		}
 		if e.Item.Type == "command_execution" {
 			switch e.Type {

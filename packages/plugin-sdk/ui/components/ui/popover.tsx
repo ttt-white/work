@@ -14,11 +14,10 @@ const popoverToneVariants = cva('', {
   variants: {
     tone: {
       default: cn(
-        'overflow-hidden rounded-md border border-floating-border bg-floating-surface text-popover-foreground backdrop-blur-2xl',
+        'overflow-hidden rounded-md border border-floating-border bg-floating-surface text-popover-foreground',
         FLOATING_SHADOW,
       ),
-      inverted:
-        'overflow-visible rounded-lg bg-foreground p-2.5 text-xs text-background shadow-floating',
+      inverted: 'overflow-visible rounded-lg bg-foreground p-2.5 text-xs text-background shadow-floating',
       menu: cn('overflow-hidden', MENU_SURFACE_CLASS),
       panel:
         'overflow-hidden rounded-[10px] border border-panel-border bg-panel-surface p-0 text-popover-foreground [--foreground:var(--popover-foreground)] shadow-[0_22px_52px_rgba(0,0,0,0.16),0_5px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_22px_52px_rgba(0,0,0,0.62),0_5px_14px_rgba(0,0,0,0.38)]',
@@ -64,17 +63,8 @@ function PopoverContent({
   );
 }
 
-function PopoverArrow({
-  className,
-  ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Arrow>) {
-  return (
-    <PopoverPrimitive.Arrow
-      data-slot="popover-arrow"
-      className={cn('fill-popover', className)}
-      {...props}
-    />
-  );
+function PopoverArrow({ className, ...props }: React.ComponentProps<typeof PopoverPrimitive.Arrow>) {
+  return <PopoverPrimitive.Arrow data-slot="popover-arrow" className={cn('fill-popover', className)} {...props} />;
 }
 
 export { Popover, PopoverAnchor, PopoverArrow, PopoverContent, PopoverTrigger };

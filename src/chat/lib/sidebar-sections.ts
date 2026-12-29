@@ -108,11 +108,17 @@ const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' }
 
 // Project ordering is independent of card ordering. A pin moves a card to the
 // pinned section so keyboard navigation, range selection and drag have one ID.
-export function sidebarSections(entries: SidebarEntry[], columns: WorkspaceColumn[], view: SidebarView): SidebarSection[] {
+export function sidebarSections(
+  entries: SidebarEntry[],
+  columns: WorkspaceColumn[],
+  view: SidebarView,
+  pinnedOrder: readonly string[] = [],
+): SidebarSection[] {
   const pins: SidebarSection = { id: 'pinned', label: '已固定', kind: 'pinned', entries: [] };
   const groups = new Map<string, SidebarSection>();
   const projectFilter = new Set(view.projects);
   const ranks = new Map(view.order.map((id, index) => [id, index]));
+  const pinnedRanks = new Map(pinnedOrder.map((id, index) => [id, index]));
   if (view.group === 'workspace-status') {
     for (const column of columns)
       groups.set('status:' + column.id, { id: 'status:' + column.id, kind: 'status', label: column.label, column, entries: [] });
@@ -145,8 +151,18 @@ export function sidebarSections(entries: SidebarEntry[], columns: WorkspaceColum
   }
   const visible = [pins, ...groups.values()].filter((section) => section.entries.length);
   const rank = (id: string) => ranks.get(id) ?? ranks.size;
+  const pinnedRank = (id: string) => pinnedRanks.get(id) ?? pinnedRanks.size;
   for (const section of visible) {
     section.entries.sort((a, b) => {
+      // Visiting a workspace must not move pins. Only explicit manual ordering
+      // takes precedence over the persisted order in which they were pinned.
+      if (section.kind === 'pinned')
+        return (
+          (view.sort === 'manual' ? rank(a.row.id) - rank(b.row.id) : 0) ||
+          pinnedRank(a.row.id) - pinnedRank(b.row.id) ||
+          byName(a.label, b.label) ||
+          byName(a.row.id, b.row.id)
+        );
       switch (view.sort) {
         case 'manual':
           return rank(a.row.id) - rank(b.row.id);

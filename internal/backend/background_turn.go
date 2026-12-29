@@ -46,7 +46,7 @@ func (s *AppService) streamBackground(ctx context.Context, target automationTarg
 		case strings.HasPrefix(delta, ReasoningChunkPrefix):
 			return ctx.Err()
 		case strings.HasPrefix(delta, ToolChunkPrefix):
-			if update != nil && workerSessionOf(ctx) != nil {
+			if update != nil && (workerSessionOf(ctx) != nil || isExecutionTurn(ctx)) {
 				var event StreamedToolEvent
 				if json.Unmarshal([]byte(strings.TrimPrefix(delta, ToolChunkPrefix)), &event) == nil && event.Label != "" {
 					update(backgroundResult{tool: &event})

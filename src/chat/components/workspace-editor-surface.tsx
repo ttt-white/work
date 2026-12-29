@@ -3,10 +3,16 @@ import { withShortcut } from '@/chat/lib/keyboard-bindings';
 import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/chat/ui/tooltip';
 import { editorSource } from '@/chat/lib/editor-view';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem, DropdownMenuShortcut } from '@/chat/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuCheckboxItem,
+  DropdownMenuShortcut,
+} from '@/chat/ui/dropdown-menu';
 import { markdownParts, richMarkdownSize } from '@/chat/lib/markdown-source';
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
-import * as ContextMenu from 'radix-ui/context-menu';
+import * as ContextMenu from '@/chat/ui/context-menu';
 import {
   ArrowDown,
   ArrowUp,
@@ -153,11 +159,17 @@ export function WorkspaceEditorControls({ tab, groupId, navigation }: ViewProps 
               value={id}
               className="data-[state=on]:border-foreground/20 data-[state=on]:bg-foreground/10 data-[state=on]:text-foreground h-[23px] min-w-6 px-2 data-[state=on]:shadow-xs"
             >
-              <TooltipTrigger type="button" aria-label={label} aria-keyshortcuts={id === 'changes' ? aria['toggle-changes'] : undefined}>
+              <TooltipTrigger
+                type="button"
+                aria-label={label}
+                aria-keyshortcuts={id === 'changes' ? aria['toggle-changes'] : undefined}
+              >
                 <Icon className="size-3.5" />
               </TooltipTrigger>
             </ToggleGroupItem>
-            <TooltipContent sideOffset={6}>{id === 'changes' ? withShortcut('未提交的更改', hints['toggle-changes']) : label}</TooltipContent>
+            <TooltipContent sideOffset={6}>
+              {id === 'changes' ? withShortcut('未提交的更改', hints['toggle-changes']) : label}
+            </TooltipContent>
           </Tooltip>
         );
       })}
@@ -190,10 +202,26 @@ export function WorkspaceEditorControls({ tab, groupId, navigation }: ViewProps 
       )}
       {mode === 'changes' && (
         <>
-          <Button size="icon-xs" variant="ghost-muted" aria-label="上一个更改" shortcut="previous-change" disabled={!navigation}
-            onClick={() => navigation?.go('previous')}><ArrowUp /></Button>
-          <Button size="icon-xs" variant="ghost-muted" aria-label="下一个更改" shortcut="next-change" disabled={!navigation}
-            onClick={() => navigation?.go('next')}><ArrowDown /></Button>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="上一个更改"
+            shortcut="previous-change"
+            disabled={!navigation}
+            onClick={() => navigation?.go('previous')}
+          >
+            <ArrowUp />
+          </Button>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="下一个更改"
+            shortcut="next-change"
+            disabled={!navigation}
+            onClick={() => navigation?.go('next')}
+          >
+            <ArrowDown />
+          </Button>
         </>
       )}
       {markdown ? (
@@ -274,7 +302,7 @@ export function WorkspaceEditorBody(props: BodyProps) {
   const [override, setOverride] = useState<string>();
   const linked = editorSource(shell.root, tab);
   const content = linked.draft ?? linked.content;
-  const size = useMemo(() => mode === 'rich' && !structured ? richMarkdownSize(content) : 'rich', [mode, structured, content]);
+  const size = useMemo(() => (mode === 'rich' && !structured ? richMarkdownSize(content) : 'rich'), [mode, structured, content]);
   if (tab.sessionLog)
     return (
       <WorkspaceTextEditor
@@ -300,7 +328,11 @@ export function WorkspaceEditorBody(props: BodyProps) {
         <>
           <div className="border-border/60 bg-muted/40 text-muted-foreground flex items-center gap-3 border-b px-3 py-2 text-xs">
             <span className="min-w-0 flex-1">
-              {size === 'dense' ? '文件段落较多，富文本加载可能较慢，已用源码模式打开' : size === 'source' ? '文件超过 1 MiB，仅支持源码编辑' : '文件超过 600 KiB，已用源码模式打开'}
+              {size === 'dense'
+                ? '文件段落较多，富文本加载可能较慢，已用源码模式打开'
+                : size === 'source'
+                  ? '文件超过 1 MiB，仅支持源码编辑'
+                  : '文件超过 600 KiB，已用源码模式打开'}
             </span>
             {size !== 'source' && (
               <Button type="button" variant="outline" size="xs" onClick={() => setOverride(tab.id)}>

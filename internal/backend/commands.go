@@ -66,7 +66,9 @@ func (s *AppService) SlashCommands(ctx context.Context, agent string, workspaceP
 	switch agent {
 	case "codex", "pi", "claude", "opencode", "cursor", "antigravity":
 	default:
-		return SlashCatalog{}, errors.New("不支持的智能体")
+		if _, ok := specFor(agent); !ok {
+			return SlashCatalog{}, errors.New("不支持的智能体")
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -150,6 +152,8 @@ func scanSlashCatalog(ctx context.Context, agent, cwd, home string) (SlashCatalo
 		result = discoverClaudeSlashCatalog(probe, cwd, home)
 	case "opencode", "cursor", "antigravity":
 		result = discoverACPSlashCatalog(probe, agent, cwd, home)
+	default:
+		result.Skills = ScanSkillRoots(AgentSkillRoots(agent, cwd, home))
 	}
 	if err := ctx.Err(); err != nil {
 		return SlashCatalog{}, err

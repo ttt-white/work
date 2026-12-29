@@ -1,6 +1,7 @@
 import { digest, sourceDigest, treeDigest } from './fingerprint.mjs';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { sdkArchiveFiles } from '../sdk-archive.mjs';
 
 export { digest };
 export const proofPath = (out, target) => join(out, '.work-build', target + '.json');
@@ -47,10 +48,12 @@ export function verifyCLI(target, path, source) {
 
 // Keep receipts outside distributable directories. A DMG/installer left by
 // an earlier build must not count towards the new frontend's size budget.
-export function recordArtifacts(out, targets, skipDMG, skipInstaller) {
+export function recordArtifacts(out, targets, skipDMG, skipInstaller, archiveSDK = false) {
   const source = sourceDigest();
   const frontend = digest('build/frontend.zip');
   const manifest = digest('dist/.vite/manifest.json');
+  const sdk = archiveSDK ? JSON.parse(readFileSync(sdkArchiveFiles[1], 'utf8')) : null;
+  if (sdk && sdk.Archive !== digest(sdkArchiveFiles[0])) throw Error('SDK archive does not match its source receipt');
   for (const platform of targets) {
     if (!/^(darwin|windows|linux)\/(amd64|arm64|universal)$/.test(platform)) continue;
     const target = platform.replace('/', '-');
@@ -73,6 +76,7 @@ export function recordArtifacts(out, targets, skipDMG, skipInstaller) {
       source,
       frontend,
       manifest,
+      sdk,
       files: Object.fromEntries(files.map((name) => [name, digest(join(dir, name))])),
     });
   }
@@ -83,6 +87,15 @@ export function verifyArtifact(out, target, frontend, manifest, installer, sourc
   if (!proof) return 'missing build receipt';
   if (proof.source !== source || proof.frontend !== frontend || proof.manifest !== manifest)
     return 'different source, frontend or Vite manifest';
+  if (proof.sdk) {
+    try {
+      const sdk = JSON.parse(readFileSync(sdkArchiveFiles[1], 'utf8'));
+      if (sdk.Input !== proof.sdk.Input || sdk.Archive !== proof.sdk.Archive || digest(sdkArchiveFiles[0]) !== sdk.Archive)
+        return 'different SDK source receipt or archive';
+    } catch {
+      return 'missing SDK source receipt or archive';
+    }
+  }
   const dir = join(out, target);
   const mac = target.startsWith('darwin-');
   const win = target.startsWith('windows-');

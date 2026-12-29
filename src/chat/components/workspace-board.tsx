@@ -1,7 +1,11 @@
 import { Input } from '@/chat/ui/input';
 import { shortcutAction } from '@/chat/lib/keyboard-bindings';
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Copy, FolderOpen, GitBranch, Home, ListFilter, Lock, Pin, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { Copy, FolderOpen, Kanban, ListFilter, Pin, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { Badge } from '@/chat/ui/badge';
+import { BoardCardContent } from './workspace-board-card';
+import { useBoardMotion } from '@/chat/lib/use-board-motion';
 import { ContextMenu, copyTextToClipboard, type ContextMenuState } from '@/chat/components/context-menu';
 import { BoardSettings, WorktreeDialog, type BoardDialogAction } from '@/chat/components/workspace-board-dialog';
 import {
@@ -22,14 +26,25 @@ import { Button } from '@/chat/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
 import { cn } from '@/lib/class-names';
 import type { WorkspaceStatus } from '@/mygo';
+import { worktreeCreationAnchor } from '@/chat/lib/worktree-creation';
 
 const isMac = /Mac|iPhone|iPad/i.test(navigator.platform);
 const additive = (event: { metaKey: boolean; ctrlKey: boolean }) =>
   isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 const filters = { all: '全部工作树', pinned: '已固定', dirty: '有更改', locked: '已锁定' } as const;
 type Drop = { lane: WorkspaceStatus; index: number; manual: boolean };
+type DragPreview = {
+  card: BoardCard;
+  items: BoardCard[];
+  x: number;
+  y: number;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+};
 type Gesture = { x: number; y: number; pointer: number; moved: boolean } & (
-  | { kind: 'drag'; items: BoardCard[] }
+  | { kind: 'drag'; items: BoardCard[]; preview: DragPreview }
   | { kind: 'area'; base: ReturnType<typeof emptySelection> }
   | { kind: 'width'; width: number }
 );
@@ -48,6 +63,8 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
   const pruned = pruneCards(selection, cards);
   if (selection !== pruned) setSelection(pruned);
   const [drop, setDrop] = useState<Drop>();
+  const [dragPreview, setDragPreview] = useState<DragPreview>();
+  const dragGhost = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState<{ left: number; top: number; width: number; height: number }>();
   const [previewWidth, setPreviewWidth] = useState<number>();
   const hasCards = cards.length > 0;
@@ -67,11 +84,16 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
   );
   const ids = visible.map((card) => card.id);
   const selected = visible.filter((card) => selection.ids.has(card.id));
+  const landCards = useBoardMotion(
+    surface,
+    JSON.stringify([visible.map((card) => [card.id, card.status]), width, !!dragPreview, drop?.lane, drop?.index, drop?.manual]),
+  );
   const cancelGesture = useCallback(() => {
     gesture.current = null;
     setArea(undefined);
     setDrop(undefined);
     setPreviewWidth(undefined);
+    setDragPreview(undefined);
   }, []);
   const closeMenu = useCallback(() => {
     setMenu(null);
@@ -90,7 +112,7 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
         )
       )
         return;
-      if (!document.querySelector('[data-worktree-dialog]')) close();
+      if (!document.querySelector('[data-worktree-dialog], [data-action-popover]')) close();
     }
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('blur', cancelGesture);
@@ -169,18 +191,36 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
     if (event.target.closest('[role="separator"]')) {
       gesture.current = { ...origin, kind: 'width', width };
     } else if (card && !locked && !loading) {
-      gesture.current = { ...origin, kind: 'drag', items: actionCards(visible, selection, card) };
+      const rect = event.target.closest<HTMLElement>('[data-workspace-board-card-id]')!.getBoundingClientRect();
+      const items = actionCards(visible, selection, card);
+      gesture.current = {
+        ...origin,
+        kind: 'drag',
+        items,
+        preview: {
+          card,
+          items,
+          x: event.clientX,
+          y: event.clientY,
+          offsetX: event.clientX - rect.left,
+          offsetY: event.clientY - rect.top,
+          width: rect.width,
+          height: rect.height,
+        },
+      };
     } else if (event.target.closest('[data-workspace-board-lane-scroll]') && !event.target.closest('button')) {
       gesture.current = { ...origin, kind: 'area', base: additive(event) ? selection : emptySelection() };
     } else return;
     const handle = event.target.closest('button,[role="separator"]') ?? event.currentTarget;
     handle.setPointerCapture(event.pointerId);
   }
-  function dropAt(x: number, y: number, items: BoardCard[]): Drop | undefined {
-    const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-board-drop]');
+  function dropAt(x: number, y: number): Drop | undefined {
+    const hit = document.elementFromPoint(x, y);
+    const element = hit?.closest<HTMLElement>('[data-board-drop]');
     const lane = element?.dataset['boardDrop'];
     if (!element || !lane || !surface.current?.contains(element)) return;
-    const manual = lane !== 'pin' && (preferences.order.length > 0 || items.every((item) => item.status === lane));
+    if (hit?.closest('[data-board-placeholder]') && drop?.lane === lane) return drop;
+    const manual = lane !== 'pin';
     let index = 0;
     if (manual) {
       for (const card of element.querySelectorAll<HTMLElement>('[data-workspace-board-card-id]')) {
@@ -200,13 +240,28 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
     skipClick.current = true;
     if (state.kind === 'width') return setPreviewWidth(columnWidth(state.width + x - state.x));
     if (state.kind === 'drag') {
+      setDragPreview({ ...state.preview, x, y });
       const scroll = scroller.current;
       if (scroll) {
         const rect = scroll.getBoundingClientRect();
         if (x > rect.right - 32) scroll.scrollLeft += 20;
         if (x < rect.left + 32) scroll.scrollLeft -= 20;
       }
-      setDrop(dropAt(x, y, state.items));
+      const target = dropAt(x, y);
+      setDrop((previous) =>
+        previous?.lane === target?.lane && previous?.index === target?.index && previous?.manual === target?.manual
+          ? previous
+          : target,
+      );
+      const lane = document
+        .elementFromPoint(x, y)
+        ?.closest('[data-board-drop]')
+        ?.querySelector('[data-workspace-board-lane-scroll]');
+      if (lane) {
+        const rect = lane.getBoundingClientRect();
+        if (y > rect.bottom - 40) lane.scrollTop += 16;
+        else if (y < rect.top + 40) lane.scrollTop -= 16;
+      }
       return;
     }
     const left = Math.min(state.x, x),
@@ -230,6 +285,12 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
   function end(event: ReactPointerEvent<HTMLDivElement>) {
     const state = gesture.current;
     if (!state || event.pointerId !== state.pointer) return;
+    const target = state.kind === 'drag' && state.moved ? dropAt(event.clientX, event.clientY) : undefined;
+    if (state.kind === 'drag' && state.moved && dragGhost.current)
+      landCards(
+        state.items.map((item) => item.id),
+        dragGhost.current.getBoundingClientRect(),
+      );
     cancelGesture();
     if (state.kind === 'area' && !state.moved) setSelection(emptySelection());
     if (!state.moved) return;
@@ -249,7 +310,6 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
         )
       )
         return;
-      const target = dropAt(event.clientX, event.clientY, state.items);
       if (!target) return;
       if (target.lane === 'pin') pin(state.items, true);
       else
@@ -263,12 +323,18 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
   return (
     <div
       ref={surface}
+      id="workspace-board"
       role="dialog"
       aria-label="工作区看板"
       data-workspace-board=""
-      className="text-foreground absolute inset-x-0 top-(--app-header-height) bottom-0 z-30 flex max-w-[1294px] min-w-0 flex-col overflow-hidden border-r border-(--worktree-sidebar-border) bg-(--worktree-sidebar) select-none"
+      className="text-foreground absolute inset-0 z-30 flex min-w-0 flex-col overflow-hidden border-l border-(--worktree-sidebar-border) bg-(--worktree-sidebar) select-none"
       onKeyDown={(event) => {
-        if (!dialog && !menu && event.currentTarget.contains(event.target as Node) && shortcutAction(event.nativeEvent) === 'workspace-board') {
+        if (
+          !dialog &&
+          !menu &&
+          event.currentTarget.contains(event.target as Node) &&
+          shortcutAction(event.nativeEvent) === 'workspace-board'
+        ) {
           event.preventDefault();
           event.stopPropagation();
           close();
@@ -291,18 +357,25 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
         else close();
       }}
     >
-      <header className="flex min-w-0 shrink-0 items-center gap-2 border-b border-(--work-divider) px-3 py-2">
-        <h2 className="flex shrink-0 items-center gap-2 text-sm font-semibold">
-          工作区看板
-          {selected.length > 1 ? (
-            <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-medium">
-              已选 {selected.length} 项
+      <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--work-divider) px-5 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="bg-background text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg border border-(--work-divider)">
+            <Kanban className="size-4" />
+          </span>
+          <div className="flex flex-col gap-0.5">
+            <h2 className="flex shrink-0 items-center gap-2 text-sm font-semibold">
+              工作区看板
+              {selected.length > 1 ? <Badge>已选 {selected.length} 项</Badge> : null}
+            </h2>
+            <span className="text-muted-foreground text-[11px]">
+              {cards.length} 个工作树 · {new Set(cards.map((card) => card.repository.path)).size} 个仓库
             </span>
-          ) : null}
-        </h2>
-        <div className="relative flex max-w-xs min-w-0 flex-1 items-center">
+          </div>
+        </div>
+        <div className="relative ml-auto flex max-w-72 min-w-32 flex-1 items-center">
           <Search className="text-muted-foreground pointer-events-none absolute left-2 size-3.5" />
-          <Input surface="plain"
+          <Input
+            surface="plain"
             className={cn(
               'bg-background focus-visible:ring-ring h-7 w-full min-w-0 rounded-md border border-(--worktree-sidebar-border) pl-7 text-xs outline-none focus-visible:ring-1',
               query ? 'pr-20' : 'pr-2',
@@ -321,7 +394,7 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
             </div>
           ) : null}
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex items-center gap-1">
           <Button
             size="icon-xs"
             variant="ghost-muted"
@@ -367,7 +440,10 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
         </div>
       ) : null}
       <div
-        className="relative flex min-h-0 flex-1 touch-none flex-col overflow-hidden p-3"
+        className={cn(
+          'relative flex min-h-0 flex-1 touch-none flex-col overflow-hidden px-5 pt-4 pb-3',
+          dragPreview && 'cursor-grabbing',
+        )}
         onPointerDown={start}
         onPointerMove={drag}
         onPointerUp={end}
@@ -378,47 +454,55 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
         <div
           data-board-drop="pin"
           className={cn(
-            'text-muted-foreground bg-background/45 mb-3 flex h-8 shrink-0 items-center gap-2 rounded-md border border-dashed border-(--worktree-sidebar-border) px-3 text-xs',
-            drop?.lane === 'pin' && 'bg-accent ring-ring ring-1',
+            'text-muted-foreground mb-4 flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-dashed border-(--worktree-sidebar-border) px-3 text-xs transition-colors duration-150 motion-reduce:transition-none',
+            dragPreview && 'bg-background/60',
+            drop?.lane === 'pin' && 'bg-accent border-ring text-foreground',
           )}
         >
           <Pin className="size-3.5" />
-          <span className="font-medium">已固定</span>
-          <span className="truncate">拖到此处固定，不改变状态。</span>
+          <span className="font-medium">固定工作树</span>
+          <Badge>{cards.filter((card) => pinned.includes(card.id)).length}</Badge>
+          <span className="ml-auto truncate text-[11px]">{dragPreview ? '拖到此处固定，保留当前状态' : '拖动卡片切换状态'}</span>
         </div>
         {!cards.length ? (
           <div className="text-muted-foreground m-auto text-xs" role="status">
             {loading ? '正在读取工作树…' : '打开本地 Git 仓库以使用工作区看板'}
           </div>
         ) : (
-          <div ref={scroller} className="flex min-h-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden">
+          <div ref={scroller} className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden pb-1">
             {catalog.columns.map((column) => {
               const lane = column.id;
               const { icon: Icon, color } = columnVisual(column);
-              const insert = drop?.lane === lane && drop.manual ? drop.index : -1;
               const rows = visible.filter((card) => card.status === lane);
+              const insert = drop?.lane === lane ? (drop.manual ? drop.index : rows.length) : -1;
               const total = cards.filter((card) => card.status === lane).length;
-              const add = () => setDialog({ kind: 'create', status: lane });
+              const add = (event: React.MouseEvent<HTMLButtonElement>) =>
+                setDialog({ kind: 'create', status: lane, anchor: worktreeCreationAnchor(event.currentTarget) });
               const title = `在“${labels[lane]}”新建工作树`;
+              const placeholder =
+                dragPreview && insert >= 0 ? (
+                  <div
+                    data-board-placeholder=""
+                    className="border-ring/60 bg-accent/60 text-muted-foreground flex shrink-0 items-center justify-center rounded-lg border border-dashed text-[11px]"
+                    style={{ height: dragPreview.height }}
+                  >
+                    放置到{labels[lane]}
+                    {dragPreview.items.length > 1 ? ` · ${dragPreview.items.length} 项` : ''}
+                  </div>
+                ) : null;
               return (
                 <section
                   key={lane}
                   style={{
                     width,
-                    borderTopColor: `color-mix(in srgb, ${color} ${column.color === 'neutral' ? 45 : 70}%, transparent)`,
-                    backgroundColor:
-                      drop?.lane === lane
-                        ? undefined
-                        : column.color === 'neutral'
-                          ? 'color-mix(in srgb, var(--background) 55%, transparent)'
-                          : `color-mix(in srgb, ${color} 4%, transparent)`,
+                    flexGrow: 1,
                   }}
                   data-board-drop={lane}
                   data-workspace-status={lane}
                   aria-label={labels[lane]}
                   className={cn(
-                    'group/lane relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-lg border-t-2 transition-colors',
-                    drop?.lane === lane && 'bg-accent/70 ring-ring ring-2 ring-inset',
+                    'group/lane bg-background/35 relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-xl border border-(--work-divider) transition-colors duration-150 motion-reduce:transition-none',
+                    drop?.lane === lane && 'bg-accent/50 border-ring/60',
                   )}
                 >
                   <div
@@ -437,14 +521,14 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
                       }
                     }}
                   />
-                  <div className="flex h-9 shrink-0 items-center gap-2 pr-2 pl-3">
+                  <div className="flex h-12 shrink-0 items-center gap-2.5 pr-3 pl-3.5">
                     <span style={{ color }}>
                       <Icon className="size-3.5 shrink-0" />
                     </span>
                     <span className="truncate text-xs font-semibold">{labels[lane]}</span>
-                    <span className="text-muted-foreground shrink-0 text-[11px] leading-none font-medium tabular-nums">
+                    <Badge className="shrink-0 tabular-nums">
                       {filtered && total ? `${rows.length} / ${total}` : rows.length}
-                    </span>
+                    </Badge>
                     <Button
                       className="ml-auto"
                       size="icon-xs"
@@ -459,79 +543,73 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
                   </div>
                   <div
                     data-workspace-board-lane-scroll=""
-                    className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2"
+                    className="flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto px-2.5 pb-2.5"
                   >
-                    {!rows.length ? (
-                      <div className="border-border/70 text-muted-foreground flex h-20 items-center justify-center rounded-md border border-dashed text-[11px]">
-                        {filtered && total ? '无匹配项' : '空'}
+                    {!rows.length && !placeholder ? (
+                      <div className="border-border/60 text-muted-foreground flex min-h-28 shrink-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-[11px]">
+                        <Icon className="size-5 opacity-40" />
+                        {filtered && total ? '没有匹配的工作树' : '暂无工作树'}
+                        {!filtered ? <span className="opacity-70">拖到此处，或点击 + 新建</span> : null}
                       </div>
                     ) : null}
                     {rows.map((card, index) => {
                       const isActive = card.registeredPath === active;
                       const isSelected = selection.ids.has(card.id);
                       const marker = pinned.includes(card.id);
+                      const dragging = dragPreview?.items.some((item) => item.id === card.id);
                       return (
-                        <Button variant="plain"
-                          key={card.id}
-                          type="button"
-                          data-workspace-board-card-id={card.id}
-                          data-workspace-board-card-selected={isSelected}
-                          aria-pressed={isSelected}
-                          aria-current={isActive ? 'page' : undefined}
-                          title={card.path}
-                          className={cn(
-                            'bg-background/80 hover:bg-background focus-visible:ring-ring mb-1 flex w-full cursor-pointer flex-col gap-1 rounded-md px-2 py-2 text-left outline-none hover:ring-1 hover:ring-ring/30 focus-visible:ring-1',
-                            isActive && 'bg-(--work-active)',
-                            isSelected && 'ring-ring ring-1',
-                            index === insert &&
-                              'before:bg-primary relative before:absolute before:inset-x-0 before:-top-1 before:h-0.5 before:rounded-full',
-                            index === rows.length - 1 &&
-                              insert === rows.length &&
-                              'after:bg-primary relative after:absolute after:inset-x-0 after:-bottom-1 after:h-0.5 after:rounded-full',
-                          )}
-                          onClick={(event) => {
-                            if (skipClick.current && event.detail) return;
-                            const intent = event.shiftKey ? 'range' : additive(event) ? 'toggle' : 'replace';
-                            setSelection(selectCards(selection, ids, card.id, intent));
-                            if (intent === 'replace') void activate(card);
-                          }}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            context(card, event.currentTarget, event.clientX, event.clientY);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                        <Fragment key={card.id}>
+                          {index === insert ? placeholder : null}
+                          <Button
+                            variant="plain"
+                            type="button"
+                            data-workspace-board-card-id={card.id}
+                            data-workspace-board-card-selected={isSelected}
+                            data-dragging={dragging || undefined}
+                            aria-pressed={isSelected}
+                            aria-current={isActive ? 'page' : undefined}
+                            title={card.path}
+                            className={cn(
+                              'bg-background hover:border-muted-foreground/35 focus-visible:ring-ring flex h-auto w-full cursor-grab flex-col items-stretch gap-3 rounded-lg border border-(--work-divider) p-3 text-left shadow-xs transition-[border-color,box-shadow,opacity] duration-150 outline-none hover:shadow-sm focus-visible:ring-1 motion-reduce:transition-none',
+                              isActive && 'border-ring/50 bg-(--work-active)',
+                              isSelected && 'border-ring ring-ring/30 ring-1',
+                              dragging && 'cursor-grabbing border-dashed opacity-30',
+                            )}
+                            onClick={(event) => {
+                              if (skipClick.current && event.detail) return;
+                              const intent = event.shiftKey ? 'range' : additive(event) ? 'toggle' : 'replace';
+                              setSelection(selectCards(selection, ids, card.id, intent));
+                              if (intent === 'replace') void activate(card);
+                            }}
+                            onContextMenu={(event) => {
                               event.preventDefault();
-                              const r = event.currentTarget.getBoundingClientRect();
-                              context(card, event.currentTarget, r.left + 10, r.bottom);
-                            }
-                          }}
-                        >
-                          <span className="flex w-full items-center gap-1.5">
-                            <span className="truncate text-[13px] leading-4 font-medium">{card.name}</span>
-                            {card.primary ? <Home className="text-muted-foreground size-3" /> : null}
-                            {card.locked ? <Lock aria-label="已锁定" className="size-3" /> : null}
-                            {marker ? <Pin aria-label="已固定" className="ml-auto size-3" /> : null}
-                          </span>
-                          <span className="text-muted-foreground flex w-full items-center gap-1 text-[11px]">
-                            <GitBranch className="size-3 shrink-0" />
-                            <span className="truncate">{card.repository.name}</span>
-                            {card.detached ? ' · 分离头指针' : null}
-                            {card.dirty ? <span className="ml-auto">有更改</span> : null}
-                          </span>
-                        </Button>
+                              context(card, event.currentTarget, event.clientX, event.clientY);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+                                event.preventDefault();
+                                const r = event.currentTarget.getBoundingClientRect();
+                                context(card, event.currentTarget, r.left + 10, r.bottom);
+                              }
+                            }}
+                          >
+                            <BoardCardContent card={card} pinned={marker} />
+                          </Button>
+                        </Fragment>
                       );
                     })}
+                    {insert === rows.length ? placeholder : null}
                     <Button
-                      variant="secondary"
+                      variant="ghost-muted"
                       size="xs"
-                      className="mt-2 h-7 w-full opacity-0 group-focus-within/lane:opacity-100 group-hover/lane:opacity-100"
+                      className="h-8 w-full opacity-0 group-focus-within/lane:opacity-100 group-hover/lane:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100"
                       tooltip
                       aria-label={title}
                       disabled={locked || loading}
                       onClick={add}
                     >
                       <Plus />
+                      新建工作树
                     </Button>
                   </div>
                 </section>
@@ -540,6 +618,28 @@ export function WorkspaceBoardPanel({ catalog, active }: { catalog: WorktreeCata
           </div>
         )}
       </div>
+      {dragPreview
+        ? createPortal(
+            <div
+              ref={dragGhost}
+              aria-hidden="true"
+              data-workspace-board-drag-preview=""
+              className="pointer-events-none fixed top-0 left-0 z-50"
+              style={{
+                width: dragPreview.width,
+                transform: `translate3d(${dragPreview.x - dragPreview.offsetX}px, ${dragPreview.y - dragPreview.offsetY}px, 0)`,
+              }}
+            >
+              <div className="bg-background text-foreground border-ring/50 animate-in fade-in zoom-in-95 flex rotate-1 flex-col gap-3 rounded-lg border p-3 shadow-xl duration-150 motion-reduce:rotate-0 motion-reduce:animate-none">
+                <BoardCardContent card={dragPreview.card} pinned={pinned.includes(dragPreview.card.id)} />
+                {dragPreview.items.length > 1 ? (
+                  <Badge className="absolute -top-2 -right-2">{dragPreview.items.length} 项</Badge>
+                ) : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       {menu ? <ContextMenu menu={menu} onClose={closeMenu} /> : null}
       {dialog ? <WorktreeDialog catalog={catalog} action={dialog} active={active} onClose={() => setDialog(null)} /> : null}
     </div>

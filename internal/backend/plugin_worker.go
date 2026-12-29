@@ -39,29 +39,40 @@ type PluginSignal struct {
 var PluginSignaled = mygo.NewEvent[PluginSignal]("plugin-signaled")
 
 type workerPacket struct {
-	Type, Message, Error, Method, Invocation string
-	ID                                       int
-	Params, Value                            json.RawMessage
+	Type, Message, Error, Method, Invocation, Connection string
+	ID                                                   int
+	Params, Value                                        json.RawMessage
 }
 type pluginWorker struct {
-	owner      *PluginService
-	scope      pluginScope
-	manifest   plugins.Manifest
-	window     *mygo.Window
-	ctx        context.Context
-	cancel     context.CancelFunc
-	outgoing   chan any
-	mu         sync.Mutex
-	seq        int
-	waiting    map[int]chan workerPacket
-	calls      chan struct{}
-	invocation string
-	used       bool
-	commandCtx context.Context
-	limiter    *rate.Limiter
-	logLimit   *rate.Limiter
-	status     []PluginStatus
-	emit       func(string, []byte) error
+	serviceEvents map[string]bool
+	application   bool
+	admissions    int
+	draining      bool
+	drained       bool
+	connections   map[string]pluginConnection
+	hostRequests  map[int]context.CancelFunc
+
+	backgroundAction string
+	projectFiles     bool // guarded by PluginService.mu; live directory authority was issued
+	actionHandler    string
+	owner            *PluginService
+	scope            pluginScope
+	manifest         plugins.Manifest
+	window           *mygo.Window
+	ctx              context.Context
+	cancel           context.CancelFunc
+	outgoing         chan any
+	mu               sync.Mutex
+	seq              int
+	waiting          map[int]chan workerPacket
+	calls            chan struct{}
+	invocation       string
+	used             bool
+	commandCtx       context.Context
+	limiter          *rate.Limiter
+	logLimit         *rate.Limiter
+	status           []PluginStatus
+	emit             func(string, []byte) error
 }
 
 func (w *pluginWorker) send(msg any) error {
@@ -101,7 +112,7 @@ func (w *pluginWorker) call(ctx context.Context, method string, params any, time
 		return reply.Value, nil
 	case <-ctx.Done():
 		// Closing a panel cancels its request, never a background listener.
-		if method == "panel.request" {
+		if method == "panel.request" || w.application {
 			_ = w.send(map[string]any{"type": "cancel", "id": id})
 		} else {
 			w.cancel()
@@ -110,7 +121,7 @@ func (w *pluginWorker) call(ctx context.Context, method string, params any, time
 	case <-w.ctx.Done():
 		return nil, errWorkerStopped
 	case <-timer.C:
-		if method == "panel.request" {
+		if method == "panel.request" || w.application {
 			_ = w.send(map[string]any{"type": "cancel", "id": id})
 			return nil, errors.New("面板请求超时，请核对处理结果")
 		}
@@ -133,6 +144,9 @@ func (w *pluginWorker) log(message string) {
 func (w *pluginWorker) signal(kind string, b []byte) error {
 	if w.emit != nil {
 		return w.emit(kind, b)
+	}
+	if w.application {
+		return PluginSignaled.Broadcast(PluginSignal{Key: w.manifest.Key, Hash: w.manifest.Hash, Type: kind, Data: string(b)})
 	}
 	if w.window == nil || w.window.IsDestroyed() || w.ctx.Err() != nil {
 		return errWorkerStopped
@@ -166,6 +180,13 @@ func (w *pluginWorker) read(stream io.Reader) {
 			if len(msg.Params) <= 256<<10 && w.limiter.Allow() {
 				_ = w.signal("panel.post", msg.Params)
 			}
+		case "cancel-host":
+			w.mu.Lock()
+			cancel := w.hostRequests[msg.ID]
+			w.mu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
 		case "host":
 			if !w.limiter.Allow() {
 				w.answer(msg.ID, nil, errors.New("调用过于频繁"))
@@ -177,7 +198,7 @@ func (w *pluginWorker) read(stream io.Reader) {
 				// process so hook replies and shutdown notifications can always arrive.
 				w.owner.wg.Go(func() {
 					defer func() { <-w.calls }()
-					value, err := w.owner.host(w.ctx, w.scope, w.manifest.Key, w.manifest.Hash, "worker", msg.Invocation, msg.Method, msg.Params, w)
+					value, err := w.hostCall(msg)
 					w.answer(msg.ID, value, err)
 				})
 			default:
@@ -262,10 +283,22 @@ func (w *pluginWorker) launch(cmd *exec.Cmd) error {
 			s.retireWorkerLocked(w)
 			message := "Worker 已退出"
 			if err != nil {
-				message = "Worker 异常退出，可手动重新启动。" + err.Error()
+				message = "Worker 异常退出。" + err.Error()
 			}
 			s.logLocked(key, message)
 			s.notifyLocked()
+			if w.application && s.ctx.Err() == nil && !s.closed {
+				s.wg.Go(func() {
+					timer := time.NewTimer(2 * time.Second)
+					defer timer.Stop()
+					select {
+					case <-s.ctx.Done():
+						return
+					case <-timer.C:
+					}
+					s.restoreApplicationServices()
+				})
+			}
 		}
 	})
 	return nil
@@ -293,6 +326,9 @@ func (s *PluginService) StopWorker(ctx context.Context, key, hash string) error 
 	defer s.mu.Unlock()
 	if _, err := s.currentLocked(key, hash, false); err != nil {
 		return err
+	}
+	if w := s.workers[key]; w != nil && w.application && !w.drained {
+		return s.beginDrainLocked(w, "stop", nil)
 	}
 	s.stopLocked(key)
 	s.notifyLocked()
@@ -344,7 +380,7 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 		return err
 	}
 	wctx, cancel := context.WithCancel(s.ctx)
-	w := &pluginWorker{owner: s, scope: scope, window: window, manifest: current.Manifest, ctx: wctx, cancel: cancel, outgoing: make(chan any, 64), waiting: map[int]chan workerPacket{}, calls: make(chan struct{}, 16), limiter: rate.NewLimiter(40, 180), logLimit: rate.NewLimiter(4, 16)}
+	w := &pluginWorker{application: current.Manifest.Service != nil, connections: map[string]pluginConnection{}, hostRequests: map[int]context.CancelFunc{}, owner: s, scope: scope, window: window, manifest: current.Manifest, ctx: wctx, cancel: cancel, outgoing: make(chan any, 64), waiting: map[int]chan workerPacket{}, calls: make(chan struct{}, 16), limiter: rate.NewLimiter(40, 180), logLimit: rate.NewLimiter(4, 16)}
 	cmd := agentCommand(wctx, node, current.Directory(s.versions), "--input-type=module", "--eval", pluginBootstrap)
 	cmd.WaitDelay = 2 * time.Second
 	s.mu.Lock()
@@ -364,6 +400,7 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 			return err
 		}
 	}
+	w.draining = latest.Transition != nil
 	s.workers[ref.Key] = w
 	if err = w.launch(cmd); err != nil {
 		delete(s.workers, ref.Key)
@@ -373,11 +410,25 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 	}
 	s.mu.Unlock()
 	granted := slices.DeleteFunc(slices.Clone(current.Manifest.Capabilities), func(c string) bool { return strings.HasSuffix(c, ":read") && !latest.granted(scope, c) })
-	_, err = w.call(ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", i)}, 10*time.Second)
+	s.mu.Lock()
+	serviceInfo := s.serviceInfo(current.Manifest)
+	s.mu.Unlock()
+	_, err = w.call(ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest), "service": serviceInfo}, pluginActivationTimeout(current.Manifest))
 	if err != nil {
 		w.log("初始化失败 " + err.Error())
 		cancel()
 		return err
+	}
+	if w.application {
+		var ready struct {
+			Protocol int
+			Ready    bool
+		}
+		raw, e := w.call(ctx, "service.handshake", map[string]any{"protocol": 1}, 10*time.Second)
+		if e != nil || json.Unmarshal(raw, &ready) != nil || ready.Protocol != 1 || !ready.Ready {
+			cancel()
+			return errors.New("插件服务启动握手失败")
+		}
 	}
 	w.log("Worker 已启动 " + current.Manifest.Version)
 	s.mu.Lock()
@@ -450,4 +501,29 @@ func (s *PluginService) before(ctx context.Context, r pluginPending, event strin
 		}
 	}
 	return ctx.Err()
+}
+
+func pluginActivationTimeout(m plugins.Manifest) time.Duration {
+	if m.Service != nil {
+		return 2 * time.Minute
+	}
+	return 10 * time.Second
+}
+func (s *PluginService) signalApplicationExecutions() {
+	s.mu.Lock()
+	var workers []*pluginWorker
+	for _, w := range s.workers {
+		if w.application && w.ctx.Err() == nil {
+			workers = append(workers, w)
+		}
+	}
+	s.mu.Unlock()
+	for _, w := range workers {
+		w.mu.Lock()
+		on := w.serviceEvents["execution.changed"]
+		w.mu.Unlock()
+		if on {
+			_ = w.send(map[string]any{"id": 0, "method": "event.deliver", "params": map[string]any{"event": "execution.changed", "payload": nil}})
+		}
+	}
 }

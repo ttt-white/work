@@ -2,7 +2,7 @@ import { hostName, isRemote, remoteID } from '@/chat/lib/remote-window';
 import { cn } from '@/lib/class-names';
 import { Input } from '@/chat/ui/input';
 import * as AlertDialog from 'radix-ui/alert-dialog';
-import { ArrowLeft, Search, X } from 'lucide-react';
+import { Boxes, ArrowLeft, Search, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/chat/ui/button';
 import { AGENT_NAMES, AGENT_ORDER } from '@/chat/data';
@@ -72,7 +72,7 @@ export function TemplateCards({ choose }: { choose: (t: AutomationTemplate) => v
       type="button"
       onPointerEnter={() => void import('./editor')}
       onFocus={() => void import('./editor')}
-      className="bg-(--work-field) hover:bg-(--work-active) flex min-w-0 flex-col items-start rounded-lg p-3 text-left transition-colors focus-visible:ring-[3px]"
+      className="flex min-w-0 flex-col items-start rounded-lg bg-(--work-field) p-3 text-left transition-colors hover:bg-(--work-active) focus-visible:ring-[3px]"
       onClick={() => choose(t)}
     >
       <span className="text-muted-foreground block text-[11px] font-medium uppercase">{t.category}</span>
@@ -82,6 +82,20 @@ export function TemplateCards({ choose }: { choose: (t: AutomationTemplate) => v
   ));
 }
 export function AgentLabel({ value, compact = false }: { value: string; compact?: boolean }) {
+  if (value === 'plugin')
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5" title="插件动作">
+        <Boxes size={compact ? 16 : 14} />
+        <span className={compact ? 'sr-only' : ''}>插件动作</span>
+      </span>
+    );
+  if (value === 'build')
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5" title="流水线">
+        <Boxes size={compact ? 16 : 14} />
+        <span className={compact ? 'sr-only' : ''}>流水线</span>
+      </span>
+    );
   const id = AGENT_ORDER.find((a) => a === value),
     name = id ? AGENT_NAMES[id] : value === '待分配' ? value : '历史智能体';
   return (

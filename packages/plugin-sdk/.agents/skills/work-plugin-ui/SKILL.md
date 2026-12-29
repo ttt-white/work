@@ -16,11 +16,15 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 - 需要共用页面时省略 `leftSidebar[].entry`。可用 `getPanelAPI().surface` 区分 `panel` 和 `page`。在用户点击右侧面板按钮时可以检查 `host.has('work.openPage')`，保存草稿后调用 `host.call('work.openPage')` 打开本面板的整页。
 - 工作台面板优先展示当天内容和高频操作。整页为编辑和回看留出空间，按实际任务选择布局。用 `pnpm dev` 监听源码，分别验证两个入口、共享数据、切换时保存和错误恢复。
 
-## 宿主 React 与菜单缓存
+## 声明式界面、宿主 React 与菜单缓存
+
+- 笔记、清单、表单和只读仪表盘可在插件接口 1.7 选择 `frame: "declarative"`。用随包 `src/note.json` 或 README 中的清单示例，按 `DeclarativeView` 配置包内 JSON。声明 `storage:own`，只访问 `field` 指定的键，仪表盘仅可读。选择新键前先检查已有数据类型。配置不能含脚本或任意操作。
+- 纯数据面板选 `execution: "declarative"`。与 iframe 混用时保留 `sandboxed-ui`。仅改 JSON 时直接验证开发目录并运行 `node build.mjs`，编辑 TSX 时按下方组件规范与构建流程操作。
 
 - 保持已有插件的渲染选择。默认使用 iframe。明确要在宿主运行时，用插件接口 1.6 和 `trusted-ui`（有 Worker 时为 `trusted-worker`），对应入口声明 `frame: "react"` 和编译后的 JS 模块。菜单未声明的 `entry`、`frame` 各自继承面板配置。工作日志保持 `sandboxed-ui`。
 - 参考 `ui/notebook.react.tsx` 默认导出接收 `ReactPanelProps` 的组件，引入 `./theme.css`。直接导入 React 和 hooks，使用 `work`、`visible`，由宿主负责挂载。不要调用 `createRoot` 或写入宿主全局。禁止将沙箱插件静默升级为宿主代码。宿主 React 具备完整工作台和本机接口访问能力，用户需独立审核该版本。
-- 最近 4 个菜单页可在后台保留，宿主调用需在可见时发起。用 `visible` 或 `visibility.changed` 暂停轮询，监听存储更新，恢复时避免覆盖本地草稿。检查切回、缓存淘汰、撤销信任、切换项目及版本变更时的清理。
+- 最近 4 个菜单页可在后台保留。接口 1.7 的脚本菜单可用 `work.pageState?.get()` 和 `work.pageState?.set(value)` 暂存淘汰后仍需恢复的 JSON 草稿，保存后传 `null` 清除。每个工作区最多 16 条，每条序列化后不超过 131,072 个 UTF-16 代码单元，重要数据用 `storage` 显式保存。
+- 宿主调用需在可见时发起。用 `visible`、`visibility.changed` 或 SDK 的 `whilePanelVisible` 暂停轮询，监听存储更新，恢复时避免覆盖本地草稿。检查切回、缓存淘汰、撤销信任、切换项目及版本变更时的清理。
 
 ## 用项目组件搭界面
 
@@ -28,6 +32,7 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 
 - 操作用 `Button`。工具栏优先 `size="toolbar"`、`size="icon-toolbar"` 和 `variant="ghost"` 或 `outline`。每组只突出主操作。图标按钮提供中文 `aria-label`，按钮内图标标注 `data-icon`。
 - 表单用 `FieldGroup`、`Field`、`FieldLabel` 和 `Input`、`Textarea`、`Switch`、`Checkbox`。`SelectItem` 放在 `SelectGroup` 内。保留输入法组合事件，提交、切换和关闭前处理未保存草稿。
+- Work 聊天模型统一用 `WorkModelPicker`（`@/components/ui/work-model-picker`），经 `model.pick` 复用宿主的搜索、智能体、模型与推理强度 UI。业务保存 `change(value, effort)` 的结果；不得调用模型来验证选择。普通字段仍使用 `SelectField`，Midscene 模型保留独立来源。
 - 卡片用 `Card` 及其 Header、Title、Content、Footer，数量与状态用 `Badge`。加载、空数据、出错分别用 `Spinner` 或 `Skeleton`、`Empty`、`Alert`。错误需给出可操作的恢复方式。
 - 模态框、侧抽屉、选单用 `Dialog`、`Sheet`、`DropdownMenu` 或 `Popover`。触发器用 `asChild` 组合 `Button`，提供标题、描述、Esc 关闭和焦点恢复。让浮层留在当前插件的 iframe 或 React 样式容器内。
 - 禁止在业务 TSX、HTML 或 JS 中直接使用原生交互控件、浏览器 `alert/confirm/prompt`、可点击的 div 或原始 Radix 控件。不要通过拼接 HTML、手写 DOM、覆盖基础组件或引入另一套 UI 库规避规范。原生控件只用于 shadcn 底层实现。语义布局与文本可用 `main`、`section`、`header`、`p`、`span` 等标签。

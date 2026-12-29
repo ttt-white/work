@@ -18,7 +18,7 @@ export function Field({
   sub?: boolean;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <div className={sub ? 'text-muted-foreground text-xs' : labelStyle}>
         {help ? (
           <span className="inline-flex items-center gap-1">
@@ -82,7 +82,7 @@ function TimeDigit({ value, hour = false, commit }: { value: number; hour?: bool
           e.currentTarget.blur();
         }
       }}
-      className="text-foreground selection:bg-primary/20 focus-visible:bg-accent/50 h-7 w-9 rounded-sm border-0 bg-transparent p-0 text-center text-sm tracking-wide tabular-nums outline-none"
+      className="text-foreground selection:bg-primary/20 focus-visible:bg-accent/50 text-form h-7 w-9 rounded-sm border-0 bg-transparent p-0 text-center tracking-wide tabular-nums outline-none"
     />
   );
 }

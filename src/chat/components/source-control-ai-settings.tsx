@@ -539,7 +539,7 @@ function RecoverySettingsCard({
           inherited={inherited}
           recipe={recipe}
         >
-          <div className="min-w-0 space-y-2">
+          <div className="flex min-w-0 flex-col gap-1">
             <label htmlFor={id + '-template'} className="block text-xs font-medium">
               提示词模板
             </label>

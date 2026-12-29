@@ -81,16 +81,18 @@ test('只提取选定版本，拒绝空白与重复日志', () => {
 });
 
 test('六种桌面下载、六种 CLI 及单独版本的 SDK 与发布说明一致', () => {
-  const names = assets();
+  const releaseVersion = version.includes('-beta.') ? '0.2.2' : version;
+  if (releaseVersion !== version) assert.throws(() => assets(version));
+  const names = assets(releaseVersion);
   assert.equal(platforms.length, 6);
   assert.equal(new Set([...Object.values(names.desktop), ...Object.values(names.cli)]).size, 12);
   assert.equal(names.plugin, 'work-plugin-' + sdk.version + '.zip');
   assert.equal(assets('0.1.2', '1.5.0').plugin, 'work-plugin-1.5.0.zip');
   assert.throws(() => assets('v0.1.0'));
-  const notes = releaseNotes(version);
+  const notes = releaseNotes(releaseVersion);
   assert.match(notes, /固定自签名证书，未经 Apple 公证/);
   for (const file of [...Object.values(names.desktop), names.plugin, names.relay, names.sums, 'install.sh']) {
-    assert(notes.includes(releases + '/download/v' + version + '/' + file + ')'), file);
+    assert(notes.includes(releases + '/download/v' + releaseVersion + '/' + file + ')'), file);
   }
 });
 
@@ -207,4 +209,27 @@ test('所有可达标签均未发布时，暂存版本号会从首次提交收�
   release('staged');
   const notes = releaseSection(git('show', ':CHANGELOG.md'), '0.1.1').notes;
   assert.equal(notes, '### 新增功能\n\n- 初版\n\n### 问题修复\n\n- 安装修复');
+});
+
+test('beta 递增时不创建正式发布说明，允许同版本转正式', (t) => {
+  const { metadata, release, change, read } = project(t);
+  metadata('0.2.2');
+  release('staged');
+  change('feat: stable');
+  const before = read();
+  metadata('0.3.0-beta.1');
+  release('staged');
+  change('feat: preview');
+  assert.equal(read(), before);
+  assert.throws(() => release('ensure', 'v0.3.0-beta.1'));
+  metadata('0.3.0-beta.0');
+  assert.throws(() => release('staged'));
+  metadata('0.3.0-beta.2');
+  release('staged');
+  change('fix: preview');
+  metadata('0.3.0-beta.1');
+  assert.throws(() => release('staged'));
+  metadata('0.3.0');
+  release('staged');
+  assert.ok(releaseSection(read(), '0.3.0'));
 });

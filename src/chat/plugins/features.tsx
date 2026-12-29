@@ -143,7 +143,8 @@ export function PluginFeatures({
           action = { label: '运行命令', run: () => requestPlugin({ kind: 'command', manifest, item }) };
         } else if (kind === 'panels' || kind === 'leftSidebar') {
           const page = kind === 'leftSidebar';
-          description = panelFrame(item, page) === 'react' ? 'React · 需完全信任' : 'iframe · 沙箱';
+          const mode = panelFrame(item, page);
+          description = mode === 'declarative' ? '声明式 · 内置组件' : mode === 'react' ? 'React · 需完全信任' : 'iframe · 沙箱';
           action = {
             label: page ? '打开页面' : '打开面板',
             run: () => requestPlugin({ kind: page ? 'page' : 'panel', manifest, item }),

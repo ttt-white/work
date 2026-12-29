@@ -173,12 +173,17 @@ func (t *Tree) panelHTML(entry string) (string, error) {
 	return out.String(), nil
 }
 
-// React entries are prebuilt modules, never HTML from the sandboxed path.
-func (m Manifest) validatePanelEntry(t *Tree, entry, frame string) error {
+// Entries are resolved independently for each surface.
+func (m *Manifest) validatePanelEntry(t *Tree, entry, frame string) error {
 	if !safePath(entry) {
 		return errors.New("面板入口必须是插件包内的相对路径")
 	}
+	if m.Execution == "declarative" && frame != "declarative" {
+		return errors.New("声明式插件只能使用声明式界面")
+	}
 	switch frame {
+	case "declarative":
+		return m.validateDeclarative(t, entry)
 	case "", "iframe":
 		if !strings.HasSuffix(entry, ".html") {
 			return errors.New("iframe 面板入口必须是 HTML 文件")
@@ -191,7 +196,7 @@ func (m Manifest) validatePanelEntry(t *Tree, entry, frame string) error {
 			return errors.New("React 面板入口必须是编译后的 JS 模块")
 		}
 	default:
-		return errors.New("面板仅支持 iframe 或 react")
+		return errors.New("面板仅支持 declarative、iframe 或 react")
 	}
 	_, err := t.text(entry, maxPanelBytes)
 	return err

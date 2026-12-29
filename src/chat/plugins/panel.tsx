@@ -1,18 +1,32 @@
-import { retryableLazy } from '../components/retryable-lazy';
 import { Check, PanelRight, Play, SlidersHorizontal } from 'lucide-react';
 import { Button } from '../ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu';
 import { PanelLoading } from '../ui/panel-loading';
 import { usePlugins, requestPlugin, selectPanel, useWorkerStarting } from './client';
 import { PanelIcon, PluginsIcon } from './icons';
 import { WorklogConsent } from './worklog-consent';
 import { contributionKey, panelFrame, pluginRef, versionKey, type Extension } from './model';
+import { DeclarativePanel, Frame, ReactPanel, type PanelRenderProps } from './panel-loader';
 import type { PageLifecycle } from './page-lifecycle';
 import type { useRailPanels } from './rail';
 import { cn } from '@/lib/class-names';
-const ReactPanel = retryableLazy('插件 React 界面', () => import('./react-panel'));
-const Frame = retryableLazy('插件面板', () => import('./frame'));
-export function PanelButton({ panel, extensions }: { panel: Extension | undefined; extensions: ReturnType<typeof useRailPanels> }) {
+
+export function PanelButton({
+  panel,
+  extensions,
+}: {
+  panel: Extension | undefined;
+  extensions: ReturnType<typeof useRailPanels>;
+}) {
   const { panels, hidden, toggle } = extensions;
   if (!panels.length) return null;
   const active = panel && 'panel:' + contributionKey(panel.manifest, panel.item);
@@ -59,17 +73,24 @@ export function PanelButton({ panel, extensions }: { panel: Extension | undefine
         )}
         <DropdownMenuSeparator />
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger><SlidersHorizontal />自定义活动栏</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger>
+            <SlidersHorizontal />
+            自定义活动栏
+          </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="max-w-[min(22rem,80vw)]">
-            {panels.map(({id, panel: ext, label}) => {
+            {panels.map(({ id, panel: ext, label }) => {
               const checked = !hidden.includes(id);
               return (
-                <DropdownMenuItem key={id} role="menuitemcheckbox" aria-checked={checked}
+                <DropdownMenuItem
+                  key={id}
+                  role="menuitemcheckbox"
+                  aria-checked={checked}
                   onSelect={(event) => {
                     event.preventDefault();
                     if (checked && active === id) selectPanel('');
                     toggle(id);
-                  }}>
+                  }}
+                >
                   <PanelIcon name={ext.item.icon} />
                   <span className="min-w-0 flex-1 truncate">{label}</span>
                   <Check className={cn('text-muted-foreground size-3.5', !checked && 'invisible')} />
@@ -95,7 +116,9 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
   if (panel.manifest.main && !install?.running)
     return (
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[13px]">
-        <p className="text-muted-foreground wrap-anywhere" role="status">{title} 已停止</p>
+        <p className="text-muted-foreground wrap-anywhere" role="status">
+          {title} 已停止
+        </p>
         <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: page ? 'page' : 'panel', ...panel })}>
           <Play />
           {install?.trusted ? '重新启动' : '审查并启动'}
@@ -107,21 +130,12 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
   return <PanelView scope={ref} extension={panel} page={!!page} lifecycle={page} />;
 }
 
-export function PanelView({
-  scope,
-  extension,
-  page,
-  lifecycle,
-  previewTheme,
-}: {
-  scope: ReturnType<typeof pluginRef>;
-  extension: Extension;
-  page: boolean;
-  lifecycle?: PageLifecycle | undefined;
-  previewTheme?: string;
-}) {
+export function PanelView({ scope, extension, page, lifecycle, previewTheme }: PanelRenderProps) {
   const key = JSON.stringify([scope, extension.item.id, page]);
   const title = (page && extension.item.leftSidebarTitle) || extension.item.title;
   const props = { scope, extension, page, lifecycle, previewTheme, loadingFallback: <PanelLoading label={title} /> };
-  return panelFrame(extension.item, page) === 'react' ? <ReactPanel key={key} {...props} /> : <Frame key={key} {...props} />;
+  const mode = panelFrame(extension.item, page);
+  if (mode === 'declarative') return <DeclarativePanel key={key} {...props} />;
+  if (mode === 'react') return <ReactPanel key={key} {...props} />;
+  return <Frame key={key} {...props} />;
 }

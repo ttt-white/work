@@ -1,17 +1,17 @@
 import { hostName, isRemote, windowsDesktop } from '@/chat/lib/remote-window';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
-import { useVaultReveal } from '@/chat/lib/use-vault-reveal';
+import { useSessionArchive } from '@/chat/lib/use-session-archive';
 import { Input } from '@/chat/ui/input';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as AlertDialog from 'radix-ui/alert-dialog';
 import * as Dialog from 'radix-ui/dialog';
 import { isMyGo } from 'mygo-runtime';
 import {
-  CircleAlert,
-  Info,
   ChevronDown,
   Copy,
-  Ellipsis,
+  Archive,
+  ArchiveRestore,
+  EllipsisVertical,
   FileJson,
   FolderOpen,
   LocateFixed,
@@ -19,10 +19,8 @@ import {
   Play,
   RefreshCw,
   Search,
-  Server,
   SquareTerminal,
   Trash2,
-  UserRound,
   X,
 } from 'lucide-react';
 import { AgentIcon } from '@/chat/components/AgentIcon';
@@ -42,25 +40,31 @@ import {
   normalizeVaultView,
   nextVaultDepth,
   VAULT_AGENTS,
+  VAULT_SCOPES,
   VAULT_VIEW_KEY,
   vaultAdjustmentCount,
   vaultCodexResume,
   vaultMessages,
+  vaultDetailTurns,
   vaultPreviewText,
   type VaultAgent,
   type VaultGroup,
+  type VaultScope,
   type VaultView,
 } from '@/chat/lib/vault-view';
 import { VaultSessionList } from './vault-session-list';
-import { VaultSessionPreview } from './vault-session-preview';
 import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { VaultViewMenu } from '@/chat/components/vault-view-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/chat/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/chat/ui/dropdown-menu';
 import { cn } from '@/lib/class-names';
 
-type VaultScope = 'workspace' | 'project' | 'all';
 type VaultSort = 'newest' | 'oldest' | 'messages' | 'title';
 const SORT_LABELS: Record<VaultSort, string> = {
   newest: '最后更新',
@@ -152,7 +156,7 @@ export function SessionHistoryDialog({ agent, query, busy, onSelect, onClose }: 
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/35" />
         <Dialog.Content
-          className="bg-sidebar text-sidebar-foreground border-border fixed top-1/2 left-1/2 z-[81] flex h-[min(640px,calc(100vh-4rem))] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border shadow-floating outline-none"
+          className="bg-sidebar text-sidebar-foreground border-border shadow-floating fixed top-1/2 left-1/2 z-[81] flex h-[min(640px,calc(100vh-4rem))] w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border outline-none"
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -211,7 +215,8 @@ export function SessionHistoryDialog({ agent, query, busy, onSelect, onClose }: 
                 <AlertDialog.Content className="work-dialog fixed top-1/2 left-1/2 z-[101] w-[min(420px,90vw)] -translate-x-1/2 -translate-y-1/2 p-4">
                   <AlertDialog.Title className="text-sm font-semibold">替换此聊天？</AlertDialog.Title>
                   <AlertDialog.Description className="text-muted-foreground mt-2 text-sm">
-                    在此恢复“{vaultPreviewText(confirm.title) || confirm.title}”将停止 {AGENT_NAMES[agent]} 在此聊天中正在进行的工作
+                    在此恢复“{vaultPreviewText(confirm.title) || confirm.title}”将停止 {AGENT_NAMES[agent]}{' '}
+                    在此聊天中正在进行的工作
                   </AlertDialog.Description>
                   <div className="mt-4 flex justify-end gap-2">
                     <AlertDialog.Cancel asChild>
@@ -242,6 +247,10 @@ type VaultDialog = {
 export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
   const { shell, actions } = useShell();
   const [scope, setScope] = useState<VaultScope>('workspace');
+  const [archiveView, setArchiveView] = useState(false);
+  const { archived, setArchived } = useSessionArchive();
+  const archiveLabel = archiveView ? '取消归档' : '归档会话';
+  const ArchiveIcon = archiveView ? ArchiveRestore : Archive;
   const [sidebarQuery, setSidebarQuery] = useState('');
   const sidebarSearch = useRef<HTMLInputElement>(null);
   const search = dialog?.search ?? sidebarSearch;
@@ -255,16 +264,14 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     const filter = VAULT_AGENTS.filter((agent) => agent === dialog.agent);
     return { ...base, agents: filter.length ? filter : VAULT_AGENTS };
   });
-  const adjustmentCount = vaultAdjustmentCount(view);
-  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
-  const [expandedSessions, setExpandedSessions] = useState<Set<string>>(() => new Set());
+  const extendedScope = !archiveView && scope !== 'workspace';
+  const adjustmentCount = vaultAdjustmentCount(view) + Number(extendedScope);
   const [menu, setMenu] = useState<(ContextMenuState & { sessionId: string }) | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SessionRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [projectMap, setProjectMap] = useState<{ key: string; byPath: Record<string, string> } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const reveal = useVaultReveal();
   const [menuTrigger, setMenuTrigger] = useState<HTMLElement | null>(null);
   const closeMenu = useCallback(() => {
     setMenu(null);
@@ -307,9 +314,13 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     if (!shell.sessionHistoryDepth || shell.sessionHistoryDepth < view.depth) void actions.refreshSessionHistory(view.depth);
   }, [actions, shell.sessionHistoryDepth, view.depth]);
   const projectListKey = JSON.stringify(shell.workspace.recent.map((project) => project.path));
-  const needsProjectMap = shell.workspaceView!=='starting' && shell.workspace.recent.length>0 && (scope === 'project' || view.group === 'project');
+  const needsProjectMap =
+    shell.workspaceView !== 'starting' &&
+    shell.workspace.recent.length > 0 &&
+    ((!archiveView && scope === 'project') || ((archiveView || extendedScope) && view.group === 'project'));
+  const projectRootByPath = needsProjectMap && projectMap?.key === projectListKey ? projectMap.byPath : undefined;
   useEffect(() => {
-    if (!isMyGo() || !needsProjectMap) return;
+    if (!isMyGo() || !needsProjectMap || projectRootByPath) return;
     const controller = new AbortController();
     void AppService.sessionProjectGroups
       .with({ signal: controller.signal })()
@@ -322,10 +333,10 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         },
       );
     return () => controller.abort();
-  }, [needsProjectMap, projectListKey]);
-  const scopedPath = scope === 'all' ? '' : activePath;
+  }, [needsProjectMap, projectListKey, projectRootByPath]);
+  const scopedPath = scope === 'all' || archiveView ? '' : activePath;
   // Keep the viewport if only visibility changed.
-  const filterKey = JSON.stringify([scope, scopedPath, query, sortBy, view.agents, view.group, view.hideEmpty]);
+  const filterKey = JSON.stringify([archiveView, scope, scopedPath, query, sortBy, view.agents, view.group, view.hideEmpty]);
   const lastFilter = useRef(filterKey);
   useLayoutEffect(() => {
     if (lastFilter.current !== filterKey && listRef.current) listRef.current.scrollTop = 0;
@@ -345,7 +356,6 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     );
   }, [activePath, shell.workspace.recent]);
 
-  const projectRootByPath = projectMap?.key === projectListKey ? projectMap.byPath : undefined;
   const { all, indexed } = useMemo(() => {
     let indexed = 0;
     const all = shell.sessionHistory.filter((record) => record.id.startsWith('live:') || ++indexed <= view.depth);
@@ -353,36 +363,43 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
   }, [shell.sessionHistory, view.depth]);
   const nextDepth = nextVaultDepth(view.depth, indexed);
   const scopedSessions = useMemo(() => {
-    if (scope === 'all') return all;
+    const rows = all.filter((record) => archived.has(record.id) === archiveView);
+    if (scope === 'all' || archiveView) return rows;
     if (!activePath) return [];
-    if (scope === 'workspace') return all.filter((record) => record.projectPath === activePath);
+    if (scope === 'workspace') return rows.filter((record) => record.projectPath === activePath);
     const root = projectRootByPath?.[activePath] ?? activePath;
-    return all.filter((record) => (projectRootByPath?.[record.projectPath] ?? record.projectPath) === root);
-  }, [activePath, projectRootByPath, scope, all]);
-
-  const sourceCounts = useMemo(() => {
-    const counts = perAgent(() => 0);
-    for (const record of scopedSessions) counts[normalizeAgent(record.agent)] += 1;
-    return counts;
-  }, [scopedSessions]);
+    return rows.filter((record) => (projectRootByPath?.[record.projectPath] ?? record.projectPath) === root);
+  }, [activePath, projectRootByPath, scope, all, archived, archiveView]);
 
   const trimmedQuery = query.trim().toLowerCase();
+  const matchingSessions = useMemo(() => {
+    if (!trimmedQuery) return scopedSessions;
+    return scopedSessions.filter((s) => {
+      const haystack = `${s.title} ${s.preview} ${s.model} ${s.projectName} ${s.agent}`.toLowerCase();
+      return (
+        haystack.includes(trimmedQuery) ||
+        vaultPreviewText(s.title).toLowerCase().includes(trimmedQuery) ||
+        vaultPreviewText(s.preview || '')
+          .toLowerCase()
+          .includes(trimmedQuery) ||
+        firstPrompt(s).toLowerCase().includes(trimmedQuery) ||
+        vaultPreviewText(firstPrompt(s)).toLowerCase().includes(trimmedQuery)
+      );
+    });
+  }, [scopedSessions, trimmedQuery]);
+
+  // Count eligible sessions even for unchecked agents, so the menu shows what selecting each would add.
+  const sourceCounts = useMemo(() => {
+    const counts = perAgent(() => 0);
+    for (const record of matchingSessions) {
+      const agent = VAULT_AGENTS.find((id) => id === record.agent);
+      if (agent && (!view.hideEmpty || record.messageCount > 0)) counts[agent] += 1;
+    }
+    return counts;
+  }, [matchingSessions, view.hideEmpty]);
 
   const filteredSessions = useMemo(() => {
-    let rows = filterVaultRows(scopedSessions, view);
-    if (trimmedQuery) {
-      rows = rows.filter((s) => {
-        const haystack = `${s.title} ${s.preview} ${s.model} ${s.projectName} ${s.agent}`.toLowerCase();
-        return (
-          haystack.includes(trimmedQuery) ||
-          vaultPreviewText(s.title).toLowerCase().includes(trimmedQuery) ||
-          vaultPreviewText(s.preview || '').toLowerCase().includes(trimmedQuery) ||
-          firstPrompt(s).toLowerCase().includes(trimmedQuery) ||
-          vaultPreviewText(firstPrompt(s)).toLowerCase().includes(trimmedQuery)
-        );
-      });
-    }
-    const sorted = [...rows];
+    const sorted = filterVaultRows(matchingSessions, view);
     sorted.sort((a, b) => {
       switch (sortBy) {
         case 'oldest':
@@ -397,7 +414,7 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
       }
     });
     return sorted;
-  }, [scopedSessions, sortBy, trimmedQuery, view]);
+  }, [matchingSessions, sortBy, view]);
 
   const grouped = useMemo(() => {
     if (trimmedQuery) return [{ key: 'search', name: '', path: '', sessions: filteredSessions }];
@@ -419,7 +436,7 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     return Array.from(map.values());
   }, [activePath, activeProjectName, filteredSessions, projectRootByPath, projectsByPath, trimmedQuery, view.group]);
 
-  const visibleRows = dialog ? grouped.flatMap((group) => (collapsedProjects.has(group.key) ? [] : group.sessions)) : [];
+  const visibleRows = dialog ? grouped.flatMap((group) => group.sessions) : [];
   const highlighted = visibleRows.find((record) => record.id === highlight) ?? visibleRows[0];
 
   const setAgentEnabled = (agent: VaultAgent, enabled: boolean) =>
@@ -429,34 +446,16 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     }));
   const setGroup = (group: VaultGroup) => setView((current) => ({ ...current, group }));
 
-  const countLabel = trimmedQuery
+  const hasFilters = !!trimmedQuery || view.hideEmpty || view.agents.length !== VAULT_AGENTS.length;
+  const count = trimmedQuery
     ? `${filteredSessions.length} 条结果`
     : filteredSessions.length !== scopedSessions.length
       ? `${filteredSessions.length} / ${scopedSessions.length} 个会话`
       : `${filteredSessions.length} 个会话`;
+  const countLabel = extendedScope ? VAULT_SCOPES[scope] + ' · ' + count : count;
 
-  const indexStatus = shell.sessionHistoryBusy
-    ? '正在索引历史记录…'
-    : shell.sessionHistoryError ? '刷新失败，请重试' : '历史记录已刷新';
-
-  const toggleProjectGroup = (key: string) => {
-    setCollapsedProjects((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const toggleExpandSession = (id: string, trigger: HTMLElement) => {
-    if (!expandedSessions.has(id)) reveal(trigger.closest('[data-vault-session]'));
-    setExpandedSessions((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const host = isRemote ? hostName : isMacHost() ? '本地 Mac' : windowsDesktop ? '本地 Windows' : hostName;
+  const lastRefresh = shell.sessionHistoryUpdatedAt ? '上次刷新 ' + formatRelativeTime(shell.sessionHistoryUpdatedAt) : '';
 
   const showError = (error: unknown) => actions.notifyToast(error instanceof Error ? error.message : String(error));
   const copy = async (text: string, label: string) => {
@@ -466,10 +465,6 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     } catch {
       actions.notifyToast(`复制${label}失败`);
     }
-  };
-  const openLog = (record: SessionRecord, trigger?: HTMLElement, groupId = shell.activeGroupId) => {
-    if (trigger) setMenuTrigger(trigger);
-    void actions.openSessionLog(record, groupId);
   };
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return;
@@ -508,6 +503,12 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         onSelect: () => void openHistory(record),
       },
     ];
+    items.push({
+      id: 'archive',
+      label: archiveLabel,
+      icon: <ArchiveIcon />,
+      onSelect: () => setArchived(record.id, !archiveView),
+    });
     if (!live)
       items.push({
         id: 'new-chat',
@@ -551,7 +552,12 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
     if (file || (cwd && isMyGo())) items.push({ id: 'before-files', kind: 'separator' });
     if (file)
       items.push(
-        { id: 'open-log', label: '打开日志', icon: <FileJson />, onSelect: () => openLog(record) },
+        {
+          id: 'open-log',
+          label: '打开日志',
+          icon: <FileJson />,
+          onSelect: () => void actions.openSessionLog(record, shell.activeGroupId),
+        },
         {
           id: 'reveal-log',
           label: '显示日志',
@@ -574,7 +580,20 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         onSelect: () => void copy(record.id.replace(/^(?:pi|claude|codex):/, ''), '会话 ID'),
       });
     if (file) items.push({ id: 'copy-log-path', label: '复制日志路径', onSelect: () => void copy(record.filePath, '日志路径') });
-    items.push({ id: 'copy-title', label: '复制会话标题', onSelect: () => void copy(cleanVaultDisplayText(record.title) || record.title, '会话标题') });
+    items.push({
+      id: 'copy-title',
+      label: '复制会话标题',
+      onSelect: () => void copy(cleanVaultDisplayText(record.title) || record.title, '会话标题'),
+    });
+    const prompt = firstPrompt(record);
+    if (prompt) items.push({ id: 'copy-prompt', label: '复制首次提示', onSelect: () => void copy(prompt, '首次提示') });
+    const turns = vaultDetailTurns(record.title, vaultMessages(record), prompt);
+    if (turns.length)
+      items.push({
+        id: 'copy-turns',
+        label: '复制最近轮次',
+        onSelect: () => void copy(turns.map(({ role, text }) => rolePrefix(role) + text).join('\n'), '最近轮次'),
+      });
     if (file)
       items.push(
         { id: 'before-delete', kind: 'separator' },
@@ -590,13 +609,14 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
           },
         },
       );
-    const isButton = event.type !== 'contextmenu';
-    const trigger = isButton ? event.currentTarget : event.currentTarget.querySelector<HTMLElement>('[aria-label="更多操作"]');
+    const button = event.type === 'click' ? event.currentTarget : null;
+    const rect = button?.getBoundingClientRect();
+    const trigger = button ?? event.currentTarget.querySelector<HTMLElement>('.orca-vault-row-hit');
+    setHighlight(record.id);
     setMenuTrigger(trigger);
-    const rect = trigger?.getBoundingClientRect();
     setMenu({
-      x: isButton && rect ? rect.right - 195 : event.clientX,
-      y: isButton && rect ? rect.bottom + 4 : event.clientY,
+      x: rect?.right ?? event.clientX,
+      y: rect ? rect.bottom + 4 : event.clientY,
       label: `${displayTitle} 会话操作`,
       sessionId: record.id,
       items,
@@ -609,7 +629,9 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         <div className="flex min-w-0 items-center gap-1">
           <div className="work-search flex-1 gap-1">
             <Search className="size-3.5 shrink-0" />
-            <Input surface="plain" className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-xs"
+            <Input
+              surface="plain"
+              className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-xs"
               type="search"
               ref={search}
               value={query}
@@ -619,19 +641,13 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
               }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (
-                  dialog &&
-                  highlighted &&
-                  !event.altKey &&
-                  !event.ctrlKey &&
-                  !event.metaKey &&
-                  !event.shiftKey
-                ) {
+                if (dialog && highlighted && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                     event.preventDefault();
                     const step = event.key === 'ArrowDown' ? 1 : -1;
                     setHighlight(
-                      visibleRows[(visibleRows.indexOf(highlighted) + step + visibleRows.length) % visibleRows.length]?.id ?? null,
+                      visibleRows[(visibleRows.indexOf(highlighted) + step + visibleRows.length) % visibleRows.length]?.id ??
+                        null,
                     );
                     return;
                   }
@@ -651,17 +667,27 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
               spellCheck={false}
             />
             {query ? (
-              <Button variant="plain" type="button" className="hover:text-foreground flex size-4 shrink-0 items-center justify-center" tooltip aria-label="清除会话搜索" onClick={() => {
-                setQuery('');
-                setHighlight(null);
-                search.current?.focus();
-              }}>
+              <Button
+                variant="plain"
+                type="button"
+                className="hover:text-foreground flex size-4 shrink-0 items-center justify-center"
+                tooltip
+                aria-label="清除会话搜索"
+                onClick={() => {
+                  setQuery('');
+                  setHighlight(null);
+                  search.current?.focus();
+                }}
+              >
                 <X className="size-3" />
               </Button>
             ) : null}
           </div>
           <VaultViewMenu
             view={view}
+            sourceCounts={sourceCounts}
+            scope={archiveView ? undefined : scope}
+            onScopeChange={setScope}
             searching={Boolean(trimmedQuery)}
             adjustmentCount={adjustmentCount}
             onAgentChange={setAgentEnabled}
@@ -673,16 +699,17 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
               void actions.refreshSessionHistory(depth);
             }}
             onReset={() => {
+              if (!archiveView) setScope('workspace');
               setView(DEFAULT_VAULT_VIEW);
               void actions.refreshSessionHistory(DEFAULT_VAULT_VIEW.depth);
               setSortBy('newest');
-              setCollapsedProjects(new Set());
             }}
           />
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className="app-right-toolbar-btn"
-            tooltip
+            tooltip={['刷新会话历史', host, lastRefresh].filter(Boolean).join(' · ')}
             aria-label="刷新会话历史"
             disabled={shell.sessionHistoryBusy}
             onClick={() => {
@@ -692,7 +719,14 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
             <RefreshCw className={cn(shell.sessionHistoryBusy && 'animate-spin')} />
           </Button>
           {dialog ? (
-            <Button variant="plain" type="button" className="app-right-toolbar-btn" tooltip aria-label="关闭" onClick={dialog.onClose}>
+            <Button
+              variant="plain"
+              type="button"
+              className="app-right-toolbar-btn"
+              tooltip
+              aria-label="关闭"
+              onClick={dialog.onClose}
+            >
               <X className="size-3" />
             </Button>
           ) : null}
@@ -703,64 +737,40 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
           size="xs"
           spacing={1}
           aria-label="会话范围"
-          className="grid w-full grid-cols-3 rounded-md bg-(--work-field) p-0.5"
-          value={scope}
+          className="grid w-full grid-cols-2 rounded-md bg-(--work-field) p-0.5"
+          value={archiveView ? 'archived' : 'workspace'}
           onValueChange={(value) => {
-            if (value === 'workspace' || value === 'project' || value === 'all') setScope(value);
+            if (value) setArchiveView(value === 'archived');
           }}
         >
-          <ToggleGroupItem value="workspace" className="work-segment">工作区</ToggleGroupItem>
-          <ToggleGroupItem value="project" className="work-segment">项目</ToggleGroupItem>
-          <ToggleGroupItem value="all" className="work-segment">全部</ToggleGroupItem>
+          <ToggleGroupItem value="workspace" className="work-segment">
+            工作区
+          </ToggleGroupItem>
+          <ToggleGroupItem value="archived" className="work-segment">
+            归档
+          </ToggleGroupItem>
         </ToggleGroup>
         <div className="text-muted-foreground flex h-6 min-w-0 items-center justify-between gap-1">
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="ghost-muted" size="xs" className="min-w-0 shrink px-1 text-[11px]" aria-label={countLabel + '，索引状态与来源统计'}>
-                <span className="truncate tabular-nums" ref={titleOnOverflow(countLabel)}>{countLabel}</span>
-                {shell.sessionHistoryError ? <CircleAlert className="text-destructive size-3" /> : <Info className="size-3" />}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="start" tone="menu" className="z-[90] w-56" aria-label="索引状态与来源统计">
-              <div className="flex items-center gap-2 px-2 py-1 text-xs font-medium">
-                <Server className="text-muted-foreground size-3.5" />
-                <span className="min-w-0 truncate" title={hostName}>{isRemote ? hostName : isMacHost() ? '本地 Mac' : windowsDesktop ? '本地 Windows' : hostName}</span>
-              </div>
-              <p className="text-muted-foreground px-2 pt-1 pb-2 text-[11px]">
-                {indexStatus} {shell.sessionHistoryUpdatedAt ? formatRelativeTime(shell.sessionHistoryUpdatedAt) : ''}
-              </p>
-              <div className="border-t border-(--work-divider) pt-1" data-vault-source-stats="">
-                {VAULT_AGENTS.map((id) => (
-                  <Button variant="plain"
-                    key={id}
-                    type="button"
-                    className="hover:bg-accent aria-pressed:bg-accent flex h-7 w-full items-center gap-2 rounded-sm px-2 text-xs"
-                    aria-pressed={view.agents.length === 1 && view.agents.includes(id)}
-                    onClick={() =>
-                      setView((current) => ({
-                        ...current,
-                        agents: current.agents.length === 1 && current.agents.includes(id) ? VAULT_AGENTS : [id],
-                      }))
-                    }
-                  >
-                    <AgentIcon agent={id} size={12} />
-                    <span className="flex-1 text-left">{AGENT_NAMES[id]}</span>
-                    <span className="text-muted-foreground tabular-nums">{sourceCounts[id]}</span>
-                  </Button>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
+          <span className="min-w-0 truncate px-1 text-[11px] tabular-nums select-none" ref={titleOnOverflow(countLabel)}>
+            {countLabel}
+          </span>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost-muted" size="xs" className="px-1 text-[11px]" aria-label={'排序方式：' + SORT_LABELS[sortBy]}>
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                className="px-1 text-[11px]"
+                aria-label={'排序方式：' + SORT_LABELS[sortBy]}
+              >
                 {SORT_LABELS[sortBy]} <ChevronDown className="size-3" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="z-[90] min-w-32">
               <DropdownMenuRadioGroup value={sortBy} onValueChange={(value) => setSortBy(value as VaultSort)}>
                 {(Object.entries(SORT_LABELS) as [VaultSort, string][]).map(([value, label]) => (
-                  <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem key={value} value={value}>
+                    {label}
+                  </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
@@ -768,7 +778,7 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         </div>
         {(shell.sessionHistoryError || shell.sessionHistoryBusy) && (
           <span role="status" className={cn('px-1 text-[11px]', shell.sessionHistoryError ? 'text-destructive' : 'sr-only')}>
-            {indexStatus}
+            {shell.sessionHistoryError ? '刷新失败，请重试' : '正在索引历史记录…'}
           </span>
         )}
       </div>
@@ -785,13 +795,17 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         {filteredSessions.length === 0 ? (
           <div className="app-right-empty">
             <AgentSessionHistoryIcon className="size-5 opacity-50" />
-            <span>{trimmedQuery || adjustmentCount > 0 ? '没有匹配的会话历史记录' : '当前范围内暂无已索引的会话历史'}</span>
-            {trimmedQuery || adjustmentCount > 0 ? (
-              <Button variant="plain"
+            <span>
+              {hasFilters ? '没有匹配的会话历史记录' : archiveView ? '暂无已归档会话' : '当前范围内暂无已索引的会话历史'}
+            </span>
+            {hasFilters ? (
+              <Button
+                variant="plain"
                 type="button"
                 className="file-pane-retry"
                 onClick={() => {
                   setQuery('');
+                  if (!archiveView) setScope('workspace');
                   setView(DEFAULT_VAULT_VIEW);
                 }}
               >
@@ -802,211 +816,108 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
         ) : (
           <VaultSessionList
             groups={grouped}
-            collapsed={collapsedProjects}
-            expanded={expandedSessions}
             highlighted={highlighted?.id}
             listRef={listRef}
-            toggleGroup={toggleProjectGroup}
             render={(record) => {
-              const expanded = expandedSessions.has(record.id);
               const agentId = normalizeAgent(record.agent);
               const displayTitle = vaultPreviewText(record.title) || record.title;
-              const showWorkspace = !!record.projectPath && (scope !== 'workspace' || record.projectPath !== activePath);
-              const messages = vaultMessages(record);
+              const showWorkspace = !!record.projectPath && (archiveView || extendedScope || record.projectPath !== activePath);
               const firstPromptText = firstPrompt(record);
               const preview = vaultPreviewText(record.preview);
-              const summary = preview ? rolePrefix(record.previewRole) + preview : vaultPreviewText(firstPromptText) || '暂无消息预览';
+              const summary = preview
+                ? rolePrefix(record.previewRole) + preview
+                : vaultPreviewText(firstPromptText) || '暂无消息预览';
               const isCurrent = !!activePath && record.projectPath === activePath;
               const project = projectsByPath.get(record.projectPath);
               const mark = marks.get(record.projectPath);
               const colors = mark ? softMarkColors(mark.color, shell.theme) : undefined;
-              const live = record.id.startsWith('live:');
-              const canResume = !!record.filePath && !!project && isMyGo() && shell.available.includes(agentId);
               return (
                 <div
                   key={record.id}
                   className="orca-vault-row @container"
-                  data-vault-highlighted={dialog ? record.id === highlighted?.id : undefined}
-                  data-expanded={expanded}
+                  data-vault-highlighted={record.id === (dialog ? highlighted?.id : highlight)}
                   data-vault-session={record.id}
                   onKeyDown={openKeyboardContextMenu}
                   onContextMenu={(event) => openRowMenu(event, record)}
                 >
-                  <div className="orca-vault-row-main">
-                    <Button variant="plain"
-                      type="button"
-                      className="orca-vault-row-hit"
-                      aria-expanded={expanded}
-                      onClick={(event) => (dialog ? void openHistory(record) : toggleExpandSession(record.id, event.currentTarget))}
-                    >
-                      <div className="orca-vault-row-title" ref={titleOnOverflow(displayTitle)}>
-                        {displayTitle}
-                      </div>
-                      {!expanded && (
-                        <div className="orca-vault-row-preview" ref={titleOnOverflow(summary)}>
-                          {summary}
-                        </div>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="orca-vault-row-hit"
+                    aria-pressed={dialog ? undefined : highlight === record.id}
+                    aria-description={dialog ? undefined : '双击或按回车打开，右键查看更多操作'}
+                    aria-haspopup="menu"
+                    data-menu-open={menu?.sessionId === record.id || undefined}
+                    onClick={() => (dialog ? void openHistory(record) : setHighlight(record.id))}
+                    onDoubleClick={dialog ? undefined : () => void openHistory(record)}
+                    onKeyDown={(event) => {
+                      if (dialog || event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                      event.preventDefault();
+                      if (!event.repeat) void openHistory(record);
+                    }}
+                  >
+                    <div className="orca-vault-row-title" ref={titleOnOverflow(displayTitle)}>
+                      {displayTitle}
+                    </div>
+                    <div className="orca-vault-row-preview" ref={titleOnOverflow(summary)}>
+                      {summary}
+                    </div>
+                    <div className="orca-vault-row-meta">
+                      <AgentIcon agent={agentId} size={13} />
+                      {failedSessions.has(record.id) && (
+                        <span className="bg-destructive size-1.5 shrink-0 rounded-full" aria-label="会话失败" />
                       )}
-                      <div className="orca-vault-row-meta">
-                        <AgentIcon agent={agentId} size={13} />
-                        {failedSessions.has(record.id) && (
-                          <span className="bg-destructive size-1.5 shrink-0 rounded-full" aria-label="会话失败" />
-                        )}
-                        <span className="shrink-0">{AGENT_NAMES[agentId]}</span>
-                        {showWorkspace && (
-                          <span className="inline-flex min-w-0 items-center gap-1" title={record.projectPath}>
-                            {mark && colors && (
-                              <span className="shrink-0 rounded-sm px-0.5" style={{ background: colors.background, color: colors.foreground }}>
-                                {mark.monogram}
-                              </span>
-                            )}
-                            <span className="truncate">
-                              {isCurrent ? shell.workspace.branch || project?.name || record.projectName : project?.branch || record.projectName}
-                            </span>
-                          </span>
-                        )}
-                        <span className="hidden shrink-0 tabular-nums @[264px]:inline">· {record.messageCount} 条消息</span>
-                        {!expanded && record.model && <span className="hidden min-w-0 truncate @[310px]:inline" ref={titleOnOverflow(record.model)}>· {record.model}</span>}
-                        <span className="ml-auto shrink-0 tabular-nums">{formatRelativeTime(record.updatedAt)}</span>
-                      </div>
-                    </Button>
-                    <div className="orca-vault-row-actions">
-                      <Button variant="plain"
-                        type="button"
-                        className="orca-vault-row-btn orca-vault-row-action-quick"
-                        tooltip
-                        aria-label={openLabel(record)}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void openHistory(record);
-                        }}
-                      >
-                        {live ? <LocateFixed /> : <Play />}
-                      </Button>
-                      {!live ? (
-                        <Button variant="plain"
-                          type="button"
-                          className="orca-vault-row-btn orca-vault-row-action-quick"
-                          tooltip
-                          aria-label="在新聊天中打开历史"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openAlongside(record);
-                          }}
-                        >
-                          <MessageSquarePlus />
-                        </Button>
-                      ) : null}
-                      <Button variant="plain"
-                        type="button"
-                        className="orca-vault-row-btn"
-                        tooltip
-                        aria-label={expanded ? '收起预览' : '展开预览'}
-                        aria-expanded={expanded}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          toggleExpandSession(record.id, event.currentTarget);
-                        }}
-                      >
-                        <ChevronDown className={cn('transition-transform', expanded && 'rotate-180')} />
-                      </Button>
-                      <Button variant="plain"
-                        type="button"
-                        className="orca-vault-row-btn"
-                        tooltip
-                        aria-label="更多操作"
-                        aria-haspopup="menu"
-                        aria-expanded={menu?.sessionId === record.id}
-                        onClick={(event) => openRowMenu(event, record)}
-                      >
-                        <Ellipsis />
-                      </Button>
-                    </div>
-                  </div>
-                  {expanded ? (
-                    <div className="flex min-w-0 flex-col gap-2 px-2 pb-2">
-                      <div className="orca-vault-toolbar" role="group" aria-label="会话操作">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="xs"
-                          aria-label={openLabel(record)}
-                          tooltip={canResumeCodex(record) ? openLabel(record) + '，发送消息时继续原 Codex 会话' : openLabel(record)}
-                          onClick={() => void openHistory(record)}
-                        >
-                          {live ? <LocateFixed /> : <Play />}
-                          <span className="hidden @[236px]:inline">{openLabel(record)}</span>
-                          <span className="@[236px]:hidden">{live ? '跳转' : canResumeCodex(record) ? '恢复' : '打开'}</span>
-                        </Button>
-                        {canResume && (
-                          <Button
-                            type="button"
-                            variant="ghost-muted"
-                            size="xs"
-                            tooltip
-                            aria-label="在新终端中恢复"
-                            onClick={() => void continueInTerminal(record)}
-                          >
-                            <SquareTerminal />
-                            <span>终端</span>
-                          </Button>
-                        )}
-                        {messages.some((message) => message.text.trim()) && (
-                          <Button
-                            type="button"
-                            variant="ghost-muted"
-                            size="xs"
-                            tooltip
-                            aria-label="交接给智能体"
-                            onClick={(event) => actions.requestSessionHandoff(record, shell.activeGroupId, event.currentTarget)}
-                          >
-                            <MessageSquarePlus />
-                            <span>交接</span>
-                          </Button>
-                        )}
-                        {isMyGo() && record.filePath && (
-                          <Button
-                            type="button"
-                            variant="ghost-muted"
-                            size="xs"
-                            tooltip
-                            aria-label="查看日志"
-                            onClick={(event) => openLog(record, event.currentTarget, shell.activeGroupId)}
-                          >
-                            <FileJson />
-                            <span>日志</span>
-                          </Button>
-                        )}
-                      </div>
-                      <VaultSessionPreview messages={messages} title={record.title} prompt={firstPromptText} />
-                      {showWorkspace ? (
-                        <div className="min-w-0 wrap-anywhere" data-vault-detail-workspace="">
-                          <div className="orca-vault-detail-section-heading">
-                            <FolderOpen aria-hidden="true" />
-                            <span>工作区</span>
-                          </div>
-                          <div className="grid min-w-0 gap-1 text-xs">
-                            <div className="text-foreground font-medium">
-                              {isCurrent ? '当前工作区' : project?.branch || project?.name || record.projectName}
-                            </div>
-                            <div
-                              className="text-muted-foreground font-mono text-[11px] wrap-anywhere"
-                              ref={titleOnOverflow(record.projectPath)}
+                      <span className="shrink-0">{AGENT_NAMES[agentId]}</span>
+                      {showWorkspace && (
+                        <span className="inline-flex min-w-0 items-center gap-1" title={record.projectPath}>
+                          {mark && colors && (
+                            <span
+                              className="shrink-0 rounded-sm px-0.5"
+                              style={{ background: colors.background, color: colors.foreground }}
                             >
-                              {record.projectPath}
-                            </div>
-                          </div>
-                        </div>
-                      ) : null}
-                      <div className="orca-vault-account" data-vault-detail-account="">
-                        <span className="inline-flex items-center gap-1">
-                          <UserRound className="size-3" />账户 · {live || record.filePath ? '系统默认' : '未知'}
+                              {mark.monogram}
+                            </span>
+                          )}
+                          <span className="truncate">
+                            {isCurrent
+                              ? shell.workspace.branch || project?.name || record.projectName
+                              : project?.branch || record.projectName}
+                          </span>
                         </span>
-                        <span className="tabular-nums @[264px]:hidden">{record.messageCount} 条消息</span>
-                        {record.model && <span className="min-w-0 wrap-anywhere">{record.model}</span>}
-                      </div>
+                      )}
+                      <span className="hidden shrink-0 tabular-nums @[264px]:inline">· {record.messageCount} 条消息</span>
+                      {record.model && (
+                        <span className="hidden min-w-0 truncate @[310px]:inline" ref={titleOnOverflow(record.model)}>
+                          · {record.model}
+                        </span>
+                      )}
+                      <span className="ml-auto shrink-0 tabular-nums">{formatRelativeTime(record.updatedAt)}</span>
                     </div>
-                  ) : null}
+                  </Button>
+                  <div className="orca-vault-row-actions">
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="orca-vault-row-btn"
+                      tooltip
+                      aria-label={archiveLabel}
+                      onClick={() => setArchived(record.id, !archiveView)}
+                    >
+                      <ArchiveIcon />
+                    </Button>
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="orca-vault-row-btn"
+                      tooltip
+                      aria-label="更多操作"
+                      aria-haspopup="menu"
+                      aria-expanded={menu?.sessionId === record.id}
+                      onClick={(event) => openRowMenu(event, record)}
+                    >
+                      <EllipsisVertical />
+                    </Button>
+                  </div>
                 </div>
               );
             }}
@@ -1050,7 +961,8 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
           >
             <AlertDialog.Title className="text-sm font-semibold">删除会话日志？</AlertDialog.Title>
             <AlertDialog.Description className="text-muted-foreground mt-2 text-sm break-words">
-              将把「{deleteTarget && (vaultPreviewText(deleteTarget.title) || deleteTarget.title)}」的日志移到系统废纸篓。该会话将不再出现在历史中，也不能用命令行恢复。项目文件不受影响。
+              将把「{deleteTarget && (vaultPreviewText(deleteTarget.title) || deleteTarget.title)}
+              」的日志移到系统废纸篓。该会话将不再出现在历史中，也不能用命令行恢复。项目文件不受影响。
             </AlertDialog.Description>
             {deleteError ? (
               <p role="alert" className="text-destructive mt-2 text-sm">

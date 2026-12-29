@@ -1,3 +1,4 @@
+import { sessionModels } from '@/chat/agent-registry';
 import { AGENT_NAMES } from '@/chat/data';
 import type { AgentDef, AgentId, AgentSelection, SessionOptionDescriptor, SessionOptionSelectChoice } from '@/chat/types';
 
@@ -30,7 +31,10 @@ export function choiceShortLabel(choice: SessionOptionSelectChoice, optionId?: s
 }
 
 export function modelLabelOf(def: AgentDef, selection: AgentSelection): string {
-  return def.models.find((row) => row.value === selection.model)?.label ?? '选择模型';
+  return (
+    def.models.find((row) => row.value === selection.model)?.label ??
+    (sessionModels(def.id) ? selection.model || 'CLI 默认模型' : '选择模型')
+  );
 }
 
 export function optionsLabelOf(def: AgentDef, selection: AgentSelection) {

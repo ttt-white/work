@@ -5,9 +5,10 @@ import { SidebarPorts } from './sidebar-ports';
 import { PullBadge } from './github-pulls';
 import { pullForBranch } from '@/chat/lib/github-pulls';
 import { useGitHub } from '@/chat/lib/use-github';
+import type { SidebarSession } from '@/chat/lib/sidebar-sessions';
 import type { SidebarView } from '@/chat/lib/sidebar-sections';
 import { useRef, useState, type MouseEvent, type Ref } from 'react';
-import { ChevronDown, Bell, ChevronRight, CircleX, Ellipsis, Folder, Home, Moon, Pin, Trash2 } from 'lucide-react';
+import { ChevronDown, Bell, ChevronRight, CircleX, Folder, Home, Moon, Pin, Trash2 } from 'lucide-react';
 import { ChatActivityMark } from './chat-activity-mark';
 import type { SidebarRow } from '@/chat/lib/sidebar-projects';
 import { useShell } from '@/chat/store';
@@ -56,7 +57,8 @@ type CardProps = {
   onToggleRead: () => void;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
   onMenu: (point: MenuPoint, agent?: string) => void;
-  onAgent: (groupId: string, tabId: string) => void;
+  sessions: SidebarSession[];
+  sessionList: React.ReactNode;
   onRemove?: (() => void) | undefined;
 };
 
@@ -86,7 +88,8 @@ export function SidebarWorkspaceCard({
   onToggleRead,
   onSelect,
   onMenu,
-  onAgent,
+  sessions,
+  sessionList,
   onRemove,
 }: CardProps) {
   const { shell } = useShell();
@@ -102,11 +105,16 @@ export function SidebarWorkspaceCard({
     if (restoreFocus) titleRef.current?.closest('button')?.focus({ preventScroll: true });
   }
   const openAgents = shell.workspaceActivity.get(row.path)?.agents ?? [];
-  // Opening a workspace creates a blank chat. Its placeholder shouldn't grow the row and push other projects down.
-  const agents = view.hideAgents || (openAgents.length === 1 && openAgents[0]?.untouchedStarter) ? [] : openAgents;
+  // Running/approval indicators remain visible, but archived titles and models stay out of the card.
+  const sessionCount = sessions.length;
+  const agents = view.hideAgents ? [] : sessions.flatMap(({ agent }) => (agent ? [agent] : []));
   const { tree } = row;
   const project = useGitHub().projects.get(row.project.path);
-  const pull = pullForBranch(project, active ? shell.workspace.branch : row.branch, active ? shell.workspace.detached : tree?.detached);
+  const pull = pullForBranch(
+    project,
+    active ? shell.workspace.branch : row.branch,
+    active ? shell.workspace.detached : tree?.detached,
+  );
   const primary = tree?.primary ?? !!row.branch;
   const identity = view.hideBranch
     ? ''
@@ -115,7 +123,7 @@ export function SidebarWorkspaceCard({
       : !row.branch && !tree
         ? row.path
         : '';
-  const secondary = !!agents.length || !!identity || !!projectLabel || !!ports?.length || !!notes || !!pull;
+  const secondary = !!sessionCount || !!identity || !!projectLabel || !!ports?.length || !!notes || !!pull;
   const title = tree && !tree.primary ? tree.path : active ? `${row.project.name} · ${label}` : `打开 ${row.project.name}`;
   const working = openAgents.some((agent) => agent.working);
   const waiting = openAgents.some((agent) => agent.waiting);
@@ -129,7 +137,8 @@ export function SidebarWorkspaceCard({
       }}
     >
       <div className="relative">
-        <Button variant="plain"
+        <Button
+          variant="plain"
           type="button"
           ref={activeRef}
           className="app-worktree-row app-worktree-card"
@@ -206,7 +215,8 @@ export function SidebarWorkspaceCard({
           {secondary ? <span aria-hidden="true" className="h-4" /> : null}
         </Button>
         {editing ? (
-          <Input surface="plain"
+          <Input
+            surface="plain"
             autoFocus
             aria-label="重命名工作区"
             defaultValue={label}
@@ -226,17 +236,19 @@ export function SidebarWorkspaceCard({
         ) : null}
         {secondary ? (
           <div className="text-muted-foreground pointer-events-none absolute right-3 bottom-[5px] left-4 flex h-4 items-center gap-1 text-[11px]">
-            {agents.length ? (
-              <Button variant="plain"
+            {sessionCount ? (
+              <Button
+                variant="plain"
                 type="button"
                 className="hover:text-foreground focus-visible:ring-ring group/agents pointer-events-auto inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm opacity-80 hover:opacity-100 focus-visible:ring-1"
                 data-worktree-agent-mark-stack=""
                 tooltip
                 aria-expanded={expanded}
                 aria-description={agents.map((item) => item.title).join(' · ')}
-                aria-label={`${label} · ${agents.length} 个会话`}
+                aria-label={`${label} · ${sessionCount} 个会话`}
                 onClick={() => setExpanded(!expanded)}
               >
+                {!agents.length && <span>{sessionCount} 个会话</span>}
                 {agents.slice(0, 4).map((item) => (
                   <span key={item.tabId} className="relative inline-flex size-3.5 items-center justify-center">
                     <AgentIcon agent={item.agent} size={12} />
@@ -250,7 +262,7 @@ export function SidebarWorkspaceCard({
                     ) : null}
                   </span>
                 ))}
-                {agents.length > 4 ? <Ellipsis className="size-3.5" /> : null}
+                {agents.length > 4 && <span>+{agents.length - 4}</span>}
                 <ChevronDown
                   aria-hidden
                   className={cn(
@@ -276,7 +288,8 @@ export function SidebarWorkspaceCard({
           </div>
         ) : null}
         {editing ? null : childCount > 0 && !onRemove ? (
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className="app-worktree-quick-read"
             tooltip
@@ -287,18 +300,20 @@ export function SidebarWorkspaceCard({
             {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
           </Button>
         ) : !onRemove && !working ? (
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className="app-worktree-quick-read"
             tooltip
             aria-label={unread ? '标记为已读' : '标记为未读'}
             onClick={onToggleRead}
           >
-            <Bell className={cn('size-3', unread && 'fill-current text-blue-500')} />
+            <Bell className={cn('size-3', unread && 'text-foreground fill-current')} />
           </Button>
         ) : null}
         {onRemove && !editing ? (
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className="text-muted-foreground bg-sidebar hover:text-destructive absolute top-1.5 right-2 hidden size-5 cursor-pointer items-center justify-center rounded-md group-focus-within/card:flex group-hover/card:flex"
             data-workspace-delete-quick-action=""
@@ -310,32 +325,7 @@ export function SidebarWorkspaceCard({
           </Button>
         ) : null}
       </div>
-      {expanded
-        ? agents.map((item) => (
-            <Button variant="plain"
-              type="button"
-              key={item.tabId}
-              data-sidebar-agent-tab={item.tabId}
-              data-agent-row-menu-open={agentMenu === item.tabId || undefined}
-              onContextMenu={(event) => onMenu(menuPoint(event), item.tabId)}
-              onKeyDown={(event) => {
-                if (isMenuKey(event)) onMenu(menuPoint(event), item.tabId);
-              }}
-              className="hover:bg-foreground/5 text-muted-foreground hover:text-foreground ml-3 flex h-7 w-[calc(100%-12px)] cursor-pointer items-center gap-2 rounded-md pr-2 pl-3 text-xs"
-              onClick={() => onAgent(item.groupId, item.tabId)}
-            >
-              <AgentIcon agent={item.agent} size={12} />
-              <span className={cn('truncate', item.unread && 'text-foreground font-semibold')}>{item.title}</span>
-              {view.showModels && item.model ? (
-                <span className="ml-auto max-w-1/2 truncate text-[11px]" aria-description={item.model}>
-                  {item.model}
-                </span>
-              ) : null}
-              {item.working ? <span className="ml-auto shrink-0">{item.waiting ? '等待批准' : '工作中'}</span> : null}
-              {item.failed ? <span className="text-destructive ml-auto">失败</span> : null}
-            </Button>
-          ))
-        : null}
+      {expanded && sessionCount > 0 && sessionList}
     </div>
   );
 }

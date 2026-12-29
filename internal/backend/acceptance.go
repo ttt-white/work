@@ -109,7 +109,7 @@ func (a *AcceptanceService) scope(ctx context.Context, id, dispatch string) (acc
 	if !validAutomationID(id) || !validAutomationID(dispatch) {
 		return sc, errWorkerGone
 	}
-	run, err := a.app.ReadOrchestration(id)
+	run, err := a.app.readRun(id, workspaceWindowID(ctx) >= 0 && (a.app.remote == nil || a.app.remote.window(ctx) == ""))
 	if err != nil {
 		return sc, err
 	}
@@ -285,7 +285,7 @@ func (a *AcceptanceService) mutate(ctx context.Context, t AcceptanceTarget, fn f
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.runs[t.RunID]
-	if r == nil || o.stopped {
+	if r == nil || o.stopped || r.Execution != nil && r.Execution.Scheduled {
 		return errRunGone
 	}
 	i := r.workerIndex(sc.worker.ID)

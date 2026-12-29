@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"ttjl/work/internal/desktoptest"
 	"ttjl/work/internal/plugins"
 	"ttjl/work/packages/plugin-sdk"
 )
@@ -26,6 +27,8 @@ var errPluginChanged = errors.New("插件、项目或窗口已更改，请重新
 var errPluginExpired = errors.New("插件请求已过期或已处理")
 
 type PluginGrant struct {
+	// Empty Project and Identity mean explicit unified consent. Nonempty
+	// legacy records are retained for review/removal, never used as grants.
 	Project    string `json:"project"`
 	Identity   string `json:"identity"`
 	Capability string `json:"capability"`
@@ -35,21 +38,34 @@ type PluginLog struct {
 	Key     string `json:"key"`
 	Message string `json:"message"`
 }
+type PluginTransition struct {
+	Action  string           `json:"action"`
+	Release *plugins.Release `json:"release,omitempty"`
+}
+type PluginPresentation struct {
+	Panel    string `json:"panel"`
+	Allocate bool   `json:"allocate"`
+}
 type PluginInstall struct {
-	UpdateError      string            `json:"updateError,omitempty"`
-	UpdateFailedAt   int64             `json:"updateFailedAt,omitempty"`
-	WorklogSince     int64             `json:"worklogSince,omitempty"`
-	Current          plugins.Release   `json:"current"`
-	Previous         *plugins.Release  `json:"previous,omitempty"`
-	Update           *plugins.Release  `json:"update,omitempty"`
-	Enabled          bool              `json:"enabled"`
-	DisabledFeatures map[string]bool   `json:"disabledFeatures,omitempty"`
-	ReactTrustHash   string            `json:"reactTrustHash,omitempty"`
-	Trusted          bool              `json:"trusted"`
-	Running          bool              `json:"running"`
-	Grants           []PluginGrant     `json:"grants"`
-	Settings         map[string]string `json:"settings"`
-	Status           []PluginStatus    `json:"status,omitempty"`
+	Presentation     *PluginPresentation `json:"presentation,omitempty"`
+	Transition       *PluginTransition   `json:"transition,omitempty"`
+	Badge            int                 `json:"badge,omitempty"`
+	Draining         string              `json:"draining,omitempty"`
+	UpdateError      string              `json:"updateError,omitempty"`
+	UpdateFailedAt   int64               `json:"updateFailedAt,omitempty"`
+	WorklogSince     int64               `json:"worklogSince,omitempty"`
+	Current          plugins.Release     `json:"current"`
+	Previous         *plugins.Release    `json:"previous,omitempty"`
+	Update           *plugins.Release    `json:"update,omitempty"`
+	Enabled          bool                `json:"enabled"`
+	DisabledFeatures map[string]bool     `json:"disabledFeatures,omitempty"`
+	ProjectLinks     []string            `json:"projectLinks,omitempty"`
+	ReactTrustHash   string              `json:"reactTrustHash,omitempty"`
+	Trusted          bool                `json:"trusted"`
+	Running          bool                `json:"running"`
+	Grants           []PluginGrant       `json:"grants"`
+	Settings         map[string]string   `json:"settings"`
+	Status           []PluginStatus      `json:"status,omitempty"`
 }
 type PluginCatalog struct {
 	revision uint64            // Distinguishes a removed catalog from a newly added one at the same URL.
@@ -129,6 +145,13 @@ type pluginStaging struct {
 	expires  time.Time
 }
 type PluginService struct {
+	backgroundWorkers        map[*pluginWorker]bool
+	actionReviews            map[string]actionReview
+	webTests                 *webRuntime
+	webReviews               map[string]webTicket
+	webProjects              map[string]webOwner
+	webOwners                map[string]webOwner
+	desktopTests             *desktoptest.Manager
 	journal                  workJournal
 	app                      *AppService
 	mu                       sync.Mutex
@@ -143,6 +166,7 @@ type PluginService struct {
 	changed                  func()
 	staged                   map[int]pluginStaging
 	pending                  map[string]pluginPending
+	drains                   map[string]bool
 	workers                  map[string]*pluginWorker
 	revisions                map[string]uint64
 	windows                  map[int]*mygo.Window
@@ -161,6 +185,11 @@ func NewPluginService(app *AppService) *PluginService {
 	if app.Projects.File != "" {
 		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins")
 		s.versions = filepath.Join(s.root, "versions")
+		s.webTests = newWebRuntime(filepath.Join(s.root, "testing-web"))
+		s.webReviews = map[string]webTicket{}
+		s.webProjects = map[string]webOwner{}
+		s.webOwners = map[string]webOwner{}
+		s.desktopTests = desktoptest.New(filepath.Join(s.root, "testing-desktop"), nil)
 	}
 	app.plugins = s
 	s.journal.init(filepath.Dir(app.Projects.File))
@@ -187,6 +216,7 @@ func (s *PluginService) start() {
 	if _, err := os.Stat(filepath.Join(s.root, "registry.json")); s.root != "" && err == nil {
 		_ = s.openLocked()
 	}
+	s.wg.Go(s.restoreApplicationServices)
 	s.wg.Go(s.watchJournal)
 	s.wg.Go(s.watch)
 }
@@ -194,7 +224,21 @@ func (s *PluginService) closeWindow(id int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.staged, id)
+	for token, review := range s.actionReviews {
+		if review.window == id {
+			delete(s.actionReviews, token)
+		}
+	}
 	delete(s.windows, id)
+	for _, w := range s.workers {
+		w.mu.Lock()
+		for token, c := range w.connections {
+			if c.scope.window == id {
+				delete(w.connections, token)
+			}
+		}
+		w.mu.Unlock()
+	}
 	s.stopEditorsLocked(func(r pluginPending) bool { return r.scope.window == id })
 	delete(s.typography, id)
 	s.invalidateFramesLocked(func(f pluginFrame) bool { return f.scope.window == id })
@@ -204,7 +248,7 @@ func (s *PluginService) closeWindow(id int) {
 		}
 	}
 	for k, w := range s.workers {
-		if w.scope.window == id {
+		if !w.application && w.scope.window == id {
 			s.stopLocked(k)
 		}
 	}
@@ -226,6 +270,12 @@ func (s *PluginService) shutdown() {
 	s.flushLogsLocked()
 	clear(s.staged)
 	s.mu.Unlock()
+	if s.desktopTests != nil {
+		s.desktopTests.Close()
+	}
+	if s.webTests != nil {
+		s.webTests.close()
+	}
 	s.wg.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -343,6 +393,7 @@ func (s *PluginService) openLocked() error {
 		if e != nil || r.Manifest.Key != key {
 			item.Enabled = false
 			item.Trusted = false
+			item.ProjectLinks = nil
 			item.ReactTrustHash = ""
 			normalizeCachedManifest(&item.Current.Manifest)
 			item.Current.Manifest.Problems = []string{"已安装文件损坏，请卸载后重新安装或回滚"}
@@ -441,6 +492,13 @@ func (s *PluginService) commitLocked(db pluginState, key, message string, invali
 	}
 	if invalidate {
 		s.revisions[key]++
+		s.revokeActionsLocked(key, "")
+		s.webRevokeLocked(key)
+		for id, f := range s.frames {
+			if f.key == key {
+				s.invalidateDesktopLocked(id, f)
+			}
+		}
 		s.stopEditorsLocked(func(r pluginPending) bool { return r.key == key })
 		s.invalidateFramesLocked(func(f pluginFrame) bool {
 			item := db.Installed[key]
@@ -461,7 +519,7 @@ func (s *PluginService) releaseLocked(hash string) {
 		return
 	}
 	for _, i := range s.db.Installed {
-		if i.Current.Manifest.Hash == hash || i.Previous != nil && i.Previous.Manifest.Hash == hash {
+		if i.Current.Manifest.Hash == hash || i.Previous != nil && i.Previous.Manifest.Hash == hash || i.Transition != nil && i.Transition.Release != nil && i.Transition.Release.Manifest.Hash == hash {
 			return
 		}
 	}
@@ -509,8 +567,11 @@ func (s *PluginService) snapshotLocked(id int) PluginSnapshot {
 	for _, k := range slices.Sorted(maps.Keys(s.db.Installed)) {
 		i := s.db.Installed[k]
 		w := s.workers[k]
-		i.Running = w != nil && w.scope == scope && w.ctx.Err() == nil
+		i.Running = w != nil && (w.application || w.scope == scope) && w.ctx.Err() == nil
 		if i.Running {
+			if w.draining {
+				i.Draining = "正在等待已接收任务完成"
+			}
 			i.Status = slices.Clone(w.status)
 		}
 		out.Installed = append(out.Installed, i)
@@ -607,6 +668,17 @@ func (s *PluginService) installLocked(id int, request string, confirm bool) (res
 	if !ok || stage.review.ID != request {
 		return errPluginExpired
 	}
+	if confirm {
+		if w := s.workers[stage.review.Release.Manifest.Key]; w != nil && w.application && !w.drained {
+			stage.expires = time.Now().Add(24 * time.Hour)
+			s.staged[id] = stage
+			if e := stage.tree.Publish(s.versions); e != nil {
+				return e
+			}
+			delete(s.staged, id)
+			return s.beginDrainLocked(w, "update", &stage.review.Release)
+		}
+	}
 	delete(s.staged, id)
 	if !confirm {
 		return nil
@@ -684,10 +756,19 @@ func (s *PluginService) Manage(ctx context.Context, key, hash, action string) er
 	return s.manageLocked(key, hash, action)
 }
 func (s *PluginService) manageLocked(key, hash, action string) error {
+	if w := s.workers[key]; w != nil && w.application && !w.drained && (action == "disable" || action == "uninstall" || action == "rollback" || action == "untrust") {
+		if _, e := s.currentLocked(key, hash, false); e != nil {
+			return e
+		}
+		return s.beginDrainLocked(w, action, nil)
+	}
+
 	item, err := s.currentLocked(key, hash, false)
 	if err != nil {
 		return err
 	}
+	item.Transition = nil
+	item.Draining = ""
 	db := s.nextLocked()
 	var message string
 	switch action {
@@ -707,6 +788,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 			item.WorklogSince = time.Now().UnixMilli()
 		}
 		item.Enabled = true
+		s.wg.Go(s.restoreApplicationServices)
 		message = "已启用"
 	case "disable":
 		item.Enabled = false
@@ -727,11 +809,11 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		return nil
 	case "untrust":
 		item.Trusted = false
+		item.ProjectLinks = nil
 		message = "已撤销原生 Worker 信任"
 	case "uninstall":
 		delete(db.Installed, key)
-		delete(db.Private, key)
-		message = "已卸载并清除授权与私有存储"
+		message = "已卸载，已保留插件数据"
 	case "rollback":
 		if item.Previous == nil {
 			return errors.New("没有可回滚版本")
@@ -750,6 +832,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		item.Previous = &old
 		item.Update = nil
 		item.Trusted = false
+		item.ProjectLinks = nil
 		item.ReactTrustHash = ""
 		item.Grants = []PluginGrant{}
 		item.WorklogSince = 0
@@ -765,6 +848,9 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		return err
 	}
 	if action == "uninstall" {
+		if s.desktopTests != nil && s.desktopTests.Forget(key) != nil {
+			s.logLocked(key, "卸载后仍有本机测试数据未能清除，请检查存储权限")
+		}
 		s.releaseLocked(hash)
 		if item.Previous != nil {
 			s.releaseLocked(item.Previous.Manifest.Hash)

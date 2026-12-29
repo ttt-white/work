@@ -297,6 +297,9 @@ func (q *cliSession) selectRun(ctx context.Context) error {
 	c, o := q.cmd, q.store
 	a := c.Args
 	if q.workerRun != nil {
+		if q.workerRun.Execution != nil && (c.Name == "worker-start" || c.Name == "ask" && q.workerRun.Execution.Scheduled) {
+			return errors.New("Execution 任务不能追加未确认的派发或在定时运行中请求交互")
+		}
 		if a["run"] != "" && a["run"] != q.workerRun.ID {
 			return errors.New("工作者无法跨运行操作")
 		}
@@ -396,7 +399,7 @@ func (q *cliSession) selectRun(ctx context.Context) error {
 		return nil
 	} else {
 		r := o.runs[id]
-		if r == nil {
+		if r == nil || r.Execution != nil && q.workerRun == nil {
 			return errRunGone
 		}
 		if !c.ReadOnly() && r.Legacy && c.Name != "run-use" {
@@ -475,6 +478,9 @@ func (q *cliSession) allRuns() []*OrchestrationRun {
 	}
 	list := make([]*OrchestrationRun, 0, len(q.store.runs))
 	for _, r := range q.store.runs {
+		if r.Execution != nil {
+			continue
+		}
 		list = append(list, r)
 	}
 	slices.SortFunc(list, func(a, b *OrchestrationRun) int {

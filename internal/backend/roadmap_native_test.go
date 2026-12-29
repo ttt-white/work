@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 	}
 	nativeRoadmap = &AppService{Projects: &ProjectStore{File: filepath.Join(root, "projects.json"), Paths: []string{path}, Current: path}, Models: &ModelCatalog{}, Commands: NewCommandCatalog(), Terminals: NewTerminalManager()}
 	mygo.Bind(nativeRoadmap)
+	mygo.Bind(NewExecutionService(nativeRoadmap))
 	mygo.Bind(NewAcceptanceService(nativeRoadmap))
 	mygo.SetFrontend(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><meta charset="UTF-8"><title>Local tests</title><script>window.call=(name,...args)=>mygo.call(name,...args)</script>`)}})
 	mygo.App.OnWindowAllClosed(func() {})
@@ -39,6 +40,11 @@ func TestMain(m *testing.M) {
 	os.Exit(<-done)
 }
 func roadmapWebView(t *testing.T) func(string) any {
+	t.Helper()
+	_, eval := roadmapWindow(t)
+	return eval
+}
+func roadmapWindow(t *testing.T) (*mygo.Window, func(string) any) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	t.Cleanup(cancel)
@@ -59,7 +65,7 @@ func roadmapWebView(t *testing.T) func(string) any {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	return func(js string) any {
+	return w, func(js string) any {
 		t.Helper()
 		v, err := w.Page().EvalContext(ctx, "(async()=>{"+js+"})()")
 		if err != nil {
@@ -68,6 +74,50 @@ func roadmapWebView(t *testing.T) func(string) any {
 		return v
 	}
 }
+
+// Exercise real native caller identities and window visibility without
+// launching an agent. A second WebView must not consume an invisible offer.
+func TestRoadmapNativeExecutionHandoff(t *testing.T) {
+	s := nativeRoadmap
+	original := s.Models.Models
+	s.Models.Models = []Model{{Agent: "pi", Value: "demo/model", Default: true}}
+	t.Cleanup(func() { s.Models.Models = original })
+	owner, first := roadmapWindow(t)
+	id := owner.ID()
+	owner.OnClosed(func() { s.releaseExecutionWindow(id) })
+	second := roadmapWebView(t)
+	if got := first(`const w=await call('AppService.Workspace');
+ const p=await call('ExecutionService.PreviewPlan',{workspacePath:w.path},'work',
+   {goal:'跨窗口确认',steps:[{profileId:'work',prompt:'等待工作台'}]});
+ const run=await call('ExecutionService.ConfirmPlan',p.topicId,p.revision);
+ const [t]=await call('ExecutionService.ListReadyTasks',[]);
+ if(!t?.owner || !t.ready || t.ref.runId!==run || !t.ref.dispatchId)return 'missing offer';
+ if(await call('ExecutionService.ConfirmPaneReady',t.ref))return 'started while hidden';
+ return true;`); got != true {
+		t.Fatal(got)
+	}
+	if got := second(`const [t]=await call('ExecutionService.ListReadyTasks',[]);
+ if(!t || t.owner || t.ready || t.unclaimed || t.status!=='queued')return 'wrong owner';
+ const run=await call('ExecutionService.ConfirmPlan',t.topicId,1);
+ if(run!==t.ref.runId)return 'duplicate run';
+ window.originalRef=t.ref;
+ try{await call('ExecutionService.ControlTask',{ref:t.ref,action:'claim'})}catch{return 'owned'}
+ return 'stolen';`); got != "owned" {
+		t.Fatal(got)
+	}
+	owner.Destroy()
+	if got := second(`const list=()=>call('ExecutionService.ListReadyTasks',[]);
+ const [before]=await list();
+ if(!before.unclaimed || before.ready)return 'not released';
+ await call('ExecutionService.ControlTask',{ref:originalRef,action:'claim'});
+ const tasks=await list(), t=tasks[0];
+ if(tasks.length!==1 || !t.owner || !t.ready || t.ref.dispatchId!==originalRef.dispatchId)return 'lost dispatch';
+ await call('ExecutionService.ControlTask',{ref:originalRef,action:'stop'});
+ return (await list()).length===0;`); got != true {
+		t.Fatal(got)
+	}
+}
+
 func TestRoadmapNativeAcceptance(t *testing.T) {
 	s := nativeRoadmap
 	ctx := t.Context()

@@ -1,8 +1,10 @@
+import { newTab, paneMenu } from './support/panes.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 
 const editorSelector = '[data-native-chat-dock-pinned] [data-native-chat-prompt-editor]';
 const conversationKey = 'work:conversations:v1';
@@ -24,7 +26,7 @@ function conversation(workspacePath, messages = [question, answer]) {
 async function setup(t, agent = 'codex') {
   const { page, url } = await previewPage(t);
   await page.addInitScript(desktop, { leftSidebarView: 'workspaces', theme: 'light', agent });
-  return { page, url, editor: page.locator(editorSelector) };
+  return { page, url, editor: page.locator('[data-active-group]').locator(editorSelector) };
 }
 
 async function seed(page, key, raw) {
@@ -69,7 +71,7 @@ for (const key of [conversationKey, 'chat:conversations:v1', 'work:window-transf
     assert.equal(first.path, '/alpha');
     assert.doesNotMatch(JSON.stringify(first), /乙项目|restored/);
     await editor.fill('甲项目未发送的草稿');
-    await page.locator('[data-sidebar-row-path="/beta"]').click();
+    await openWorkspace(page, 'beta');
     await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
     await page.getByText(answer.markdown, { exact: true }).first().waitFor();
     if (transfer) assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), null);
@@ -85,7 +87,7 @@ for (const key of [conversationKey, 'chat:conversations:v1', 'work:window-transf
       [question.markdown, answer.markdown],
     );
     assert.doesNotMatch(JSON.stringify(second), /甲项目/);
-    await page.locator('[data-sidebar-row-path="/alpha"]').click();
+    await openWorkspace(page, 'alpha');
     await page.locator('[data-sidebar-active-path="/alpha"]').waitFor();
     assert.equal(await editor.innerText(), '甲项目未发送的草稿');
   });
@@ -150,10 +152,12 @@ test('终端主题读取被拒绝时跟随应用且终端仍能打开', async (t
     };
   });
   await page.goto(url);
-  await page.getByRole('button', { name: '新标签页', exact: true }).click();
+  await newTab(page);
   await page.getByRole('button', { name: '新建终端', exact: true }).click();
   await page.locator('[data-terminal-theme="app"] .xterm').waitFor();
-  await page.getByRole('button', { name: /终端主题：跟随应用/ }).waitFor();
+  const menu = await paneMenu(page);
+  await menu.getByRole('menuitem', { name: '终端主题' }).hover();
+  await page.getByRole('menuitemradio', { name: /跟随应用/, checked: true }).waitFor();
 });
 
 for (const [name, component, ready] of [
@@ -208,8 +212,8 @@ for (const [name, component, ready] of [
 }
 
 for (const [component, trigger, loaded] of [
-  ['new-tab-menu', '[aria-label="新标签页"]', '[aria-label="新建终端"]'],
-  ['terminal-tab', '[aria-label="新标签页"]', '.xterm'],
+  ['new-tab-menu', null, '[aria-label="新建终端"]'],
+  ['terminal-pane', null, '.xterm'],
   ['model-picker', '[data-native-chat-model-picker]:visible', '[data-agent-launch-picker]'],
   ['recent-project-menu', '[aria-label="选择项目：alpha"]', '[aria-label="搜索最近项目"]'],
   ['right-sidebar-explorer', '[data-left-view="files"]', '[data-orca-explorer-shell]'],
@@ -217,7 +221,7 @@ for (const [component, trigger, loaded] of [
   ['right-sidebar-source-control', '[data-activity-item-id="changes"]', '[data-source-control-panel]'],
   ['source-control-branch', '[aria-label="切换分支：main"]', '[aria-label="搜索分支"]'],
   ['workspace-board', '[data-workspace-board-trigger]', '[data-workspace-board]'],
-  ['workspace-board-dialog', '[aria-label="新建工作区"]', '[data-worktree-dialog="create"]'],
+  ['workspace-board-dialog', '[aria-label="新建工作区"]', '[data-worktree-popover]'],
   ['workspace-jump', '[aria-label="搜索工作树和标签页"]', '[data-workspace-jump]'],
   ['sidebar-options-content', '[aria-label="工作区选项"]', '[data-workspace-options]'],
   ['activity-inbox', '[data-app-rail-item="activity"]', '[data-activity-inbox]'],
@@ -235,13 +239,22 @@ for (const [component, trigger, loaded] of [
     await page.route(asset, (route) => route.abort());
     await page.goto(url);
     await editor.fill('保留未发送的输入');
-    await page.locator(trigger).first().click();
-    if (component === 'terminal-tab') await page.getByRole('button', { name: '新建终端', exact: true }).click();
+    if (trigger) await page.locator(trigger).first().click();
+    else await newTab(page);
+    if (component === 'terminal-pane') await page.getByRole('button', { name: '新建终端', exact: true }).click();
     if (component === 'project-admission-dialog') await page.getByRole('menuitem', { name: /创建新项目/ }).click();
     if (component === 'resource-cleanup') await page.getByRole('tab', { name: /清理/ }).click();
     if (component === 'resource-terminals') await page.getByRole('tab', { name: /PTY/ }).click();
     const error = page.getByRole('alert').filter({ hasText: '加载失败' });
     await error.waitFor();
+    if (component === 'project-admission-dialog' || component === 'workspace-board-dialog') {
+      assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+      assert.equal(await page.locator('[data-action-popover]').count(), 1);
+    }
+    if (component === 'workspace-board') {
+      assert.equal(await page.locator('[data-action-popover], [data-slot=dialog-overlay]').count(), 0);
+      await page.locator('[data-workspace-board-error]').waitFor();
+    }
     assert.ok(await page.locator('[data-app-rail-item=workspaces]').isVisible());
     if (component === 'workspace-jump' || component.startsWith('workspace-board') || component === 'orchestration/dialog') {
       await page.keyboard.press('Escape');
@@ -253,7 +266,7 @@ for (const [component, trigger, loaded] of [
     await page.unroute(asset);
     await error.getByRole('button', { name: '重试' }).click();
     await page.locator(loaded).first().waitFor();
-    if (component === 'terminal-tab') await page.locator('[data-tab-id]').first().click();
+    if (component === 'terminal-pane') await page.locator('[data-tab-id]').first().click();
     assert.deepEqual(await page.evaluate(() => window.requests), []);
     assert.equal(await editor.innerText(), '保留未发送的输入');
   });
@@ -264,7 +277,7 @@ for (const [component, ready] of [
   ['quick-command-dialog', '[aria-label="命令"]'],
   ['markdown-template-picker', '[aria-label="搜索模板"]'],
 ]) {
-  test(component + ' 弹窗加载失败后可重试，保留当前页面和未发送的输入', async (t) => {
+  test(component + ' 浮层加载失败后可重试，保留当前页面和未发送的输入', async (t) => {
     const { page, url, editor } = await setup(t);
     const asset = url + chunk(component);
     await page.route(asset, (route) => route.abort());
@@ -282,11 +295,19 @@ for (const [component, ready] of [
         const call = window.mygo.callWith;
         window.mygo.callWith = (method, ...args) =>
           method === 'AppService.MarkdownTemplates' ? Promise.resolve(['templates/notes.md']) : call(method, ...args);
-        window.dispatchEvent(new CustomEvent('work:markdown-command', { detail: { action: 'new', groupId: 'group0' } }));
+        window.dispatchEvent(
+          new CustomEvent('work:markdown-command', {
+            detail: { action: 'new', groupId: document.querySelector('[data-tab-group-id]').dataset.tabGroupId },
+          }),
+        );
       });
     }
     const failure = page.getByRole('dialog').getByRole('alert').filter({ hasText: '加载失败' });
     await failure.waitFor();
+    if (component === 'markdown-template-picker') {
+      assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+      assert.equal(await page.locator('[data-action-popover]').count(), 1);
+    }
     await page.unroute(asset);
     await failure.getByRole('button', { name: '重试' }).click();
     await page.locator(ready).first().waitFor();

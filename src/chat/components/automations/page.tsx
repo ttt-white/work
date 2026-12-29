@@ -1,3 +1,6 @@
+import { usePlugins, localPlugins } from '@/chat/plugins/client';
+import { automationActions } from '@/chat/lib/automation-actions';
+import { Boxes } from 'lucide-react';
 import { isRemote } from '@/chat/lib/remote-window';
 import { automationPageHeader, PageHeader, pageSurface } from '../page-layout';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -49,6 +52,12 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
   const editButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null),
     lastFocus = useRef<HTMLElement | null>(null);
+  const { snapshot } = usePlugins();
+  const workers = useMemo(() => automationActions(snapshot).filter((c) => c.handler === 'worker.run' && !c.disabled), [snapshot]);
+  const builds = useMemo(
+    () => automationActions(snapshot).filter((c) => c.handler === 'build.pipeline' && !c.disabled),
+    [snapshot],
+  );
   const tasks = value?.automations ?? emptyTasks;
   const runs = useMemo(
     () =>
@@ -59,7 +68,17 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
   const run = runs.find((r) => r.id === route.runId),
     task = tasks.find((t) => t.id === (route.taskId || run?.automationId));
   const taskRuns = useMemo(() => (task ? runs.filter((r) => r.automationId === task.id) : emptyRuns), [task, runs]);
-  const active = taskRuns.find((r) => runState(r) === 'running');
+  // A successful agent run keeps its result while the background build is still cancellable.
+  const canCancel = (r: AutomationRun, owner: Automation | undefined) =>
+    runState(r) === 'running' ||
+    (!!(owner?.config.buildPlan || owner?.config.pluginPlan) && r.pluginResult === '正在执行插件动作…');
+  const stopLabel = (r: AutomationRun) =>
+    r.status === 'completed'
+      ? tasks.find((t) => t.id === r.automationId)?.config.pluginPlan
+        ? '停止插件动作'
+        : '停止构建跟踪'
+      : '取消运行';
+  const active = taskRuns.find((r) => canCancel(r, task));
   const root = !route.taskId && !route.runId;
   const missing = !loading && !!value && !root && (!task || (!!route.runId && !run));
   const unavailable = useMemo(
@@ -67,6 +86,13 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
       new Set(
         tasks
           .filter(({ config: c }) => {
+            if (c.surface === 'build' || c.surface === 'plugin')
+              return (
+                !shell.workspace.recent.some((p) => p.path === c.projectPath) ||
+                (!isRemote &&
+                  !!snapshot &&
+                  !(c.surface === 'plugin' ? workers : builds).some((b) => b.value === c.pluginAction && b.hash === c.pluginHash))
+              );
             const agent = AGENT_ORDER.find((a) => a === c.agent);
             // An empty catalog may still be probing. The scheduler resolves the default model at launch.
             if (
@@ -85,7 +111,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
           })
           .map((t) => t.id),
       ),
-    [tasks, shell.catalog, shell.catalogBusy, shell.workspace.recent, catalog.loading, catalog.data],
+    [tasks, builds, workers, snapshot, shell.catalog, shell.catalogBusy, shell.workspace.recent, catalog.loading, catalog.data],
   );
   useEffect(() => {
     if (!isMyGo()) return;
@@ -215,7 +241,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
     });
   const options = (t: Automation, el: HTMLElement, x?: number, y?: number) => {
     const rect = el.getBoundingClientRect();
-    const current = runs.find((r) => r.automationId === t.id && runState(r) === 'running');
+    const current = runs.find((r) => r.automationId === t.id && canCancel(r, t));
     lastFocus.current = el;
     const editAction: ContextMenuItem = {
       id: 'edit',
@@ -235,7 +261,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
     if (root) {
       items.push(
         current
-          ? { id: 'cancel', label: '取消运行', icon: <Square />, disabled: busy, onSelect: () => cancel(current) }
+          ? { id: 'cancel', label: stopLabel(current), icon: <Square />, disabled: busy, onSelect: () => cancel(current) }
           : { id: 'run', label: '立即运行', icon: <Play />, disabled: busy || unavailable.has(t.id), onSelect: () => start(t) },
         editAction,
         toggleAction,
@@ -367,6 +393,38 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
             >
               {loading ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
             </Button>
+            {!dashboard && localPlugins() && workers.length > 0 && (
+              <Button
+                size="xs"
+                variant="outline"
+                className="h-7 gap-1.5 px-2 @max-[40rem]:w-7"
+                tooltip
+                aria-label="新建插件自动化"
+                disabled={!value || busy}
+                onPointerEnter={preloadEditor}
+                onFocus={preloadEditor}
+                onClick={() => edit({ pluginTask: true })}
+              >
+                <Boxes className="size-3.5" />
+                <span className="@max-[40rem]:hidden">插件动作</span>
+              </Button>
+            )}
+            {!dashboard && localPlugins() && !workers.length && builds.length > 0 && (
+              <Button
+                size="xs"
+                variant="outline"
+                className="h-7 gap-1.5 px-2 @max-[40rem]:w-7"
+                tooltip
+                aria-label="新建流水线自动化"
+                disabled={!value || busy}
+                onPointerEnter={preloadEditor}
+                onFocus={preloadEditor}
+                onClick={() => edit({ pipeline: true })}
+              >
+                <Boxes className="size-3.5" />
+                <span className="@max-[40rem]:hidden">流水线</span>
+              </Button>
+            )}
             {!dashboard && !isRemote && (
               <Button
                 size="xs"
@@ -406,13 +464,15 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
             {active ? (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => cancel(active)}>
                 <Square />
-                取消运行
+                {stopLabel(active)}
               </Button>
             ) : (
               <span
                 title={
                   unavailable.has(task.id)
-                    ? '请先检查工作区或智能体设置'
+                    ? task.config.surface === 'build' || task.config.surface === 'plugin'
+                      ? '请检查项目、插件和授权'
+                      : '请先检查工作区或智能体设置'
                     : task.config.precheck
                       ? '手动运行会跳过运行前检查'
                       : undefined
@@ -507,10 +567,10 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
           action={
             !isRemote &&
             task &&
-            (runState(run) === 'running' ? (
+            (canCancel(run, task) ? (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => cancel(run)}>
                 <Square />
-                取消运行
+                {stopLabel(run)}
               </Button>
             ) : (
               <Button

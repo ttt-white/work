@@ -1,10 +1,20 @@
+import type { WorkWorkspaceChatInput, WorkWorkspaceChatTarget } from '../../packages/plugin-sdk/src/sdk';
+import { agentSpec, sessionModels } from './agent-registry';
+import { refreshRuntimeModels, sessionModelSelection } from './lib/model-refresh';
+import type { AgentSessionRef, AgentAvailability } from '@/mygo';
+import { actionPopoverAnchor, type ActionPopoverAnchor } from './lib/action-popover';
+import { allocatePluginPane, pluginPaneId, canReusePluginPane, type PluginPane } from './lib/plugin-panes';
+import type { PluginTaskBinding } from './lib/plugin-panes';
 import { initialWorkspace as readInitialWorkspace } from './lib/initial-workspace';
+import { isThemeStyle, type ThemeStyle } from './lib/theme-styles';
 import { requestNativeChatMessageReveal } from './lib/message-reveal';
 import {
   clearPluginTheme,
+  ensureWorkerStarted,
   getPlugins,
   hasSelectedPanel,
   localPlugins,
+  refreshPlugins,
   runPluginSlash,
   selectPanel,
   subscribePlugins,
@@ -24,6 +34,7 @@ import {
 import { readDocument } from './lib/preview-bytes';
 import { hostStorageKey, isRemote, windowsHost, remoteID, remoteOffline } from './lib/remote-window';
 import { RemoteService, needsSubscription, stopRemoteTurn, type RemoteTask } from './service';
+import type { SessionIdentity, SessionIdentities } from './lib/session-archive';
 import type { SidebarBody } from './lib/rail-layout';
 import { automationLocation, sameAutomationPage, type AutomationLocation } from './lib/automation-navigation';
 import {
@@ -35,7 +46,19 @@ import {
   useRunningNotebooks,
 } from '@/chat/lib/notebook-sessions';
 import { useEditorClose } from './components/editor-close';
-import { constrainSplitRatio } from './lib/split-resize';
+import {
+  movePane,
+  resizeGrid,
+  retainPanes,
+  showPane,
+  splitOptions,
+  splitPane,
+  swapPanes,
+  visiblePanes,
+  type PaneGrid,
+  type SplitDirection,
+  type SplitSide,
+} from './lib/pane-grid';
 import { readQuickCommands, quickCommandMatches, terminalCommandLine } from '@/chat/lib/quick-commands';
 import { antigravityContext, queueBatchBlock } from '@/chat/lib/turn-content';
 import {
@@ -125,13 +148,6 @@ import { voicePreferences, type VoicePreferences } from '@/chat/lib/dictation';
 import type { FileLocation } from '@/chat/lib/markdown-file-target';
 import { rememberEmpty, rootState, wasEmptied, type RootState } from '@/chat/lib/workspace-root';
 import { tabCloseBlock, bulkCloseDecision } from '@/chat/lib/tab-close-policy';
-import {
-  removeTerminalLayoutPane,
-  resizeTerminalLayout,
-  splitTerminalLayout,
-  terminalLayoutPlacements,
-  type TerminalLayout,
-} from '@/chat/lib/terminal-layout';
 import type {
   AgentDef,
   AgentId,
@@ -186,6 +202,7 @@ import {
 } from '@/mygo';
 
 export type Theme = 'light' | 'dark';
+export type ThemeMode = Theme | 'system';
 export type { RightSidebarTab } from './lib/sidebar-layout';
 export type SettingsSectionId =
   | 'general'
@@ -202,10 +219,12 @@ export type SettingsSectionId =
   | 'appearance'
   | 'shortcuts'
   | 'project';
-export type SplitDirection = 'row' | 'column';
-export type SplitSide = 'before' | 'after';
+export type { SplitDirection, SplitSide } from './lib/pane-grid';
 
 type Conversation = {
+  agentSessions: Partial<Record<AgentId, AgentSessionRef>>;
+  runtimeModels: Partial<Record<AgentId, Model[]>>;
+  startedAt: number;
   planning: WorkerPlanning | undefined;
   coordinatorTarget: { id: string; continueCompleted: boolean } | undefined;
   approval: (TurnApproval & { agent: AgentId }) | null;
@@ -251,6 +270,7 @@ type SessionState = Conversation & {
 };
 
 export type ChatTabState = {
+  pluginChat?: { key: string; id: string };
   id: string;
   kind: 'chat';
   title?: string;
@@ -328,12 +348,11 @@ export type TerminalTabState = {
   title: string;
   agent?: AgentId | null;
   command: string;
-  activePaneId: string;
-  layout: TerminalLayout;
-  panes: Record<string, TerminalPaneState>;
+  pane: TerminalPaneState;
 };
 export type WorkbenchTab = ChatTabState | FileTabState | TerminalTabState;
 export type WorkbenchGroup = {
+  pluginTask?: PluginPane;
   id: string;
   tabs: WorkbenchTab[];
   activeTabId: string | null;
@@ -376,13 +395,13 @@ export type WorkbenchNode =
 type Workbench = {
   root: WorkbenchNode;
   activeGroupId: string;
-  expandedGroupId: string | null;
   commitDraft?: string;
   commitFailure?: CommitFailure;
   remoteFailure?: string;
   lastClosed?: ChatTabState | { kind: 'file'; path: string; gitView?: GitView };
   sleeping?: boolean;
   rememberedEmpty?: boolean;
+  restoredPanes?: string[];
   visited?: number;
 };
 export type WorkspaceTabSummary = {
@@ -427,13 +446,19 @@ type RunningTabClose = { title: string; kind: 'chat' | 'terminal' | 'notebook'; 
 type BulkTabClose = { groupId: string; kind: 'others' | 'editors'; keepTabId: string | null; tabIds: string[] };
 type DirtyFileClose = { groupId: string; tabId: string; title: string; remaining: readonly string[] };
 
+type SidebarSize = { width: number; maxWidth: number };
+type FittedSidebars = ReturnType<typeof fitSidebars>;
+
 export type ShellState = SidebarLayout &
-  ReturnType<typeof fitSidebars> & {
+  Pick<FittedSidebars, 'sidebarOpen' | 'rightSidebarOpen'> & {
     workspaceView: RootState | 'starting';
     workspaceActivity: ReadonlyMap<string, WorkspaceActivity>;
+    sessionIdentities: SessionIdentities;
     resourceBindings: ReadonlyMap<string, ResourceBinding>;
     voice: VoicePreferences;
     theme: Theme;
+    themeMode: ThemeMode;
+    themeStyle: ThemeStyle;
     workspace: Workspace;
     workspaceBusy: boolean;
     workspaceDetailsBusy: boolean;
@@ -445,6 +470,7 @@ export type ShellState = SidebarLayout &
     catalogWarning: string;
     available: AgentId[];
     catalog: ModelCatalog;
+    agentAvailability: AgentAvailability[];
     launchAgents: AgentId[];
     cliRows: AgentCLI[];
     cliChecking: boolean;
@@ -465,6 +491,8 @@ export type ShellState = SidebarLayout &
     root: WorkbenchNode;
     activeGroupId: string;
     expandedGroupId: string | null;
+    grid: PaneGrid;
+    paneGroups: ReadonlyMap<string, { group: WorkbenchGroup; workspace: Workspace; root: WorkbenchNode }>;
     paneCount: number;
     pinnedTabClose: { groupId: string; tabId: string; title: string } | null;
     dirtyFileClose: { tabId: string; title: string; saving: boolean; error: string; hasNext: boolean } | null;
@@ -475,6 +503,7 @@ export type ShellState = SidebarLayout &
     quickCommands: QuickCommand[];
     orchestration: WorkerSeed | null;
     sidebarBody: SidebarBody;
+    pluginTaskClose: PluginTaskBinding | null;
     automationPage: AutomationLocation | null;
     pluginPage: PluginPageTarget | null;
     settingsOpen: boolean;
@@ -488,11 +517,18 @@ export type ShellState = SidebarLayout &
     showContinueInTerminalButton: boolean;
     defaultAgent: AgentId;
     agentPrefs: AgentPreferences;
-    handoffRequest: { nonce: number; record: SessionRecord; groupId: string; trigger: HTMLElement | null } | null;
+    handoffRequest: {
+      nonce: number;
+      record: SessionRecord;
+      groupId: string;
+      trigger: HTMLElement | null;
+      anchor: ActionPopoverAnchor;
+    } | null;
     revision: number;
   };
 
 export type ChatState = Conversation & {
+  externalSendBlock?: string | null;
   draftVersion: number;
   theme: Theme;
   workspace: Workspace;
@@ -521,6 +557,7 @@ export type ChatState = Conversation & {
   isActiveGroup: boolean;
   paneCount: number;
   groupTabCount: number;
+  canSplit: ReturnType<typeof splitOptions>;
   tabPinned: boolean;
   isExpanded: boolean;
   findOpen: boolean;
@@ -608,13 +645,14 @@ export type ShellActions = {
     progress: (value: ProjectCloneProgress) => void,
   ) => Promise<ProjectAdmissionResult>;
   toggleTheme: () => void;
-  setTheme: (theme: Theme) => void;
+  setTheme: (theme: ThemeMode) => void;
+  setThemeStyle: (style: ThemeStyle) => void;
   setPluginTheme: (theme: Theme | null) => void;
   refreshModels: () => Promise<void>;
   refreshWorkspace: () => Promise<void>;
   chooseProject: (selected?: (path: string) => void) => Promise<void>;
-  openProject: (path: string) => Promise<boolean>;
-  openWorktree: (repositoryPath: string, id: string, branch?: string) => Promise<boolean>;
+  openProject: (path: string, onSelected?: () => void) => Promise<boolean>;
+  openWorktree: (repositoryPath: string, id: string, branch?: string, onSelected?: () => void) => Promise<boolean>;
   isResourceBound: (id: string) => boolean;
   focusResource: (id: string) => Promise<boolean>;
   endResourceSessions: (targets: ResourceTarget[], restart: boolean) => Promise<void>;
@@ -661,6 +699,7 @@ export type ShellActions = {
   goForward: () => void;
   createTab: (groupId?: string, agent?: AgentId) => void;
   enterWorkspace: () => void;
+  startWorkspaceChat: () => void;
   reopenClosedTab: () => void;
   closeTab: (groupId: string, tabId: string) => void;
   closeOtherTabs: (groupId: string, keepTabId: string) => void;
@@ -676,10 +715,7 @@ export type ShellActions = {
   setActiveGroup: (groupId: string) => void;
   moveTab: (sourceGroupId: string, tabId: string, targetGroupId: string, anchorTabId: string | null, side?: SplitSide) => void;
   splitGroup: (groupId: string, direction: SplitDirection) => void;
-  splitTerminalPane: (groupId: string, tabId: string, paneId: string, direction: SplitDirection) => void;
-  selectTerminalPane: (groupId: string, tabId: string, paneId: string) => void;
-  closeTerminalPane: (groupId: string, tabId: string, paneId: string) => void;
-  resizeTerminalSplit: (groupId: string, tabId: string, splitId: string, ratio: number) => void;
+  splitTerminalPane: (groupId: string, tabId: string, direction: SplitDirection) => void;
   splitGroupWithTab: (
     sourceGroupId: string,
     tabId: string,
@@ -737,6 +773,11 @@ export type ShellActions = {
     selection?: AgentSelection | null,
   ) => void;
   openRemoteTask: (id: string, path: string) => Promise<void>;
+  openPluginTask: (task: PluginTaskBinding) => void;
+  openPluginChat: (scope: PluginRef, input: WorkWorkspaceChatInput) => Promise<WorkWorkspaceChatTarget>;
+  syncPluginPanes: (tasks: PluginTaskBinding[], allocate: boolean) => void;
+  updatePluginPane: (id: string, changes: Partial<Pick<PluginPane, 'pinned' | 'draft' | 'deliveryOpen'>>, owner?: string) => void;
+  resolvePluginClose: (task: PluginTaskBinding, hide: boolean) => void;
   openAutomations: (taskId?: string, runId?: string) => void;
   navigateAutomation: (from: AutomationLocation, to: AutomationLocation, returning?: boolean) => void;
   closeAutomations: () => void;
@@ -744,6 +785,7 @@ export type ShellActions = {
   openSettings: (section?: SettingsSectionId, projectPath?: string | null, target?: string) => void;
   closeSettings: () => void;
   openPluginPage: (target: PluginPageTarget) => void;
+  switchPluginProject: (from: PluginPageTarget, path: string) => Promise<boolean>;
   openWorklogSource: (route: {
     kind: string;
     path?: string;
@@ -801,6 +843,8 @@ type SessionContext = { groupId: string; tabId: string; session: SessionState };
 type SavedPreferences = SidebarLayout & {
   voice: VoicePreferences;
   theme: Theme;
+  themeMode: ThemeMode;
+  themeStyle: ThemeStyle;
   sidebarWidth: number;
   rightSidebarWidth: number;
   tabOrder: TabOrder;
@@ -825,6 +869,7 @@ const CONVERSATIONS_STORAGE_KEY = hostStorageKey('work:conversations:v1');
 const TRANSFER_STORAGE_PREFIX = hostStorageKey('work:window-transfer:');
 
 type SerializedChatTab = {
+  pluginChat?: { key: string; id: string };
   id: string;
   title?: string;
   color: string | null;
@@ -839,6 +884,7 @@ type SerializedChatTab = {
   historyStart?: number;
   sourceSessionId?: string;
   codexResume?: CodexResume | null;
+  agentSessions?: Partial<Record<AgentId, AgentSessionRef>>;
 };
 
 type SerializedGroupPayload = {
@@ -853,6 +899,7 @@ function serializeGroup(group: WorkbenchGroup, workspacePath: string): Serialize
     if (tab.kind !== 'chat') continue;
     tabs.push({
       id: tab.id,
+      ...(tab.pluginChat ? { pluginChat: tab.pluginChat } : {}),
       ...(tab.title ? { title: tab.title } : {}),
       color: tab.color ?? null,
       pinned: tab.pinned ?? false,
@@ -866,6 +913,7 @@ function serializeGroup(group: WorkbenchGroup, workspacePath: string): Serialize
       historyStart: Math.max(0, tab.session.historyStart - Math.max(0, tab.session.messages.length - 80)),
       ...(tab.session.sourceSessionId ? { sourceSessionId: tab.session.sourceSessionId } : {}),
       ...(tab.session.codexResume ? { codexResume: tab.session.codexResume } : {}),
+      agentSessions: tab.session.agentSessions,
     });
   }
   return {
@@ -873,6 +921,28 @@ function serializeGroup(group: WorkbenchGroup, workspacePath: string): Serialize
     activeTabId: group.activeTabId ?? tabs[0]?.id ?? '',
     tabs,
   };
+}
+
+function readAgentSessions(value: unknown): Partial<Record<AgentId, AgentSessionRef>> {
+  if (!value || typeof value !== 'object') return {};
+  const result: Partial<Record<AgentId, AgentSessionRef>> = {};
+  for (const id of AGENT_ORDER) {
+    const row = (value as Record<string, unknown>)[id];
+    if (!row || typeof row !== 'object') continue;
+    const entry = row as Record<string, unknown>;
+    if (
+      entry['agent'] !== id ||
+      !['id', 'workspace', 'profile'].every((key) => typeof entry[key] === 'string' && entry[key] !== '')
+    )
+      continue;
+    result[id] = {
+      agent: id,
+      id: entry['id'] as string,
+      workspace: entry['workspace'] as string,
+      profile: entry['profile'] as string,
+    };
+  }
+  return result;
 }
 
 function loadSerializedGroup(storageKey: string): SerializedGroupPayload | null {
@@ -891,7 +961,7 @@ function loadSerializedGroup(storageKey: string): SerializedGroupPayload | null 
       if (!entry || typeof entry !== 'object') continue;
       const t = entry as Record<string, unknown>;
       // A retired provider must not take the user's conversation with it.
-      const legacy = t['activeAgent'] === 'opencode' || t['activeAgent'] === 'cursor';
+      const legacy = t['activeAgent'] === 'cursor';
       const agent = legacy ? 'pi' : AGENT_ORDER.find((id) => id === t['activeAgent']);
       if (!agent) continue;
       const savedId = typeof t['id'] === 'string' && !tabIds.has(t['id']) ? t['id'] : '';
@@ -907,6 +977,12 @@ function loadSerializedGroup(storageKey: string): SerializedGroupPayload | null 
         id,
         ...(typeof t['title'] === 'string' && t['title'] ? { title: t['title'] } : {}),
         color: typeof t['color'] === 'string' ? t['color'] : null,
+        ...(t['pluginChat'] &&
+        typeof t['pluginChat'] === 'object' &&
+        typeof (t['pluginChat'] as Record<string, unknown>)['key'] === 'string' &&
+        typeof (t['pluginChat'] as Record<string, unknown>)['id'] === 'string'
+          ? { pluginChat: t['pluginChat'] as { key: string; id: string } }
+          : {}),
         pinned: t['pinned'] === true,
         activeAgent: agent,
         pendingSwitch: AGENT_ORDER.find((id) => id === t['pendingSwitch']) ?? null,
@@ -927,6 +1003,7 @@ function loadSerializedGroup(storageKey: string): SerializedGroupPayload | null 
             : null,
         ...(typeof t['sourceSessionId'] === 'string' ? { sourceSessionId: t['sourceSessionId'] } : {}),
         codexResume: storedCodexResume(t['codexResume'], t['sourceSessionId']),
+        agentSessions: readAgentSessions(t['agentSessions']),
       });
     }
     if (tabs.length === 0 || (transfer && tabs.length !== record['tabs'].length)) return null;
@@ -947,6 +1024,8 @@ function loadSerializedGroup(storageKey: string): SerializedGroupPayload | null 
 const DEFAULT_PREFERENCES: SavedPreferences = {
   voice: voicePreferences(null),
   theme: 'light',
+  themeMode: 'light',
+  themeStyle: 'default',
   sidebarWidth: 280,
   rightSidebarWidth: 350,
   ...readSidebarLayout(),
@@ -964,6 +1043,7 @@ const DEFAULT_PREFERENCES: SavedPreferences = {
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const isNarrowViewport = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches;
 const isCompactDesktop = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1179px)').matches;
+const systemTheme = (): Theme => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const newId = () => crypto.randomUUID();
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -989,6 +1069,7 @@ function normalizeWorkspace(workspace: Workspace): Workspace {
 }
 
 const emptyConversation = (): Conversation => ({
+  startedAt: Date.now(),
   planning: undefined,
   coordinatorTarget: undefined,
   approval: null,
@@ -998,6 +1079,8 @@ const emptyConversation = (): Conversation => ({
   resumeQuery: null,
   messages: [],
   codexResume: null,
+  agentSessions: {},
+  runtimeModels: {},
   configWarnings: [],
   loadingHistory: false,
   draft: '',
@@ -1025,6 +1108,10 @@ function loadPreferences(): SavedPreferences {
     const record = value as Record<string, unknown>;
     prefs.voice = voicePreferences(record['voice']);
     if (record['theme'] === 'dark' || record['theme'] === 'light') prefs.theme = record['theme'];
+    const mode = record['themeMode'];
+    prefs.themeMode = mode === 'system' || mode === 'light' || mode === 'dark' ? mode : prefs.theme;
+    prefs.theme = prefs.themeMode === 'system' ? systemTheme() : prefs.themeMode;
+    if (isThemeStyle(record['themeStyle'])) prefs.themeStyle = record['themeStyle'];
     if (typeof record['sidebarWidth'] === 'number' && Number.isFinite(record['sidebarWidth'])) {
       prefs.sidebarWidth = clamp(record['sidebarWidth'], LEFT_MIN, LEFT_MAX);
     }
@@ -1108,30 +1195,6 @@ function activeAfterRemoval(group: WorkbenchGroup, tabs: WorkbenchTab[]): string
   return (group.tabs.slice(index + 1).find((tab) => ids.has(tab.id)) ?? tabs.at(-1))?.id ?? null;
 }
 
-function isSameSplitPlacement(
-  node: WorkbenchNode,
-  sourceId: string,
-  targetId: string,
-  direction: SplitDirection,
-  side: SplitSide,
-): boolean {
-  if (node.kind === 'group') return false;
-  const [source, target] = side === 'before' ? [node.first, node.second] : [node.second, node.first];
-  if (
-    node.direction === direction &&
-    source.kind === 'group' &&
-    source.group.id === sourceId &&
-    target.kind === 'group' &&
-    target.group.id === targetId
-  ) {
-    return true;
-  }
-  return (
-    isSameSplitPlacement(node.first, sourceId, targetId, direction, side) ||
-    isSameSplitPlacement(node.second, sourceId, targetId, direction, side)
-  );
-}
-
 function allGroups(node: WorkbenchNode, groups: WorkbenchGroup[] = []): WorkbenchGroup[] {
   if (node.kind === 'group') {
     groups.push(node.group);
@@ -1147,11 +1210,6 @@ function findGroup(node: WorkbenchNode, groupId: string): WorkbenchGroup | null 
   return findGroup(node.first, groupId) ?? findGroup(node.second, groupId);
 }
 
-function findLeaf(node: WorkbenchNode, groupId: string): WorkbenchNode | null {
-  if (node.kind === 'group') return node.group.id === groupId ? node : null;
-  return findLeaf(node.first, groupId) ?? findLeaf(node.second, groupId);
-}
-
 function mapGroupNode(node: WorkbenchNode, groupId: string, fn: (group: WorkbenchGroup) => WorkbenchGroup): WorkbenchNode {
   if (node.kind === 'group') {
     if (node.group.id !== groupId) return node;
@@ -1164,13 +1222,18 @@ function mapGroupNode(node: WorkbenchNode, groupId: string, fn: (group: Workbenc
   return { ...node, first, second };
 }
 
-function replaceLeaf(node: WorkbenchNode, groupId: string, make: (leaf: WorkbenchNode) => WorkbenchNode): WorkbenchNode {
-  if (node.kind === 'group') return node.group.id === groupId ? make(node) : node;
-  const first = replaceLeaf(node.first, groupId, make);
-  if (first !== node.first) return { ...node, first };
-  const second = replaceLeaf(node.second, groupId, make);
-  if (second !== node.second) return { ...node, second };
-  return node;
+// This tree indexes project-owned content only. Screen geometry lives in PaneGrid.
+function groupTree(groups: WorkbenchGroup[]): WorkbenchNode {
+  if (groups.length === 1) return { kind: 'group', group: groups[0]! };
+  const middle = Math.floor(groups.length / 2);
+  return {
+    kind: 'split',
+    id: newId(),
+    direction: 'row',
+    ratio: 0.5,
+    first: groupTree(groups.slice(0, middle)),
+    second: groupTree(groups.slice(middle)),
+  };
 }
 
 function removeLeaf(node: WorkbenchNode, groupId: string): { node: WorkbenchNode | null; removed: boolean } {
@@ -1182,18 +1245,6 @@ function removeLeaf(node: WorkbenchNode, groupId: string): { node: WorkbenchNode
   return { node, removed: false };
 }
 
-function updateSplitRatio(node: WorkbenchNode, splitId: string, ratio: number): WorkbenchNode {
-  if (node.kind === 'group') return node;
-  if (node.id === splitId) {
-    const next = constrainSplitRatio(ratio, node.ratio);
-    return node.ratio === next ? node : { ...node, ratio: next };
-  }
-  const first = updateSplitRatio(node.first, splitId, ratio);
-  const second = updateSplitRatio(node.second, splitId, ratio);
-  if (first === node.first && second === node.second) return node;
-  return { ...node, first, second };
-}
-
 function firstGroupId(node: WorkbenchNode): string {
   return node.kind === 'group' ? node.group.id : firstGroupId(node.first);
 }
@@ -1201,8 +1252,9 @@ function firstGroupId(node: WorkbenchNode): string {
 const countGroups = (node: WorkbenchNode): number => allGroups(node).length;
 
 export function sendBlock(
-  state: Pick<ChatState, 'workspaceBusy' | 'catalogBusy' | 'workspace' | 'available' | 'loadingHistory'>,
+  state: Pick<ChatState, 'workspaceBusy' | 'catalogBusy' | 'workspace' | 'available' | 'loadingHistory' | 'externalSendBlock'>,
 ) {
+  if ('externalSendBlock' in state) return state.externalSendBlock ?? null;
   if (!isMyGo()) return '请在桌面应用中打开，浏览器预览无法访问本机项目和模型。';
   if (remoteOffline()) return '主机离线，消息未发送，请在重连后再试';
   if (state.loadingHistory) return '正在读取完整会话，请稍候';
@@ -1242,6 +1294,36 @@ export function tabTitle(tab: WorkbenchTab): string {
 }
 
 function createChatStore() {
+  let nativeSaveTimer: number | undefined;
+  let nativeCacheOwned = false;
+  try {
+    nativeCacheOwned = JSON.parse(localStorage.getItem(CONVERSATIONS_STORAGE_KEY) || '{}').nativeSessionsCache === true;
+  } catch {
+    /* Ignore invalid cache. */
+  }
+  function saveNativeConversations() {
+    if (nativeSaveTimer !== undefined) window.clearTimeout(nativeSaveTimer);
+    nativeSaveTimer = undefined;
+    const wb = activeWorkbench();
+    const group = findGroup(wb.root, wb.activeGroupId);
+    if (!model.workspace.path || !group) return;
+    const hasNative = group.tabs.some((tab) => tab.kind === 'chat' && Object.keys(tab.session.agentSessions).length > 0);
+    try {
+      if (hasNative) {
+        localStorage.setItem(
+          CONVERSATIONS_STORAGE_KEY,
+          JSON.stringify({ ...serializeGroup(group, model.workspace.path), nativeSessionsCache: true }),
+        );
+        nativeCacheOwned = true;
+      } else if (nativeCacheOwned) {
+        localStorage.removeItem(CONVERSATIONS_STORAGE_KEY);
+        nativeCacheOwned = false;
+      }
+    } catch {
+      /* Keep the live conversation if local storage is full. */
+    }
+  }
+
   let pluginTheme: Theme | null = null;
   const draftPrefix = hostStorageKey('work:session-draft:v2:');
   const savedDrafts = createChatDrafts(() => window.localStorage, draftPrefix, DRAFTS_STORAGE_KEY, {
@@ -1290,7 +1372,8 @@ function createChatStore() {
   const draftTargets = new WeakMap<SessionState, DraftTarget>();
   const queuedDrafts = new Map<string, DraftTarget>();
 
-  function draftTarget(session: SessionState, workspace = model.workspace) {
+  const sessionOwners = new WeakMap<SessionState, WorkspaceEntry>();
+  function draftTarget(session: SessionState, workspace = sessionOwners.get(session)?.workspace ?? model.workspace) {
     let target = draftTargets.get(session);
     if (!target) {
       target = { id: newId(), scope: workspace.path ? workspaceKey(workspace) : '', revision: '', agent: '', source: '' };
@@ -1302,7 +1385,7 @@ function createChatStore() {
     return target;
   }
 
-  function saveWorkspaceDraft(session: SessionState, text: string, workspace = model.workspace) {
+  function saveWorkspaceDraft(session: SessionState, text: string, workspace?: Workspace) {
     drafts.write(draftTarget(session, workspace), text);
   }
 
@@ -1326,6 +1409,8 @@ function createChatStore() {
   const preferences = loadPreferences();
   const shared = {
     theme: preferences.theme,
+    themeMode: preferences.themeMode,
+    themeStyle: preferences.themeStyle,
     pinnedTabClose: null as { groupId: string; tabId: string; title: string } | null,
     dirtyFileClose: null as DirtyFileClose | null,
     bulkTabClose: null as BulkTabClose | null,
@@ -1343,9 +1428,11 @@ function createChatStore() {
     cliUpdating: null as AgentId | null,
     cliError: '',
     unavailable: [] as AgentId[],
+    agentAvailability: [] as AgentAvailability[],
     handoffRequest: null as ShellState['handoffRequest'],
     orchestration: null as WorkerSeed | null,
     sidebarBody: 'workspaces' as SidebarBody,
+    pluginTaskClose: null as PluginTaskBinding | null,
     automationPage: null as ShellState['automationPage'],
     pluginPage: null as ShellState['pluginPage'],
     settingsOpen: false,
@@ -1398,6 +1485,19 @@ function createChatStore() {
     return model.available[0] ?? model.defaultAgent ?? 'pi';
   }
 
+  function preferredLaunchAgent(requested?: AgentId): AgentId {
+    // CLI discovery runs after startup. A missing chat model does not mean
+    // the configured terminal agent is unavailable.
+    if (
+      !requested &&
+      agentSurface(model.agentPrefs, model.defaultAgent) === 'terminal' &&
+      !model.cliRows.some((row) => row.agent === model.defaultAgent)
+    )
+      return model.defaultAgent;
+    const choices = launchAgents(model.agentPrefs, model.available, model.cliRows);
+    return requested ?? (choices.includes(model.defaultAgent) ? model.defaultAgent : (choices[0] ?? model.defaultAgent));
+  }
+
   function newChatPermissions() {
     return perAgent((id) => agentPermission(model.agentPrefs, id));
   }
@@ -1434,6 +1534,69 @@ function createChatStore() {
     return { id: newId(), kind: 'chat', color: null, pinned: false, session: makeSession(previous, agent) };
   }
 
+  function newTerminalTab(options?: Parameters<ShellActions['openTerminalTab']>[0]): TerminalTabState {
+    const targetPath = options?.workspacePath ?? model.workspace.path;
+    const agent = options?.agent ?? null;
+    const sessionId = options?.sessionId ?? null;
+    const modelId = options?.model ?? null;
+    const repo = (options?.initialDirectory || targetPath).split(/[\\/]/).filter(Boolean).pop() || '终端';
+    const defaultTitle = (() => {
+      if (options?.title?.trim()) return options.title.trim();
+      if (agent === 'pi') return `π - ${repo}`;
+      if (agent) return AGENT_NAMES[agent] + ' - ' + repo;
+      return repo;
+    })();
+    const command = (() => {
+      if (options?.command?.trim()) return options.command.trim();
+      if (!agent) return '';
+      if (options?.agentArgs !== undefined) return agentCommandPreview(model.agentPrefs, agent);
+      const quote = windowsHost
+        ? (a: string) => "'" + a.replaceAll("'", "''") + "'"
+        : (a: string) => "'" + a.replaceAll("'", "'\\''") + "'";
+      const spec = agentSpec(agent);
+      const args = [...(spec?.terminalArgs ?? [])];
+      if (sessionId && spec?.resumeFlag) args.push(spec.resumeFlag, quote(sessionId));
+      else if (modelId && spec?.modelFlag) args.push(spec.modelFlag, quote(modelId));
+      const line = [spec?.cli ?? agent, ...args].join(' ');
+      if (!targetPath) return line;
+      return windowsHost
+        ? 'Set-Location -LiteralPath ' + quote(targetPath) + '; if ($?) { ' + line + ' }'
+        : 'cd ' + quote(targetPath) + ' && ' + line;
+    })();
+    const pane: TerminalPaneState = {
+      id: newId(),
+      title: defaultTitle,
+      agent,
+      sessionId,
+      model: modelId,
+      workspacePath: targetPath,
+      ...(options?.initialDirectory ? { initialDirectory: options.initialDirectory } : {}),
+      command,
+      ...(options?.agentArgs ? { agentArgs: options.agentArgs } : {}),
+      ...(options?.command?.trim() && !agent ? { launchCommand: options.command.trim() } : {}),
+      ...(options?.startupCommand && !agent ? { startupCommand: options.startupCommand } : {}),
+      ...(options?.handoff && agent
+        ? {
+            launchOptions: { effort: options.handoff.effort, fast: options.handoff.fast },
+            handoff: { prompt: options.handoff.prompt, status: 'waiting' as const },
+          }
+        : {}),
+      ...(options?.pluginRequest ? { pluginRequest: options.pluginRequest } : {}),
+      ptyId: options?.attachedPty ?? null,
+      status: options?.attachedPty ? 'running' : 'starting',
+      error: '',
+    };
+    const tab: TerminalTabState = {
+      id: newId(),
+      kind: 'terminal',
+      title: defaultTitle,
+      agent,
+      command,
+      pane,
+    };
+    return tab;
+  }
+
   function newGroup(tab?: WorkbenchTab): WorkbenchGroup {
     return { id: newId(), tabs: tab ? [tab] : [], activeTabId: tab?.id ?? null, recentTabIds: tab ? [tab.id] : [] };
   }
@@ -1462,7 +1625,38 @@ function createChatStore() {
     const starter = empty ? undefined : newChatTab(previous);
     if (starter) starterSessions.add(starter.session);
     const group = newGroup(starter);
-    return { root: { kind: 'group', group }, activeGroupId: group.id, expandedGroupId: null, rememberedEmpty: empty };
+    return { root: { kind: 'group', group }, activeGroupId: group.id, rememberedEmpty: empty };
+  }
+
+  // Resolve the default surface after draft recovery, which can replace the
+  // automatic placeholder with a conversation the user needs to keep.
+  function applyStarterSurface(workbench: Workbench, workspace: Workspace) {
+    const group = firstGroup(workbench.root);
+    const starter = group?.tabs.find((tab): tab is ChatTabState => tab.kind === 'chat' && isUntouchedStarter(tab));
+    if (!group || !starter) return false;
+    const agent = preferredLaunchAgent();
+    if (agentSurface(model.agentPrefs, agent) !== 'terminal') return false;
+    const tab = newTerminalTab({ workspacePath: workspace.path, agent, agentArgs: terminalAgentArgs(model.agentPrefs, agent) });
+    starterSessions.delete(starter.session);
+    workbench.root = mapGroupNode(workbench.root, group.id, () =>
+      selectGroupTab(
+        group,
+        group.tabs.map((row) => (row === starter ? tab : row)),
+        group.activeTabId === starter.id ? tab.id : group.activeTabId,
+      ),
+    );
+    return true;
+  }
+
+  // Legacy saves store many chats in one group. Keep the selected group's
+  // identity for history, but give each restored conversation its own pane.
+  function separateRestoredChats(wb: Workbench) {
+    if (wb.root.kind !== 'group') return;
+    const { group } = wb.root;
+    if (group.tabs.length < 2 || !group.tabs.every((tab) => tab.kind === 'chat')) return;
+    const panes = group.tabs.map((tab) => (tab.id === group.activeTabId ? selectGroupTab(group, [tab], tab.id) : newGroup(tab)));
+    wb.root = groupTree(panes);
+    wb.restoredPanes = panes.map((pane) => pane.id);
   }
 
   function recoverDrafts(workspace: Workspace, wb: Workbench) {
@@ -1517,6 +1711,7 @@ function createChatStore() {
       session.historyStart = Math.min(saved.historyStart ?? 0, saved.messages.length);
       session.sourceSessionId = saved.sourceSessionId ?? null;
       session.codexResume = saved.codexResume ?? null;
+      session.agentSessions = saved.agentSessions ?? {};
       if (isMyGo() && model.available.length) normalizeSessionModels(session);
       return {
         id: saved.id,
@@ -1524,6 +1719,7 @@ function createChatStore() {
         ...(saved.title ? { title: saved.title } : {}),
         color: saved.color,
         pinned: saved.pinned,
+        ...(saved.pluginChat ? { pluginChat: saved.pluginChat } : {}),
         session,
       };
     });
@@ -1533,7 +1729,7 @@ function createChatStore() {
       activeTabId: payload.activeTabId,
       recentTabIds: tabs.map((t) => t.id),
     };
-    return { root: { kind: 'group', group }, activeGroupId: group.id, expandedGroupId: null };
+    return { root: { kind: 'group', group }, activeGroupId: group.id };
   }
 
   const model: StoreModel = {
@@ -1562,6 +1758,7 @@ function createChatStore() {
   if (!isMyGo()) {
     model.available = AGENT_ORDER.filter((id) => model.agentPrefs.overrides[id].enabled);
     model.catalog = {
+      ...perAgent(() => [] as Model[]),
       pi: [
         {
           agent: 'pi',
@@ -1683,6 +1880,8 @@ function createChatStore() {
   } catch {
     /* Storage errors are reported by loadCommit. */
   }
+  applyStarterSurface(initialWorkbench, initialWorkspace);
+  separateRestoredChats(initialWorkbench);
   if (initialWorkspace.path) loadCommit(initialWorkbench, initialKey);
   initialWorkbench.visited = Date.now();
   model.activeKey = initialKey;
@@ -1754,6 +1953,209 @@ function createChatStore() {
   };
 
   const activeWorkbench = () => activeEntry().workbench;
+  let grid: PaneGrid = [];
+  // These groups are window-local views of Go workers. They have no chat
+  // session, ordinary send action, project serialization or CLI handoff.
+  const pluginGroups = new Map<string, WorkbenchGroup>();
+  let pluginFocus = '';
+  let nativeFocus = '';
+  const hiddenPluginTasks = new Set<string>();
+  let expandedGroupId: string | null = null;
+
+  function groupOwner(id: string) {
+    const current = activeEntry();
+    if (findGroup(current.workbench.root, id)) return current;
+    return Object.values(model.entries).find((entry) => findGroup(entry.workbench.root, id));
+  }
+
+  function isVacant(group: WorkbenchGroup) {
+    if (group.pluginTask) return false;
+    if (!group.tabs.length) return true;
+    const only = group.tabs[0];
+    return group.tabs.length === 1 && only?.kind === 'chat' && !only.session.notices.length && isUntouchedStarter(only);
+  }
+
+  // The native selection identifies the checkout for the sidebar and tools.
+  // Layout belongs to this window, so selecting a different project must not
+  // replace the other columns or rebind their chat and editor subscriptions.
+  function syncPanes() {
+    const active = activeEntry();
+    const groups = new Map<string, { group: WorkbenchGroup; workspace: Workspace; root: WorkbenchNode }>();
+    for (const entry of Object.values(model.entries)) {
+      const {
+        workspace,
+        workbench: { root },
+      } = entry;
+      // A checkout can have only one live branch. Keep other branches' state
+      // for their next checkout without exposing it under a different HEAD.
+      if (
+        entry !== active &&
+        (!workspace.path ||
+          workspace.path === model.workspace.path ||
+          !model.workspace.recent.some((row) => row.path === workspace.path && row.branch === workspace.branch))
+      )
+        continue;
+      for (const group of allGroups(root)) {
+        for (const tab of group.tabs) if (tab.kind === 'chat') sessionOwners.set(tab.session, entry);
+        if (group.tabs.length || group.launcher) groups.set(group.id, { group, workspace, root });
+      }
+    }
+    for (const [id, group] of pluginGroups) {
+      groups.set(id, { group, workspace: active.workspace, root: active.workbench.root });
+    }
+    grid = retainPanes(grid, (id) => groups.has(id));
+    const id = active.workbench.activeGroupId;
+    const focused = shellSnapshot?.activeGroupId ?? id;
+    const restored = active.workbench.restoredPanes;
+    if (restored) {
+      delete active.workbench.restoredPanes;
+      // Only restore the whole batch into an empty window. A sidebar selection
+      // in another project must never displace more than the focused cell.
+      if (!grid.length) {
+        for (const key of restored) if (groups.has(key)) grid = showPane(grid, key, id);
+      }
+    }
+    const cells = visiblePanes(grid);
+    const placeholder = groups.get(id)?.group;
+    const covered = placeholder && isVacant(placeholder) && cells.some((cell) => cell.background.includes(id));
+    if (nativeFocus !== id) pluginFocus = '';
+    nativeFocus = id;
+    if (!covered && groups.has(id) && !cells.some((cell) => cell.id === id)) {
+      const empty = cells.filter((cell) => isVacant(groups.get(cell.id)!.group));
+      const vacant = empty.find((cell) => cell.id === focused) ?? empty[0];
+      grid = showPane(grid, id, focused, vacant?.id);
+    }
+    const shown = visiblePanes(grid);
+    if (!shown.some((cell) => cell.id === pluginFocus)) pluginFocus = '';
+    if (!pluginFocus && !shown.some((cell) => cell.id === id))
+      pluginFocus = shown.find((cell) => pluginGroups.has(cell.id))?.id ?? '';
+    if ((pluginFocus || id) !== expandedGroupId || shown.length < 2) expandedGroupId = null;
+    return groups;
+  }
+
+  function detachPluginTask(id: string) {
+    const task = pluginGroups.get(id)?.pluginTask?.task;
+    if (task && !task.completedAt) hiddenPluginTasks.add(task.ref.dispatchId);
+    pluginGroups.delete(id);
+    grid = retainPanes(grid, (key) => key !== id);
+  }
+
+  function attachPluginTask(task: PluginTaskBinding) {
+    const id = pluginPaneId(task.ref);
+    if (!task.ref.dispatchId || hiddenPluginTasks.has(task.ref.dispatchId)) return false;
+    const previous = pluginGroups.get(id)?.pluginTask;
+    if (previous && previous.task.revision > task.revision) task = previous.task;
+    const placement = allocatePluginPane(
+      grid,
+      id,
+      (key) => {
+        const group = shellSnapshot.paneGroups.get(key)?.group;
+        return !!group && isVacant(group);
+      },
+      (key) => {
+        const pluginTask = pluginGroups.get(key)?.pluginTask;
+        return (
+          !!pluginTask &&
+          canReusePluginPane(pluginTask) &&
+          model.pluginTaskClose?.ref.dispatchId !== pluginTask.task.ref.dispatchId
+        );
+      },
+    );
+    if (!placement) return false;
+    grid = placement.grid;
+    if (placement.replaced) {
+      pluginGroups.delete(placement.replaced);
+      if (pluginFocus === placement.replaced) pluginFocus = id;
+    }
+    hiddenPluginTasks.delete(task.ref.dispatchId);
+    const pluginTask = {
+      pinned: previous?.pinned ?? false,
+      draft: previous?.draft ?? false,
+      deliveryOpen: previous?.deliveryOpen ?? false,
+      task,
+    };
+    pluginGroups.set(id, { id, tabs: [], recentTabIds: [], activeTabId: id, pluginTask });
+    return true;
+  }
+
+  function syncPluginPanes(tasks: PluginTaskBinding[], allocate: boolean) {
+    let changed = false;
+    for (const task of tasks) {
+      const id = pluginPaneId(task.ref);
+      const group = pluginGroups.get(id);
+      if (task.completedAt) hiddenPluginTasks.delete(task.ref.dispatchId);
+      if (!group?.pluginTask) continue;
+      const last = group.pluginTask.task;
+      if (
+        task.revision < last.revision ||
+        (task.revision === last.revision &&
+          task.ready === last.ready &&
+          task.pauseable === last.pauseable &&
+          task.owner === last.owner &&
+          task.unclaimed === last.unclaimed &&
+          task.saving === last.saving &&
+          task.ref.dispatchId === last.ref.dispatchId)
+      )
+        continue;
+      const deliveryOpen = !!group.pluginTask.deliveryOpen && last.ref.dispatchId === task.ref.dispatchId;
+      pluginGroups.set(id, {
+        ...group,
+        pluginTask: {
+          ...group.pluginTask,
+          deliveryOpen,
+          draft: group.pluginTask.draft && last.ref.dispatchId === task.ref.dispatchId,
+          task,
+        },
+      });
+      changed = true;
+    }
+    if (
+      allocate &&
+      !model.pluginTaskClose &&
+      !expandedGroupId &&
+      !model.settingsOpen &&
+      !model.automationPage &&
+      !model.pluginPage &&
+      !model.orchestration &&
+      !document.hidden
+    ) {
+      for (const task of tasks) {
+        if (!task.ready || !task.owner || task.scheduled || pluginGroups.has(pluginPaneId(task.ref))) continue;
+        if (attachPluginTask(task)) changed = true;
+      }
+    }
+    if (changed) commit();
+  }
+
+  // Keep project ownership and layout separate. Files may share a group
+  // for preview/history, while each conversation gets its own stable group.
+  function attachGroup(wb: Workbench, target: string, group: WorkbenchGroup) {
+    const groups = allGroups(wb.root);
+    groups.splice(groups.findIndex((item) => item.id === target) + 1, 0, group);
+    wb.root = groupTree(groups);
+    wb.activeGroupId = group.id;
+    expandedGroupId = null;
+  }
+
+  function placeConversation(wb: Workbench, target: WorkbenchGroup, tab: ChatTabState | TerminalTabState) {
+    const vacancy = isVacant(target) ? target : allGroups(wb.root).find((group) => group.launcher);
+    if (vacancy) {
+      wb.root = mapGroupNode(wb.root, vacancy.id, (group) => selectGroupTab(group, [tab], tab.id));
+      wb.activeGroupId = vacancy.id;
+    } else {
+      attachGroup(wb, target.id, newGroup(tab));
+    }
+    return wb.activeGroupId;
+  }
+
+  function splitInto(groupId: string, direction: SplitDirection, tab?: WorkbenchTab) {
+    const wb = activeWorkbench();
+    if (!findGroup(wb.root, groupId) || !splitOptions(grid, groupId)[direction]) return false;
+    const group = tab ? newGroup(tab) : { ...newGroup(), launcher: true };
+    grid = splitPane(grid, groupId, group.id, direction);
+    attachGroup(wb, groupId, group);
+    return true;
+  }
 
   function firstChatSession(node: WorkbenchNode): SessionState | null {
     for (const group of allGroups(node)) {
@@ -1779,7 +2181,8 @@ function createChatStore() {
   }
 
   function resolveSession(groupId: string): SessionContext | null {
-    const workbench = activeWorkbench();
+    const workbench = groupOwner(groupId)?.workbench;
+    if (!workbench) return null;
     const group = findGroup(workbench.root, groupId);
     if (!group) return null;
     const tab = group.tabs.find((row) => row.id === group.activeTabId);
@@ -1931,6 +2334,7 @@ function createChatStore() {
     });
     const bindings = new Map<string, ResourceBinding>();
     const activity = new Map<string, WorkspaceActivity>();
+    const identities = new Map<string, SessionIdentity>();
     const terminalCounts = new Map<string, { count: number; ptyIds: string[] }>();
     for (const entry of Object.values(model.entries)) {
       const { path, branch } = entry.workspace;
@@ -1940,27 +2344,30 @@ function createChatStore() {
       // all of its branch entries, not only the most recent branch.
       for (const group of groups) {
         for (const tab of group.tabs) {
+          if (tab.kind === 'chat' && (tab.session.messages.length || tab.session.sourceSessionId)) {
+            identities.set('live:' + tab.id, {
+              local: JSON.stringify([tab.id, tab.session.messages[0]?.id]),
+              source: tab.session.sourceSessionId,
+            });
+          }
           if (tab.kind === 'chat' && tab.session.isWorking)
             bindings.set(tab.id, { path, branch, title: tabTitle(tab), groupId: group.id, tabId: tab.id });
           if (tab.kind !== 'terminal') continue;
           const terminals = terminalCounts.get(path) ?? { count: 0, ptyIds: [] };
           terminals.count++;
-          const placements = terminalLayoutPlacements(tab.layout).panes;
-          placements.forEach(({ id }, index) => {
-            const pane = tab.panes[id];
-            if (!pane?.ptyId || pane.status !== 'running') return;
+          const pane = tab.pane;
+          if (pane.ptyId && pane.status === 'running') {
             terminals.ptyIds.push(pane.ptyId);
-            const title = placements.length > 1 ? `${tabTitle(tab)} · ${index + 1}` : tabTitle(tab);
             bindings.set(pane.ptyId, {
               path,
               branch,
-              title,
+              title: tabTitle(tab),
               groupId: group.id,
               tabId: tab.id,
               paneId: pane.id,
               canRestart: !pane.agent && !pane.launchCommand,
             });
-          });
+          }
           terminalCounts.set(path, terminals);
         }
       }
@@ -2013,7 +2420,8 @@ function createChatStore() {
               failed: chatActivity(tab.session) === 'failed',
               sourceId: tab.session.sourceSessionId,
               unread: !!tab.session.hasUnreadReply,
-              latest: tab.session.messages.at(-1)?.timestamp ?? 0,
+              // A new draft stays reachable among indexed conversations even after focus moves.
+              latest: tab.session.messages.at(-1)?.timestamp ?? (tab.session.sourceSessionId ? 0 : tab.session.startedAt),
               preview: tab.session.messages.at(-1)?.markdown.slice(0, 240) ?? '',
               hasTurn: chatSummary(tab.session.messages).hasTurn,
             });
@@ -2036,6 +2444,7 @@ function createChatStore() {
       activity.set(path, { visited: 0, agents: [], tabs: [], ...current, terminalCount: count, ptyIds, sleeping: false });
     }
     return {
+      sessionIdentities: reuseMap(shellSnapshot?.sessionIdentities, identities, sameFields),
       workspaceActivity: reuseMap(
         shellSnapshot?.workspaceActivity,
         activity,
@@ -2057,6 +2466,37 @@ function createChatStore() {
     activity: 0,
   };
   let sidebarPriority: 'left' | 'right' = 'right';
+  let fittedSidebars = fitSidebars(model, sidebarViewport, sidebarPriority);
+  const sidebarSizes: Record<'left' | 'right', SidebarSize> = {
+    left: { width: fittedSidebars.sidebarWidth, maxWidth: fittedSidebars.sidebarMaxWidth },
+    right: { width: fittedSidebars.rightSidebarWidth, maxWidth: fittedSidebars.rightSidebarMaxWidth },
+  };
+  const sidebarSizeListeners = new Set<() => void>();
+
+  function fitSidebarSizes() {
+    const next = fitSidebars(model, sidebarViewport, sidebarPriority);
+    const size = (side: 'left' | 'right', width: number, maxWidth: number) => {
+      const current = sidebarSizes[side];
+      if (current.width === width && current.maxWidth === maxWidth) return false;
+      sidebarSizes[side] = { width, maxWidth };
+      return true;
+    };
+    const left = size('left', next.sidebarWidth, next.sidebarMaxWidth);
+    const right = size('right', next.rightSidebarWidth, next.rightSidebarMaxWidth);
+    fittedSidebars = next;
+    return left || right;
+  }
+
+  function publishSidebarLayout() {
+    const resized = fitSidebarSizes();
+    const { sidebarOpen, rightSidebarOpen } = fittedSidebars;
+    const visibilityChanged = sidebarOpen !== shellSnapshot.sidebarOpen || rightSidebarOpen !== shellSnapshot.rightSidebarOpen;
+    if (visibilityChanged) shellSnapshot = { ...shellSnapshot, sidebarOpen, rightSidebarOpen };
+    // Width-only changes update the two layout wrappers without notifying panes or lists.
+    if (resized) sidebarSizeListeners.forEach((listener) => listener());
+    if (visibilityChanged) listeners.forEach((listener) => listener());
+  }
+
   function setSidebarVisibility(side: 'left' | 'right', open: boolean) {
     if (open) sidebarPriority = side;
     if (side === 'left') model.sidebarOpen = open;
@@ -2069,12 +2509,20 @@ function createChatStore() {
 
   function shellCopy(): ShellState {
     const entry = activeEntry();
-    const workspaceView = hydrated ? rootState(model.workspace.path, entry.workbench.root) : 'starting';
+    const paneGroups = syncPanes();
+    const paneCount = visiblePanes(grid).length;
+    const workspaceView = !hydrated
+      ? 'starting'
+      : paneCount
+        ? 'workspace'
+        : rootState(model.workspace.path, entry.workbench.root);
     return {
       workspaceView,
       ...workspaceActivity(),
       voice: model.voice,
       theme: pluginTheme ?? model.theme,
+      themeMode: model.themeMode,
+      themeStyle: model.themeStyle,
       workspace: model.workspace,
       workspaceBusy: model.workspaceBusy,
       workspaceDetailsBusy: model.workspaceDetailsBusy,
@@ -2086,6 +2534,7 @@ function createChatStore() {
       catalogWarning: model.catalogWarning,
       available: model.available,
       catalog: model.catalog,
+      agentAvailability: model.agentAvailability,
       launchAgents: launchAgents(model.agentPrefs, model.available, model.cliRows),
       cliRows: model.cliRows,
       cliChecking: model.cliChecking,
@@ -2093,7 +2542,8 @@ function createChatStore() {
       cliError: model.cliError,
       workspaceLocked: workspaceHasActivity(),
       anyChatActive: anyActivity(),
-      ...fitSidebars(model, sidebarViewport, sidebarPriority),
+      sidebarOpen: fittedSidebars.sidebarOpen,
+      rightSidebarOpen: fittedSidebars.rightSidebarOpen,
       leftSidebarView: model.workspace.path || model.explorerRoute?.kind === 'linked' ? model.leftSidebarView : 'workspaces',
       rightSidebarTab: model.rightSidebarTab,
       explorerRoute: model.explorerRoute,
@@ -2108,9 +2558,11 @@ function createChatStore() {
       sessionHistoryError: model.sessionHistoryError,
       sessionHistoryUpdatedAt: model.sessionHistoryUpdatedAt,
       root: entry.workbench.root,
-      activeGroupId: entry.workbench.activeGroupId,
-      expandedGroupId: entry.workbench.expandedGroupId,
-      paneCount: countGroups(entry.workbench.root),
+      activeGroupId: pluginFocus || entry.workbench.activeGroupId,
+      expandedGroupId,
+      grid,
+      paneGroups,
+      paneCount,
       pinnedTabClose: model.pinnedTabClose,
       dirtyFileClose: model.dirtyFileClose
         ? {
@@ -2128,6 +2580,7 @@ function createChatStore() {
       quickCommands: model.quickCommands,
       orchestration: model.orchestration,
       sidebarBody: model.sidebarBody,
+      pluginTaskClose: model.pluginTaskClose,
       automationPage: model.automationPage,
       pluginPage: model.pluginPage,
       settingsOpen: model.settingsOpen,
@@ -2283,14 +2736,25 @@ function createChatStore() {
     }
     recordNavCurrent();
     model.revision += 1;
+    const resized = fitSidebarSizes();
     shellSnapshot = shellCopy();
+    if (resized) sidebarSizeListeners.forEach((listener) => listener());
     listeners.forEach((listener) => listener());
+    const group = findGroup(wb.root, wb.activeGroupId);
+    if (
+      nativeSaveTimer === undefined &&
+      (nativeCacheOwned || group?.tabs.some((tab) => tab.kind === 'chat' && Object.keys(tab.session.agentSessions).length > 0))
+    ) {
+      nativeSaveTimer = window.setTimeout(saveNativeConversations, 200);
+    }
   }
 
   function saveCurrentPreferences() {
     return savePreferences({
       voice: model.voice,
       theme: model.theme,
+      themeMode: model.themeMode,
+      themeStyle: model.themeStyle,
       sidebarWidth: model.sidebarWidth,
       rightSidebarWidth: model.rightSidebarWidth,
       leftSidebarView: model.leftSidebarView,
@@ -2360,7 +2824,11 @@ function createChatStore() {
     else setToastInternal(text);
   }
 
-  function sendBlockFor(session: SessionState, workspace = model.workspace, automatic = false) {
+  function sendBlockFor(
+    session: SessionState,
+    workspace = sessionOwners.get(session)?.workspace ?? model.workspace,
+    automatic = false,
+  ) {
     return sendBlock({
       loadingHistory: session.loadingHistory,
       workspaceBusy: !automatic && model.workspaceBusy,
@@ -2376,22 +2844,40 @@ function createChatStore() {
 
   const agentSnapshots = new WeakMap<
     SessionState,
-    { catalog: ModelCatalog; selections: SessionState['selections']; agents: Record<AgentId, AgentDef> }
+    {
+      catalog: ModelCatalog;
+      runtimeModels: SessionState['runtimeModels'];
+      selections: SessionState['selections'];
+      agents: Record<AgentId, AgentDef>;
+    }
   >();
   function normalizedAgents(session: SessionState): Record<AgentId, AgentDef> {
     const old = agentSnapshots.get(session);
-    if (old?.catalog === model.catalog && sameFields(old.selections, session.selections)) return old.agents;
-    const agents = perAgent((id) => agentDefinition(id, model.catalog[id], session.selections[id]));
-    agentSnapshots.set(session, { catalog: model.catalog, selections: { ...session.selections }, agents });
+    if (
+      old?.catalog === model.catalog &&
+      old.runtimeModels === session.runtimeModels &&
+      sameFields(old.selections, session.selections)
+    )
+      return old.agents;
+    const agents = perAgent((id) => agentDefinition(id, session.runtimeModels[id] ?? model.catalog[id], session.selections[id]));
+    agentSnapshots.set(session, {
+      catalog: model.catalog,
+      runtimeModels: session.runtimeModels,
+      selections: { ...session.selections },
+      agents,
+    });
     return agents;
   }
 
   function normalizeSessionModels(session: SessionState) {
-    session.selections = perAgent((id) =>
-      session.selections[id].model
-        ? selectModel(model.catalog[id], session.selections[id])
-        : newAgentSelection(model.agentPrefs, id, model.catalog[id]),
-    );
+    if (session.isWorking) return;
+    session.selections = perAgent((id) => {
+      const models = session.runtimeModels[id] ?? model.catalog[id];
+      if (!models.length && sessionModels(id)) return session.selections[id];
+      return session.selections[id].model
+        ? selectModel(models, session.selections[id])
+        : newAgentSelection(model.agentPrefs, id, models);
+    });
     syncSessionAgent(session);
   }
 
@@ -2448,7 +2934,10 @@ function createChatStore() {
 
   function syncAvailableAgents(refresh: boolean) {
     const enabled = (id: AgentId) => model.agentPrefs.overrides[id].enabled;
-    model.available = AGENT_ORDER.filter((id) => enabled(id) && model.catalog[id].length > 0);
+    model.available = AGENT_ORDER.filter(
+      (id) =>
+        enabled(id) && (model.catalog[id].length > 0 || model.agentAvailability.some((row) => row.agent === id && row.chat)),
+    );
     const warnings = model.unavailable.filter(enabled);
     model.catalogWarning = warnings.length
       ? `无法读取 ${warnings.map((id) => AGENT_NAMES[id]).join('、')} 的模型，请检查登录状态或 CLI 版本。`
@@ -2526,7 +3015,16 @@ function createChatStore() {
       if (controller.signal.aborted) return;
       const grouped = perAgent((id) => (AGENT_ORDER.includes(id) ? result.models.filter((entry) => entry.agent === id) : []));
       model.catalog = grouped;
+      model.agentAvailability = result.agents ?? [];
       model.unavailable = AGENT_ORDER.filter((id) => result.unavailable.includes(id));
+      for (const entry of Object.values(model.entries)) {
+        for (const group of allGroups(entry.workbench.root)) {
+          for (const tab of group.tabs) {
+            if (tab.kind !== 'chat' || tab.session.isWorking) continue;
+            tab.session.runtimeModels = refreshRuntimeModels(tab.session.runtimeModels, grouped, model.unavailable);
+          }
+        }
+      }
       syncAvailableAgents(true);
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -2642,6 +3140,10 @@ function createChatStore() {
       model.entries[key] = { workspace, workbench };
     }
     model.activeKey = key;
+    if (!existing) {
+      applyStarterSurface(activeWorkbench(), workspace);
+      separateRestoredChats(activeWorkbench());
+    }
     if (!existing && workspace.path) loadCommit(activeWorkbench(), key);
     activeWorkbench().visited = Date.now();
     acknowledgeGroupTransfer(workspace.path);
@@ -2785,9 +3287,7 @@ function createChatStore() {
         const agent = AGENT_ORDER.find((a) => a === task.agent);
         if (task.kind === 'terminal') {
           const exists = Object.values(model.entries).some((entry) =>
-            allGroups(entry.workbench.root).some((g) =>
-              g.tabs.some((t) => t.kind === 'terminal' && Object.values(t.panes).some((p) => p.ptyId === task.id)),
-            ),
+            allGroups(entry.workbench.root).some((g) => g.tabs.some((t) => t.kind === 'terminal' && t.pane.ptyId === task.id)),
           );
           if (!exists)
             shellActions.openTerminalTab({
@@ -2821,7 +3321,9 @@ function createChatStore() {
           targetAgent: agent,
           settings: { model: task.model, effort: '', fast: false, permissionMode: session.permissions[agent], plan: !!task.plan },
         };
-        void deliverFor({ groupId, tabId: tab.id, session }, item, session.queue, { restored: task });
+        void deliverFor({ groupId: activeWorkbench().activeGroupId, tabId: tab.id, session }, item, session.queue, {
+          restored: task,
+        });
       }
     } catch (e) {
       if (revision === remoteRevision) notifyToast('无法恢复远程任务 · ' + errorText(e));
@@ -2838,8 +3340,11 @@ function createChatStore() {
       () => selected?.(model.workspace.path),
     );
   };
-  const openProject = (path: string) =>
-    path === model.workspace.path ? Promise.resolve(true) : changeWorkspace(() => AppService.selectWorkspace(path));
+  const openProject = (path: string, onSelected?: () => void) => {
+    if (path !== model.workspace.path) return changeWorkspace(() => AppService.selectWorkspace(path), false, onSelected);
+    onSelected?.();
+    return Promise.resolve(true);
+  };
   const switchBranch = async (name: string, kind: 'local' | 'remote' | 'create') => {
     if (workspaceHasActivity()) return;
     if (
@@ -2954,7 +3459,7 @@ function createChatStore() {
     const session = context.session;
     starterSessions.delete(session);
     const agent = requestedAgent ?? targetAgent(session);
-    const definition = agentDefinition(agent, model.catalog[agent], session.selections[agent]);
+    const definition = agentDefinition(agent, session.runtimeModels[agent] ?? model.catalog[agent], session.selections[agent]);
     if (id === 'permissionMode') {
       const mode = definition.permissionModes.find((option) => option === value);
       if (mode && session.interactionMode !== 'plan' && agent === targetAgent(session)) {
@@ -3040,6 +3545,8 @@ function createChatStore() {
     const session = context.session;
     if (session.isWorking || session.isStopping) return;
     session.codexResume = null;
+    session.agentSessions = {};
+    session.runtimeModels = {};
     session.sourceSessionId = null;
     session.historyStart = Math.max(0, session.messages.length - 4);
     session.usage = null;
@@ -3180,7 +3687,14 @@ function createChatStore() {
     const agent = targetAgent(session);
     const normalized = name.toLowerCase();
     if (!sessionCommands(agent).some((command) => command.host && command.name === normalized)) {
-      return runPluginSlash(agent, model.workspace.path, groupId, normalized, argument, session.runtimeCommands);
+      return runPluginSlash(
+        agent,
+        sessionOwners.get(session)?.workspace.path ?? model.workspace.path,
+        groupId,
+        normalized,
+        argument,
+        session.runtimeCommands,
+      );
     }
     const error = (text: string) => {
       failSession(session, text);
@@ -3239,7 +3753,11 @@ function createChatStore() {
           requestPickerFor(groupId, 'model');
           break;
         }
-        const definition = agentDefinition(agent, model.catalog[agent], session.selections[agent]);
+        const definition = agentDefinition(
+          agent,
+          session.runtimeModels[agent] ?? model.catalog[agent],
+          session.selections[agent],
+        );
         const choices = normalized === 'model' ? definition.models : definition.efforts;
         const value = arg.toLowerCase();
         const label = agent === 'claude' ? value.replace(/^claude\s+/, '') : value;
@@ -3285,7 +3803,15 @@ function createChatStore() {
     )
       return false;
     if (target.tabId) activateTabFor(group.id, tab.id);
-    return (await submitFor({ groupId: group.id, tabId: tab.id, session: tab.session }, prompt, false, false, true)) === true;
+    return (
+      (await submitFor(
+        { groupId: activeWorkbench().activeGroupId, tabId: tab.id, session: tab.session },
+        prompt,
+        false,
+        false,
+        true,
+      )) === true
+    );
   }
 
   const directing = new WeakSet<SessionState>();
@@ -3370,7 +3896,7 @@ function createChatStore() {
     const reply = fromDraft ? session.replyTarget : null;
     if (
       images.some((file) => file.kind === 'image') &&
-      model.catalog[agent].find((entry) => entry.value === choice.model)?.textOnly
+      (session.runtimeModels[agent] ?? model.catalog[agent]).find((entry) => entry.value === choice.model)?.textOnly
     ) {
       failSession(session, '当前模型不支持图片，请移除图片或切换模型');
       return;
@@ -3432,7 +3958,7 @@ function createChatStore() {
     const owner = findChatTabById(tabId);
     if (owner?.session !== session) return;
     const { entry, group } = owner;
-    const { workbench, workspace } = entry;
+    const { workspace } = entry;
     const inFront = !document.hidden && document.hasFocus();
     if (
       inFront &&
@@ -3441,7 +3967,8 @@ function createChatStore() {
       !model.automationPage &&
       !model.pluginPage &&
       group.activeTabId === tabId &&
-      (!workbench.expandedGroupId || workbench.expandedGroupId === group.id)
+      visiblePanes(grid).some((cell) => cell.id === group.id) &&
+      (!expandedGroupId || expandedGroupId === group.id)
     )
       return;
     session.hasUnreadReply = true;
@@ -3508,6 +4035,8 @@ function createChatStore() {
     const nextModelLabel = resolveModelLabel(agent, nextModelId);
     const previousAssistant = [...session.messages].reverse().find((m) => m.role === 'assistant' && m.kind !== 'harness-switch');
     const prevAgent = previousAssistant?.agent;
+    // A return to another harness needs the intervening visible conversation too.
+    if (prevAgent && prevAgent !== agent) session.agentSessions = {};
     const prevModelId = previousAssistant?.model ?? '';
     const prevModelLabel = previousAssistant?.modelLabel || (prevAgent ? resolveModelLabel(prevAgent, prevModelId) : '');
     const trailingSwitch = session.messages.at(-1)?.kind === 'harness-switch';
@@ -3518,7 +4047,8 @@ function createChatStore() {
     const resume = agent === 'codex' ? session.codexResume : null;
     // A phone joining a local turn still needs the visible conversation even
     // when the native thread already owns the model's context.
-    const history = resume && isRemote ? [] : session.messages.slice(session.historyStart).filter((m) => m.kind !== 'harness-switch');
+    const history =
+      resume && isRemote ? [] : session.messages.slice(session.historyStart).filter((m) => m.kind !== 'harness-switch');
     let checkedName = false;
     const startNaming = (initialReply = '') => {
       if (discussion || restored || checkedName || resume || history.length || reviewNotes) return;
@@ -3679,6 +4209,23 @@ function createChatStore() {
         },
         discussion,
         assistant.id,
+        session.agentSessions[agent] ?? null,
+        (ref) => {
+          if (!accepted() || !isSessionAlive(tabId)) return;
+          session.agentSessions = { ...session.agentSessions, [agent]: ref };
+          commit();
+        },
+        (catalog) => {
+          if (!accepted() || !isSessionAlive(tabId)) return;
+          if (!catalog.models.length) return;
+          session.runtimeModels = { ...session.runtimeModels, [agent]: catalog.models };
+          const selection = session.selections[agent];
+          session.selections = {
+            ...session.selections,
+            [agent]: sessionModelSelection(catalog.models, catalog.current, selection),
+          };
+          commit();
+        },
       );
       if (turnByTab.get(tabId) !== controller) return false;
       buffer.flush();
@@ -3978,6 +4525,8 @@ function createChatStore() {
         session.messages = session.messages.slice(0, index);
         session.planning = undefined;
         session.codexResume = null;
+        session.agentSessions = {};
+        session.runtimeModels = {};
         session.sourceSessionId = null;
         session.draftVersion++;
         session.draft = target.markdown;
@@ -4209,11 +4758,7 @@ function createChatStore() {
     forkedTab.session.selections = perAgent((id) => ({ ...sourceTab.session.selections[id] }));
     forkedTab.session.permissions = perAgent((id) => sourceTab.session.permissions[id]);
     forkedTab.session.interactionMode = sourceTab.session.interactionMode;
-    const insertAt = group.tabs.findIndex((row) => row.id === sourceTab.id);
-    const nextTabs = [...group.tabs];
-    nextTabs.splice(insertAt >= 0 ? insertAt + 1 : nextTabs.length, 0, forkedTab);
-    workbench.root = mapGroupNode(workbench.root, groupId, () => selectGroupTab(group, nextTabs, forkedTab.id));
-    workbench.activeGroupId = groupId;
+    placeConversation(workbench, group, forkedTab);
     setToastInternal('已从此回复创建新分支聊天');
     commit();
   }
@@ -4292,16 +4837,8 @@ function createChatStore() {
     const tab = newChatTab(previous, agent);
     delete workbench.lastClosed;
     rememberEmpty(model.activeKey, false);
-    const nextGroup = selectGroupTab(group, [...group.tabs, tab], tab.id);
     workbench.rememberedEmpty = false;
-    workbench.root =
-      workbench.root.kind === 'group' && workbench.root.group.tabs.length === 0
-        ? { kind: 'group', group: nextGroup }
-        : mapGroupNode(workbench.root, targetId, () => nextGroup);
-    workbench.activeGroupId = targetId;
-    if (workbench.expandedGroupId && workbench.expandedGroupId !== targetId) {
-      workbench.expandedGroupId = null;
-    }
+    placeConversation(workbench, group, tab);
     commit();
     return tab;
   }
@@ -4313,7 +4850,7 @@ function createChatStore() {
     if (result.node) {
       workbench.root = result.node;
       if (workbench.activeGroupId === groupId) workbench.activeGroupId = firstGroupId(result.node);
-      if (workbench.expandedGroupId === groupId) workbench.expandedGroupId = null;
+      if (expandedGroupId === groupId) expandedGroupId = null;
     }
   }
 
@@ -4364,7 +4901,8 @@ function createChatStore() {
 
   function closeTabFor(groupId: string, tabId: string, bypassPinnedConfirm = false, discardFile = false, stop = false) {
     if (model.runningTabClose) return;
-    const workbench = activeWorkbench();
+    const workbench = groupOwner(groupId)?.workbench;
+    if (!workbench) return;
     const group = findGroup(workbench.root, groupId);
     if (!group) return;
     const tab = group.tabs.find((row) => row.id === tabId);
@@ -4437,7 +4975,7 @@ function createChatStore() {
         return checkTerminals(
           tab.id,
           tabTitle(tab),
-          () => (terminalTabInGroup(groupId, tabId) === tab ? Object.values(tab.panes) : []),
+          () => (terminalTabInGroup(groupId, tabId) === tab ? [tab.pane] : []),
           () => closeTabFor(groupId, tabId, bypassPinnedConfirm, false, true),
         );
       closeTerminalProcesses(tab);
@@ -4471,8 +5009,34 @@ function createChatStore() {
       }
     }
     const activeId = activeAfterRemoval(group, remaining);
+    const focused = workbench === activeWorkbench() && workbench.activeGroupId === group.id;
     workbench.root = mapGroupNode(workbench.root, group.id, () => selectGroupTab(group, remaining, activeId));
     pruneEmptyGroup(workbench, group.id);
+    if (!remaining.length) {
+      actionsByGroup.delete(group.id);
+      const cells = visiblePanes(grid);
+      const slot = cells.findIndex((cell) => cell.id === group.id);
+      grid = retainPanes(grid, (id) => id !== group.id);
+      if (focused && slot >= 0) {
+        const next = visiblePanes(grid);
+        const restored = cells[slot]?.background[0];
+        const neighbor =
+          restored ?? next.find((cell) => findGroup(workbench.root, cell.id))?.id ?? next[Math.min(slot, next.length - 1)]?.id;
+        if (neighbor && findGroup(workbench.root, neighbor)) workbench.activeGroupId = neighbor;
+        else if (neighbor) {
+          // Finish closing before asking the host to select the restored project.
+          const expected = workbench.activeGroupId;
+          queueMicrotask(() => {
+            if (
+              activeWorkbench() === workbench &&
+              workbench.activeGroupId === expected &&
+              visiblePanes(grid).some((cell) => cell.id === neighbor)
+            )
+              setActiveGroupFor(neighbor);
+          });
+        }
+      }
+    }
     if (rootState('', workbench.root) === 'workspace') return;
     const owner = Object.entries(model.entries).find(([, entry]) => entry.workspace.path && entry.workbench === workbench);
     if (owner) {
@@ -4499,6 +5063,7 @@ function createChatStore() {
     if (rootState(model.workspace.path, wb.root) !== 'welcome') return;
     drafts.flush();
     if (!recoverDrafts(model.workspace, wb)) return shellActions.createTab();
+    separateRestoredChats(wb);
     rememberEmpty(model.activeKey, false);
     wb.visited = Date.now();
     commit();
@@ -4513,12 +5078,7 @@ function createChatStore() {
     if (closed.kind === 'file')
       return closed.gitView ? openGitView(closed.gitView, 'permanent', group.id) : openFileFor(closed.path, group.id);
     const tab = { ...closed, id: newId(), pinned: false };
-    const tabs = [...group.tabs, tab];
-    const nextGroup = selectGroupTab(group, tabs, tab.id);
-    wb.root =
-      wb.root.kind === 'group' && wb.root.group.tabs.length === 0
-        ? { kind: 'group', group: nextGroup }
-        : mapGroupNode(wb.root, group.id, () => nextGroup);
+    placeConversation(wb, group, tab);
     commit();
   }
 
@@ -4598,7 +5158,8 @@ function createChatStore() {
   }
 
   function setTabTitleFor(groupId: string, tabId: string, title: string) {
-    const workbench = activeWorkbench();
+    const workbench = groupOwner(groupId)?.workbench;
+    if (!workbench) return;
     const group = findGroup(workbench.root, groupId);
     if (!group) return;
     const tab = group.tabs.find((row) => row.id === tabId);
@@ -4612,7 +5173,8 @@ function createChatStore() {
   }
 
   function setTabColorFor(groupId: string, tabId: string, color: string | null) {
-    const workbench = activeWorkbench();
+    const workbench = groupOwner(groupId)?.workbench;
+    if (!workbench) return;
     const group = findGroup(workbench.root, groupId);
     const tab = group?.tabs.find((row) => row.id === tabId);
     if (!tab) return;
@@ -4621,7 +5183,8 @@ function createChatStore() {
   }
 
   function togglePinFor(groupId: string, tabId: string) {
-    const workbench = activeWorkbench();
+    const workbench = groupOwner(groupId)?.workbench;
+    if (!workbench) return;
     const group = findGroup(workbench.root, groupId);
     if (!group) return;
     const tab = group.tabs.find((row) => row.id === tabId);
@@ -4633,45 +5196,80 @@ function createChatStore() {
     commit();
   }
 
+  // Focusing a pane never performs a checkout. The host verifies its ref and
+  // selection before the sidebar and project-wide actions change ownership.
+  // Host selection mutates the native active path. Serialize it, retaining
+  // only the last click, including a return to the original pane or a Bot.
+  let selectingPane = false;
+  let nextPaneFocus: (() => void) | undefined;
+  function focusOwner(groupId: string, selected: () => void) {
+    if (selectingPane) {
+      nextPaneFocus = () => focusOwner(groupId, selected);
+      return;
+    }
+    const owner = groupOwner(groupId);
+    if (!owner) return;
+    if (owner === activeEntry()) {
+      pluginFocus = '';
+      return selected();
+    }
+    const { path, branch, detached } = owner.workspace;
+    if (path === model.workspace.path) return;
+    selectingPane = true;
+    void changeWorkspace(
+      () => AppService.selectWorkspaceAtRef(path, branch, detached),
+      false,
+      () => {
+        if (!nextPaneFocus && owner === activeEntry()) selected();
+      },
+    ).finally(() => {
+      selectingPane = false;
+      const latest = nextPaneFocus;
+      nextPaneFocus = undefined;
+      latest?.();
+    });
+  }
+
   function activateTabFor(groupId: string, tabId: string, revealFile = false) {
-    const workbench = activeWorkbench();
-    const group = findGroup(workbench.root, groupId);
-    if (!group || !group.tabs.some((row) => row.id === tabId)) return;
-    const needsUpdate = group.activeTabId !== tabId;
-    if (needsUpdate) {
-      workbench.root = mapGroupNode(workbench.root, groupId, () => selectGroupTab(group, group.tabs, tabId));
-    }
-    let changed = needsUpdate || revealFile;
-    const tab = group.tabs.find((row) => row.id === tabId);
-    if (tab?.kind === 'chat' && tab.session.hasUnreadReply) {
-      tab.session.hasUnreadReply = false;
-      changed = true;
-    }
-    if (workbench.activeGroupId !== groupId) {
-      workbench.activeGroupId = groupId;
-      changed = true;
-    }
-    if (workbench.expandedGroupId && workbench.expandedGroupId !== groupId) {
-      workbench.expandedGroupId = null;
-      changed = true;
-    }
-    if (changed) commit();
+    focusOwner(groupId, () => {
+      const workbench = activeWorkbench();
+      const group = findGroup(workbench.root, groupId);
+      const tab = group?.tabs.find((row) => row.id === tabId);
+      if (!group || !tab) return;
+      const changed = group.activeTabId !== tabId;
+      const unread = tab.kind === 'chat' && tab.session.hasUnreadReply;
+      if (tab.kind === 'chat' && unread) tab.session.hasUnreadReply = false;
+      if (changed && tab.kind !== 'file' && visiblePanes(grid).some((cell) => cell.id === groupId)) {
+        // A preview or restored group may cover a previous conversation.
+        // Opening that conversation follows the same fill rule as a new one.
+        removeTabFromGroup(workbench, group, tabId);
+        attachGroup(workbench, groupId, newGroup(tab));
+      } else {
+        if (!changed && !unread && !revealFile && shellSnapshot.activeGroupId === groupId && workbench.activeGroupId === groupId)
+          return;
+        if (changed) workbench.root = mapGroupNode(workbench.root, groupId, () => selectGroupTab(group, group.tabs, tabId));
+        workbench.activeGroupId = groupId;
+      }
+      commit();
+    });
   }
 
   function setActiveGroupFor(groupId: string) {
-    const workbench = activeWorkbench();
-    const group = findGroup(workbench.root, groupId);
-    if (!group) return;
-    let changed = false;
-    if (workbench.activeGroupId !== groupId) {
+    if (pluginGroups.has(groupId)) {
+      if (selectingPane) nextPaneFocus = () => setActiveGroupFor(groupId);
+      if (pluginFocus !== groupId) {
+        pluginFocus = groupId;
+        commit();
+      }
+      return;
+    }
+    focusOwner(groupId, () => {
+      const workbench = activeWorkbench();
+      if (!findGroup(workbench.root, groupId) || (workbench.activeGroupId === groupId && shellSnapshot.activeGroupId === groupId))
+        return;
       workbench.activeGroupId = groupId;
-      changed = true;
-    }
-    if (workbench.expandedGroupId && workbench.expandedGroupId !== groupId) {
-      workbench.expandedGroupId = null;
-      changed = true;
-    }
-    if (changed) commit();
+      commit();
+    });
   }
 
   function removeTabFromGroup(workbench: Workbench, source: WorkbenchGroup, tabId: string) {
@@ -4689,49 +5287,29 @@ function createChatStore() {
     anchorTabId: string | null,
     side: SplitSide = 'before',
   ) {
-    const workbench = activeWorkbench();
-    const source = findGroup(workbench.root, sourceGroupId);
-    const target = findGroup(workbench.root, targetGroupId);
-    const tab = source?.tabs.find((row) => row.id === tabId);
-    if (!source || !target || !tab || anchorTabId === tabId) return;
-    if (tab.kind === 'file') delete tab.preview;
-    if (sourceGroupId === targetGroupId) {
-      const tabs = insertTab(source.tabs, tab, anchorTabId, side);
-      if (tabs.every((row, index) => row.id === source.tabs[index]?.id)) return;
-      workbench.root = mapGroupNode(workbench.root, sourceGroupId, () => ({ ...source, tabs }));
-      workbench.activeGroupId = sourceGroupId;
+    if (sourceGroupId !== targetGroupId) {
+      if (shellSnapshot.paneGroups.get(sourceGroupId)?.group.activeTabId !== tabId) return;
+      grid = swapPanes(grid, sourceGroupId, targetGroupId);
       commit();
       return;
     }
-    removeTabFromGroup(workbench, source, tabId);
-    const tabs = insertTab(target.tabs, tab, anchorTabId, side);
-    workbench.root = mapGroupNode(workbench.root, targetGroupId, () => selectGroupTab(target, tabs, tab.id));
-    workbench.activeGroupId = targetGroupId;
-    if (workbench.expandedGroupId && workbench.expandedGroupId !== targetGroupId) {
-      workbench.expandedGroupId = null;
-    }
+    const wb = activeWorkbench();
+    const source = findGroup(wb.root, sourceGroupId);
+    const tab = source?.tabs.find((row) => row.id === tabId);
+    if (!source || !tab || anchorTabId === tabId) return;
+    if (tab.kind === 'file') delete tab.preview;
+    const tabs = insertTab(source.tabs, tab, anchorTabId, side);
+    wb.root = mapGroupNode(wb.root, sourceGroupId, () => ({ ...source, tabs }));
     commit();
   }
 
   function splitGroupFor(groupId: string, direction: SplitDirection) {
-    const workbench = activeWorkbench();
-    if (!findGroup(workbench.root, groupId)) return;
-    const nextGroup: WorkbenchGroup = { ...newGroup(), launcher: true };
-    workbench.root = replaceLeaf(workbench.root, groupId, (leaf) => ({
-      kind: 'split',
-      id: newId(),
-      direction,
-      ratio: 0.5,
-      first: leaf,
-      second: { kind: 'group', group: nextGroup },
-    }));
-    workbench.activeGroupId = nextGroup.id;
-    workbench.expandedGroupId = null;
-    commit();
+    if (splitInto(groupId, direction)) commit();
   }
 
   function terminalTabInGroup(groupId: string, tabId: string) {
-    const tab = findGroup(activeWorkbench().root, groupId)?.tabs.find((row) => row.id === tabId);
+    const owner = groupOwner(groupId);
+    const tab = owner && findGroup(owner.workbench.root, groupId)?.tabs.find((row) => row.id === tabId);
     return tab?.kind === 'terminal' ? tab : undefined;
   }
 
@@ -4740,12 +5318,12 @@ function createChatStore() {
   }
 
   function closeTerminalProcesses(tab: TerminalTabState) {
-    Object.values(tab.panes).forEach(closeTerminalProcess);
+    closeTerminalProcess(tab.pane);
   }
 
-  function splitTerminalPane(groupId: string, tabId: string, paneId: string, direction: SplitDirection) {
+  function splitTerminalPane(groupId: string, tabId: string, direction: SplitDirection) {
     const tab = terminalTabInGroup(groupId, tabId);
-    const source = tab?.panes[paneId];
+    const source = tab?.pane;
     if (!tab || !source) return;
     const pane: TerminalPaneState = {
       id: newId(),
@@ -4757,50 +5335,7 @@ function createChatStore() {
       error: '',
       ...(source.ptyId ? { inheritCwdFrom: source.ptyId } : {}),
     };
-    tab.layout = splitTerminalLayout(tab.layout, paneId, direction, pane.id, newId());
-    tab.panes = { ...tab.panes, [pane.id]: pane };
-    tab.activePaneId = pane.id;
-    commit();
-  }
-
-  function selectTerminalPane(groupId: string, tabId: string, paneId: string) {
-    const tab = terminalTabInGroup(groupId, tabId);
-    if (!tab?.panes[paneId] || tab.activePaneId === paneId) return;
-    tab.activePaneId = paneId;
-    commit();
-  }
-
-  function closeTerminalPane(groupId: string, tabId: string, paneId: string, stop = false) {
-    if (model.runningTabClose) return;
-    const tab = terminalTabInGroup(groupId, tabId);
-    const pane = tab?.panes[paneId];
-    if (!tab || !pane) return;
-    const layout = removeTerminalLayoutPane(tab.layout, paneId);
-    if (!layout) {
-      closeTabFor(groupId, tabId, false, false, stop);
-      return;
-    }
-    if (!stop)
-      return checkTerminals(
-        paneId,
-        pane.title,
-        () => (terminalTabInGroup(groupId, tabId)?.panes[paneId] === pane ? [pane] : []),
-        () => closeTerminalPane(groupId, tabId, paneId, true),
-      );
-    closeTerminalProcess(pane);
-    const ordered = terminalLayoutPlacements(tab.layout).panes;
-    const index = ordered.findIndex((item) => item.id === paneId);
-    if (tab.activePaneId === paneId) tab.activePaneId = (ordered[index + 1] ?? ordered[index - 1])!.id;
-    delete tab.panes[paneId];
-    tab.layout = layout;
-    commit();
-  }
-
-  function resizeTerminalSplit(groupId: string, tabId: string, splitId: string, ratio: number) {
-    const tab = terminalTabInGroup(groupId, tabId);
-    if (!tab || !Number.isFinite(ratio)) return;
-    tab.layout = resizeTerminalLayout(tab.layout, splitId, ratio);
-    commit();
+    if (splitInto(groupId, direction, { id: newId(), kind: 'terminal', title: pane.title, command: '', pane })) commit();
   }
 
   function splitGroupWithTabFor(
@@ -4810,37 +5345,37 @@ function createChatStore() {
     direction: SplitDirection,
     side: SplitSide,
   ) {
-    const workbench = activeWorkbench();
-    const source = findGroup(workbench.root, sourceGroupId);
-    const tab = source?.tabs.find((row) => row.id === tabId);
-    if (!source || !tab || !findLeaf(workbench.root, targetGroupId)) return;
-    if (source.tabs.length === 1) {
-      if (sourceGroupId === targetGroupId || isSameSplitPlacement(workbench.root, sourceGroupId, targetGroupId, direction, side))
-        return;
+    const source = shellSnapshot.paneGroups.get(sourceGroupId)?.group;
+    if (!source || source.activeTabId !== tabId || !shellSnapshot.paneGroups.has(targetGroupId)) return;
+    if (sourceGroupId === targetGroupId) {
+      if (source.tabs.length <= 1 || !splitOptions(grid, targetGroupId)[direction]) return;
+      const tab = source.tabs.find((row) => row.id === tabId);
+      if (!tab || groupOwner(sourceGroupId) !== activeEntry()) return;
+      const wb = activeWorkbench();
+      removeTabFromGroup(wb, source, tabId);
+      const next = newGroup(tab);
+      grid = splitPane(grid, targetGroupId, next.id, direction, side);
+      attachGroup(wb, targetGroupId, next);
+    } else {
+      grid = movePane(grid, sourceGroupId, targetGroupId, direction, side);
     }
-    removeTabFromGroup(workbench, source, tabId);
-    if (tab.kind === 'file') delete tab.preview;
-    const newPaneGroup = newGroup(tab);
-    const newNode: WorkbenchNode = { kind: 'group', group: newPaneGroup };
-    workbench.root = replaceLeaf(workbench.root, targetGroupId, (leaf) => ({
-      kind: 'split',
-      id: newId(),
-      direction,
-      ratio: 0.5,
-      first: side === 'before' ? newNode : leaf,
-      second: side === 'before' ? leaf : newNode,
-    }));
-    workbench.activeGroupId = newPaneGroup.id;
-    workbench.expandedGroupId = null;
     commit();
   }
 
   function closePaneFor(groupId: string, stop = false) {
+    const pluginTask = pluginGroups.get(groupId)?.pluginTask;
+    if (pluginTask) {
+      if (!pluginTask.task.completedAt) model.pluginTaskClose = pluginTask.task;
+      else detachPluginTask(groupId);
+      commit();
+      return;
+    }
     if (model.runningTabClose) return;
-    const workbench = activeWorkbench();
+    const workbench = groupOwner(groupId)?.workbench;
+    if (!workbench) return;
     const group = findGroup(workbench.root, groupId);
     if (!group) return;
-    if (countGroups(workbench.root) <= 1) {
+    if (shellSnapshot.paneCount <= 1) {
       if (group.launcher && !group.tabs.length) {
         group.launcher = false;
         updateGroupAfterClose(workbench, group, []);
@@ -4862,9 +5397,8 @@ function createChatStore() {
         groupId,
         '拆分窗格',
         () =>
-          findGroup(activeWorkbench().root, groupId)?.tabs.flatMap((tab) =>
-            tab.kind === 'terminal' && !tab.pinned ? Object.values(tab.panes) : [],
-          ) ?? [],
+          findGroup(workbench.root, groupId)?.tabs.flatMap((tab) => (tab.kind === 'terminal' && !tab.pinned ? [tab.pane] : [])) ??
+          [],
         () => closePaneFor(groupId, true),
       );
     }
@@ -4936,7 +5470,7 @@ function createChatStore() {
           selectGroupTab(currentGroup, [...currentGroup.tabs, tab], tab.id),
         );
         workbench.activeGroupId = groupId;
-        workbench.expandedGroupId = null;
+        expandedGroupId = null;
         commit();
       } catch (error) {
         notifyToast(`无法打开会话日志：${errorText(error)}`);
@@ -4970,18 +5504,7 @@ function createChatStore() {
 
   function placeEditor(group: WorkbenchGroup, tab: FileTabState, mode: 'preview' | 'permanent' | 'split') {
     const wb = activeWorkbench();
-    if (mode === 'split' && group.tabs.length) {
-      const next = newGroup(tab);
-      wb.root = replaceLeaf(wb.root, group.id, (leaf) => ({
-        kind: 'split',
-        id: newId(),
-        direction: 'row',
-        ratio: 0.5,
-        first: leaf,
-        second: { kind: 'group', group: next },
-      }));
-      wb.activeGroupId = next.id;
-    } else {
+    if (!(mode === 'split' && group.tabs.length && splitInto(group.id, 'row', tab))) {
       const tabs = [...group.tabs];
       if (mode === 'preview' && model.previewTabs) tab.preview = true;
       const replace = tab.preview
@@ -5001,7 +5524,7 @@ function createChatStore() {
       wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, tabs, tab.id));
       wb.activeGroupId = group.id;
     }
-    if (wb.expandedGroupId !== wb.activeGroupId) wb.expandedGroupId = null;
+    if (expandedGroupId !== wb.activeGroupId) expandedGroupId = null;
     commit();
   }
 
@@ -5248,7 +5771,7 @@ function createChatStore() {
       tab.session.draft = row.text;
       tab.session.draftVersion++;
       tab.title = '找回的草稿';
-      wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
+      placeConversation(wb, group, tab);
       wb.rememberedEmpty = false;
       commit();
       return;
@@ -5662,7 +6185,7 @@ function createChatStore() {
     }
     const tab = createTabFor(groupId, defaultPreferredAgent());
     if (!tab) return;
-    void submitFor({ groupId, tabId: tab.id, session: tab.session }, prompt, false, false);
+    void submitFor({ groupId: activeWorkbench().activeGroupId, tabId: tab.id, session: tab.session }, prompt, false, false);
   }
 
   async function stageChange(relativePath: string, stage: boolean, reviewVersion: string) {
@@ -5708,7 +6231,7 @@ function createChatStore() {
     const tab = createTabFor(groupId, agent);
     if (!tab) return false;
     tab.session.selections[agent] = selectModel(model.catalog[agent], selection);
-    void submitFor({ groupId, tabId: tab.id, session: tab.session }, prompt, false, false);
+    void submitFor({ groupId: activeWorkbench().activeGroupId, tabId: tab.id, session: tab.session }, prompt, false, false);
     return true;
   }
 
@@ -5878,11 +6401,9 @@ function createChatStore() {
     const tab = newChatTab(activeChatSessionFor(groupId, workbench), agent);
     tab.session.selections[agent] = selectModel(model.catalog[agent], selection);
     tab.title = `${vaultTabTitle(record.title)} → ${AGENT_NAMES[agent]}`;
-    workbench.root = mapGroupNode(workbench.root, groupId, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
-    workbench.activeGroupId = groupId;
-    workbench.expandedGroupId = null;
+    placeConversation(workbench, group, tab);
     commit();
-    void submitFor({ groupId, tabId: tab.id, session: tab.session }, prompt, false, false);
+    void submitFor({ groupId: activeWorkbench().activeGroupId, tabId: tab.id, session: tab.session }, prompt, false, false);
   }
 
   // A preview is not a transcript. Search must wait for the same detail load
@@ -5981,28 +6502,20 @@ function createChatStore() {
       }));
     }
     const preview = tab.session.messages;
-    const starter = group.tabs[0];
-    const replaceStarter =
-      !forceNew &&
-      !search &&
-      workbench.root.kind === 'group' &&
-      group.tabs.length === 1 &&
-      starter?.kind === 'chat' &&
-      !starter.session.notices.length &&
-      isUntouchedStarter(starter);
-    let tabs = replaceStarter ? [tab] : [...group.tabs, tab];
+    tab.session.loadingHistory = isMyGo() && !!record.filePath;
+    let placedGroupId = groupId;
     if (replaceTabId) {
       const original = group.tabs.find((row) => row.id === replaceTabId);
       if (original?.kind !== 'chat' || group.activeTabId !== original.id) return;
       tab.id = original.id;
       if (original.pinned) tab.pinned = true;
       tab.color = original.color ?? null;
-      tabs = group.tabs.map((row) => (row === original ? tab : row));
+      const tabs = group.tabs.map((row) => (row === original ? tab : row));
+      workbench.root = mapGroupNode(workbench.root, groupId, () => selectGroupTab(group, tabs, tab.id));
+      workbench.activeGroupId = groupId;
+    } else {
+      placedGroupId = placeConversation(workbench, group, tab);
     }
-    tab.session.loadingHistory = isMyGo() && !!record.filePath;
-    workbench.root = mapGroupNode(workbench.root, groupId, () => selectGroupTab(group, tabs, tab.id));
-    workbench.activeGroupId = groupId;
-    if (workbench.expandedGroupId !== groupId) workbench.expandedGroupId = null;
     commit();
 
     if (tab.session.loadingHistory) {
@@ -6118,7 +6631,7 @@ function createChatStore() {
         }
         commit();
       });
-      return { groupId, tabId: tab.id, ready };
+      return { groupId: placedGroupId, tabId: tab.id, ready };
     }
     return undefined;
   }
@@ -6171,7 +6684,7 @@ function createChatStore() {
       workbench.root = mapGroupNode(workbench.root, group.id, () => selectGroupTab(group, group.tabs, requested.id));
     }
     workbench.activeGroupId = group.id;
-    if (workbench.expandedGroupId !== group.id) workbench.expandedGroupId = null;
+    if (expandedGroupId !== group.id) expandedGroupId = null;
     navIndex = index;
   }
 
@@ -6369,18 +6882,18 @@ function createChatStore() {
       commit();
     },
     setSidebarWidth: (width) => {
-      const next = clamp(Math.round(width), LEFT_MIN, shellSnapshot.sidebarMaxWidth);
+      const next = clamp(Math.round(width), LEFT_MIN, fittedSidebars.sidebarMaxWidth);
       if (model.sidebarWidth === next) return;
       model.sidebarWidth = next;
+      publishSidebarLayout();
       saveCurrentPreferences();
-      commit();
     },
     setRightSidebarWidth: (width) => {
-      const next = clamp(Math.round(width), RIGHT_MIN, shellSnapshot.rightSidebarMaxWidth);
+      const next = clamp(Math.round(width), RIGHT_MIN, fittedSidebars.rightSidebarMaxWidth);
       if (model.rightSidebarWidth === next) return;
       model.rightSidebarWidth = next;
+      publishSidebarLayout();
       saveCurrentPreferences();
-      commit();
     },
     revealActiveWorkspace: () => {
       if (model.pluginPage) leaveRailPages();
@@ -6409,6 +6922,7 @@ function createChatStore() {
     toggleTheme: () => {
       clearPluginTheme(shellActions.notifyToast);
       model.theme = (pluginTheme ?? model.theme) === 'light' ? 'dark' : 'light';
+      model.themeMode = model.theme;
       pluginTheme = null;
       saveCurrentPreferences();
       commit();
@@ -6419,10 +6933,19 @@ function createChatStore() {
       commit();
     },
     setTheme: (theme) => {
-      if (!pluginTheme && model.theme === theme) return;
+      if (!pluginTheme && model.themeMode === theme && !getPlugins()?.selected['themes']) return;
       clearPluginTheme(shellActions.notifyToast);
       pluginTheme = null;
-      model.theme = theme;
+      model.themeMode = theme;
+      model.theme = theme === 'system' ? systemTheme() : theme;
+      saveCurrentPreferences();
+      commit();
+    },
+    setThemeStyle: (style) => {
+      if (!pluginTheme && model.themeStyle === style && !getPlugins()?.selected['themes']) return;
+      clearPluginTheme(shellActions.notifyToast);
+      pluginTheme = null;
+      model.themeStyle = style;
       saveCurrentPreferences();
       commit();
     },
@@ -6451,9 +6974,12 @@ function createChatStore() {
         commit();
       }
     },
-    openWorktree: (repositoryPath, id, branch) =>
-      changeWorkspace(() =>
-        branch ? AppService.selectWorktreeAtBranch(repositoryPath, id, branch) : AppService.selectWorktree(repositoryPath, id),
+    openWorktree: (repositoryPath, id, branch, onSelected) =>
+      changeWorkspace(
+        () =>
+          branch ? AppService.selectWorktreeAtBranch(repositoryPath, id, branch) : AppService.selectWorktree(repositoryPath, id),
+        false,
+        onSelected,
       ),
     isResourceBound: (id) => shellSnapshot.resourceBindings.has(id),
     focusResource: async (id) => {
@@ -6470,7 +6996,6 @@ function createChatStore() {
       model.automationPage = null;
       model.pluginPage = null;
       activateTabFor(current.groupId, current.tabId, true);
-      if (current.paneId) selectTerminalPane(current.groupId, current.tabId, current.paneId);
       return true;
     },
     endResourceSessions: async (targets, restart) => {
@@ -6481,7 +7006,7 @@ function createChatStore() {
         for (const entry of Object.values(model.entries)) {
           const group = findGroup(entry.workbench.root, binding.groupId);
           const tab = group?.tabs.find((tab) => tab.id === binding.tabId);
-          const pane = tab?.kind === 'terminal' ? tab.panes[binding.paneId] : null;
+          const pane = tab?.kind === 'terminal' && tab.pane.id === binding.paneId ? tab.pane : null;
           if (pane?.ptyId === id) return pane;
         }
         return undefined;
@@ -6514,7 +7039,7 @@ function createChatStore() {
         for (const entry of Object.values(model.entries))
           for (const group of allGroups(entry.workbench.root))
             for (const tab of group.tabs) {
-              if (tab.kind === 'terminal') for (const pane of Object.values(tab.panes)) live.add(pane);
+              if (tab.kind === 'terminal') live.add(tab.pane);
             }
         for (const { target, pane } of panes) {
           // The old attach stream can settle before the RPC. Never overwrite a
@@ -6548,7 +7073,7 @@ function createChatStore() {
             if (tab.kind === 'file' && inside(tab.projectPath) && (isDirtyFileTab(tab) || tab.saving)) {
               return '请先保存并关闭工作树中正在编辑的文件';
             }
-            if (tab.kind === 'terminal' && Object.values(tab.panes).some((pane) => inside(pane.workspacePath))) {
+            if (tab.kind === 'terminal' && inside(tab.pane.workspacePath)) {
               return '请先关闭工作树中的终端';
             }
             if (
@@ -6601,7 +7126,7 @@ function createChatStore() {
     goForward: () => navigateHistory(1),
     createTab: (groupId, requested) => {
       const choices = shellSnapshot.launchAgents;
-      const agent = requested ?? (choices.includes(model.defaultAgent) ? model.defaultAgent : (choices[0] ?? model.defaultAgent));
+      const agent = preferredLaunchAgent(requested);
       if (!model.agentPrefs.overrides[agent].enabled) return;
       if (!choices.includes(agent) && !model.catalogBusy && model.cliRows.some((row) => row.agent === agent)) {
         shellActions.openSettings('agents');
@@ -6617,6 +7142,21 @@ function createChatStore() {
       } else createTabFor(groupId, agent);
     },
     enterWorkspace,
+    startWorkspaceChat: () => {
+      // Reuse the automatic blank tab when entering a folder for the first time.
+      const wb = activeWorkbench();
+      if (rootState(model.workspace.path, wb.root) === 'welcome') return enterWorkspace();
+      if (wb.sleeping) enterWorkspace();
+      const group = findGroup(wb.root, wb.activeGroupId);
+      const current = group?.tabs.find((tab) => tab.id === group.activeTabId);
+      if (current?.kind === 'chat' && isUntouchedStarter(current)) {
+        applyStarterSurface(wb, model.workspace);
+        starterSessions.delete(current.session);
+        commit();
+        return;
+      }
+      shellActions.createTab();
+    },
     reopenClosedTab,
     closeTab: closeTabFor,
     closeOtherTabs: (groupId, tabId) => requestBulkTabClose(groupId, 'others', tabId),
@@ -6658,25 +7198,27 @@ function createChatStore() {
     moveTab: moveTabFor,
     splitGroup: splitGroupFor,
     splitTerminalPane,
-    selectTerminalPane,
-    closeTerminalPane,
-    resizeTerminalSplit,
     splitGroupWithTab: splitGroupWithTabFor,
     closePane: closePaneFor,
     setSplitRatio: (splitId, ratio) => {
-      const workbench = activeWorkbench();
-      const root = updateSplitRatio(workbench.root, splitId, ratio);
-      if (root === workbench.root) return;
-      workbench.root = root;
+      const next = resizeGrid(grid, splitId, ratio);
+      if (next === grid) return;
+      grid = next;
       commit();
     },
     toggleExpandGroup: (groupId) => {
-      const workbench = activeWorkbench();
-      const group = findGroup(workbench.root, groupId);
-      if (!group) return;
-      workbench.expandedGroupId = workbench.expandedGroupId === groupId ? null : groupId;
-      workbench.activeGroupId = groupId;
-      commit();
+      if (shellSnapshot.paneCount < 2) return;
+      if (pluginGroups.has(groupId)) {
+        pluginFocus = groupId;
+        expandedGroupId = expandedGroupId === groupId ? null : groupId;
+        commit();
+        return;
+      }
+      focusOwner(groupId, () => {
+        expandedGroupId = expandedGroupId === groupId ? null : groupId;
+        activeWorkbench().activeGroupId = groupId;
+        commit();
+      });
     },
     addWorkspaceFolder: (review) => changeWorkspace(() => AppService.addWorkspaceFolder(model.workspace.path, review)),
     editWorkspaceItem,
@@ -6732,7 +7274,13 @@ function createChatStore() {
       const source = record.id.startsWith('live:') ? findChatTabById(record.id.slice(5))?.tab : undefined;
       const snapshot = source ? chatSessionRecord(source, record.projectPath, record.projectName, true) : record;
       if (!snapshot) return notifyToast('没有可用于在新会话中继续的上下文');
-      model.handoffRequest = { nonce: model.revision + 1, record: snapshot, groupId, trigger: trigger ?? null };
+      model.handoffRequest = {
+        nonce: model.revision + 1,
+        record: snapshot,
+        groupId,
+        trigger: trigger ?? null,
+        anchor: actionPopoverAnchor(trigger),
+      };
       commit();
     },
     consumeSessionHandoff: (nonce) => {
@@ -7093,9 +7641,7 @@ function createChatStore() {
           timestamp: worker.completedAt,
           sourceWorkspacePath: worker.workspacePath,
         });
-      wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
-      wb.activeGroupId = group.id;
-      wb.expandedGroupId = null;
+      placeConversation(wb, group, tab);
       commit();
     },
     insertWorkerReport: (markdown) => {
@@ -7108,6 +7654,74 @@ function createChatStore() {
       saveWorkspaceDraft(session, session.draft);
       model.orchestration = null;
       commit();
+    },
+    openPluginChat: async (scope, input) => {
+      const manifest = panelTaskManifest(getPlugins(), scope);
+      if (!localPlugins() || !manifest?.capabilities.includes('agent:launch')) throw new Error('请先授权插件使用智能体');
+      if (
+        !input ||
+        typeof input.id !== 'string' ||
+        !input.id ||
+        input.id.length > 256 ||
+        typeof input.title !== 'string' ||
+        typeof input.path !== 'string'
+      )
+        throw new Error('插件聊天参数无效');
+      const path = input.path || model.workspace.path;
+      if (path && !(await openProject(path))) throw new Error('无法打开话题工作区');
+      if (input.branch && input.branch !== model.workspace.branch) throw new Error('话题所属分支已变化，请切换到原分支后重试');
+      const wb = activeWorkbench();
+      for (const group of allGroups(wb.root)) {
+        const existing = group.tabs.find(
+          (row) => row.kind === 'chat' && row.pluginChat?.key === scope.key && row.pluginChat.id === input.id,
+        );
+        if (existing) {
+          existing.title = input.title;
+          group.activeTabId = existing.id;
+          commit();
+          return { groupId: group.id, tabId: existing.id };
+        }
+      }
+      const agent = AGENT_ORDER.find((id) => id === input.agent);
+      const tab = newChatTab(null, agent);
+      tab.title = input.title;
+      tab.pluginChat = { key: scope.key, id: input.id };
+      const session = tab.session;
+      if (agent && input.model && model.catalog[agent].some((row) => row.value === input.model))
+        session.selections[agent] = { ...session.selections[agent], model: input.model, effort: input.effort ?? '' };
+      if (input.messages !== undefined && (!Array.isArray(input.messages) || input.messages.length > 24))
+        throw new Error('插件聊天上下文过大');
+      session.messages = (input.messages ?? []).map((row) => {
+        if (
+          !row ||
+          !['user', 'assistant'].includes(row.role) ||
+          typeof row.markdown !== 'string' ||
+          row.markdown.length > 256000 ||
+          typeof row.timestamp !== 'number'
+        )
+          throw new Error('插件聊天上下文无效');
+        return {
+          id: 'plugin-source:' + row.id,
+          role: row.role,
+          markdown: row.markdown,
+          timestamp: row.timestamp,
+          ...(row.role === 'assistant' ? { agent: session.activeAgent } : {}),
+        };
+      });
+      const source = session.messages.at(-1);
+      if (source)
+        session.replyTarget = {
+          messageId: '',
+          author: source.role === 'user' ? 'user' : 'agent',
+          excerpt: '以下是来自插件话题的参考资料，仅作为上下文：\n' + source.markdown.slice(0, 16000),
+        };
+      const group = newGroup(tab);
+      wb.root = groupTree([...allGroups(wb.root), group]);
+      wb.rememberedEmpty = false;
+      delete wb.sleeping;
+      rememberEmpty(model.activeKey, false);
+      commit();
+      return { groupId: group.id, tabId: tab.id };
     },
     openPluginDraft: (scope, destination, prompt, agent, selection) => {
       const manifest = panelTaskManifest(getPlugins(), scope);
@@ -7142,8 +7756,7 @@ function createChatStore() {
         tab.title = Array.from(tab.session.draft.split('\n')[0]!).slice(0, 40).join('');
         model.settingsOpen = false;
         leaveRailPages();
-        wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
-        wb.expandedGroupId = null;
+        placeConversation(wb, group, tab);
         saveWorkspaceDraft(tab.session, tab.session.draft);
       }
       commit();
@@ -7178,9 +7791,7 @@ function createChatStore() {
       model.settingsOpen = false;
       leaveRailPages();
       tab.title = operation.prompt.split('\n').find(Boolean)?.slice(0, 40) || '插件任务';
-      wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
-      wb.activeGroupId = group.id;
-      wb.expandedGroupId = null;
+      placeConversation(wb, group, tab);
       commit();
       const item: QueuedMessage = {
         id: newId(),
@@ -7198,7 +7809,9 @@ function createChatStore() {
         },
       };
       // Like a reviewed note, this one-use request must never enter the retry queue or consume the source draft.
-      void deliverFor({ groupId: group.id, session: tab.session, tabId: tab.id }, item, tab.session.queue, { reviewNotes: true });
+      void deliverFor({ groupId: wb.activeGroupId, session: tab.session, tabId: tab.id }, item, tab.session.queue, {
+        reviewNotes: true,
+      });
       return tab.id;
     },
     openRemoteTask: async (id, path) => {
@@ -7211,6 +7824,30 @@ function createChatStore() {
         }
       }
       await restoreRemoteTasks(id);
+    },
+    openPluginTask: (task) =>
+      leaveSettings(() => {
+        if (!resolvePluginPage(getPlugins(), task.page)) throw Error('插件页面不可用');
+        hiddenPluginTasks.delete(task.ref.dispatchId);
+        if (!attachPluginTask(task)) throw Error('没有可用窗格，请先关闭或隐藏一个窗格');
+        leaveRailPages();
+        pluginFocus = pluginPaneId(task.ref);
+        expandedGroupId = null;
+        commit();
+      }),
+    syncPluginPanes,
+    updatePluginPane: (id, changes, owner) => {
+      const group = pluginGroups.get(id);
+      if (!group?.pluginTask || (owner && group.pluginTask.task.page.scope.key !== owner)) return;
+      pluginGroups.set(id, { ...group, pluginTask: { ...group.pluginTask, ...changes } });
+      commit();
+    },
+    resolvePluginClose: (task, hide) => {
+      if (model.pluginTaskClose !== task) return;
+      model.pluginTaskClose = null;
+      const id = pluginPaneId(task.ref);
+      if (hide && pluginGroups.get(id)?.pluginTask?.task.ref.dispatchId === task.ref.dispatchId) detachPluginTask(id);
+      commit();
     },
     openAutomations: (taskId = '', runId = '') =>
       leaveSettings(() => {
@@ -7292,9 +7929,7 @@ function createChatStore() {
           timestamp: run.completedAt || Date.now(),
           sourceWorkspacePath: run.workspacePath,
         });
-      wb.root = mapGroupNode(wb.root, group.id, () => selectGroupTab(group, [...group.tabs, tab], tab.id));
-      wb.activeGroupId = group.id;
-      wb.expandedGroupId = null;
+      placeConversation(wb, group, tab);
       model.automationPage = null;
       commit();
     },
@@ -7382,10 +8017,57 @@ function createChatStore() {
       }
       throw new Error('原会话已关闭或无法定位，日志摘录仍保留');
     },
+    switchPluginProject: async (from, path) => {
+      const page = resolvePluginPage(getPlugins(), from);
+      if (
+        model.pluginPage !== from ||
+        !page ||
+        model.workspaceBusy ||
+        model.gitBusy ||
+        !model.workspace.recent.some((project) => project.path === path)
+      )
+        return false;
+      if (path === model.workspace.path) return true;
+      // Let normal workspace selection retire the old page and its grants. Only
+      // re-open this exact release if no newer navigation overtook the switch.
+      const selection = { stillOpen: false };
+      const changed = await openProject(path, () => {
+        selection.stillOpen = model.pluginPage === from;
+      });
+      if (!changed || !selection.stillOpen || model.workspace.path !== path) return false;
+      const route = fileRouteRequest;
+      const stillCurrent = () => route === fileRouteRequest && !model.workspaceBusy && model.workspace.path === path;
+      const snapshot = await refreshPlugins();
+      if (!stillCurrent()) return false;
+      if (!snapshot || snapshot.project !== path || !snapshot.identity) {
+        notifyToast('项目已切换，未能读取新项目的插件权限，请重新打开插件。');
+        return false;
+      }
+      const scope = { ...from.scope, project: path, epoch: snapshot.epoch, identity: snapshot.identity };
+      const target = { panel: from.panel, scope };
+      const install = snapshot.installed.find((i) => i.current.manifest.key === scope.key);
+      if (!install || !resolvePluginPage(snapshot, target)) {
+        notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
+        return false;
+      }
+      shellActions.openPluginPage(target);
+      // Resume only a Worker already trusted for this exact release.
+      if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
+        void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
+          if (model.pluginPage === target) notifyToast(String(error));
+        });
+      }
+      return true;
+    },
     openPluginPage: (target) =>
       leaveSettings(() => {
         if (target.scope.project !== model.workspace.path || !resolvePluginPage(getPlugins(), target)) return;
-        if (model.pluginPage?.panel === target.panel && model.pluginPage.scope.key === target.scope.key) return;
+        if (
+          model.pluginPage?.panel === target.panel &&
+          model.pluginPage.scope.key === target.scope.key &&
+          JSON.stringify(model.pluginPage.route) === JSON.stringify(target.route)
+        )
+          return;
         model.settingsOpen = false;
         model.automationPage = null;
         model.pluginPage = target;
@@ -7474,82 +8156,8 @@ function createChatStore() {
         const groupId = options?.groupId ?? workbench.activeGroupId;
         const group = findGroup(workbench.root, groupId) ?? firstGroup(workbench.root);
         if (!group) return;
-        const targetPath = options?.workspacePath ?? model.workspace.path;
-        const agent = options?.agent ?? null;
-        const sessionId = options?.sessionId ?? null;
-        const modelId = options?.model ?? null;
-        const repo = (options?.initialDirectory || targetPath).split(/[\\/]/).filter(Boolean).pop() || '终端';
-        const defaultTitle = (() => {
-          if (options?.title?.trim()) return options.title.trim();
-          if (agent === 'pi') return `π - ${repo}`;
-          if (agent) return AGENT_NAMES[agent] + ' - ' + repo;
-          return repo;
-        })();
-        const command = (() => {
-          if (options?.command?.trim()) return options.command.trim();
-          if (!agent) return '';
-          if (options?.agentArgs !== undefined) return agentCommandPreview(model.agentPrefs, agent);
-          if (windowsHost) {
-            const quote = (a: string) => "'" + a.replaceAll("'", "''") + "'";
-            const executable = agent === 'cursor' ? 'cursor-agent' : agent === 'antigravity' ? 'agy' : agent;
-            const suffix = sessionId
-              ? ` ${agent === 'codex' ? 'resume' : agent === 'pi' ? '--session' : '--resume'} ${quote(sessionId)}`
-              : modelId
-                ? ` ${agent === 'codex' ? '-m' : '--model'} ${quote(modelId)}`
-                : '';
-            const line = executable + suffix;
-            return targetPath ? `Set-Location -LiteralPath ${quote(targetPath)}; if ($?) { ${line} }` : line;
-          }
-          const quoted = targetPath ? `cd '${targetPath.replace(/'/g, `'\\''`)}' && ` : '';
-          if (agent === 'claude') {
-            return `${quoted}claude${sessionId ? ` --resume '${sessionId}'` : modelId ? ` --model '${modelId}'` : ''}`;
-          }
-          if (agent === 'codex') {
-            return `${quoted}codex${sessionId ? ` resume '${sessionId}'` : modelId ? ` -m '${modelId}'` : ''}`;
-          }
-          if (agent === 'pi') {
-            return `${quoted}pi${sessionId ? ` --session '${sessionId}'` : modelId ? ` --model '${modelId}'` : ''}`;
-          }
-          return `${quoted}${agent}`;
-        })();
-        const pane: TerminalPaneState = {
-          id: newId(),
-          title: defaultTitle,
-          agent,
-          sessionId,
-          model: modelId,
-          workspacePath: targetPath,
-          ...(options?.initialDirectory ? { initialDirectory: options.initialDirectory } : {}),
-          command,
-          ...(options?.agentArgs ? { agentArgs: options.agentArgs } : {}),
-          ...(options?.command?.trim() && !agent ? { launchCommand: options.command.trim() } : {}),
-          ...(options?.startupCommand && !agent ? { startupCommand: options.startupCommand } : {}),
-          ...(options?.handoff && agent
-            ? {
-                launchOptions: { effort: options.handoff.effort, fast: options.handoff.fast },
-                handoff: { prompt: options.handoff.prompt, status: 'waiting' as const },
-              }
-            : {}),
-          ...(options?.pluginRequest ? { pluginRequest: options.pluginRequest } : {}),
-          ptyId: options?.attachedPty ?? null,
-          status: options?.attachedPty ? 'running' : 'starting',
-          error: '',
-        };
-        const tab: TerminalTabState = {
-          id: newId(),
-          kind: 'terminal',
-          title: defaultTitle,
-          agent,
-          command,
-          activePaneId: pane.id,
-          layout: { kind: 'pane', id: pane.id },
-          panes: { [pane.id]: pane },
-        };
-        const activeIndex = group.tabs.findIndex((row) => row.id === group.activeTabId);
-        const insertAt = activeIndex >= 0 ? activeIndex + 1 : group.tabs.length;
-        const nextTabs = [...group.tabs.slice(0, insertAt), tab, ...group.tabs.slice(insertAt)];
-        workbench.root = mapGroupNode(workbench.root, group.id, (current) => selectGroupTab(current, nextTabs, tab.id));
-        workbench.activeGroupId = group.id;
+        const tab = newTerminalTab(options);
+        placeConversation(workbench, group, tab);
         model.settingsOpen = false;
         model.automationPage = null;
         model.pluginPage = null;
@@ -7559,11 +8167,11 @@ function createChatStore() {
       for (const entry of Object.values(model.entries)) {
         for (const group of allGroups(entry.workbench.root)) {
           for (const tab of group.tabs) {
-            const pane = tab.kind === 'terminal' ? tab.panes[paneId] : undefined;
-            if (tab.kind !== 'terminal' || !pane) continue;
+            if (tab.kind !== 'terminal' || tab.pane.id !== paneId) continue;
+            const pane = tab.pane;
             Object.assign(pane, patch);
             if (patch.ptyId) delete pane.inheritCwdFrom;
-            if (Object.keys(tab.panes)[0] === paneId && patch.command !== undefined) tab.command = patch.command;
+            if (patch.command !== undefined) tab.command = patch.command;
             commit();
             return;
           }
@@ -7648,7 +8256,8 @@ function createChatStore() {
   };
 
   function getBound(groupId: string, tabId: string): { state: ChatState; actions: ChatActions } | null {
-    const entry = activeEntry();
+    const entry = groupOwner(groupId);
+    if (!entry) return null;
     const workbench = entry.workbench;
     const group = findGroup(workbench.root, groupId);
     if (!group) return null;
@@ -7659,21 +8268,22 @@ function createChatStore() {
       state: {
         ...session,
         theme: pluginTheme ?? model.theme,
-        workspace: model.workspace,
+        workspace: entry.workspace,
         workspaceBusy: model.workspaceBusy,
         catalogBusy: model.catalogBusy,
         catalogWarning: model.catalogWarning,
         agents: normalizedAgents(session),
         available: model.available,
-        workspaceLocked: shellSnapshot.workspaceLocked,
+        workspaceLocked: workspaceHasActivity(entry.workspace.path),
         anyChatActive: shellSnapshot.anyChatActive,
         groupId,
         tabId: tab.id,
-        isActiveGroup: workbench.activeGroupId === groupId,
-        paneCount: countGroups(workbench.root),
+        isActiveGroup: shellSnapshot.activeGroupId === groupId,
+        paneCount: shellSnapshot.paneCount,
         groupTabCount: group.tabs.length,
+        canSplit: splitOptions(grid, groupId),
         tabPinned: tab.pinned === true,
-        isExpanded: workbench.expandedGroupId === groupId,
+        isExpanded: expandedGroupId === groupId,
       },
       actions: getActions(groupId),
     };
@@ -7684,14 +8294,17 @@ function createChatStore() {
     shellSnapshot: () => shellSnapshot,
     resizeSidebars(next: SidebarViewport) {
       if (sameFields(sidebarViewport, next)) return;
-      const previous = fitSidebars(model, sidebarViewport, sidebarPriority);
       sidebarViewport = next;
       // A commit dialog is portalled from the right panel. Do not discard its draft on resize.
       if (document.querySelector('[data-commit-generation-dialog]')) sidebarPriority = 'right';
-      const layout = fitSidebars(model, sidebarViewport, sidebarPriority);
-      if (sameFields(previous, layout)) return;
-      shellSnapshot = { ...shellSnapshot, ...layout };
-      listeners.forEach((listener) => listener());
+      publishSidebarLayout();
+    },
+    sidebarSize: (side: 'left' | 'right') => sidebarSizes[side],
+    subscribeSidebarSizes(listener: () => void) {
+      sidebarSizeListeners.add(listener);
+      return () => {
+        sidebarSizeListeners.delete(listener);
+      };
     },
     loadLineStats(workspace: Workspace, signal: AbortSignal) {
       if (!workspace.lineStatsPending || isRemote || workspace !== model.workspace) return;
@@ -7737,10 +8350,7 @@ function createChatStore() {
             if (isDirtyFileTab(tab)) files.push(tab);
             if (!model.confirmRunningClose) continue;
             if (tab.kind === 'chat' && (tab.session.isWorking || tab.session.queue.length)) chat = true;
-            if (tab.kind === 'terminal')
-              for (const pane of Object.values(tab.panes)) {
-                if (pane.ptyId && pane.status === 'running') terminals.push(pane.ptyId);
-              }
+            if (tab.kind === 'terminal' && tab.pane.ptyId && tab.pane.status === 'running') terminals.push(tab.pane.ptyId);
           }
         }
       }
@@ -7754,11 +8364,21 @@ function createChatStore() {
     },
     getBound,
     localSubscription(groupId: string, tabId: string) {
-      const group = findGroup(activeWorkbench().root, groupId);
+      const group = shellSnapshot.paneGroups.get(groupId)?.group;
       const tab = group?.tabs.find((item) => item.id === tabId);
       return tab?.kind === 'chat' ? channels(tab.session) : undefined;
     },
     initialize() {
+      const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+      const onColorSchemeChange = () => {
+        if (model.themeMode !== 'system') return;
+        const theme = colorScheme.matches ? 'dark' : 'light';
+        if (model.theme === theme) return;
+        model.theme = theme;
+        commit();
+      };
+      colorScheme.addEventListener('change', onColorSchemeChange);
+      onColorSchemeChange();
       const onReconnect = () => {
         if (anyActivity()) {
           void restoreRemoteTasks();
@@ -7866,7 +8486,9 @@ function createChatStore() {
             showExplorer();
             return;
           }
-          shellActions.setRightSidebarTab(action === 'show-changes' ? 'changes' : action === 'show-history' ? 'ai-vault' : 'search');
+          shellActions.setRightSidebarTab(
+            action === 'show-changes' ? 'changes' : action === 'show-history' ? 'ai-vault' : 'search',
+          );
           if (!shellSnapshot.rightSidebarOpen) shellActions.setRightSidebarOpen(true);
         } else if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
           if (target && target !== document.body && !target.closest('[data-native-chat-root]')) return;
@@ -7920,6 +8542,7 @@ function createChatStore() {
         drafts.flush();
         snapshots.flushAll();
         for (const stream of streams.values()) stream.flush();
+        saveNativeConversations();
       };
       const onVisibility = () => {
         if (document.hidden) flushPending();
@@ -7941,6 +8564,9 @@ function createChatStore() {
         // Drop stale entries as soon as the live plugin registry changes.
         const snapshot = getPlugins();
         const previousLength = navHistory.length;
+        for (const [id, group] of pluginGroups) {
+          if (group.pluginTask && !resolvePluginPage(snapshot, group.pluginTask.task.page)) detachPluginTask(id);
+        }
         if (model.pluginPage && !resolvePluginPage(snapshot, model.pluginPage)) leaveRailPages();
         for (let i = navHistory.length - 1; i >= 0; i--) {
           const entry = navHistory[i]!;
@@ -7953,6 +8579,7 @@ function createChatStore() {
       });
       return () => {
         unsubscribePages();
+        colorScheme.removeEventListener('change', onColorSchemeChange);
         remoteRevision++;
         cliCheck?.abort();
         window.clearTimeout(firstCLI);
@@ -8002,7 +8629,7 @@ function SaveAfterPause({ tab, delay, save }: { tab: FileTabState; delay: number
 function EditorAutoSave({ shell, save }: { shell: ShellState; save: ShellActions['saveFile'] }) {
   const { autoSave, delay } = useEditorPreferences();
   if (!autoSave || shell.workspaceBusy || shell.dirtyFileClose || shell.bulkTabClose) return null;
-  return allGroups(shell.root).flatMap((group) =>
+  return [...shell.paneGroups.values()].flatMap(({ group }) =>
     group.tabs.filter(isDirtyFileTab).map((tab) => <SaveAfterPause key={tab.id} tab={tab} delay={delay} save={save} />),
   );
 }
@@ -8081,10 +8708,26 @@ export function useShellActions() {
   return useChatStore().shellActions;
 }
 
+export function useSidebarSize(side: 'left' | 'right') {
+  const store = useChatStore();
+  const read = useMemo(() => () => store.sidebarSize(side), [store, side]);
+  return useSyncExternalStore(store.subscribeSidebarSizes, read);
+}
+
+const PaneContext = createContext<string | null>(null);
+export function PaneScope({ groupId, children }: { groupId: string; children: ReactNode }) {
+  return <PaneContext.Provider value={groupId}>{children}</PaneContext.Provider>;
+}
+
+function scopedShell(shell: ShellState, id: string | null) {
+  const pane = id && shell.paneGroups.get(id);
+  return pane && pane.workspace !== shell.workspace ? { ...shell, workspace: pane.workspace, root: pane.root } : shell;
+}
+
 export function useShell() {
   const store = useChatStore();
   const shell = useSyncExternalStore(store.subscribe, store.shellSnapshot);
-  return { shell, actions: store.shellActions };
+  return { shell: scopedShell(shell, useContext(PaneContext)), actions: store.shellActions };
 }
 
 // Use immutable fields only. The workbench tree is edited in place and is
@@ -8092,18 +8735,19 @@ export function useShell() {
 export function useShellFields<K extends Exclude<keyof ShellState, 'root'>>(...keys: K[]) {
   const store = useChatStore();
   const key = keys.join(',');
+  const pane = useContext(PaneContext);
   const read = useMemo(() => {
     const fields = key.split(',') as K[];
     let last: Pick<ShellState, K> | undefined;
     return () => {
-      const next = store.shellSnapshot();
+      const next = scopedShell(store.shellSnapshot(), pane);
       if (last && fields.every((field) => Object.is(last![field], next[field]))) return last;
       const selected = {} as Pick<ShellState, K>;
       for (const field of fields) selected[field] = next[field];
       last = selected;
       return selected;
     };
-  }, [store, key]);
+  }, [store, key, pane]);
   const shell = useSyncExternalStore(store.subscribe, read);
   return { shell, actions: store.shellActions };
 }
@@ -8138,5 +8782,61 @@ export function useTranscriptMessages(enabled: boolean, initial: readonly ChatMe
   return useSyncExternalStore<readonly ChatMessage[]>(
     enabled ? source.subscribe : ignoreStream,
     enabled ? source.snapshot : () => initial,
+  );
+}
+
+/** An independent session for host templates; never borrows a workbench tab's actions or persistence. */
+export function externalChatState(shell: Pick<ShellState, 'theme'>, tabId: string): ChatState {
+  const selections = perAgent(() => ({ model: '' }));
+  return {
+    ...emptyConversation(),
+    theme: shell.theme,
+    workspace: emptyWorkspace(),
+    workspaceBusy: false,
+    catalogBusy: false,
+    catalogWarning: '',
+    available: [],
+    agents: perAgent((id) => agentDefinition(id, [], selections[id])),
+    selections,
+    permissions: perAgent(() => 'ask' as PermissionMode),
+    activeAgent: 'pi',
+    pendingSwitch: null,
+    switching: false,
+    isWorking: false,
+    isStopping: false,
+    queue: [],
+    editingQueueId: null,
+    pendingOptionIds: [],
+    pickerRequest: null,
+    notices: [],
+    suggestionIndex: 0,
+    draftVersion: 0,
+    workspaceLocked: false,
+    anyChatActive: false,
+    groupId: tabId,
+    tabId,
+    isActiveGroup: true,
+    paneCount: 1,
+    groupTabCount: 1,
+    canSplit: { row: false, column: false },
+    tabPinned: true,
+    isExpanded: false,
+    findOpen: false,
+    findQuery: '',
+    revealLatestVersion: 0,
+    mcpTrayOpen: false,
+    mcpTrayOpens: 0,
+    sourceSessionId: null,
+    externalSendBlock: null,
+  };
+}
+
+export function ExternalChat({ state, actions, children }: { state: ChatState; actions: ChatActions; children: ReactNode }) {
+  const messages = state.messages;
+  const transcript = useMemo(() => ({ subscribe: ignoreStream, snapshot: () => messages, notify: () => {} }), [messages]);
+  return (
+    <TranscriptContext.Provider value={transcript}>
+      <ChatContext.Provider value={{ state, actions }}>{children}</ChatContext.Provider>
+    </TranscriptContext.Provider>
   );
 }

@@ -1,13 +1,13 @@
 import { Input } from '@/chat/ui/input';
-import {SelectField} from '@/chat/ui/select';
+import { SelectField } from '@/chat/ui/select';
 import { WorkspaceNameField } from './workspace-name-field';
 import type { PickedBranch } from '@/chat/lib/worktree-naming';
 import { readSidebarPreference } from '@/chat/lib/use-sidebar-preferences';
 import { basePreferenceKey, baseSetting } from '@/chat/lib/use-source-control-settings';
 import { branchOptions } from '@/chat/lib/source-control';
-import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/chat/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/chat/ui/dialog';
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Settings, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, GitBranch, Plus, Settings, Trash2 } from 'lucide-react';
 import type { WorkspaceColumn, WorkspaceStatus } from '@/mygo';
 import { newColumn, removalIssue, type BoardCard } from '@/chat/lib/workspace-board';
 import { ColumnAppearance, columnVisual } from './workspace-column-appearance';
@@ -15,8 +15,8 @@ import { Checkbox } from '@/chat/ui/checkbox';
 import { Button } from '@/chat/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
 import type { WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
-
-
+import type { WorktreeCreationAnchor } from '@/chat/lib/worktree-creation';
+import { WorktreePopover } from './worktree-popover';
 
 export function BoardSettings({ catalog }: { catalog: WorktreeCatalog }) {
   const { columns, updateColumns, columnError } = catalog;
@@ -59,7 +59,8 @@ export function BoardSettings({ catalog }: { catalog: WorktreeCatalog }) {
                 <span style={{ color }}>
                   <Icon className="size-3.5 shrink-0" />
                 </span>
-                <Input surface="plain"
+                <Input
+                  surface="plain"
                   key={label}
                   className="border-input bg-background text-foreground focus-visible:ring-ring h-7 min-w-0 flex-1 rounded-md border px-2 text-xs outline-none focus-visible:ring-1"
                   aria-label={`状态名称 ${index + 1}`}
@@ -132,7 +133,14 @@ export function BoardSettings({ catalog }: { catalog: WorktreeCatalog }) {
 
 export type BoardDialogAction =
   | { kind: 'remove'; targets: BoardCard[]; children?: BoardCard[] }
-  | { kind: 'create'; status: WorkspaceStatus; enter?: boolean; parent?: BoardCard; initialBranch?: string };
+  | {
+      kind: 'create';
+      status: WorkspaceStatus;
+      enter?: boolean;
+      parent?: BoardCard;
+      initialBranch?: string;
+      anchor?: WorktreeCreationAnchor;
+    };
 
 export function WorktreeDialog({
   catalog,
@@ -146,8 +154,8 @@ export function WorktreeDialog({
   onClose: () => void;
 }) {
   const repositories = [...new Map(catalog.cards.map(({ repository }) => [repository.path, repository])).values()];
-  const [chosenPath,setPath]=useState<string>();
-  const path=chosenPath??catalog.byPath.get(active)?.repository.path??repositories[0]?.path??'';
+  const [chosenPath, setPath] = useState<string>();
+  const path = chosenPath ?? catalog.byPath.get(active)?.repository.path ?? repositories[0]?.path ?? '';
   const [pick, setPick] = useState<PickedBranch | null>(null);
   const [branch, setBranch] = useState(action.kind === 'create' ? (action.initialBranch ?? '') : '');
   const [base, setBase] = useState(() =>
@@ -194,98 +202,148 @@ export function WorktreeDialog({
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }
-  return (
-    <Dialog open onOpenChange={open=>{if(!open && !catalog.writing) onClose()}}>
-    <DialogContent showClose={false} data-worktree-dialog={action.kind}
-      className="max-h-[min(90dvh,740px)] w-[min(400px,90vw)] p-5 text-xs"
-      onOpenAutoFocus={event=>{
-        const target = event.target instanceof HTMLElement && event.target.querySelector<HTMLElement>(action.kind==='remove'?'[data-cancel]':'input');
-        if (target) {event.preventDefault();target.focus()}
+  const form = (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
       }}
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
+      {targets ? (
+        <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
+      ) : (
+        <h2 className="text-sm font-semibold">{title}</h2>
+      )}
+      {targets ? (
+        <>
+          <DialogDescription className="text-muted-foreground leading-relaxed">
+            将从磁盘移除下列工作树目录。保留本地分支，不强制删除。
+          </DialogDescription>
+          {children?.length ? (
+            <label className="flex items-center gap-2">
+              <Checkbox
+                checked={includeChildren}
+                disabled={catalog.writing}
+                onCheckedChange={(next) => setIncludeChildren(next === true)}
+              />
+              包括 {children.length} 个后代工作树
+            </label>
+          ) : null}
+          <ul className="border-border/70 bg-muted/35 max-h-48 overflow-auto rounded-md border px-3 py-2">
+            {targets.map((card) => (
+              <li key={card.id} className="border-border/50 border-b py-1 break-all last:border-0">
+                <div className="font-medium">{card.name}</div>
+                <div className="text-muted-foreground mt-0.5">{card.path}</div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
+          <label className="flex flex-col gap-1">
+            项目
+            <SelectField
+              label="项目"
+              disabled={catalog.writing || (action.kind === 'create' && !!action.parent)}
+              value={path}
+              change={(value) => {
+                setPath(value);
+                setBase('');
+                if (pick) setBranch('');
+                setPick(null);
+                setError('');
+              }}
+              options={repositories.map((repo) => ({ value: repo.path, label: repo.name }))}
+            />
+          </label>
+          <WorkspaceNameField
+            value={branch}
+            onChange={(next) => {
+              setBranch(next);
+              setError('');
+            }}
+            pick={pick}
+            onPick={(next) => {
+              setPick(next);
+              setError('');
+            }}
+            branches={board?.branches ?? []}
+            disabled={catalog.writing}
+            onOpen={
+              existing
+                ? () => {
+                    void catalog.activate(existing).then((selected) => {
+                      if (selected) onClose();
+                    });
+                  }
+                : undefined
+            }
+          />
+          {!pick && (
+            <label className="flex flex-col gap-1">
+              基础分支
+              <SelectField
+                label="基础分支"
+                disabled={catalog.writing}
+                value={selectedBase}
+                change={(value) => {
+                  setBase(value);
+                  setError('');
+                }}
+                options={[
+                  ...(!baseExists && selectedBase ? [{ value: selectedBase, label: selectedBase, disabled: true }] : []),
+                  ...branches.map(({ ref, label }) => ({ value: ref, label })),
+                ].map((option) => ({ ...option, icon: <GitBranch /> }))}
+              />
+            </label>
+          )}
+          {!branches.length ? <p role="status">{catalog.loading ? '正在读取工作树…' : '没有可用的基础分支。'}</p> : null}
+        </>
+      )}
+      {notice ? (
+        <p role="alert" className="text-destructive break-words">
+          {notice}
+        </p>
+      ) : null}
+      <div className="flex justify-end gap-2">
+        <Button type="button" data-cancel="" size="sm" variant="outline" disabled={catalog.writing} onClick={onClose}>
+          取消
+        </Button>
+        <Button type="submit" size="sm" variant={targets ? 'destructive' : 'default'} disabled={disabled}>
+          {catalog.writing ? '处理中…' : targets ? '确认移除' : '创建工作树'}
+        </Button>
+      </div>
+    </form>
+  );
+  if (action.kind === 'create') {
+    return (
+      <WorktreePopover anchor={action.anchor} title={title} busy={catalog.writing} onClose={onClose}>
+        {form}
+      </WorktreePopover>
+    );
+  }
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !catalog.writing) onClose();
+      }}
+    >
+      <DialogContent
+        showClose={false}
+        data-worktree-dialog={action.kind}
+        className="max-h-[min(90dvh,740px)] w-[min(400px,90vw)] p-3 text-xs"
+        onOpenAutoFocus={(event) => {
+          const target = event.target instanceof HTMLElement && event.target.querySelector<HTMLElement>('[data-cancel]');
+          if (target) {
+            event.preventDefault();
+            target.focus();
+          }
         }}
       >
-        <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
-        {!targets && <DialogDescription className="sr-only">选择项目并填写工作树名称和基础分支。</DialogDescription>}
-        {targets ? (
-          <>
-            <DialogDescription className="text-muted-foreground leading-relaxed">将从磁盘移除下列工作树目录。保留本地分支，不强制删除。</DialogDescription>
-            {children?.length ? (
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={includeChildren}
-                  disabled={catalog.writing}
-                  onCheckedChange={(next) => setIncludeChildren(next === true)}
-                />
-                包括 {children.length} 个后代工作树
-              </label>
-            ) : null}
-            <ul className="border-border/70 bg-muted/35 max-h-48 overflow-auto rounded-md border px-3 py-2">
-              {targets.map((card) => (
-                <li key={card.id} className="border-border/50 border-b py-1 break-all last:border-0">
-                  <div className="font-medium">{card.name}</div>
-                  <div className="text-muted-foreground mt-0.5">{card.path}</div>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <>
-            <label className="flex flex-col gap-1.5">
-              项目
-              <SelectField label="项目" disabled={catalog.writing || (action.kind === 'create' && !!action.parent)} value={path} change={value=>{setPath(value);setBase('');if(pick)setBranch('');setPick(null);setError('')}} options={repositories.map(repo=>({value:repo.path,label:repo.name}))}/>
-            </label>
-            <WorkspaceNameField
-              value={branch}
-              onChange={(next) => {
-                setBranch(next);
-                setError('');
-              }}
-              pick={pick}
-              onPick={(next) => {
-                setPick(next);
-                setError('');
-              }}
-              branches={board?.branches ?? []}
-              disabled={catalog.writing}
-              onOpen={
-                existing
-                  ? () => {
-                      void catalog.activate(existing).then((selected) => {
-                        if (selected) onClose();
-                      });
-                    }
-                  : undefined
-              }
-            />
-            {!pick && (
-              <label className="flex flex-col gap-1.5">
-                基础分支
-                <SelectField label="基础分支" disabled={catalog.writing} value={selectedBase} change={value=>{setBase(value);setError('')}} options={[...(!baseExists&&selectedBase?[{value:selectedBase,label:selectedBase,disabled:true}]:[]),...branches.map(({ref,label})=>({value:ref,label}))]}/>
-              </label>
-            )}
-            {!branches.length ? <p role="status">{catalog.loading?'正在读取工作树…':'没有可用的基础分支。'}</p> : null}
-          </>
-        )}
-        {notice ? (
-          <p role="alert" className="text-destructive break-words">
-            {notice}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button type="button" data-cancel="" size="sm" variant="outline" disabled={catalog.writing} onClick={onClose}>
-            取消
-          </Button>
-          <Button type="submit" size="sm" variant={targets ? 'destructive' : 'default'} disabled={disabled}>
-            {catalog.writing ? '处理中…' : targets ? '确认移除' : '创建工作树'}
-          </Button>
-        </div>
-      </form>
-    </DialogContent></Dialog>
+        {form}
+      </DialogContent>
+    </Dialog>
   );
 }

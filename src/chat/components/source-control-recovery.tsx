@@ -284,7 +284,7 @@ function RecoveryEditor({
                 </div>
               )}
             </div>
-            <div className="space-y-2">
+            <div className="flex flex-col gap-1">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <label htmlFor="source-control-agent-command-input" className="text-xs font-medium">

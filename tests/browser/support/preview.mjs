@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { after, before } from 'node:test';
 import { preview } from 'vite';
+import { auditPopups } from './popup-audit.mjs';
 
 const { webkit, chromium } = createRequire(import.meta.url)('playwright');
 const useChromium = process.env.WORK_PREVIEW_BROWSER === 'chromium';
@@ -24,6 +25,7 @@ after(async () => {
 export async function previewPage(t) {
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  await auditPopups(page, t);
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', (error) => {

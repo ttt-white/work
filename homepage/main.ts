@@ -4,13 +4,21 @@ function get<T extends Element = HTMLElement>(selector: string, root: ParentNode
   return el;
 }
 const all = <T extends Element = HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
+const nav = get('#nav');
 const menu = get<HTMLButtonElement>('#menu');
 function showMenu(open: boolean) {
   menu.setAttribute('aria-expanded', String(open));
   menu.setAttribute('aria-label', open ? '关闭导航' : '打开导航');
-  get('#nav').classList.toggle('open', open);
+  nav.classList.toggle('open', open);
 }
-menu.addEventListener('click', () => showMenu(menu.getAttribute('aria-expanded') !== 'true'));
+menu.addEventListener('click', (event) => {
+  const open = menu.getAttribute('aria-expanded') !== 'true';
+  showMenu(open);
+  if (open && !event.detail) get('a', nav).focus();
+});
+document.addEventListener('focusin', (event) => {
+  if (event.target instanceof Node && !nav.contains(event.target) && !menu.contains(event.target)) showMenu(false);
+});
 document.addEventListener('click', (event) => {
   if (event.target instanceof Node && !menu.contains(event.target)) showMenu(false);
 });
@@ -42,9 +50,14 @@ function bindGroup(selector: string, onChange: (index: number) => void) {
   buttons.forEach((button, i) => {
     button.addEventListener('click', () => select(i));
     button.addEventListener('keydown', (event) => {
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const next = (i + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + buttons.length) % buttons.length;
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? buttons.length - 1
+            : (i + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + buttons.length) % buttons.length;
       buttons[next]?.focus();
       select(next);
     });
@@ -52,52 +65,13 @@ function bindGroup(selector: string, onChange: (index: number) => void) {
   return select;
 }
 
-const shots = all<HTMLImageElement>('[data-shot]');
-const lightbox = get<HTMLDialogElement>('#lightbox');
-let scene = 0;
-function enlarged() {
-  const shot = shots[scene];
-  if (!shot) return;
-  const image = get<HTMLImageElement>('img', lightbox);
-  image.alt = shot.alt;
-  image.src = shot.src;
-  get('.lightbar span').textContent = shot.alt;
-}
-const showScene = bindGroup('[data-scene]', (index) => {
-  scene = index;
-  shots.forEach((shot, i) => {
-    shot.hidden = i !== index;
+const panels = all('[data-panel]');
+const showFeature = bindGroup('[data-scene]', (index) => {
+  panels.forEach((panel, i) => {
+    panel.hidden = i !== index;
   });
-  if (lightbox.open) enlarged();
 });
-get('#zoom').addEventListener('click', () => {
-  enlarged();
-  lightbox.showModal();
-});
-for (const button of all('[data-delta]')) button.addEventListener('click', () => showScene(scene + Number(button.dataset.delta)));
-lightbox.addEventListener('keydown', (event) => {
-  if (event.key === 'ArrowLeft') showScene(scene - 1);
-  if (event.key === 'ArrowRight') showScene(scene + 1);
-});
-let start = 0;
-get('#zoom').addEventListener(
-  'touchstart',
-  (event) => {
-    start = event.touches[0]?.clientX ?? 0;
-  },
-  { passive: true },
-);
-get('#zoom').addEventListener(
-  'touchend',
-  (event) => {
-    const dx = (event.changedTouches[0]?.clientX ?? start) - start;
-    if (Math.abs(dx) > 55) {
-      if (event.cancelable) event.preventDefault();
-      showScene(scene + (dx < 0 ? 1 : -1));
-    }
-  },
-  { passive: false },
-);
+showFeature(0);
 
 const phases = [
   ['搜索逻辑', '快捷键', '回归测试', '已拆分为 3 个任务，等待确认'],
@@ -120,8 +94,7 @@ const switchMode = bindGroup('[data-type]', (index) => {
 });
 switchMode(0);
 
-// Do not infer CPU from MacIntel, which is also reported by Apple silicon.
-// Always let the visitor select the matching build or browse all packages.
+// MacIntel is also reported by Apple silicon. Visitors choose their own architecture.
 const ua = navigator.userAgent;
 const mobile = /Android|iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
 const os = mobile ? '' : /Macintosh/.test(ua) ? 'darwin' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) ? 'linux' : '';
@@ -145,16 +118,50 @@ if (os) {
   get('a[data-close]', chooser).addEventListener('click', () => switchMode(0));
 }
 
-// A few points of light sit in front of the pre-rendered sky. The desktop
-// preview and all links work unchanged with motion disabled.
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  const sky = get('.constellation');
-  for (let i = 0; i < 58; i++) {
+const hero = get('.hero');
+const skyline = get('.skyline');
+const stars = get('.constellation');
+const motionButton = get<HTMLButtonElement>('#motion');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function resetPerspective() {
+  skyline.style.removeProperty('--dx');
+  skyline.style.removeProperty('--dy');
+}
+function followPointer(event: PointerEvent) {
+  if (event.pointerType !== 'mouse') return;
+  const bounds = hero.getBoundingClientRect();
+  skyline.style.setProperty('--dx', (0.5 - (event.clientX - bounds.left) / bounds.width) * 24 + 'px');
+  skyline.style.setProperty('--dy', (0.5 - (event.clientY - bounds.top) / bounds.height) * 14 + 'px');
+}
+function setMotion(enabled: boolean) {
+  document.documentElement.classList.toggle('motion', enabled);
+  motionButton.title = enabled ? '暂停动效' : '开启动效';
+  motionButton.setAttribute('aria-label', motionButton.title);
+  get('use', motionButton).setAttribute('href', enabled ? '#pause' : '#play');
+  stars.replaceChildren();
+  if (!enabled) {
+    hero.removeEventListener('pointermove', followPointer);
+    resetPerspective();
+    return;
+  }
+  hero.addEventListener('pointermove', followPointer);
+  for (let i = 0; i < 36; i++) {
     const point = document.createElement('i');
-    point.style.left = ((i * 71.79) % 100) + '%';
-    point.style.top = ((i * 37.31) % 55) + '%';
-    point.style.animationDelay = -(i % 15) * 0.45 + 's';
-    if (i % 7 === 0) point.className = 'bright';
-    sky.append(point);
+    point.style.left = ((i * 37.41) % 100) + '%';
+    point.style.top = ((i * 13.73) % 37) + '%';
+    point.style.animationDelay = -(i % 11) * 0.47 + 's';
+    stars.append(point);
   }
 }
+hero.addEventListener('pointerleave', resetPerspective);
+motionButton.addEventListener('click', () => setMotion(!document.documentElement.classList.contains('motion')));
+reducedMotion.addEventListener('change', () => setMotion(!reducedMotion.matches));
+setMotion(!reducedMotion.matches);
+motionButton.hidden = false;
+document.documentElement.classList.add('interactive');
+
+const visibility = new IntersectionObserver((entries) => {
+  for (const entry of entries) entry.target.classList.toggle('offscreen', !entry.isIntersecting);
+});
+visibility.observe(hero);
+visibility.observe(get('.diagram'));

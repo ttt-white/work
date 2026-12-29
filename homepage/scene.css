@@ -1,0 +1,93 @@
+@keyframes sparkle {
+  0%,
+  45%,
+  100% {
+    opacity: 0.08;
+  }
+  65% {
+    opacity: 1;
+  }
+}
+@keyframes pulse-light {
+  from {
+    opacity: 0.05;
+  }
+  to {
+    opacity: 0.94;
+  }
+}
+@keyframes flicker {
+  0%,
+  59%,
+  63%,
+  67% {
+    opacity: 0.88;
+  }
+  57%,
+  62%,
+  65% {
+    opacity: 0.14;
+  }
+}
+@keyframes flight {
+  0% {
+    transform: translate(440%, -100%);
+  }
+  82%,
+  100% {
+    transform: translate(-1300%, 280%);
+  }
+}
+@keyframes streak {
+  0% {
+    opacity: 0;
+    transform: translateX(160%);
+  }
+  3% {
+    opacity: 0.9;
+  }
+  13%,
+  100% {
+    opacity: 0;
+    transform: translateX(-120%);
+  }
+}
+@keyframes cursor {
+  0%,
+  63%,
+  100% {
+    opacity: 1;
+  }
+  64% {
+    opacity: 0.22;
+  }
+}
+@keyframes chromatic-offset {
+  18%,
+  40% {
+    text-shadow:
+      0.045em 0 #ff217a99,
+      -0.035em 0 #42fff4aa;
+  }
+  32%,
+  58% {
+    text-shadow:
+      -0.022em 0 #ff217a7d,
+      0.015em 0 #42fff49c;
+  }
+}
+@keyframes transfer {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.offscreen *,
+.offscreen *::after {
+  animation-play-state: paused !important;
+}
+html:not(.motion) *,
+html:not(.motion) *::before,
+html:not(.motion) *::after {
+  animation: none !important;
+  transition: none !important;
+}

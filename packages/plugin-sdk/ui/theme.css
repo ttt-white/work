@@ -39,6 +39,8 @@
 @theme inline {
   --font-sans: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-heading: var(--font-sans);
+  --text-form: var(--form-font-size, 0.8125rem);
+  --text-form--line-height: calc(18 / 13);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -111,6 +113,6 @@
 @media (pointer: fine) and (width < 48rem) {
   [data-slot='input'].text-base,
   [data-slot='textarea'].text-base {
-    @apply text-sm;
+    @apply text-form;
   }
 }

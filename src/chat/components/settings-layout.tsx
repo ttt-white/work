@@ -80,7 +80,7 @@ export function SettingsRow({
     <Tag
       {...(onClick ? { type: 'button' as const, variant: 'plain' as const, onClick } : {})}
       className={cn(
-        'flex min-h-10 w-full items-center justify-between gap-3 px-3 py-2 text-left @max-[22rem]/settings:flex-wrap @max-[22rem]/settings:gap-2',
+        'flex min-h-9 w-full items-center justify-between gap-3 px-3 py-1.5 text-left @max-[22rem]/settings:flex-wrap @max-[22rem]/settings:gap-2',
         wideControl && '@max-[26rem]/settings:flex-wrap @max-[26rem]/settings:gap-2',
         onClick && 'cursor-pointer transition-colors hover:bg-(--work-hover)',
       )}

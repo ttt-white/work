@@ -63,7 +63,7 @@ export function AgentPicker({
   };
   const selected = isCommitAgent(agent) ? agent : null;
   return (
-    <Popover modal open={open} onOpenChange={changeOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -103,8 +103,8 @@ export function AgentPicker({
             spellCheck={false}
             value={query}
             onValueChange={setQuery}
-            wrapperClassName="mx-1 mt-0.5 mb-1.5 h-9 shrink-0 rounded-md border border-input bg-background px-3 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
-            className="text-sm"
+            wrapperClassName="mx-1 mt-0.5 mb-1.5 h-8 shrink-0 rounded-md border border-input bg-background px-3 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
+            className="text-form"
           />
           <CommandList>
             {onDefault && (!query.trim() || '使用默认智能体 default'.includes(query.trim().toLowerCase())) && (
@@ -204,25 +204,27 @@ export function CommitRecipeFields({
           <AgentPicker agent={value.agent} pick={(agent) => setValue({ ...value, agent })} />
         </div>
       )}
-      <div className="space-y-2">
+      <div className="flex flex-col gap-1">
         <label htmlFor={id + '-args'} className="block text-xs font-medium">
           {settings ? '参数' : 'CLI 参数'}
         </label>
-        <Input surface="plain"
+        <Input
+          surface="plain"
           id={id + '-args'}
           disabled={!!inherited}
           value={inherited ? '' : value.agentArgs}
           spellCheck={false}
           placeholder={inherited?.agentArgs || (settings ? '--flag value' : '--model sonnet')}
           onChange={(e) => setValue({ ...value, agentArgs: e.target.value })}
-          className="disabled:bg-muted/40 border-input dark:bg-input/30 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 font-mono text-xs shadow-xs outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed md:text-sm"
+          className="disabled:bg-muted/40 border-input dark:bg-input/30 placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 font-mono text-xs shadow-xs outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed md:text-xs"
         />
       </div>
-      <div className="space-y-2">
+      <div className="flex flex-col gap-1">
         <label htmlFor={id + '-prompt'} className="block text-xs font-medium">
           提示词模板
         </label>
-        <Textarea variant="plain"
+        <Textarea
+          variant="plain"
           id={id + '-prompt'}
           rows={settings ? 3 : 8}
           disabled={!!inherited}
@@ -272,11 +274,7 @@ export function PromptVariables({
       {items.map(({ name, description, example }) => (
         <Button
           key={name}
-          title={[
-            description && `{${name}} ${description}\n示例`,
-            example,
-            name === 'linkedIssue' && '此工作区：（空）',
-          ]
+          title={[description && `{${name}} ${description}\n示例`, example, name === 'linkedIssue' && '此工作区：（空）']
             .filter(Boolean)
             .join('\n')}
           type="button"

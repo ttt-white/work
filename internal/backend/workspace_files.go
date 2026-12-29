@@ -414,6 +414,7 @@ func (p *ProjectStore) reviewFolder(ctx context.Context, projectPath, path strin
 	return WorkspaceFolderReview{Path: path, Version: fmt.Sprintf("%x.%s", p.selectionEpoch(ctx), entryVersion(info, root.Name(), path)), Git: gitErr == nil}, ctx.Err()
 }
 func (s *AppService) AddWorkspaceFolder(ctx context.Context, projectPath string, review WorkspaceFolderReview) (Workspace, error) {
+	defer s.trackPluginProjectRemovals()()
 	p := s.Projects
 	p.Mu.Lock()
 	defer p.Mu.Unlock()

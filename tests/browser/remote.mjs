@@ -81,13 +81,14 @@ function desktop() {
               model: 'example',
               prompt: '来自公司主机的任务',
               done: location.search.includes('outcome='),
-              failure: location.search.includes('outcome=failed')?'主机执行失败':'',
+              failure: location.search.includes('outcome=failed') ? '主机执行失败' : '',
             },
           ];
         case 'RemoteService.ResumeTurn':
           args[1].listener({ delta: '重新接收到的内容' });
-          if(location.search.includes('outcome=failed'))return {remoteFailure:'主机执行失败',usage:{tokens:1,window:200}};
-          if(location.search.includes('outcome=offline'))throw Error('连接中断');
+          if (location.search.includes('outcome=failed'))
+            return { remoteFailure: '主机执行失败', usage: { tokens: 1, window: 200 } };
+          if (location.search.includes('outcome=offline')) throw Error('连接中断');
           return { usage: { tokens: 1, window: 200 } };
         case 'RemoteService.Call': {
           switch (args[0]) {
@@ -184,17 +185,32 @@ test('远程窗口只读取主机项目，断线恢复只订阅一次，不重�
   );
 });
 
-for(const outcome of ['ok','failed','offline'])test('远程回执只确认已收到的终态 · '+outcome,async(t)=>{
- const {page,url}=await previewPage(t);await page.addInitScript(desktop);
- await page.goto(url+'?remote=demo&hostOS=windows&hostName=Office&outcome='+outcome);
- await page.getByText(/重新接收到的内容/).first().waitFor();
- const state=()=>page.evaluate(()=>({receipts:JSON.parse(localStorage.getItem('work:remote:demo:turn-receipts')||'[]'),reads:window.calls.filter(m=>m==='RemoteService.ResumeTurn').length,writes:window.calls.filter(m=>m==='RemoteService.Chat').length}));
- assert.equal((await state()).reads,1);assert.equal((await state()).receipts.includes('test-turn'),outcome!=='offline');
- await page.reload();await page.waitForFunction(()=>window.calls.includes('RemoteService.Tasks')&&document.querySelector('[data-native-chat-pane]'));
- if(outcome==='offline')await page.waitForFunction(()=>window.calls.includes('RemoteService.ResumeTurn'));
- await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
- assert.equal((await state()).reads,outcome==='offline'?1:0);assert.equal((await state()).writes,0);
-});
+for (const outcome of ['ok', 'failed', 'offline'])
+  test('远程回执只确认已收到的终态 · ' + outcome, async (t) => {
+    const { page, url } = await previewPage(t);
+    await page.addInitScript(desktop);
+    await page.goto(url + '?remote=demo&hostOS=windows&hostName=Office&outcome=' + outcome);
+    await page
+      .getByText(/重新接收到的内容/)
+      .first()
+      .waitFor();
+    const state = () =>
+      page.evaluate(() => ({
+        receipts: JSON.parse(localStorage.getItem('work:remote:demo:turn-receipts') || '[]'),
+        reads: window.calls.filter((m) => m === 'RemoteService.ResumeTurn').length,
+        writes: window.calls.filter((m) => m === 'RemoteService.Chat').length,
+      }));
+    assert.equal((await state()).reads, 1);
+    assert.equal((await state()).receipts.includes('test-turn'), outcome !== 'offline');
+    await page.reload();
+    await page.waitForFunction(
+      () => window.calls.includes('RemoteService.Tasks') && document.querySelector('[data-native-chat-pane]'),
+    );
+    if (outcome === 'offline') await page.waitForFunction(() => window.calls.includes('RemoteService.ResumeTurn'));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal((await state()).reads, outcome === 'offline' ? 1 : 0);
+    assert.equal((await state()).writes, 0);
+  });
 
 async function settingsPage(t, relay = false, paired = false) {
   const { page, url } = await previewPage(t);
@@ -314,4 +330,32 @@ test('手机配对二维码本地生成，局域网模式只提供桌面链接',
   await local.getByRole('button', { name: '生成配对链接' }).click();
   await local.getByRole('dialog').locator('textarea').waitFor();
   assert.equal(await local.getByRole('img', { name: '手机配对二维码' }).count(), 0);
+});
+
+test('远程项目入口使用 Popover，路径草稿关闭即丢弃，提交失败原地保留输入', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop);
+  await page.goto(url + '?remote=demo&hostOS=windows&hostName=Office&outcome=ok');
+  await page.locator('[data-left-view=workspaces]').click();
+  await page.getByRole('button', { name: '添加项目', exact: true }).click();
+  const surface = page.locator('[data-action-popover][aria-label="打开远程项目"]');
+  await surface.waitFor();
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+  await surface.getByLabel('主机文件夹路径').fill('D:\\draft');
+  await page.keyboard.press('Escape');
+  await surface.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '添加项目', exact: true }).click();
+  assert.equal(await surface.getByLabel('主机文件夹路径').inputValue(), '');
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (method, args, options) => {
+      if (method === 'RemoteService.Call' && args[0] !== 'workspace' && args[0] !== 'workspaceDetails')
+        throw new Error('远程项目失败测试');
+      return call(method, args, options);
+    };
+  });
+  await surface.getByLabel('主机文件夹路径').fill('D:\\missing');
+  await surface.getByRole('button', { name: '添加并打开', exact: true }).click();
+  await surface.getByRole('alert').waitFor();
+  assert.equal(await surface.getByLabel('主机文件夹路径').inputValue(), 'D:\\missing');
 });

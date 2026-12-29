@@ -1,3 +1,4 @@
+import { useChatExtension } from './chat-extension';
 import { Input } from '@/chat/ui/input';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Check, CornerDownRight, ListEnd, LoaderCircle, Mic, PencilRuler, Plus, Square, X } from 'lucide-react';
@@ -92,7 +93,8 @@ export function DictationIndicator({ dictation }: { dictation: ComposerDictation
         variant="ghost-muted"
         size="icon-round-compact"
         aria-label="取消听写"
-        tooltip="取消听写 (Esc)" aria-keyshortcuts="Escape"
+        tooltip="取消听写 (Esc)"
+        aria-keyshortcuts="Escape"
         onClick={cancel}
       >
         <X />
@@ -162,9 +164,10 @@ export function ComposerActions({
   onSteerPreview?: (() => void) | undefined;
 }) {
   const { state, actions } = useChat();
+  const extension = useChatExtension();
   const fileRef = useRef<HTMLInputElement>(null);
   const hasDraft = !!dictation.view || state.draft.trim() !== '' || state.attachments.length > 0;
-  const stops = state.isWorking && !hasDraft;
+  const stops = state.isWorking && (extension ? !!extension.stop : !hasDraft);
   const blocked = sendBlock(state);
   const sendDisabled = stops ? state.isStopping : !hasDraft || !!blocked;
   const handleCriticalAction = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -178,7 +181,7 @@ export function ComposerActions({
     }
   };
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
-  const showPreview = steerPreview !== null && (steerPreview === 'steer-queued' || !sendDisabled);
+  const showPreview = !extension && steerPreview !== null && (steerPreview === 'steer-queued' || !sendDisabled);
   const sendLabel = stops ? (state.isStopping ? '正在停止…' : '停止生成') : '发送';
   const sendHint =
     !stops && state.isWorking && hasDraft && !state.pendingSwitch
@@ -194,7 +197,8 @@ export function ComposerActions({
           fileRef.current?.click();
         }}
       />
-      <Input surface="plain"
+      <Input
+        surface="plain"
         ref={fileRef}
         type="file"
         multiple
@@ -305,5 +309,12 @@ export function ComposerActions({
     </span>
   );
 
-  return <ComposerToolbar left={left} right={right} primary={primary} />;
+  return extension ? (
+    <div className="flex w-full min-w-0 items-end gap-2">
+      <div className="min-w-0 flex-1">{extension.toolbar}</div>
+      <div className="shrink-0">{primary}</div>
+    </div>
+  ) : (
+    <ComposerToolbar left={left} right={right} primary={primary} />
+  );
 }

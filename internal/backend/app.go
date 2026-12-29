@@ -21,6 +21,7 @@ type AppService struct {
 	desktopChats      remoteWorkspace
 	mobile            mobileGrants
 	ledger            usageStore
+	usage             usageStatsState
 	previews          previewTransfers
 	portSamples       portSampler
 	boardReads        sharedReads[string, WorkspaceBoard]
@@ -29,6 +30,7 @@ type AppService struct {
 	remote            *RemoteService
 	plugins           *PluginService
 	cliUpdate         sync.Mutex
+	cliInstall        agentCLIInstaller
 	History           gitHistoryCache
 	Projects          *ProjectStore
 	Models            *ModelCatalog
@@ -180,6 +182,7 @@ func (s *AppService) OpenWindow(ctx context.Context, title string, query string)
 		s.editorClose.watch(w)
 		s.watchExplorer(w)
 		w.OnClosed(func() {
+			s.releaseExecutionWindow(id)
 			if s.plugins != nil {
 				s.plugins.closeWindow(id)
 			}
@@ -247,6 +250,7 @@ func Run(service *AppService) {
 		service.editorClose.watch(w)
 		service.watchExplorer(w)
 		w.OnClosed(func() {
+			service.releaseExecutionWindow(windowID)
 			if service.plugins != nil {
 				service.plugins.closeWindow(windowID)
 			}
@@ -260,6 +264,7 @@ func Run(service *AppService) {
 	if stopGitHub != nil {
 		stopGitHub()
 	}
+	service.stopUsageScan()
 	if service.plugins != nil {
 		service.plugins.shutdown()
 	}

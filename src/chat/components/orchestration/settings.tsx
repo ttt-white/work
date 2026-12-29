@@ -15,7 +15,7 @@ import { OrchestrationExamples } from './examples';
 
 function WorkerSetting({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <div data-settings-row="" className="border-(--work-divider) flex items-center justify-between gap-3 border-t py-2">
+    <div data-settings-row="" className="flex items-center justify-between gap-3 border-t border-(--work-divider) py-2">
       <div className="min-w-0 space-y-0.5">
         <p className="work-section-title">{title}</p>
         <p className="text-muted-foreground text-xs leading-[18px]">{description}</p>
@@ -80,7 +80,9 @@ export default function OrchestrationSettings() {
                 </span>
               </div>
             </div>
-            <p className="text-muted-foreground mt-3 text-[13px] leading-snug">让终端智能体了解如何用命令行派发任务、传递上下文和报告结果。聊天中的编排已内置指南。</p>
+            <p className="text-muted-foreground mt-3 text-[13px] leading-snug">
+              让终端智能体了解如何用命令行派发任务、传递上下文和报告结果。聊天中的编排已内置指南。
+            </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {(status === 'missing' || status === 'outdated') && (
                 <Button
@@ -114,7 +116,7 @@ export default function OrchestrationSettings() {
                 {error || save.error}
               </p>
             )}
-            <div className="border-(--work-divider) mt-3 space-y-1 border-t pt-3">
+            <div className="mt-3 space-y-1 border-t border-(--work-divider) pt-3">
               <h4 className="text-sm font-medium">智能体覆盖范围</h4>
               <p className="text-muted-foreground text-xs leading-relaxed" title={setup?.agents.join(' · ')}>
                 {isMyGo() ? description : '请在桌面应用中检查和管理本机智能体。'}
@@ -154,7 +156,7 @@ export default function OrchestrationSettings() {
             <WorkerSetting title={controls[0]} description="设置工作者可运行的层数。设为 1 时，只有协调者可以启动工作者。">
               <NumberField
                 key={prefs.revision}
-                className="h-9 w-24 shrink-0 tabular-nums"
+                className="text-form h-8 w-24 shrink-0 px-2.5 tabular-nums"
                 disabled={busy}
                 min={1}
                 max={2147483647}

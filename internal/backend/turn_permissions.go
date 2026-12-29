@@ -33,6 +33,9 @@ func (r *TurnRequest) resolvePermissions(background bool) error {
 		return nil
 	}
 	r.AllowEdits = false
+	if supportsPermission(r.Agent, r.PermissionMode) {
+		return nil
+	}
 	// Pi can run its full tool set, but cannot ask for approval per operation.
 	if r.Agent == "pi" && r.PermissionMode == permissionFull {
 		return nil

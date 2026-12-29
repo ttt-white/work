@@ -186,6 +186,7 @@ func readTranscriptRaster(path, rel string, unavailable error) ([]byte, string, 
 }
 
 func (s *AppService) RemoveRecentProject(path string) error {
+	defer s.trackPluginProjectRemovals()()
 	p := s.Projects
 	p.Mu.Lock()
 	defer p.Mu.Unlock()

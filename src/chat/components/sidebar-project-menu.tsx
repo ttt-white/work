@@ -6,6 +6,9 @@ import {
   Eye,
   EyeOff,
   FolderInput,
+  FolderOpen,
+  GitBranchPlus,
+  Settings2,
   FolderPlus,
   FolderTree,
   Folders,
@@ -49,7 +52,7 @@ export function SidebarPopup({
   children,
   onKeyDown,
 }: {
-  target: SidebarMenuTarget;
+  target: SidebarMenuTarget | { kind: 'session'; point: MenuPoint };
   label: string;
   close: () => void;
   children: ReactNode;
@@ -74,7 +77,8 @@ export function SidebarPopup({
     >
       {createPortal(
         <DropdownMenuTrigger asChild>
-          <Button variant="plain"
+          <Button
+            variant="plain"
             aria-hidden
             tabIndex={-1}
             className="pointer-events-none fixed size-px opacity-0"
@@ -140,9 +144,11 @@ export function SidebarPopup({
 
 export type ProjectActions = {
   groups: string[];
+  open: (project: BoardProject) => void;
+  workspaceMenu: (project: BoardProject, point: MenuPoint) => void;
   group: (project: BoardProject) => void;
   patch: (path: string, value: SidebarProjectMeta) => void;
-  hide: (project: BoardProject) => void;
+  hide: (project: BoardProject, hiddenAt: number) => void;
   remove: (project: BoardProject) => void;
   visibility: (project: BoardProject) => void;
 };
@@ -228,6 +234,25 @@ export function ProjectMenu({
   const shown = sourceVisible('other', meta?.visibility ?? visibilityOptions(null), catalog.globalVisibility);
   return (
     <SidebarPopup target={target} label={project.name + ' 项目操作'} close={close}>
+      <DropdownMenuItem disabled={catalog.locked} onSelect={() => commands.open(project)}>
+        <FolderOpen />
+        打开工作区
+      </DropdownMenuItem>
+      {project.branch && (
+        <DropdownMenuItem disabled={catalog.locked} onSelect={() => catalog.requestCreation(path)}>
+          <GitBranchPlus />
+          创建工作树…
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem
+        onSelect={(event) => {
+          event.preventDefault();
+          commands.workspaceMenu(project, target.point);
+        }}
+      >
+        <Settings2 />
+        工作区操作…
+      </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => actions.openSettings('project', path)}>
         <SlidersHorizontal className="size-3.5" />
         项目设置
@@ -280,7 +305,7 @@ export function ProjectMenu({
       <DropdownMenuSeparator />
       <OpenWindowItem project={project} />
       <DropdownMenuSeparator />
-      <DropdownMenuItem onSelect={() => commands.hide(project)}>
+      <DropdownMenuItem onSelect={() => commands.hide(project, Date.now())}>
         <EyeOff className="size-3.5" />
         在侧边栏中隐藏
       </DropdownMenuItem>

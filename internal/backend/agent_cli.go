@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -20,6 +21,7 @@ import (
 
 // Installation is independent of account sign-in and model discovery.
 type AgentCLI struct {
+	InstallMethod   string `json:"installMethod"`
 	Agent           string `json:"agent"`
 	Path            string `json:"path"`
 	Version         string `json:"version"`
@@ -30,7 +32,13 @@ type AgentCLI struct {
 	Problem         string `json:"problem"`
 }
 
-var cliAgents = []string{"pi", "claude", "codex", "antigravity"}
+var cliAgents = func() []string {
+	var ids []string
+	for _, spec := range agentSpecs {
+		ids = append(ids, spec.ID)
+	}
+	return ids
+}()
 var cliReleaseClient = &http.Client{}
 var cliVersionPattern = regexp.MustCompile(`\b(?:[vV])?(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?)\b`)
 
@@ -46,14 +54,15 @@ func readCLI(ctx context.Context, agent, home string) AgentCLI {
 	row := AgentCLI{Agent: agent}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := agentCommand(ctx, agentBinary(agent), home, "--version")
+	args := []string{"--version"}
+	if spec, ok := specFor(agent); ok && len(spec.VersionArgs) > 0 {
+		args = spec.VersionArgs
+	}
+	cmd := agentCommand(ctx, terminalBinary(ctx, agent, home), home, args...)
 	if cmd.Path == "" {
 		return row
 	}
-	row.Path = cmd.Path
-	if runtime.GOOS == "windows" && len(cmd.Args) > 2 {
-		row.Path = cmd.Args[1]
-	}
+	row.Path = cliEntryPath(cmd)
 	cmd.Env = append(cmd.Env, "AGY_CLI_DISABLE_AUTO_UPDATE=true", "DISABLE_AUTOUPDATER=1", "PI_SKIP_VERSION_CHECK=1", "NO_COLOR=1")
 	out, diagnostic := &cappedWriter{limit: 16 << 10}, &cappedWriter{limit: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, diagnostic
@@ -68,7 +77,21 @@ func readCLI(ctx context.Context, agent, home string) AgentCLI {
 	if row.Version == "" {
 		row.Problem = "无法读取本机版本，请检查命令是否能正常运行"
 	}
+	cliRelease(&row, home)
 	return row
+}
+
+// A Windows npm shim resolves to node plus its script. A native CLI may also
+// have a version subcommand, which must never be mistaken for a file path.
+func cliEntryPath(cmd *exec.Cmd) string {
+	name := strings.ToLower(filepath.Base(cmd.Path))
+	if (name == "node.exe" || name == "node" || name == "bun.exe" || name == "bun") && len(cmd.Args) > 1 {
+		switch strings.ToLower(filepath.Ext(cmd.Args[1])) {
+		case ".js", ".mjs", ".cjs":
+			return cmd.Args[1]
+		}
+	}
+	return cmd.Path
 }
 
 func claudeChannel(home string) string {
@@ -111,7 +134,10 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 	if err != nil {
 		path = row.Path
 	}
-	path = filepath.ToSlash(path)
+	path = strings.ReplaceAll(filepath.ToSlash(path), "\\", "/")
+	if source, handled := installationRelease(row, home, path); handled {
+		return source
+	}
 	const npm = "https://registry.npmjs.org/"
 	for _, keg := range []struct{ agent, kind, name string }{
 		{"pi", "formula", "pi-coding-agent"}, {"codex", "cask", "codex"}, {"codex", "formula", "codex"},
@@ -122,6 +148,7 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 			dir = "/Caskroom/"
 		}
 		if row.Agent == keg.agent && strings.Contains(path, dir+keg.name+"/") {
+			row.InstallMethod = "brew"
 			row.UpdateCommand = "brew upgrade --" + keg.kind + " " + keg.name
 			if keg.kind == "formula" {
 				return cliSource{formula: keg.name}
@@ -131,6 +158,7 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 	}
 	switch row.Agent {
 	case "pi":
+		row.InstallMethod = "native"
 		row.UpdateCommand = "pi update --self"
 		if strings.Contains(path, "/node_modules/") || semver.Compare("v"+row.Version, "v1.0.0") < 0 {
 			row.UpdateCommand = "npm install -g @earendil-works/pi-coding-agent@latest"
@@ -138,9 +166,11 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 		}
 		return cliSource{url: npm + "@earendil-works%2fpi-coding-agent/latest"}
 	case "claude":
+		row.InstallMethod = "native"
 		row.UpdateCommand = "claude update"
 		if strings.Contains(strings.ToLower(path), "/winget/packages/anthropic.claudecode_") {
 			row.Manual = true
+			row.InstallMethod = "winget"
 			row.UpdateCommand = "winget upgrade --id Anthropic.ClaudeCode -e"
 		}
 		channel := claudeChannel(home)
@@ -149,12 +179,15 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 		}
 		return cliSource{url: "https://downloads.claude.ai/claude-code-releases/" + channel}
 	case "codex":
+		row.InstallMethod = "native"
 		row.UpdateCommand = "codex update"
 		if strings.Contains(path, ".app/Contents/") {
 			row.Manual = true
+			row.InstallMethod = "bundled"
 			row.UpdateCommand = "" // bundled with the desktop app
 		} else if strings.Contains(strings.ToLower(path), "/winget/packages/openai.codex_") {
 			row.Manual = true
+			row.InstallMethod = "winget"
 			row.UpdateCommand = "winget upgrade --id OpenAI.Codex -e"
 		} else if semver.Compare("v"+row.Version, "v0.126.0") < 0 {
 			row.Manual = true
@@ -165,6 +198,7 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 		}
 		return cliSource{url: "https://api.github.com/repos/openai/codex/releases/latest"}
 	case "antigravity":
+		row.InstallMethod = "native"
 		row.UpdateCommand = "agy update"
 		platform := runtime.GOOS + "_" + runtime.GOARCH
 		if runtime.GOOS == "linux" {
@@ -200,7 +234,7 @@ func inspectFormula(ctx context.Context, home, formula string, row *AgentCLI) {
 	}
 	pkg := info.Formulae[0]
 	latest := pkg.Versions.Stable
-	if pkg.Name != formula || pkg.Outdated == nil || latest == "" || parseCLIVersion(latest) != latest {
+	if pkg.Name != filepath.Base(formula) || pkg.Outdated == nil || latest == "" || parseCLIVersion(latest) != latest {
 		return
 	}
 	row.Latest = latest
@@ -277,6 +311,10 @@ func inspectCLI(ctx context.Context, agent, home string, updates bool) AgentCLI 
 	row := readCLI(ctx, agent, home)
 	if row.Version != "" && updates {
 		source := cliRelease(&row, home)
+		if source.formula == "" && source.url == "" {
+			row.Manual = true
+			return row
+		}
 		if source.formula != "" {
 			inspectFormula(ctx, home, source.formula, &row)
 		} else {
@@ -311,7 +349,7 @@ func (s *AppService) UpdateAgentCLI(ctx context.Context, agent, version string) 
 		return AgentCLI{}, errors.New("不支持此智能体更新")
 	}
 	if !s.cliUpdate.TryLock() {
-		return AgentCLI{}, errors.New("另一个 CLI 正在更新，请稍后重试")
+		return AgentCLI{}, errors.New("另一个 CLI 正在安装或更新，请稍后重试")
 	}
 	defer s.cliUpdate.Unlock()
 	home, err := os.UserHomeDir()

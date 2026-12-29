@@ -53,7 +53,7 @@ func (s *PluginService) pruneScopeLocked(scope pluginScope) {
 	s.stopEditorsLocked(func(r pluginPending) bool { return stale(r.scope) })
 	s.invalidateFramesLocked(func(f pluginFrame) bool { return stale(f.scope) })
 	for k, w := range s.workers {
-		if stale(w.scope) {
+		if !w.application && stale(w.scope) {
 			s.stopLocked(k)
 			s.notifyLocked()
 		}
@@ -144,7 +144,7 @@ func (s *PluginService) workerOperation(scope pluginScope, method string, params
 				return op, err
 			}
 			for _, task := range list.Automations {
-				if task.ID != p.AutomationID || task.Config.WorkspaceMode != "existing" || task.Config.WorkspacePath != scope.path {
+				if task.ID != p.AutomationID || task.Config.plan() != "" || task.Config.WorkspaceMode != "existing" || task.Config.WorkspacePath != scope.path {
 					continue
 				}
 				identity, e := automationIdentity(task.Config.ProjectPath, scope.path)

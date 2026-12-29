@@ -79,6 +79,7 @@ test('project ordering is immutable and its persisted preferences reject invalid
     {
       order: ['a', 'b'],
       collapsed: [],
+      expanded: [],
       sectionCollapsed: false,
       names: { linked: 'Feature' },
       unread: [],

@@ -1,3 +1,4 @@
+import { actionPopoverAnchor, type ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
 import { setParent } from '@/chat/lib/sidebar-worktrees';
@@ -209,7 +210,8 @@ function CommitOptions({
         <DropdownMenuLabel>{historyBase ? '此分支上的提交' : '最近提交'}</DropdownMenuLabel>
         {((rows?.length ?? 0) > 10 || query) && (
           <div className="px-1.5 pb-1">
-            <Input surface="plain"
+            <Input
+              surface="plain"
               ref={input}
               type="text"
               aria-label="筛选提交"
@@ -261,7 +263,7 @@ function CommitOptions({
 export function ScopeBar({ model, scope, setScope, query, setQuery }: ScopeProps) {
   const { shell, actions } = useShell();
   const [open, setOpen] = useState(false);
-  const [baseDialog, setBaseDialog] = useState(false);
+  const [baseDialog, setBaseDialog] = useState<ActionPopoverAnchor | null>(null);
   const [filtering, setFiltering] = useState(false);
   const filterButton = useRef<HTMLButtonElement>(null),
     scopeButton = useRef<HTMLButtonElement>(null);
@@ -273,14 +275,15 @@ export function ScopeBar({ model, scope, setScope, query, setQuery }: ScopeProps
     requestAnimationFrame(() => filterButton.current?.focus());
   };
   const openGraph = () => actions.openGitView({ kind: 'graph' });
-  const changeBase = () => setBaseDialog(true);
+  const changeBase = () => setBaseDialog(actionPopoverAnchor(scopeButton.current));
   return (
     <div className="bg-sidebar sticky -top-1 z-10 shrink-0" data-file-list-header="">
       <div className="@container/change-scope flex h-8 items-center px-2" data-testid="source-control-change-scope">
         {filtering ? (
           <div className="work-search flex-1 gap-1 pr-1">
             <Search className="text-muted-foreground size-3 shrink-0 opacity-80" />
-            <Input surface="plain"
+            <Input
+              surface="plain"
               autoFocus
               type="text"
               className="h-full min-w-0 flex-1 bg-transparent text-xs outline-none"
@@ -315,7 +318,8 @@ export function ScopeBar({ model, scope, setScope, query, setQuery }: ScopeProps
           <div className="flex min-w-0 flex-1 items-center gap-0.5">
             <DropdownMenu open={open} onOpenChange={setOpen}>
               <DropdownMenuTrigger asChild>
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   ref={scopeButton}
                   type="button"
                   title={typeof scope === 'object' ? title + '\n' + meta(scope) : undefined}
@@ -425,13 +429,14 @@ export function ScopeBar({ model, scope, setScope, query, setQuery }: ScopeProps
       </div>
       {baseDialog && (
         <BaseRefDialog
+          anchor={baseDialog}
           current={model.base}
           defaultBase={model.comparison?.defaultBase ?? ''}
           select={(ref) => {
             model.changeBase(ref);
-            setBaseDialog(false);
+            setBaseDialog(null);
           }}
-          close={() => setBaseDialog(false)}
+          close={() => setBaseDialog(null)}
         />
       )}
     </div>

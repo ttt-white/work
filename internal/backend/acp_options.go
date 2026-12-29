@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -24,15 +25,25 @@ type acpOption struct {
 type acpSession struct {
 	SessionID     string
 	ConfigOptions []acpOption
-	Models        struct {
-		CurrentModelID  string
-		AvailableModels []struct{ ModelID, Name string }
-	}
-	Modes struct {
+	Models        acpModelState
+	Modes         struct {
 		CurrentModeID  string
 		AvailableModes []struct{ ID string }
 	}
 	commands []acpCommand
+}
+
+type acpModelState struct {
+	CurrentModelID  string
+	AvailableModels []struct {
+		ModelID, Name string
+		Meta          struct {
+			TotalContextTokens      int
+			SupportsReasoningEffort bool
+			ReasoningEffort         string
+			ReasoningEfforts        []json.RawMessage
+		} `json:"_meta"`
+	}
 }
 
 type acpCommand struct {
@@ -49,7 +60,7 @@ func (o acpOption) choices() []acpChoice {
 	for _, choice := range o.Options {
 		if choice.Options != nil {
 			choices = append(choices, choice.Options...)
-		} else if validACPID(choice.Value) {
+		} else if choice.Value == "" || validACPID(choice.Value) {
 			choices = append(choices, choice)
 		}
 	}
@@ -86,7 +97,7 @@ func acpSelect(options []acpOption, category string) acpOption {
 			return o
 		}
 		// Some agents also report a binary thinking switch in this category.
-		if found.ID == "" || len(o.choices()) > len(found.choices()) {
+		if found.ID == "" || len(o.choices()) > len(found.choices()) || len(o.choices()) == len(found.choices()) && strings.Contains(o.ID, "effort") && !strings.Contains(found.ID, "effort") {
 			found = o
 		}
 	}
@@ -106,7 +117,7 @@ func modelWithOptions(agent string, choice acpChoice, options []acpOption, image
 	m := Model{Agent: agent, Value: choice.Value, Label: choice.Name, TextOnly: !image, Efforts: []string{}}
 	effort := acpSelect(options, "thought_level")
 	for _, entry := range effort.choices() {
-		if validACPID(entry.Value) && !slices.Contains(m.Efforts, entry.Value) {
+		if (validACPID(entry.Value) || agent == "dsh" && entry.Value == "") && !slices.Contains(m.Efforts, entry.Value) {
 			m.Efforts = append(m.Efforts, entry.Value)
 		}
 	}
@@ -152,6 +163,9 @@ func (c *acpClient) setOption(ctx context.Context, option acpOption, value strin
 
 func (c *acpClient) chooseModel(ctx context.Context, value string) error {
 	choices, current := c.session.modelList()
+	if c.agent == "dsh" {
+		value = dshModelID(value, choices)
+	}
 	if current == value {
 		return nil
 	}
@@ -169,12 +183,22 @@ func (c *acpClient) chooseModel(ctx context.Context, value string) error {
 }
 
 func (c *acpClient) configure(ctx context.Context, req TurnRequest) error {
-	if err := c.chooseModel(ctx, req.Model); err != nil {
-		return err
+	if req.Model != "" {
+		if err := c.chooseModel(ctx, req.Model); err != nil {
+			return err
+		}
 	}
 	if req.Effort != "" {
-		if err := c.setOption(ctx, acpSelect(c.session.ConfigOptions, "thought_level"), req.Effort); err != nil {
-			return err
+		effort := req.Effort
+		option := acpSelect(c.session.ConfigOptions, "thought_level")
+		if c.agent == "dsh" && effort == "default" {
+			effort = ""
+		}
+		// The host's default choice leaves the provider's native default untouched.
+		if effort != "default" || option.has("default") {
+			if err := c.setOption(ctx, option, effort); err != nil {
+				return err
+			}
 		}
 	}
 	fast := acpSelect(c.session.ConfigOptions, "fast")
@@ -196,10 +220,19 @@ func (c *acpClient) configure(ctx context.Context, req TurnRequest) error {
 }
 
 func (c *acpClient) configureMode(ctx context.Context, req TurnRequest) error {
+	if sessionModelAgent(c.agent) && req.PermissionMode == "" {
+		req.Plan = true
+	}
+	if handled, err := c.configureAgentPermission(ctx, req); handled {
+		return err
+	}
 	// Mode and permission requests are separate. OpenCode's normal interaction
 	// is build, while agy's default mode prompts instead of approving edits.
 	mode := acpSelect(c.session.ConfigOptions, "mode")
 	preferred := []string{"read-only", "ask", "default"}
+	if sessionModelAgent(c.agent) {
+		preferred = append(preferred, "agent", "build", "code")
+	}
 	if c.agent == "opencode" {
 		preferred = append(preferred, "build")
 	}

@@ -168,21 +168,21 @@ func TestPluginInstallUpdateRollback(t *testing.T) {
 func TestPluginRevocationWhileDisabled(t *testing.T) {
 	s := pluginTestService(t)
 	ref := installTaskFixture(t, s, 1)
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.manageLocked(ref.Key, ref.Hash, "disable"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, true); err == nil {
+	if err := s.grantLocked(1, ref, "chat:read", "", true); err == nil {
 		t.Fatal("inactive plugin received a grant")
 	}
 	stale := ref
 	stale.Hash = "old"
-	if err := s.grantLocked(1, stale, "chat:read", ref.Project, false); err == nil {
+	if err := s.grantLocked(1, stale, "chat:read", "", false); err == nil {
 		t.Fatal("stale release changed a grant")
 	}
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, false); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if item := s.db.Installed[ref.Key]; item.Enabled || len(item.Grants) != 0 {
@@ -206,10 +206,10 @@ func TestPluginConsent(t *testing.T) {
 	if _, err := s.draftLocked(ctx, 1, ref, "task", "secret", true); err == nil {
 		t.Fatal("read before grant")
 	}
-	if err := s.grantLocked(1, ref, "agent:launch", ref.Project, true); err == nil {
+	if err := s.grantLocked(1, ref, "agent:launch", "", true); err == nil {
 		t.Fatal("persistent write consent")
 	}
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.draftLocked(ctx, 1, ref, "task", "secret", true); err != nil {
@@ -239,8 +239,8 @@ func TestPluginConsent(t *testing.T) {
 	p := s.app.Projects
 	p.Current = p.Paths[1]
 	p.bumpSelection(1)
-	if _, err := s.draftLocked(ctx, 1, pluginTestRef(s, 1, ref.Key), "task", "secret", true); err == nil {
-		t.Fatal("cross-project grant")
+	if _, err := s.draftLocked(ctx, 1, pluginTestRef(s, 1, ref.Key), "task", "secret", true); err != nil {
+		t.Fatal("unified grant did not cover the other Work project", err)
 	}
 	p.Current = ref.Project
 	p.bumpSelection(1)
@@ -249,7 +249,7 @@ func TestPluginConsent(t *testing.T) {
 	}
 	ref = pluginTestRef(s, 1, ref.Key)
 	token = issue()
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, false); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, e := s.takeLocked(1, token, "agent"); e == nil {
@@ -417,7 +417,7 @@ func TestPluginWorker(t *testing.T) {
 	if err := s.startWorker(ctx, 7, ref, "", nil); err == nil {
 		t.Fatal("untrusted start")
 	}
-	if err := s.grantLocked(7, ref, "workspace:read", ref.Project, true); err != nil {
+	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil {
 		t.Fatal(err)
 	}
 	req, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})

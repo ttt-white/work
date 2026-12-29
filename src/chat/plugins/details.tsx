@@ -11,7 +11,7 @@ import { SelectField } from '../ui/select';
 import { recoveryScope } from '../lib/recovery-drafts';
 import { PluginFeatures } from './features';
 import { PluginSetting } from './plugin-setting';
-import { requestPlugin } from './client';
+import { grantPluginAccess, requestPlugin } from './client';
 import { InstalledActions, type CatalogCardHandlers } from './cards';
 import { PluginAccess, PluginStatus } from './card-chips';
 import { catalogSourceLabel, pluginInstallCountLabel, type PluginAuthor, type PluginListEntry } from './market';
@@ -20,8 +20,9 @@ import { PluginMark } from './market-artwork';
 import { MarketGallery } from './market-gallery';
 import {
   contributionKey,
-  hasGrant,
+  hasAuthorization,
   isRead,
+  pendingPluginGrants,
   permissions,
   featureEnabled,
   pluginRef,
@@ -43,7 +44,7 @@ export function Permissions({ manifest: m }: { manifest: Manifest }) {
             {c === 'worklog:manage'
               ? '单独授权'
               : isRead(c)
-                ? '按项目授权'
+                ? '统一授权'
                 : c.endsWith(':own')
                   ? '仅限此插件'
                   : c === 'notifications:show'
@@ -130,6 +131,7 @@ export function Details({
   const { install: i, release, alternatives } = row;
   const { manifest: m } = release;
   const ref = pluginRef(snapshot, m);
+  const pendingGrants = i && !readOnly ? pendingPluginGrants(i) : [];
   const manage = (action: string) => run(() => PluginService.manage(m.key, m.hash, action));
   const hasFeatures = m.items.some((c) => !['settings', 'keybindings'].includes(c.kind));
   const panels = m.items.filter((c) => c.kind === 'panels' && i && featureEnabled(i, c.kind, c.id));
@@ -236,7 +238,7 @@ export function Details({
             )}
             <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-2 text-xs">
               {i && <PluginStatus enabled={i.enabled} />}
-              {i?.enabled && m.main && <span>{i.running ? '运行中' : '未启动'}</span>}
+              {i?.enabled && m.main && <span>{i.draining || (i.running ? '运行中' : '未启动')}</span>}
               {i?.enabled && icons.length > 0 && <span>{selectedIcons ? '使用中 · ' + selectedIcons.title : '尚未应用'}</span>}
               <PluginAccess manifest={m} />
               {!i && m.execution === 'data' && (
@@ -364,7 +366,7 @@ export function Details({
               {i && !readOnly && m.main && (
                 <Section title="原生 Worker">
                   <div className="flex flex-col gap-3 py-3">
-                    <p>{i.running ? '运行中' : i.trusted ? '已信任此版本，当前未运行' : '未信任，默认关闭'}</p>
+                    <p>{i.draining || (i.running ? '运行中' : i.trusted ? '已信任此版本，当前未运行' : '未信任，默认关闭')}</p>
                     <p className="text-muted-foreground text-xs">
                       需要本机 Node.js 24 或更高版本。更新、回滚和开发目录变化都会清除信任。
                     </p>
@@ -468,35 +470,50 @@ export function Details({
                   </Button>
                 </div>
               )}
+              {i && pendingGrants.length > 1 && (
+                <div className={rowClass}>
+                  <span className="min-w-0 flex-1 text-xs wrap-anywhere">
+                    Work 已加入及以后加入的全部项目 · 还有 {pendingGrants.length} 项可授权
+                  </span>
+                  <Button
+                    size="sm"
+                    disabled={busy || !i.enabled}
+                    onClick={() => run(() => grantPluginAccess(ref, pendingGrants))}
+                  >
+                    <ShieldCheck />
+                    一键统一授权
+                  </Button>
+                </div>
+              )}
               {i &&
                 !readOnly &&
                 m.capabilities.filter(isRead).map((cap) => {
-                  const granted = hasGrant(i, ref, cap);
+                  const granted = hasAuthorization(i, cap);
                   return (
                     <div className={rowClass} key={cap}>
                       <span className="min-w-0 flex-1 text-xs wrap-anywhere">
                         {permissions[cap]}
-                        <span className="text-muted-foreground mt-1 block">{ref.project || '尚未选择项目'}</span>
+                        <span className="text-muted-foreground mt-1 block">Work 已加入及以后加入的全部项目</span>
                       </span>
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy || (!granted && (!i.enabled || !ref.identity))}
-                        onClick={() => run(() => PluginService.grant(ref, cap, ref.project, !granted))}
+                        disabled={busy || (!granted && !i.enabled)}
+                        onClick={() => run(() => PluginService.grant(ref, cap, '', !granted))}
                       >
                         <ShieldCheck />
-                        {granted ? '撤销授权' : '允许当前项目'}
+                        {granted ? '撤销授权' : '允许全部 Work 项目'}
                       </Button>
                     </div>
                   );
                 })}
               {!readOnly &&
                 i?.grants
-                  .filter((g) => g.identity !== ref.identity || g.project !== ref.project)
+                  .filter((g) => g.identity !== '' || g.project !== '')
                   .map((g) => (
                     <div className={rowClass} key={g.project + g.capability}>
                       <span className="min-w-0 flex-1 text-xs wrap-anywhere">
-                        {permissions[g.capability]} · {g.project}
+                        旧项目授权已失效：{permissions[g.capability]} · {g.project}。请重新确认全部 Work 项目的统一授权。
                       </span>
                       <Button
                         size="sm"
@@ -504,7 +521,7 @@ export function Details({
                         disabled={busy}
                         onClick={() => run(() => PluginService.grant(ref, g.capability, g.project, false))}
                       >
-                        撤销授权
+                        清除旧授权
                       </Button>
                     </div>
                   ))}

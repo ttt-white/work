@@ -1,0 +1,607 @@
+{
+  "pi": {
+    "docs": "https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula pi-coding-agent",
+        "updateCommand": "brew upgrade --formula pi-coding-agent",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "pi-coding-agent",
+        "kind": "formula"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @earendil-works/pi-coding-agent@latest",
+        "updateCommand": "npm install -g @earendil-works/pi-coding-agent@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "@earendil-works/pi-coding-agent"
+      }
+    ]
+  },
+  "claude": {
+    "docs": "https://code.claude.com/docs/en/setup",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --cask claude-code",
+        "updateCommand": "brew upgrade --cask claude-code",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "claude-code",
+        "kind": "cask"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://claude.ai/install.sh | bash",
+        "updateCommand": "claude update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://claude.ai/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "claude update",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @anthropic-ai/claude-code@latest",
+        "updateCommand": "npm install -g @anthropic-ai/claude-code@latest",
+        "shell": "终端",
+        "note": "需要 Node.js；官方优先推荐原生安装方式。",
+        "package": "@anthropic-ai/claude-code"
+      }
+    ]
+  },
+  "codex": {
+    "docs": "https://developers.openai.com/codex/cli",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --cask codex",
+        "updateCommand": "brew upgrade --cask codex",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "codex",
+        "kind": "cask"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+        "updateCommand": "codex update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://chatgpt.com/codex/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "codex update",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @openai/codex@latest",
+        "updateCommand": "npm install -g @openai/codex@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "@openai/codex"
+      }
+    ]
+  },
+  "antigravity": {
+    "docs": "https://antigravity.google/cli",
+    "note": "",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+        "updateCommand": "agy update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://antigravity.google/cli/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "agy update",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      }
+    ]
+  },
+  "dsh": {
+    "docs": "https://deepseek-harness.github.io/deepseek-harness/",
+    "note": "官方 CLI 使用 npm 分发。",
+    "methods": [
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @deepseek-ai/dsh@latest",
+        "updateCommand": "npm install -g @deepseek-ai/dsh@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "@deepseek-ai/dsh"
+      }
+    ]
+  },
+  "hermes": {
+    "docs": "https://hermesagent.com/docs/getting-started/installation",
+    "note": "不提供已停止维护的 Homebrew 方式。更新会影响 Hermes 网关，请在终端执行。",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://hermesagent.com/install.sh | bash",
+        "updateCommand": "hermes update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://hermesagent.com/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "hermes update",
+        "shell": "PowerShell",
+        "note": "Windows 原生安装，无需 WSL。"
+      }
+    ]
+  },
+  "gemini": {
+    "docs": "https://geminicli.com/docs/get-started/installation/",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula gemini-cli",
+        "updateCommand": "brew upgrade --formula gemini-cli",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "gemini-cli",
+        "kind": "formula"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @google/gemini-cli@latest",
+        "updateCommand": "npm install -g @google/gemini-cli@latest",
+        "shell": "终端",
+        "note": "需要官方支持的 Node.js 版本（至少 20）。",
+        "package": "@google/gemini-cli"
+      }
+    ]
+  },
+  "opencode": {
+    "docs": "https://opencode.ai/docs/",
+    "note": "使用官方稳定安装渠道。",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula opencode",
+        "updateCommand": "brew upgrade --formula opencode",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "opencode",
+        "kind": "formula"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://opencode.ai/install | bash",
+        "updateCommand": "opencode upgrade",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g opencode-ai@latest",
+        "updateCommand": "npm install -g opencode-ai@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "opencode-ai"
+      }
+    ]
+  },
+  "kimi": {
+    "docs": "https://www.kimi.com/code/docs/en/kimi-code-cli/guides/getting-started",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula kimi-code",
+        "updateCommand": "brew upgrade --formula kimi-code",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "kimi-code",
+        "kind": "formula"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+        "updateCommand": "kimi update --yes",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @moonshot-ai/kimi-code@latest",
+        "updateCommand": "npm install -g @moonshot-ai/kimi-code@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "@moonshot-ai/kimi-code"
+      }
+    ]
+  },
+  "copilot": {
+    "docs": "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula copilot-cli",
+        "updateCommand": "brew upgrade --formula copilot-cli",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "copilot-cli",
+        "kind": "formula"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://gh.io/copilot-install | bash",
+        "updateCommand": "copilot update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @github/copilot@latest",
+        "updateCommand": "npm install -g @github/copilot@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 22 或以上。",
+        "package": "@github/copilot"
+      }
+    ]
+  },
+  "omp": {
+    "docs": "https://github.com/can1357/oh-my-pi#installation",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula can1357/tap/omp",
+        "updateCommand": "brew upgrade --formula can1357/tap/omp",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "can1357/tap/omp",
+        "kind": "formula"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://omp.sh/install | sh",
+        "updateCommand": "omp update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://omp.sh/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "omp update",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "bun",
+        "label": "Bun",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "bun install -g @oh-my-pi/pi-coding-agent",
+        "updateCommand": "bun install -g @oh-my-pi/pi-coding-agent@latest",
+        "shell": "终端",
+        "note": "需要 Bun 1.4.4 或以上。",
+        "package": "@oh-my-pi/pi-coding-agent"
+      }
+    ]
+  },
+  "grokbuild": {
+    "docs": "https://x.ai/cli",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --cask grok-build",
+        "updateCommand": "brew upgrade --cask grok-build",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "grok-build",
+        "kind": "cask"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://x.ai/cli/install.sh | bash",
+        "updateCommand": "grok update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://grok.com/product/build/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "grok update",
+        "shell": "PowerShell",
+        "note": "Windows 原生安装，脚本由 Grok Build 官方发布。"
+      },
+      {
+        "id": "winget",
+        "label": "WinGet",
+        "platforms": ["windows"],
+        "command": "winget install --id xAI.GrokBuild -e",
+        "updateCommand": "winget upgrade --id xAI.GrokBuild -e",
+        "shell": "终端",
+        "note": "需要 Windows 软件包管理器 WinGet。"
+      }
+    ]
+  },
+  "codebuddy": {
+    "docs": "https://www.codebuddy.ai/docs/cli/installation",
+    "note": "",
+    "methods": [
+      {
+        "id": "brew",
+        "label": "Homebrew",
+        "platforms": ["darwin"],
+        "command": "brew install --formula Tencent-CodeBuddy/tap/codebuddy-code",
+        "updateCommand": "brew upgrade --formula Tencent-CodeBuddy/tap/codebuddy-code",
+        "shell": "终端",
+        "note": "需要先安装 Homebrew。",
+        "keg": "Tencent-CodeBuddy/tap/codebuddy-code",
+        "kind": "formula"
+      },
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://www.codebuddy.cn/cli/install.sh | bash",
+        "updateCommand": "codebuddy update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://www.codebuddy.cn/cli/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "codebuddy update",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @tencent-ai/codebuddy-code@latest",
+        "updateCommand": "npm install -g @tencent-ai/codebuddy-code@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "@tencent-ai/codebuddy-code"
+      }
+    ]
+  },
+  "qoder": {
+    "docs": "https://docs.qoder.com/cli/quick-start",
+    "note": "",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://qoder.com/install | bash",
+        "updateCommand": "curl -fsSL https://qoder.com/install | bash",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://qoder.com/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "curl.exe -fsSL https://qoder.com/install.ps1 | Out-String | Invoke-Expression",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @qoder-ai/qodercli@latest",
+        "updateCommand": "npm install -g @qoder-ai/qodercli@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 和 npm。",
+        "package": "@qoder-ai/qodercli"
+      }
+    ]
+  },
+  "qoder-cn": {
+    "docs": "https://docs.qoder.com/cli/quick-start",
+    "note": "",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://qoder.com.cn/install | bash",
+        "updateCommand": "curl -fsSL https://qoder.com.cn/install | bash",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://qoder.com.cn/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "curl.exe -fsSL https://qoder.com.cn/install.ps1 | Out-String | Invoke-Expression",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      }
+    ]
+  },
+  "mcode": {
+    "docs": "https://code.minimax.io/docs/cli/quick-start",
+    "note": "",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash",
+        "updateCommand": "curl -fsSL https://filecdn.minimax.chat/public/install.sh | bash",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://filecdn.minimax.chat/public/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "curl.exe -fsSL https://filecdn.minimax.chat/public/install.ps1 | Out-String | Invoke-Expression",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g @minimax-ai/mcode@latest",
+        "updateCommand": "npm install -g @minimax-ai/mcode@latest",
+        "shell": "终端",
+        "note": "需要 Node.js 22 或以上。",
+        "package": "@minimax-ai/mcode"
+      }
+    ]
+  },
+  "zcode": {
+    "docs": "https://github.com/zai-org/zcode#zcode-cli-distribution",
+    "note": "官方暂未发布独立 CLI 的 brew、npm 或一键安装脚本。请按源码中的 ZCode CLI distribution 文档构建，将 zcode 加入 PATH 后刷新；不安装桌面端。",
+    "methods": []
+  },
+  "stepcode": {
+    "docs": "https://github.com/stepfun-ai/Step-Code#installation",
+    "note": "",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash",
+        "updateCommand": "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://static-openapi.stepfun.com/stepcode/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "curl.exe -fsSL https://static-openapi.stepfun.com/stepcode/install.ps1 | Out-String | Invoke-Expression",
+        "shell": "PowerShell",
+        "note": "Windows 原生版本仍为 beta；也可按官方文档在 WSL 中安装。"
+      }
+    ]
+  },
+  "openclaw": {
+    "docs": "https://docs.openclaw.ai/install",
+    "note": "",
+    "methods": [
+      {
+        "id": "script",
+        "label": "curl",
+        "platforms": ["darwin", "linux"],
+        "command": "curl -fsSL https://openclaw.ai/install.sh | bash",
+        "updateCommand": "openclaw update",
+        "shell": "Bash",
+        "note": "在终端执行官方安装脚本。"
+      },
+      {
+        "id": "script-windows",
+        "label": "curl · PowerShell",
+        "platforms": ["windows"],
+        "command": "curl.exe -fsSL https://openclaw.ai/install.ps1 | Out-String | Invoke-Expression",
+        "updateCommand": "openclaw update",
+        "shell": "PowerShell",
+        "note": "请在 PowerShell 中执行；curl.exe 为 Windows 自带的 curl。"
+      },
+      {
+        "id": "npm",
+        "label": "npm",
+        "platforms": ["darwin", "linux", "windows"],
+        "command": "npm install -g openclaw@latest",
+        "updateCommand": "npm install -g openclaw@latest",
+        "shell": "终端",
+        "note": "需要符合 OpenClaw 官方要求的 Node.js 版本；安装后运行 openclaw onboard。",
+        "package": "openclaw"
+      }
+    ]
+  }
+}

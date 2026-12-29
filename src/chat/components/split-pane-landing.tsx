@@ -1,7 +1,7 @@
 import { Button } from '@/chat/ui/button';
 import { useId, useMemo, useRef, useState } from 'react';
 import { FileTypeIcon } from './file-type-icon';
-import { ChevronDown, FilePlus, SquareTerminal, X } from 'lucide-react';
+import { ChevronDown, FilePlus, SquareTerminal } from 'lucide-react';
 
 import { AgentIcon } from '@/chat/components/AgentIcon';
 import { requestMarkdown } from './markdown-commands';
@@ -89,19 +89,6 @@ export function SplitPaneLanding({ groupId, autoFocus }: { groupId: string; auto
 
   return (
     <div data-split-pane-landing="" className="bg-background absolute inset-0 flex min-h-0 flex-col overflow-hidden">
-      <div className="flex h-7 shrink-0 items-center justify-end pr-1">
-        <Button variant="plain"
-          type="button"
-          className="workbench-strip-btn"
-          tooltip
-          aria-label="关闭窗格"
-          data-keep-pane-focus=""
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => actions.closePane(groupId)}
-        >
-          <X className="size-3.5" />
-        </Button>
-      </div>
       <div className="scrollbar-sleek min-h-0 flex-1 overflow-auto">
         <div className="flex min-h-full w-full flex-col items-center justify-center px-4 pt-4 pb-10">
           <div className="split-pane-landing w-full max-w-[380px]">
@@ -142,7 +129,8 @@ export function SplitPaneLanding({ groupId, autoFocus }: { groupId: string; auto
                       <span className="min-w-0 flex-1 truncate">{`新建 ${agentLabel(defaultAgent)} 智能体`}</span>
                       <DropdownMenu open={pickerOpen} onOpenChange={setPickerOpen}>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="plain"
+                          <Button
+                            variant="plain"
                             type="button"
                             tooltip
                             aria-label="选择智能体"

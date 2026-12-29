@@ -44,7 +44,6 @@ export function moveRail(preferences: RailPreferences, panels: RailPanel[], from
 export function partitionRail(
   preferences: RailPreferences,
   height: number,
-  reveal: boolean,
   board: boolean,
   desktop = true,
   plugins = desktop,
@@ -52,12 +51,12 @@ export function partitionRail(
 ) {
   const pages = new Map<string, RailDestination>();
   for (const row of railDestinations) {
-    if (desktop && (row.id !== 'plugins' || plugins) && preferences[row.setting]) pages.set(row.id, row);
+    if (desktop && (row.id === 'automations' || plugins) && preferences[row.setting]) pages.set(row.id, row);
   }
   if (desktop && plugins) {
     for (const panel of panels) pages.set(panel.id, panel);
   }
-  const room = Math.max(0, Math.floor(height / 42) - 3 - Number(reveal) - Number(board) - Number(preferences.showActivity));
+  const room = Math.max(0, Math.floor(height / 42) - 3 - Number(board) - Number(preferences.showActivity));
   const primary: (SidebarBody | RailDestination)[] = [];
   const shown: RailDestination[] = [];
   const folded: RailDestination[] = [];
@@ -76,7 +75,6 @@ export function partitionRail(
   const items: string[] = [
     ...primary.map((row) => (typeof row === 'string' ? row : row.id)),
     folded.length ? 'more' : 'customize',
-    ...(reveal ? ['revealCurrent'] : []),
     ...(board ? ['workspaceBoard'] : []),
     'account',
   ];

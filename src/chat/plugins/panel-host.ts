@@ -3,9 +3,19 @@ import { events, PluginService, type PluginRef } from '../../mygo';
 import { getPlugins, requestPlugin, usePlugins } from './client';
 import { tracePlugin } from './debug-events';
 import { enabledTasks, featureEnabled, resolvePluginPage, type Extension } from './model';
-import { openDraftMethod, panelDraft, panelTask, panelTaskMethods, supportsPanelTask } from './panel-task';
+import {
+  openAutomationMethod,
+  panelAutomation,
+  openBuildMethod,
+  panelBuild,
+  openDraftMethod,
+  panelDraft,
+  panelTask,
+  panelTaskMethods,
+  supportsPanelTask,
+} from './panel-task';
 
-export const panelAPIVersion = Object.freeze({ major: 1, minor: 6 } as const);
+export const panelAPIVersion = Object.freeze({ major: 1, minor: 13 } as const);
 
 // Feature changes update the live API without replacing the view or its draft.
 export function usePanelMethods({ manifest, item }: Extension, page: boolean) {
@@ -15,10 +25,29 @@ export function usePanelMethods({ manifest, item }: Extension, page: boolean) {
   );
   const active = !!install && item.kind === 'panels' && featureEnabled(install, page ? 'leftSidebar' : item.kind, item.id);
   const allowPage = active && !page && !!item.leftSidebarTitle && featureEnabled(install, 'leftSidebar', item.id);
+  const allowAutomation =
+    active &&
+    install.trusted &&
+    manifest.capabilities.includes('automation:run') &&
+    manifest.items.some(
+      (i) => i.kind === 'automationActions' && i.action === 'worker.run' && featureEnabled(install, i.kind, i.id),
+    );
+  const allowBuild =
+    active &&
+    install.trusted &&
+    manifest.capabilities.includes('build:automation') &&
+    manifest.items.some(
+      (i) => i.kind === 'automationActions' && i.action === 'build.pipeline' && featureEnabled(install, i.kind, i.id),
+    );
   const allowTask = active && supportsPanelTask(item.kind, { ...manifest, tasks: enabledTasks(install) });
   return useMemo(
-    () => [...(allowTask ? [...panelTaskMethods, openDraftMethod] : []), ...(allowPage ? ['work.openPage'] : [])],
-    [allowTask, allowPage],
+    () => [
+      ...(allowTask ? [...panelTaskMethods, openDraftMethod] : []),
+      ...(allowPage ? ['work.openPage'] : []),
+      ...(allowAutomation ? [openAutomationMethod] : []),
+      ...(allowBuild ? [openBuildMethod] : []),
+    ],
+    [allowTask, allowPage, allowBuild, allowAutomation],
   );
 }
 
@@ -27,7 +56,10 @@ export function panelAction(node: HTMLElement, scope: PluginRef, id: string, met
   const activated = 'userActivation' in navigator && navigator.userActivation.isActive;
   const focused = document.activeElement === node || (node.shadowRoot && activated);
   if (document.hidden || !focused || !node.getClientRects().length) throw new Error('请在可见的插件面板中操作');
-  if (method === 'work.openPage') {
+  if (method === openBuildMethod || method === openAutomationMethod) {
+    if (!activated) throw new Error('请点击面板中的自动化按钮');
+    requestPlugin((method === openBuildMethod ? panelBuild : panelAutomation)(getPlugins(), scope, params));
+  } else if (method === 'work.openPage') {
     if (!activated) throw new Error('请在可见的插件面板中点击打开页面');
     const target = resolvePluginPage(getPlugins(), { scope, panel: id });
     if (!target) throw new Error('插件或项目已变化，请重新打开面板');
@@ -92,8 +124,19 @@ export function subscribePanel(scope: PluginRef, id: string, nonce: string, emit
     if (
       signal.key !== scope.key ||
       signal.hash !== scope.hash ||
-      signal.identity !== scope.identity ||
-      signal.epoch !== scope.epoch ||
+      ((signal.identity !== scope.identity || signal.epoch !== scope.epoch) &&
+        !(
+          signal.identity === '' &&
+          signal.epoch === '' &&
+          getPlugins()?.installed.some(
+            (i) =>
+              i.enabled &&
+              i.running &&
+              i.current.manifest.key === scope.key &&
+              i.current.manifest.hash === scope.hash &&
+              i.current.manifest.service?.scope === 'application',
+          )
+        )) ||
       (signal.instance && signal.instance !== nonce)
     )
       return;
@@ -107,6 +150,8 @@ export function subscribePanel(scope: PluginRef, id: string, nonce: string, emit
         'storage.changed',
         'settings.changed',
         'worklog.changed',
+        'project.linksChanged',
+        'testing.runs.changed',
         'workspace.changed',
         'agent.status.changed',
         'editor.typography.changed',

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -45,8 +46,12 @@ type usageStore struct {
 type usageKey struct{}
 type usageRunKey struct{}
 type usageCapture struct {
-	codexTotal int
-	byModel    map[string]UsageRecord
+	startedAt                          int64
+	id, agent, model, project, session string
+	sequence                           int
+	receipts                           map[string]usageReceipt
+	codexTotal                         int
+	byModel                            map[string]UsageRecord
 }
 
 func captureUsage(ctx context.Context, model string, total int, input, output, cache *int, add bool) {
@@ -169,23 +174,33 @@ func (s *AppService) meter(ctx context.Context, req TurnRequest, target *automat
 	if target != nil {
 		project = target.project
 	}
+	if turn, ok := ctx.Value(executionTurnKey{}).(executionTurn); ok && turn.chatRoot != "" {
+		project = ""
+	}
 	run, _ := ctx.Value(usageRunKey{}).(string)
-	c := &usageCapture{byModel: map[string]UsageRecord{}}
+	c := &usageCapture{startedAt: time.Now().UnixMilli(), id: id, agent: req.Agent, model: req.Model, project: project, byModel: map[string]UsageRecord{}, receipts: map[string]usageReceipt{}}
+	if session := workerSessionOf(ctx); session != nil {
+		c.session = session.id
+	}
+	var once sync.Once
 	return context.WithValue(ctx, usageKey{}, c), func() {
-		if len(c.byModel) == 0 {
-			c.byModel[req.Model] = UsageRecord{Model: req.Model, Total: -1, Input: -1, Output: -1, Cache: -1}
-		}
-		var records []UsageRecord
-		for _, r := range c.byModel {
-			r.ID = id + ":" + r.Model
-			r.At = time.Now().UnixMilli()
-			r.Project = project
-			r.Task = req.TabID
-			r.Agent = req.Agent
-			r.Run = run
-			records = append(records, r)
-		}
-		s.recordUsage(records)
+		once.Do(func() {
+			if len(c.byModel) == 0 {
+				c.byModel[req.Model] = UsageRecord{Model: req.Model, Total: -1, Input: -1, Output: -1, Cache: -1}
+			}
+			var records []UsageRecord
+			for _, r := range c.byModel {
+				r.ID = id + ":" + r.Model
+				r.At = time.Now().UnixMilli()
+				r.Project = project
+				r.Task = req.TabID
+				r.Agent = req.Agent
+				r.Run = run
+				records = append(records, r)
+			}
+			s.recordUsage(records)
+			s.commitUsageDetails(ctx, c, records)
+		})
 	}
 }
 
@@ -208,4 +223,20 @@ func captureCodexUsage(ctx context.Context, model string, event codexEvent) {
 	}
 	captureUsage(ctx, model, u.TotalTokens, input, u.OutputTokens, u.CachedInputTokens, total > 0)
 	c.codexTotal = total
+	captureUsageSession(ctx, event.ThreadID)
+	r := newUsageReceipt(c.agent, usageParseState{Session: c.session, Model: model, Turn: event.TurnID}, time.Now().UnixMilli())
+	r.Prompt = usagePointer(u.InputTokens)
+	r.Output = usagePointer(u.OutputTokens)
+	r.CacheRead = usagePointer(u.CachedInputTokens)
+	r.Total = int64(u.TotalTokens)
+	if r.Total <= 0 {
+		r.Total = -1
+	}
+	request := ""
+	if total > 0 && event.TurnID != "" && c.session != "" {
+		request = "counter:" + event.TurnID + ":" + strconv.Itoa(total)
+	} else {
+		r.Requests = -1
+	}
+	captureUsageReceipt(ctx, r, request, true)
 }

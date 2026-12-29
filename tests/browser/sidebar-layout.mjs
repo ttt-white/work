@@ -4,7 +4,7 @@ import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
 
 // Run against the built desktop bundle, with in-memory listings and logs only.
-function fixture({ preferences, empty, theme, depth = 1000, sparse, history = [] }) {
+function fixture({ preferences, empty, theme, depth = 1000, sparse, history = [], total = 1000 }) {
   const key = 'work-shell-preferences';
   const saved = localStorage.getItem(key);
   if (!sessionStorage.getItem('started')) {
@@ -14,8 +14,8 @@ function fixture({ preferences, empty, theme, depth = 1000, sparse, history = []
   localStorage.setItem('work:ai-vault-view:v1', JSON.stringify({ depth }));
   Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
   const base = window.mygo.callWith;
-  const title = '检查很长的文件名称和会话标题能否完整地在展开视图中显示'.repeat(3);
-  const rows = Array.from({ length: 1000 }, (_, i) => ({
+  const title = '检查很长的文件名称和会话标题能否完整地在历史列表中显示'.repeat(3);
+  const rows = Array.from({ length: total }, (_, i) => ({
     id: 'codex:' + i,
     agent: i % 2 ? 'claude' : 'codex',
     title: i === 0 ? title : '历史会话 ' + i,
@@ -135,15 +135,26 @@ for (const theme of ['light', 'dark']) {
     assert.ok(stats.controls <= 112 && stats.group >= 26 && stats.group <= 28);
     assert.ok(stats.session >= 64 && stats.session <= 72 && stats.complete >= 8 && stats.mounted < 50);
     await first.locator('.orca-vault-row-hit').click();
-    await first.locator('[data-vault-detail-account]').waitFor();
-    assert.match(await first.innerText(), /long-model-name-0/);
-    await first.getByRole('button', { name: '收起预览' }).click();
+    assert.equal(await first.getAttribute('data-vault-highlighted'), 'true');
+    assert.equal((await first.boundingBox()).height, stats.session);
+    assert.equal(await first.locator('[aria-expanded]:not([aria-haspopup])').count(), 0);
+    assert.equal(await page.locator('.orca-vault-group-header button').count(), 0);
     await page.locator('.orca-vault-body').evaluate((node) => (node.scrollTop = node.scrollHeight));
     await page.locator('[data-vault-session="codex:999"]').waitFor();
-    await page.getByRole('button', { name: /索引状态与来源统计/ }).click();
-    await page.locator('[data-vault-source-stats]').getByText('Codex').click();
+    const controls = page.locator('[data-vault-controls]');
+    assert.equal(await controls.getByRole('button', { name: /个会话|来源统计/ }).count(), 0);
+    await controls.getByRole('button', { name: '筛选会话' }).click();
+    const codex = page.getByRole('menuitemcheckbox', { name: 'Codex', exact: true });
+    assert.equal(await codex.getAttribute('aria-description'), '500 个会话');
+    await page.getByRole('menuitem', { name: '清除', exact: true }).click();
+    await codex.click();
     await page.keyboard.press('Escape');
-    await page.getByText('500 / 1000 个会话').waitFor();
+    await controls.getByText('500 / 1000 个会话', { exact: true }).click();
+    assert.equal(await page.locator('[data-slot=popover-content], [role=menu]').count(), 0);
+    await controls.getByRole('button', { name: '筛选会话' }).click();
+    assert.equal(await codex.getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'false');
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /排序方式/ }).click();
     await page.getByRole('menuitemradio', { name: '最早更新' }).click();
     await page.locator('[data-vault-session="codex:998"]').waitFor();
@@ -157,6 +168,40 @@ for (const theme of ['light', 'dark']) {
     assert.ok(await row.evaluate((node) => node.contains(document.activeElement)));
   });
 }
+
+test('history counts respect search and empty rows without replacing the selected agents', async (t) => {
+  const history = Array.from({ length: 27 }, (_, i) => {
+    const agent = i < 3 ? 'codex' : 'pi';
+    return { id: agent + ':' + i, agent, title: i < 5 ? '同步项目 ' + i : '其他会话 ' + i, messageCount: i === 4 ? 0 : 2 };
+  });
+  const page = await open(t, { history, total: history.length, preferences: { rightSidebarWidth: 220 } });
+  const controls = page.locator('[data-vault-controls]');
+  const filter = controls.getByRole('button', { name: '筛选会话' });
+  const option = (name) => page.getByRole('menuitemcheckbox', { name, exact: true });
+  await filter.click();
+  await page.getByRole('menuitem', { name: '清除', exact: true }).click();
+  await option('Codex').click();
+  await page.keyboard.press('Escape');
+  await controls.getByText('3 / 27 个会话', { exact: true }).click();
+  assert.equal(await page.locator('[data-slot=popover-content], [role=menu]').count(), 0);
+  await filter.click();
+  assert.equal(await option('Pi').getAttribute('aria-description'), '24 个会话');
+  await option('Pi').click();
+  await page.keyboard.press('Escape');
+  await controls.getByText('27 个会话', { exact: true }).click();
+  await filter.click();
+  assert.equal(await option('Codex').getAttribute('aria-checked'), 'true');
+  assert.equal(await option('Pi').getAttribute('aria-checked'), 'true');
+  assert.equal(await option('Claude').getAttribute('aria-checked'), 'false');
+  await option('隐藏空会话').click();
+  assert.equal(await option('Pi').getAttribute('aria-description'), '23 个会话');
+  await page.keyboard.press('Escape');
+  await controls.getByLabel('搜索会话', { exact: true }).fill('同步项目');
+  await controls.getByText('4 条结果', { exact: true }).waitFor();
+  await filter.click();
+  assert.equal(await option('Codex').getAttribute('aria-description'), '3 个会话');
+  assert.equal(await option('Pi').getAttribute('aria-description'), '1 个会话');
+});
 
 test('switching left views preserves multiselection, scroll, search and the last right tool', async (t) => {
   const page = await open(t);
@@ -231,7 +276,7 @@ test('switching left views preserves multiselection, scroll, search and the last
   await verify();
 });
 
-test('returning the explorer keeps the history query, expansion and virtual scroll', async (t) => {
+test('returning the explorer keeps the history query, selection and virtual scroll', async (t) => {
   const page = await open(t);
   const input = page.getByLabel('搜索会话', { exact: true });
   await input.fill('历史会话');
@@ -241,7 +286,7 @@ test('returning the explorer keeps the history query, expansion and virtual scro
   await list.evaluate((node) => (node.scrollTop = 6800));
   const row = page.locator('[data-vault-session="codex:104"]');
   await row.locator('.orca-vault-row-hit').click();
-  await row.locator('[data-vault-detail-account]').waitFor();
+  assert.equal(await row.locator('.orca-vault-row-hit').getAttribute('aria-pressed'), 'true');
   await tick(page);
   const top = await list.evaluate((node) => node.scrollTop);
   assert.ok(top > 6000);
@@ -251,7 +296,7 @@ test('returning the explorer keeps the history query, expansion and virtual scro
   await tick(page);
   assert.equal(await input.inputValue(), '历史会话');
   assert.equal(await list.evaluate((node) => node.scrollTop), top);
-  await row.locator('[data-vault-detail-account]').waitFor();
+  assert.equal(await row.locator('.orca-vault-row-hit').getAttribute('aria-pressed'), 'true');
 });
 
 test('file moves, undo, and workspace row density survive switching left views', async (t) => {
@@ -261,8 +306,8 @@ test('file moves, undo, and workspace row density survive switching left views',
   const primary = page.locator('[data-sidebar-worktree-id="alpha"]');
   assert.equal((await primary.boundingBox()).height, 32);
   await page.locator('[data-native-chat-prompt-editor]').first().fill('草稿');
-  await primary.and(page.locator('[data-secondary]')).waitFor();
-  assert.equal((await primary.boundingBox()).height, 48);
+  await page.locator('[data-project-path="/alpha"] [data-sidebar-agent-tab][aria-current=true]').waitFor();
+  assert.equal((await primary.boundingBox()).height, 32);
   await left(page, 'files').click();
   await tree.locator('[data-tree-dir="src"]').click();
   const original = tree.locator('[data-tree-file="src/item-0000.ts"]');
@@ -283,9 +328,11 @@ test('manual sidebar changes preserve an unsaved file, a terminal and the chat d
   const page = await open(t);
   const prompt = page.locator('[data-native-chat-prompt-editor]:visible').first();
   await prompt.fill('chat draft');
+  const chatId = await page.locator('[data-native-chat-pane]').getAttribute('data-native-chat-pane');
   await prompt.press('Meta+t');
   const term = page.locator('[data-terminal-pane][data-terminal-status=running] .xterm-helper-textarea');
   await term.waitFor({ state: 'attached' });
+  const terminalId = await page.locator('[data-active-group] [data-tab-id]').last().getAttribute('data-tab-id');
   await term.evaluate((node) => (window.activeTerminal = node));
   await left(page, 'workspaces').click();
   await left(page, 'files').click();
@@ -304,9 +351,11 @@ test('manual sidebar changes preserve an unsaved file, a terminal and the chat d
   await left(page, 'files').click();
   assert.match(await code.innerText(), /pending/);
   assert.ok(await fileTab.isVisible());
-  await page.locator('[data-tab-id]').first().click();
+  await left(page, 'workspaces').click();
+  await page.locator('[data-sidebar-agent-tab="' + chatId + '"]').click();
   assert.equal(await prompt.textContent(), 'chat draft');
-  await page.locator('[data-tab-id]').nth(1).click();
+  await page.locator('.app-sidebar-search').click();
+  await page.locator('[data-jump-kind="tab"][data-value="tab:' + terminalId + '"]').click();
   await term.waitFor({ state: 'attached' });
   assert.equal(await page.evaluate(() => window.terminalStarts), 1);
 });
@@ -541,7 +590,7 @@ test('delayed modules have a loading status without blocking the rest of the wor
   }
 });
 
-test('narrow history actions and expanded content remain on screen', async (t) => {
+test('narrow history actions stay in bounds and preserve the menu trigger on handoff', async (t) => {
   const page = await open(t, { preferences: { sidebarWidth: 200, rightSidebarWidth: 220 } });
   const row = page.locator('[data-vault-session="codex:0"]');
   await row.hover();
@@ -564,7 +613,7 @@ test('narrow history actions and expanded content remain on screen', async (t) =
     });
   assert.deepEqual(await check(), { overflow: 0, outside: [] });
   await row.locator('.orca-vault-row-hit').click();
-  await row.locator('[data-vault-detail-account]').waitFor();
+  assert.equal(await row.locator('.orca-vault-row-hit').getAttribute('aria-pressed'), 'true');
   await tick(page);
   assert.deepEqual(await check(), { overflow: 0, outside: [] });
   await page.evaluate(() => {
@@ -580,16 +629,22 @@ test('narrow history actions and expanded content remain on screen', async (t) =
       },
     });
   });
-  const copy = row.getByRole('button', { name: '复制首次提示' });
+  const more = row.getByRole('button', { name: '更多操作' });
+  const copy = page.getByRole('menuitem', { name: '复制首次提示' });
+  await more.click();
   await copy.click();
-  await copy.getByText('复制失败').waitFor();
+  await page.getByText('复制首次提示失败', { exact: true }).waitFor();
+  await row.locator('.orca-vault-row-hit').click({ button: 'right' });
   await copy.click();
-  await copy.getByText('已复制').waitFor();
+  await page.getByText('已复制首次提示', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => window.copiedPrompt), '第一条问题 0');
-  for (const name of ['打开会话', '在新终端中恢复', '交接给智能体', '查看日志'])
-    await row.getByRole('button', { name, exact: true }).click({ trial: true });
-  await row.getByRole('button', { name: '交接给智能体' }).click();
-  await page.locator('[data-session-handoff]').waitFor();
+  await row.hover();
+  await more.click();
+  for (const name of ['打开会话', '在新终端中恢复', '交接给智能体', '打开日志'])
+    await page.getByRole('menuitem', { name, exact: true }).click({ trial: true });
+  await page.getByRole('menuitem', { name: '交接给智能体' }).click();
+  await page.locator('[data-session-handoff][data-action-popover]').waitFor();
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
   await page.keyboard.press('Escape');
   await page.locator('[data-session-handoff]').waitFor({ state: 'detached' });
   await row.locator('button:focus').waitFor();
@@ -616,8 +671,8 @@ test('history searches raw and displayed first prompts independently of previews
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (s) => (window.copied = s) }, configurable: true });
   });
-  await row.locator('.orca-vault-row-hit').press('Enter');
-  await row.getByRole('button', { name: '复制首次提示' }).click();
+  await row.locator('.orca-vault-row-hit').press('Shift+F10');
+  await page.getByRole('menuitem', { name: '复制首次提示' }).click();
   assert.equal(await page.evaluate(() => window.copied), prompt);
   await page.getByRole('button', { name: '清除会话搜索' }).press('Enter');
   assert.equal(await search.inputValue(), '');
@@ -689,47 +744,23 @@ test('repeated first prompts, formatted previews and repeated agent labels stay 
     await row.waitFor();
   }
   await search.fill('');
-  await row.locator('.orca-vault-row-hit').press('Enter');
-  await second.locator('.orca-vault-row-hit').press('Enter');
-  await tick(page);
-  const firstPrompt = row.locator('[data-ai-vault-first-prompt]');
-  const toggle = firstPrompt.getByRole('button', { name: /首次提示/, expanded: false });
-  assert.equal(await firstPrompt.locator('p').isVisible(), false);
+  const hit = row.locator('.orca-vault-row-hit');
+  await hit.press('Space');
+  assert.equal(await hit.getAttribute('aria-pressed'), 'true');
   assert.equal((await row.innerText()).split('检查 项目主题 使用情况').length, 2);
-  assert.equal(await second.locator('[data-ai-vault-first-prompt] p').innerText(), '<img src=x onerror=alert(1)>');
-  assert.equal(await second.locator('[data-ai-vault-first-prompt] img').count(), 0);
-  assert.deepEqual(await row.locator('.orca-vault-turn-role').allInnerTexts(), ['智能体']);
-  assert.deepEqual(await second.locator('.orca-vault-turn-role').allInnerTexts(), ['智能体', '你', '智能体']);
-  assert.match(await row.innerText(), /项目 · 占用；src · 81 MB/);
+  assert.equal(await second.locator('img').count(), 0);
   assert.doesNotMatch(await row.innerText(), /&#x20;|\*\*|`|\|---/);
-  const checkGap = async () => {
-    await tick(page);
-    const a = await row.boundingBox();
-    const b = await second.boundingBox();
-    assert.equal(b.y - a.y - a.height, 8);
-  };
-  await checkGap();
-  await toggle.press('Enter');
-  assert.equal(await firstPrompt.locator('p').innerText(), '检查 项目主题 使用情况');
-  await firstPrompt.getByRole('button', { name: '收起首次提示' }).press('Space');
-  assert.ok(await toggle.evaluate((el) => el === document.activeElement));
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (s) => (window.copied = s) }, configurable: true });
   });
-  await firstPrompt.getByRole('button', { name: '复制首次提示' }).click();
-  assert.equal(await page.evaluate(() => window.copied), prompt);
-  const last = row.locator('.orca-vault-turn p').last();
-  assert.equal((await last.boundingBox()).height, 54);
-  await row.getByRole('button', { name: '展开最近轮次' }).press('Enter');
-  assert.ok((await last.boundingBox()).height > 54);
-  await checkGap();
-  await row.getByRole('button', { name: '收起最近轮次' }).press('Enter');
-  assert.equal((await last.boundingBox()).height, 54);
-  await checkGap();
-  assert.equal(await second.getByRole('button', { name: '展开最近轮次' }).count(), 0);
+  await hit.press('Shift+F10');
+  await page.getByRole('menuitem', { name: '复制最近轮次' }).click();
+  assert.equal((await page.evaluate(() => window.copied)).split('\n')[0], '智能体 · ' + answer);
+  await second.locator('.orca-vault-row-hit').press('Enter');
+  await page.locator('[data-tab-id]').filter({ hasText: '测试 第二条记录' }).waitFor();
 });
 
-test('resizing an expanded Codex history row keeps the toolbar and metadata in bounds without duplication', async (t) => {
+test('resizing a selected history row preserves its metadata and keeps both quick actions in bounds', async (t) => {
   const page = await open(t, {
     preferences: { rightSidebarWidth: 220 },
     theme: 'dark',
@@ -738,45 +769,50 @@ test('resizing an expanded Codex history row keeps the toolbar and metadata in b
         id: 'codex:00000000-0000-7000-8000-000000000000',
         model: 'model-' + 'very-long-name-'.repeat(7),
         title: '检查工作树',
-        firstPrompt: '请验证资源管理器切换时文件树和会话历史的状态是否会发生变化。'.repeat(3),
-        messages: [{ role: 'assistant', text: '回复中的文本会根据侧栏宽度折行。'.repeat(4) }],
+        firstPrompt: '验证资源管理器切换时文件树和会话历史的状态。'.repeat(3),
       },
     ],
   });
   const row = page.locator('[data-vault-session]').first();
   await row.locator('.orca-vault-row-hit').click();
-  const actions = row.getByRole('group', { name: '会话操作' });
-  const check = async () => {
+  const check = async (wide) => {
     await tick(page);
-    const content = await row.innerText();
-    assert.equal((content.match(/30 条消息/g) ?? []).length, 1);
-    assert.equal((content.match(/model-/g) ?? []).length, 1);
+    await row.hover();
+    const bounds = await row.boundingBox();
+    assert.equal(bounds.height, 68);
+    assert.equal(await row.getAttribute('data-vault-highlighted'), 'true');
     assert.ok(await row.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    const bounds = await actions.boundingBox();
-    assert.equal(bounds.height, 24);
-    for (const label of ['在工作树中恢复', '在新终端中恢复', '交接给智能体', '查看日志']) {
-      const button = actions.getByRole('button', { name: label, exact: true });
+    assert.equal(
+      await row
+        .locator('.orca-vault-row-meta')
+        .getByText(/30 条消息/)
+        .isVisible(),
+      wide,
+    );
+    assert.equal(
+      await row
+        .locator('.orca-vault-row-meta')
+        .getByText(/model-/)
+        .isVisible(),
+      wide,
+    );
+    assert.equal(await row.locator('button').count(), 3);
+    for (const label of ['归档会话', '更多操作']) {
+      const button = row.getByRole('button', { name: label, exact: true });
       const box = await button.boundingBox();
       assert.ok(box.width >= 24 && box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width + 1, label);
     }
   };
-  await check();
-  const recent = row.getByRole('button', { name: '展开最近轮次' });
-  const first = row.getByRole('button', { name: '展开首次提示' });
-  await first.waitFor();
-  await recent.waitFor();
+  await check(false);
   const resize = page.getByRole('separator', { name: '调整右侧边栏宽度' });
   await resize.press('End');
-  await recent.waitFor({ state: 'hidden' });
-  await check();
+  await check(true);
   await resize.press('Home');
-  await recent.waitFor();
-  await check();
-  await first.press('Space');
-  const paragraph = row.locator('[data-ai-vault-first-prompt] p');
-  assert.ok((await paragraph.boundingBox()).height > 54);
-  await row.getByRole('button', { name: '收起首次提示' }).press('Space');
-  assert.equal((await paragraph.boundingBox()).height, 54);
+  await check(false);
+  await row.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '在工作树中恢复' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await row.getByRole('button', { name: '更多操作' }).evaluate((el) => el === document.activeElement));
 });
 
 test('an empty indexed session keeps its log, menu and filters even when the preview list is null', async (t) => {
@@ -786,9 +822,7 @@ test('an empty indexed session keeps its log, menu and filters even when the pre
   const row = page.locator('[data-vault-session="codex:0"]');
   await row.getByText('暂无消息预览').waitFor();
   await row.locator('.orca-vault-row-hit').click();
-  await row.getByText('暂无更多消息预览').waitFor();
-  assert.equal(await row.getByRole('button', { name: '交接给智能体' }).count(), 0);
-  await row.getByRole('button', { name: '查看日志' }).click({ trial: true });
+  assert.equal(await row.getAttribute('data-vault-highlighted'), 'true');
   await row.getByRole('button', { name: '更多操作' }).click();
   await page.getByRole('menuitem', { name: '打开日志' }).waitFor();
   assert.equal(await page.getByRole('menuitem', { name: '交接给智能体' }).count(), 0);
@@ -796,82 +830,55 @@ test('an empty indexed session keeps its log, menu and filters even when the pre
   const search = page.getByLabel('搜索会话', { exact: true });
   await search.fill('空会话');
   await page.getByText('1 条结果').waitFor();
-  await row.getByText('暂无更多消息预览').waitFor();
-  await row.getByRole('button', { name: '打开会话', exact: true }).click();
+  await row.locator('.orca-vault-row-hit').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '打开会话', exact: true }).click();
   await page.locator('[data-tab-id]').filter({ hasText: '空会话' }).waitFor();
   await page.getByText(/无法读取完整会话/).waitFor();
 });
 
-test('expanding history near the bottom only scrolls the clipped part and keeps a tall preview below its group', async (t) => {
-  const page = await open(t, {
-    history: [
-      {},
-      {},
-      {},
-      {
-        title: '较长的会话',
-        firstPrompt: '本轮需要检查的内容。'.repeat(20),
-        messages: ['assistant', 'user', 'assistant'].map((role, i) => ({ role, text: ('长内容 ' + i + ' ').repeat(80) })),
-      },
-    ],
-  });
-  const measure = async (row) => {
-    await tick(page);
-    return row.evaluate((el) => {
-      const list = el.closest('.orca-vault-body');
-      const group = list.querySelector('.orca-vault-group-header').getBoundingClientRect();
-      const viewport = list.getBoundingClientRect();
-      const bounds = el.getBoundingClientRect();
-      return { top: bounds.top - group.bottom, bottom: bounds.bottom - viewport.bottom, scroll: list.scrollTop };
-    });
-  };
-  const ninth = page.locator('[data-vault-session="codex:8"]');
-  const before = await measure(ninth);
-  assert.ok(before.bottom <= 0 && before.scroll === 0);
-  await ninth.locator('.orca-vault-row-hit').click();
-  await ninth.locator('[data-vault-detail-account]').waitFor();
-  const after = await measure(ninth);
-  assert.ok(after.top > 0 && Math.abs(after.bottom) <= 1 && after.scroll > 0, JSON.stringify(after));
-  await ninth.getByRole('button', { name: '收起预览' }).click();
-  assert.equal((await measure(ninth)).scroll, after.scroll);
-  await page.setViewportSize({ width: 1280, height: 480 });
-  await page.locator('.orca-vault-body').evaluate((el) => (el.scrollTop = 0));
-  const tall = page.locator('[data-vault-session="codex:3"]');
-  await tall.getByRole('button', { name: '展开预览' }).press('Enter');
-  await tall.locator('[data-vault-detail-account]').waitFor();
-  const opened = await measure(tall);
-  assert.ok(Math.abs(opened.top) <= 1 && opened.bottom > 0, JSON.stringify(opened));
-  assert.ok(await tall.getByRole('button', { name: '收起预览' }).evaluate((node) => node === document.activeElement));
+test('single click only selects, double click opens and selection never shifts history or selects text', async (t) => {
+  const page = await open(t);
+  const list = page.locator('.orca-vault-body');
+  const row = page.locator('[data-vault-session="codex:8"]');
+  const hit = row.locator('.orca-vault-row-hit');
+  const tabs = page.locator('[data-tab-id]');
+  const before = await tabs.allTextContents();
+  const bounds = await row.boundingBox();
+  await hit.click();
+  await tick(page);
+  assert.deepEqual(await tabs.allTextContents(), before);
+  assert.equal(await hit.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await row.boundingBox(), bounds);
+  assert.equal(await list.evaluate((el) => el.scrollTop), 0);
+  assert.equal(await list.locator('[data-vault-highlighted=true]').count(), 1);
+  const title = row.locator('.orca-vault-row-title');
+  await title.dblclick();
+  await tabs.filter({ hasText: '历史会话 8' }).waitFor();
+  assert.equal(await page.evaluate(() => window.getSelection().toString()), '');
+  assert.deepEqual(await row.boundingBox(), bounds);
+  assert.equal(await list.evaluate((el) => el.scrollTop), 0);
 });
 
-test('expanded sections stay readable at the bottom of ungrouped search results', async (t) => {
-  const page = await open(t, {
-    preferences: { rightSidebarWidth: 220 },
-    history: [
-      ...Array.from({ length: 9 }, () => ({})),
-      {
-        firstPrompt: '窄栏里很长的首次提示。'.repeat(54),
-        messages: [{ role: 'assistant', text: '需要展开的长回复。'.repeat(21) }],
-      },
-    ],
-  });
-  await page.getByLabel('搜索会话', { exact: true }).fill('历史会话');
-  await page.getByText('999 条结果').waitFor();
-  const row = page.locator('[data-vault-session="codex:9"]');
-  await row.locator('.orca-vault-row-hit').click();
-  const viewport = await page.locator('.orca-vault-body').boundingBox();
-  const recent = row.getByRole('region', { name: '最近轮次' });
-  await recent.getByRole('button', { name: '展开最近轮次' }).press('Enter');
-  await tick(page);
-  const reply = await recent.boundingBox();
-  assert.ok(Math.abs(reply.y + reply.height - viewport.y - viewport.height) <= 1);
-  await recent.getByRole('button', { name: '收起最近轮次' }).press('Enter');
-  const prompt = row.getByRole('region', { name: '首次提示' });
-  await prompt.getByRole('button', { name: '展开首次提示' }).press('Space');
-  await tick(page);
-  const first = await prompt.boundingBox();
-  assert.ok(first.height > viewport.height && Math.abs(first.y - viewport.y) <= 1);
-  assert.ok(await prompt.getByRole('button', { name: '收起首次提示' }).evaluate((node) => node === document.activeElement));
+test('archiving from the menu hides history across reloads and the archive action restores it', async (t) => {
+  const page = await open(t, { preferences: { rightSidebarWidth: 220 } });
+  const row = page.locator('[data-vault-session="codex:1"]');
+  const scope = (name) => page.locator('[data-vault-controls]').getByText(name, { exact: true });
+  await row.hover();
+  await row.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '归档会话' }).click();
+  await row.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.getByText('999 个会话', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('[aria-label="会话范围"] button').allTextContents(), ['工作区', '归档']);
+  assert.equal(await row.count(), 0);
+  await scope('归档').click();
+  await page.getByText('1 个会话', { exact: true }).waitFor();
+  await row.hover();
+  await row.getByRole('button', { name: '取消归档' }).click();
+  await page.getByText('暂无已归档会话').waitFor();
+  await scope('工作区').click();
+  await row.waitFor();
+  await page.getByText('1000 个会话', { exact: true }).waitFor();
 });
 
 test('compact history actions open a read-only log and resume the selected session without changing the chat', async (t) => {
@@ -891,17 +898,19 @@ test('compact history actions open a read-only log and resume the selected sessi
   const prompt = page.locator('[data-native-chat-prompt-editor]:visible').first();
   const permission = page.getByRole('button', { name: /^权限 / });
   await prompt.fill('原聊天草稿');
+  const chatId = await page.locator('[data-native-chat-pane]').getAttribute('data-native-chat-pane');
   const previous = await permission.getAttribute('aria-label');
   const row = page.locator('[data-vault-session="' + id + '"]');
   await row.locator('.orca-vault-row-hit').click();
-  const actions = row.getByRole('group', { name: '会话操作' });
-  await actions.getByRole('button', { name: '查看日志' }).click();
+  await row.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '打开日志' }).click();
   const log = page.getByRole('textbox', { name: '文件内容' });
   await page.getByText('会话日志 · 只读').waitFor();
   await page.getByText(/只读快照已达到/).waitFor();
   assert.equal(await log.isEditable(), false);
   assert.equal(await log.inputValue(), 'original **record** &#x20;');
-  await actions.getByRole('button', { name: '在新终端中恢复' }).press('Enter');
+  await row.locator('.orca-vault-row-hit').press('Shift+F10');
+  await page.getByRole('menuitem', { name: '在新终端中恢复' }).press('Enter');
   await page.locator('[data-terminal-pane][data-terminal-status=running]').waitFor();
   const [read, resume, start] = await page.evaluate(() => window.historyCalls);
   const session = { workspacePath: '/alpha', agent: 'codex', sessionId: id, model: 'long-model-name-0' };
@@ -912,9 +921,101 @@ test('compact history actions open a read-only log and resume the selected sessi
   assert.ok(cols > 0 && rows > 0);
   // Agent terminals take structured resume arguments. The command preview is for display only.
   assert.deepEqual(launch, { ...session, command: '' });
-  await page.locator('[data-tab-id]').first().click();
+  await left(page, 'workspaces').click();
+  await page.locator('[data-sidebar-agent-tab="' + chatId + '"]').click();
   assert.equal(await prompt.textContent(), '原聊天草稿');
   assert.equal(await permission.getAttribute('aria-label'), previous);
+});
+
+test('sidebar dividers preview the new width and resize the workbench once on release', async (t) => {
+  const page = await open(t, { preferences: { sidebarWidth: 280, rightSidebarWidth: 320 }, total: 10 });
+  await tab(page, 'changes').click();
+  await page.locator('[data-source-control-panel]').waitFor();
+  await page.evaluate(() => {
+    window.savedSidebarWidths = [];
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key === 'work-shell-preferences') {
+        const { sidebarWidth, rightSidebarWidth } = JSON.parse(value);
+        window.savedSidebarWidths.push({ sidebarWidth, rightSidebarWidth });
+      }
+      return set.call(this, key, value);
+    };
+  });
+
+  const workbench = page.locator('[data-shell-card-slot]');
+  const workbenchWidth = async () => (await workbench.boundingBox()).width;
+  const saved = () => page.evaluate(() => window.savedSidebarWidths);
+  const begin = async (handle) => {
+    const { x, y, width, height } = await handle.boundingBox();
+    const pointer = { x: x + width / 2, y: y + height / 2 };
+    await page.mouse.move(pointer.x, pointer.y);
+    await page.mouse.down();
+    await handle.and(page.locator('[data-dragging=true]')).waitFor();
+    return { ...pointer, edge: x };
+  };
+  const cleanup = (handle) => handle.and(page.locator(':not([data-dragging]):not([style*="transform"])')).waitFor();
+  const right = page.getByRole('separator', { name: '调整右侧边栏宽度', exact: true });
+  const left = page.getByRole('separator', { name: '调整侧边栏宽度', exact: true });
+  const initialWidth = await workbenchWidth();
+
+  const from = await begin(right);
+  await page.mouse.move(from.x - 72, from.y, { steps: 12 });
+  await tick(page);
+  assert.equal((await right.boundingBox()).x, from.edge - 72);
+  assert.equal(await right.getAttribute('aria-valuenow'), '320');
+  assert.equal(await workbenchWidth(), initialWidth);
+  assert.deepEqual(await saved(), []);
+  await page.mouse.up();
+  await cleanup(right);
+  assert.equal(await right.getAttribute('aria-valuenow'), '392');
+  assert.equal(await workbenchWidth(), initialWidth - 72);
+  assert.deepEqual(await saved(), [{ sidebarWidth: 280, rightSidebarWidth: 392 }]);
+
+  const cancel = await begin(right);
+  await page.mouse.move(cancel.x - 40, cancel.y);
+  await tick(page);
+  assert.equal((await right.boundingBox()).x, cancel.edge - 40);
+  await page.keyboard.press('Escape');
+  await cleanup(right);
+  await page.mouse.up();
+  assert.equal((await right.boundingBox()).x, cancel.edge);
+  assert.equal(await workbenchWidth(), initialWidth - 72);
+  assert.equal((await saved()).length, 1);
+
+  const beforeResize = await begin(right);
+  await page.mouse.move(beforeResize.x - 40, beforeResize.y);
+  await page.setViewportSize({ width: 1240, height: 790 });
+  await cleanup(right);
+  await page.mouse.up();
+  assert.equal(await right.getAttribute('aria-valuenow'), '392');
+  assert.equal((await saved()).length, 1);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await tick(page);
+
+  const fromLeft = await begin(left);
+  await page.mouse.move(fromLeft.x - 120, fromLeft.y, { steps: 8 });
+  await tick(page);
+  assert.equal((await left.boundingBox()).x, fromLeft.edge - 80);
+  assert.equal(await left.getAttribute('aria-valuenow'), '280');
+  assert.equal(await workbenchWidth(), initialWidth - 72);
+  assert.equal((await saved()).length, 1);
+  await page.mouse.up();
+  await cleanup(left);
+  assert.equal(await left.getAttribute('aria-valuenow'), '200');
+  assert.equal(await workbenchWidth(), initialWidth - 72 + 80);
+  assert.deepEqual((await saved()).at(-1), { sidebarWidth: 200, rightSidebarWidth: 392 });
+
+  await right.press('ArrowLeft');
+  assert.equal(await right.getAttribute('aria-valuenow'), '402');
+  await right.press('End');
+  assert.equal(await right.getAttribute('aria-valuenow'), await right.getAttribute('aria-valuemax'));
+  await right.press('Home');
+  assert.equal(await right.getAttribute('aria-valuenow'), '220');
+  await right.dblclick();
+  assert.equal(await right.getAttribute('aria-valuenow'), '350');
+  await left.dblclick();
+  assert.equal(await left.getAttribute('aria-valuenow'), '280');
 });
 
 test('oversized sidebars yield to the workbench, switch priority and recover saved widths', async (t) => {
@@ -953,4 +1054,80 @@ test('oversized sidebars yield to the workbench, switch priority and recover sav
   assert.equal(await leftHandle.getAttribute('aria-valuenow'), '210');
   await leftHandle.press('End');
   assert.equal(await leftHandle.getAttribute('aria-valuenow'), '420');
+});
+
+test('handoff keeps nested model choices open independently and cancels a pending full transcript on Escape', async (t) => {
+  const page = await open(t, { total: 2 });
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (method, args, options) => {
+      if (method === 'AppService.SessionDetail') {
+        window.readingFull = true;
+        return new Promise((resolve) => {
+          window.finishFull = () => resolve({});
+        });
+      }
+      return call(method, args, options);
+    };
+  });
+  const initial = await page.locator('[data-tab-id]').count();
+  const row = page.locator('[data-vault-session="codex:0"]');
+  await row.hover();
+  await row.getByRole('button', { name: '更多操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '交接给智能体', exact: true }).click();
+  const surface = page.locator('[data-session-handoff][data-action-popover]');
+  await surface.waitFor();
+  await surface.locator('[data-handoff-model-trigger]').click();
+  const model = page.locator('[data-agent-launch-picker]');
+  await model.waitFor();
+  await page.keyboard.press('Escape');
+  await model.waitFor({ state: 'detached' });
+  await surface.waitFor();
+  await surface.getByRole('combobox', { name: '交接上下文', exact: true }).click();
+  await page.getByRole('option', { name: '完整记录', exact: true }).click();
+  await surface.getByRole('button', { name: '开始会话', exact: true }).click();
+  await page.waitForFunction(() => window.readingFull);
+  await page.keyboard.press('Escape');
+  await surface.waitFor({ state: 'detached' });
+  await page.evaluate(() => window.finishFull());
+  await tick(page);
+  assert.equal(await page.locator('[data-tab-id]').count(), initial);
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+});
+
+test('handoff module failure stays in a nonmodal Popover and can close, reopen and retry', async (t) => {
+  const page = await open(t, { total: 2 });
+  const asset = '**/session-handoff-dialog-*.js';
+  await page.route(asset, (route) => route.abort());
+  const row = page.locator('[data-vault-session="codex:0"]');
+  const show = async () => {
+    await row.hover();
+    await row.getByRole('button', { name: '更多操作', exact: true }).click();
+    await page.getByRole('menuitem', { name: '交接给智能体', exact: true }).click();
+  };
+  const failure = page.locator('[data-action-popover]').getByRole('alert').filter({ hasText: '会话交接加载失败' });
+  await show();
+  await failure.waitFor();
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).pointerEvents), 'auto');
+  await page.keyboard.press('Escape');
+  await failure.waitFor({ state: 'detached' });
+  await row.locator('button:focus').waitFor();
+  await show();
+  await failure.waitFor();
+  await page.unroute(asset);
+  await failure.getByRole('button', { name: '重试', exact: true }).click();
+  try {
+    await page.locator('[data-action-popover][data-session-handoff]').waitFor();
+  } catch (error) {
+    t.diagnostic(
+      await page.locator('[data-action-popover]').evaluateAll((nodes) => ({
+        popovers: nodes.map((node) => node.outerHTML),
+        focus: document.activeElement?.outerHTML,
+      })),
+    );
+    throw error;
+  }
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
 });

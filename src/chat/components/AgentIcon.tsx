@@ -1,5 +1,34 @@
+import { AGENT_NAMES } from '@/chat/data';
 import { cn } from '@/lib/class-names';
 import type { AgentId } from '@/chat/types';
+
+import { OmpIcon, CopilotIcon, GrokIcon, OpenCodeIcon } from './agent-brand-glyphs';
+import dshIconUrl from '@/chat/icons/dsh.png';
+import hermesIconUrl from '@/chat/icons/hermes.png';
+import geminiIconUrl from '@/chat/icons/gemini.png';
+import kimiIconUrl from '@/chat/icons/kimi.png';
+import qoderIconUrl from '@/chat/icons/qoder.png';
+import codebuddyIconUrl from '@/chat/icons/codebuddy.png';
+import zcodeIconUrl from '@/chat/icons/zcode.png';
+import openclawIconUrl from '@/chat/icons/openclaw.png';
+import minimax_codeIconUrl from '@/chat/icons/minimax-code.png';
+import stepcodeIconUrl from '@/chat/icons/stepcode.svg';
+import cursorIconUrl from '@/chat/icons/cursor.png';
+
+const agentLogos: Partial<Record<AgentId, string>> = {
+  dsh: dshIconUrl,
+  hermes: hermesIconUrl,
+  gemini: geminiIconUrl,
+  kimi: kimiIconUrl,
+  qoder: qoderIconUrl,
+  'qoder-cn': qoderIconUrl,
+  codebuddy: codebuddyIconUrl,
+  zcode: zcodeIconUrl,
+  openclaw: openclawIconUrl,
+  mcode: minimax_codeIconUrl,
+  stepcode: stepcodeIconUrl,
+  cursor: cursorIconUrl,
+};
 
 import antigravityIconUrl from '@/chat/icons/antigravity.png';
 
@@ -87,6 +116,14 @@ export function AgentIcon({
       return <ClaudeGlyph size={size} className={className} />;
     case 'codex':
       return <OpenAIGlyph size={size} className={className} />;
+    case 'omp':
+      return <OmpIcon size={size} className={className} />;
+    case 'copilot':
+      return <CopilotIcon size={size} className={className} />;
+    case 'grokbuild':
+      return <GrokIcon size={size} className={className} />;
+    case 'opencode':
+      return <OpenCodeIcon size={size} className={className} />;
     case 'antigravity':
       return (
         <img
@@ -99,8 +136,14 @@ export function AgentIcon({
           style={{ borderRadius: 2 }}
         />
       );
-    default:
-      return <LetterGlyph letter="?" size={size} className={className} />;
+    default: {
+      const logo = agentLogos[agent];
+      if (logo)
+        return (
+          <img src={logo} width={size} height={size} className={cn('shrink-0 object-contain', className)} alt="" aria-hidden />
+        );
+      return <LetterGlyph letter={AGENT_NAMES[agent].slice(0, 1)} size={size} className={className} />;
+    }
   }
 }
 

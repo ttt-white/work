@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/tidwall/jsonc"
+	"go.yaml.in/yaml/v3"
 )
 
 type McpServerEntry struct {
@@ -113,6 +114,38 @@ func mcpLocations(home, project, agent string) []mcpFile {
 		local(".cursor/mcp.json")
 	case "antigravity":
 		user(filepath.Join(home, ".gemini", "config", "mcp_config.json"), false)
+	case "gemini":
+		user(filepath.Join(agentHome(agent, home), ".gemini", "settings.json"), false)
+		local(".gemini/settings.json")
+	case "hermes":
+		user(filepath.Join(agentHome(agent, home), "config.yaml"), false)
+	case "grokbuild", "stepcode":
+		user(filepath.Join(agentHome(agent, home), "config.toml"), false)
+	case "kimi", "mcode":
+		user(filepath.Join(agentHome(agent, home), "mcp.json"), false)
+	case "copilot":
+		user(filepath.Join(agentHome(agent, home), "mcp-config.json"), false)
+	case "omp":
+		user(filepath.Join(agentHome(agent, home), "mcp.json"), false)
+		user(filepath.Join(agentHome(agent, home), ".mcp.json"), false)
+		local(".omp/mcp.json")
+		local(".omp/.mcp.json")
+	case "codebuddy":
+		base := skillConfigDir("CODEBUDDY_CONFIG_DIR", home)
+		candidates := []string{filepath.Join(agentHome(agent, home), ".mcp.json"), filepath.Join(agentHome(agent, home), "mcp.json"), filepath.Join(base, ".codebuddy.json")}
+		for i, path := range candidates {
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				user(path, false)
+				break
+			} else if i == len(candidates)-1 {
+				user(candidates[0], false)
+			}
+		}
+		local(".mcp.json")
+	case "qoder", "qoder-cn":
+		user(filepath.Join(agentHome(agent, home), "settings.json"), false)
+	case "zcode":
+		user(filepath.Join(agentHome(agent, home), "cli", "config.json"), false)
 	case "opencode":
 		xdg := skillConfigDir("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 		dir := strings.TrimSpace(os.Getenv("OPENCODE_CONFIG_DIR"))
@@ -175,7 +208,12 @@ func parseMcpConfig(file mcpFile, data []byte, agent, project string) ([]McpServ
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	var root map[string]any
 	var servers map[string]any
-	if agent == "codex" {
+	if agent == "hermes" {
+		if err := yaml.Unmarshal(data, &root); err != nil {
+			return nil, err
+		}
+		servers = objectAt(root, "mcp_servers")
+	} else if agent == "codex" || agent == "grokbuild" || agent == "stepcode" {
 		if err := toml.Unmarshal(data, &root); err != nil {
 			return nil, err
 		}
@@ -193,6 +231,9 @@ func parseMcpConfig(file mcpFile, data []byte, agent, project string) ([]McpServ
 			return nil, err
 		}
 		servers = objectAt(root, "mcpServers")
+		if agent == "zcode" {
+			servers = objectAt(root, "mcp", "servers")
+		}
 		if agent == "opencode" {
 			servers = objectAt(root, "mcp")
 			if nested := objectAt(servers, "servers"); nested != nil {

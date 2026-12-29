@@ -59,6 +59,10 @@ func savedWorkerSession(agent, id, path string) bool {
 }
 func (s *AppService) workerSessionContext(ctx context.Context, r *OrchestrationRun, i int, req *TurnRequest) context.Context {
 	w := &r.Workers[i]
+	if isExecutionTurn(ctx) {
+		req.Resume = nil
+		return context.WithValue(ctx, workerSessionKey{}, &workerSession{mode: "private"})
+	}
 	state := providerSession(req.Agent, w.SessionID, req.Path)
 	if w.SessionMode == "context" && state.mode == "new" {
 		state.mode = "context"
@@ -92,6 +96,12 @@ func providerSession(agent, id, path string) *workerSession {
 	return state
 }
 func workerArgs(ctx context.Context, agent string, args []string) []string {
+	if isExecutionTurn(ctx) {
+		if agent == "pi" {
+			return append(args, "--no-extensions", "--no-approve")
+		}
+		return args
+	}
 	state := workerSessionOf(ctx)
 	if state == nil {
 		return args

@@ -117,6 +117,9 @@ func (s *AppService) workbenchTurn(ctx context.Context, req TurnRequest, send fu
 	return result, err
 }
 func (j *workJournal) recordOrchestration(r *OrchestrationRun) {
+	if r.Execution != nil {
+		return
+	}
 	if !j.enabled() || r.Legacy || r.Config.ParentRunID != "" {
 		return
 	}
@@ -156,6 +159,9 @@ func automationEntry(d AutomationRunDetail, answer string) workEntry {
 	return e
 }
 func (s *AppService) recordAutomation(d AutomationRunDetail, answer string) {
+	if d.Run.ExecutionTopic != "" {
+		return
+	}
 	if s.plugins == nil || !s.plugins.journal.enabled() {
 		return
 	}

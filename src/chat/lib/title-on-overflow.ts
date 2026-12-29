@@ -7,7 +7,10 @@ export function titleOnOverflow(text: string | undefined) {
   return (element: HTMLElement | null) => {
     if (!element) return;
     observer ??= new ResizeObserver((entries) => {
-      for (const { target } of entries) {
+      for (const { target, contentRect } of entries) {
+        // Reading scrollWidth in a hidden Suspense tree forces another layout
+        // during WebKit's notification. It will notify again once visible.
+        if (!contentRect.width && !contentRect.height) continue;
         const label = labels.get(target);
         if (!label) continue;
         if (target.scrollWidth > target.clientWidth || target.scrollHeight > target.clientHeight) {

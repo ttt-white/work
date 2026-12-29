@@ -17,6 +17,8 @@ import {
   shortPath,
   shortTime,
 } from '@/chat/lib/automations';
+import { PluginSummary } from './plugin-fields';
+import { BuildSummary } from './build-fields';
 import { AGENT_ORDER, AGENT_NAMES } from '@/chat/data';
 import { useScopedRead } from '@/chat/lib/use-scoped-read';
 import { useShell } from '@/chat/store';
@@ -198,7 +200,11 @@ export function TaskDetail({
         <Analysis key={task.id} id={task.id} latest={latest} now={now} />
         {unavailable && (
           <p role="status" className="border-border bg-muted/50 rounded-md border px-3 py-2 text-sm">
-            {isRemote ? '项目、工作区或智能体不可用，请在主机上检查配置。' : '项目、工作区或智能体不可用，请编辑配置或刷新模型。'}
+            {c.surface === 'plugin' || c.surface === 'build'
+              ? '项目或插件不可用，请检查插件版本和 Worker 信任后重新授权。'
+              : isRemote
+                ? '项目、工作区或智能体不可用，请在主机上检查配置。'
+                : '项目、工作区或智能体不可用，请编辑配置或刷新模型。'}
           </p>
         )}
         {latest && runState(latest) === 'failed' && latest.error && (
@@ -251,7 +257,9 @@ export function TaskDetail({
           <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,1fr)_18.75rem]">
             <RecentRuns runs={runs} now={now} open={open} all={all} />
             <div className="@container flex min-w-0 flex-col gap-4 @4xl:col-start-1 @4xl:row-start-1">
-              <TextBlock title="提示词" text={c.prompt} />
+              {c.surface !== 'build' && c.surface !== 'plugin' && <TextBlock title="提示词" text={c.prompt} />}
+              <PluginSummary config={c} />
+              <BuildSummary raw={c.buildPlan} after={c.surface !== 'build'} />
               <WorkflowSnapshot raw={c.workflow} />
               <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
                 <Properties
@@ -279,7 +287,10 @@ export function TaskDetail({
                 <Properties
                   title="执行"
                   items={[
-                    ['智能体', <AgentLabel key="agent" value={c.agent} />],
+                    [
+                      c.surface === 'plugin' || c.surface === 'build' ? '任务类型' : '智能体',
+                      <AgentLabel key="agent" value={c.agent} />,
+                    ],
                     ['主机', automationHost.name],
                     c.workspaceMode === 'new_per_run'
                       ? [
@@ -294,7 +305,10 @@ export function TaskDetail({
                             {shortPath(c.workspacePath)}
                           </span>,
                         ],
-                    ['会话', c.reuseSession ? '复用上次会话' : '每次新建会话'],
+                    [
+                      '会话',
+                      c.surface === 'plugin' || c.surface === 'build' ? null : c.reuseSession ? '复用上次会话' : '每次新建会话',
+                    ],
                     [
                       '额外参数',
                       c.surface === 'terminal' && c.extraAgentArgs ? (
@@ -461,9 +475,11 @@ export function RunDetail({
               </>
             )}
             {' · '}
-            {agent ? AGENT_NAMES[agent] : '历史智能体'}
+            {r.surface === 'plugin' ? '插件动作' : r.surface === 'build' ? '流水线' : agent ? AGENT_NAMES[agent] : '历史智能体'}
             {d?.truncated && ' · 最新保存的输出'} · {triggerLabel(r)} ·{' '}
             {d &&
+            r.surface !== 'build' &&
+            r.surface !== 'plugin' &&
             !(isRemote && d.terminalId) &&
             !active &&
             !!r.workspacePath &&
@@ -557,7 +573,9 @@ export function RunDetail({
             <CollapsibleContent className="mt-3 grid min-w-0 gap-4">
               {precheck && <CheckOutput title="运行前检查" check={precheck} />}
               {setup && <CheckOutput title="初始化脚本" check={setup} />}
-              <TextBlock title="本次提示词" text={c.prompt} />
+              {c.surface !== 'build' && c.surface !== 'plugin' && <TextBlock title="本次提示词" text={c.prompt} />}
+              <PluginSummary config={c} />
+              <BuildSummary raw={c.buildPlan} after={c.surface !== 'build'} />
               <WorkflowSnapshot raw={c.workflow} />
               <Properties
                 title="运行信息"
@@ -567,10 +585,23 @@ export function RunDetail({
                   ['开始时间', r.startedAt ? fullTime(r.startedAt) : null],
                   ['结束时间', r.completedAt ? fullTime(r.completedAt) : null],
                   ['耗时', r.startedAt ? duration((r.completedAt || now) - r.startedAt) : null],
-                  ['智能体', <AgentLabel key="agent" value={r.agent} />],
-                  ['打开方式', r.surface === 'chat' ? '聊天' : '终端'],
-                  ['模型', r.model || '默认模型'],
-                  ['令牌用量', r.tokens ? r.tokens.toLocaleString('zh-CN') : '未报告'],
+                  [
+                    r.surface === 'plugin' || r.surface === 'build' ? '任务类型' : '智能体',
+                    <AgentLabel key="agent" value={r.agent} />,
+                  ],
+                  [
+                    '打开方式',
+                    r.surface === 'plugin' || r.surface === 'build' ? '后台执行' : r.surface === 'chat' ? '聊天' : '终端',
+                  ],
+                  ['模型', r.surface === 'plugin' || r.surface === 'build' ? null : r.model || '默认模型'],
+                  [
+                    '令牌用量',
+                    r.surface === 'plugin' || r.surface === 'build'
+                      ? null
+                      : r.tokens
+                        ? r.tokens.toLocaleString('zh-CN')
+                        : '未报告',
+                  ],
                   ['工作区', r.workspacePath || r.projectPath],
                   ['分支', r.branch],
                   [

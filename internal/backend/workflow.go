@@ -25,16 +25,16 @@ func workflowRequest(c AutomationConfig, id string) (OrchestrationRequest, error
 		if t.Surface != "chat" || t.needsExclusiveAccess() || t.NewWorktree || t.ChildWorktree || t.SetupHash != "" || t.ProjectPath != "" || t.WorkspacePath != "" || t.ParentID != "" || t.Agent == "antigravity" {
 			return req, invalid
 		}
-		data.Tasks[i] = WorkerTask{Agent: t.Agent, Model: t.Model, Effort: t.Effort, Prompt: t.Prompt, Surface: "chat", DependsOn: t.DependsOn, When: t.When}
+		data.Tasks[i] = WorkerTask{Title: workerText(t.Title, 160), Agent: t.Agent, Model: t.Model, Effort: t.Effort, Prompt: t.Prompt, Surface: "chat", DependsOn: t.DependsOn, When: t.When}
 	}
 	return OrchestrationRequest{RequestID: id, ProjectPath: c.ProjectPath, WorkspacePath: c.WorkspacePath, Mode: "graph", Goal: c.Prompt, Concurrency: data.Concurrency, Tasks: data.Tasks, Coordinator: WorkerTask{Agent: c.Agent, Model: c.Model, Effort: c.Effort, Surface: "chat"}}, nil
 }
-func (s *AppService) runWorkflow(ctx context.Context, d *AutomationRunDetail) error {
+func (s *AppService) runWorkflow(ctx context.Context, d *AutomationRunDetail, source *ExecutionRunSource) error {
 	req, e := workflowRequest(d.Config, d.Run.ID)
 	if e != nil {
 		return e
 	}
-	run, e := s.StartOrchestration(ctx, req)
+	run, e := s.startOrchestration(ctx, req, source)
 	if e != nil {
 		return e
 	}
@@ -54,10 +54,10 @@ func (s *AppService) runWorkflow(ctx context.Context, d *AutomationRunDetail) er
 		}
 		select {
 		case <-ctx.Done():
-			_ = s.CancelOrchestration(run.ID, "")
+			_ = s.cancelOrchestration(run.ID, "", source)
 			return ctx.Err()
 		case <-ticker.C:
-			run, e = s.ReadOrchestration(run.ID)
+			run, e = s.readRun(run.ID, source != nil)
 			if e != nil {
 				return e
 			}

@@ -1,4 +1,5 @@
-import { retryableDialog } from '../components/retryable-lazy';
+import { actionPopoverAnchor } from '../lib/action-popover';
+import { retryableAction, retryableDialog } from '../components/retryable-lazy';
 import type { PluginFile } from './document';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
@@ -27,10 +28,21 @@ import {
   refreshPlugins,
   requestPlugin,
   usePlugins,
+  type ActionIntent,
+  type BuildIntent,
   type PluginIntent,
   type TaskIntent,
 } from './client';
-import { activePlugins, contributionKey, contributions, featureEnabled, pluginRef, railTarget, shortcutMatches, versionKey } from './model';
+import {
+  activePlugins,
+  contributionKey,
+  contributions,
+  featureEnabled,
+  pluginRef,
+  railTarget,
+  shortcutMatches,
+  versionKey,
+} from './model';
 import { useApproval } from './review';
 import { AGENT_ORDER } from '../data';
 import { useEditorPreferences } from '../lib/editor-preferences';
@@ -38,9 +50,23 @@ import { usePluginAppearance } from './appearance';
 import { cn } from '@/lib/class-names';
 import { pluginIcons } from './icons';
 import type { Extension } from './model';
+import { usePluginExecutions } from './use-plugin-executions';
 
-const DocumentSurface = retryableDialog('插件文档', () => import('./document'), ({ close }) => close());
-const PluginTask = retryableDialog('插件任务', () => import('./task'), ({ close }) => close());
+const DocumentSurface = retryableAction('插件文档', () => import('./document'), {
+  dismiss: ({ close }) => close(),
+  anchor: ({ file }) => file.anchor,
+  modal: ({ file }) => !!file.doc,
+});
+const BuildEditor = retryableDialog(
+  '插件自动化',
+  () => import('../components/automations/editor'),
+  ({ close }) => close(),
+);
+const PluginTask = retryableDialog(
+  '插件任务',
+  () => import('./task'),
+  ({ close }) => close(),
+);
 function StatusItem({
   extension: { manifest, item },
   initial,
@@ -87,13 +113,17 @@ function StatusItem({
     >
       {content}
     </Button>
+  ) : value.tooltip ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="app-status-item" tabIndex={0}>
+          {content}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={6}>{value.tooltip}</TooltipContent>
+    </Tooltip>
   ) : (
-    value.tooltip ? (
-      <Tooltip>
-        <TooltipTrigger asChild><span className="app-status-item" tabIndex={0}>{content}</span></TooltipTrigger>
-        <TooltipContent sideOffset={6}>{value.tooltip}</TooltipContent>
-      </Tooltip>
-    ) : <span className="app-status-item">{content}</span>
+    <span className="app-status-item">{content}</span>
   );
 }
 export function PluginStatus({ side }: { side: 'left' | 'right' }) {
@@ -150,7 +180,9 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
   const { snapshot, panel: selectedPanel } = usePlugins();
   const { approve, dialog, dismiss } = useApproval();
   useEnvironment(shell.workspace.branch);
+  usePluginExecutions();
   const [file, setFile] = useState<PluginFile>();
+  const [build, showBuild] = useState<BuildIntent | ActionIntent>();
   const [task, showTask] = useState<{ intent: TaskIntent; key: number }>();
   const serial = useRef(0);
   const busy = useRef(false);
@@ -205,12 +237,17 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
       }
     }
     async function handle(intent: PluginIntent) {
+      const anchor = (intent.kind === 'create' && intent.anchor) || actionPopoverAnchor();
       const state = getPlugins(),
         m = intent.manifest;
       const install = activePlugins(state).find((i) => versionKey(i.current.manifest) === versionKey(m));
       if (!state || state.project !== path || !install) throw new Error('插件或项目已变化，请重试');
-      if (intent.kind === 'task' ? !featureEnabled(install, 'chat', intent.task.id) :
-        intent.kind !== 'worker' && !featureEnabled(install, intent.kind === 'page' ? 'leftSidebar' : intent.item.kind, intent.item.id))
+      if (
+        intent.kind === 'task'
+          ? !featureEnabled(install, 'chat', intent.task.id)
+          : intent.kind !== 'worker' &&
+            !featureEnabled(install, intent.kind === 'page' ? 'leftSidebar' : intent.item.kind, intent.item.id)
+      )
         throw new Error('该功能已关闭，请在插件详情中启用');
       const ref = pluginRef(state, m);
       const startWorker = (stillCurrent?: () => boolean) =>
@@ -241,6 +278,18 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
         actions.setRightSidebarOpen(true);
       }
       switch (intent.kind) {
+        case 'pluginAutomation':
+        case 'build':
+          if (
+            !install.trusted ||
+            !install.running ||
+            ref.project !== intent.scope.project ||
+            ref.identity !== intent.scope.identity ||
+            ref.epoch !== intent.scope.epoch
+          )
+            throw new Error('插件或项目已变化，请重新选择');
+          showBuild(intent);
+          return;
         case 'task':
           if (intent.project !== path) throw new Error('项目已切换');
           showTask({ intent, key: ++serial.current });
@@ -259,7 +308,7 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
           }
           return;
         case 'create':
-          setFile({ intent, scope: ref, branch: shell.workspace.branch });
+          setFile({ intent, scope: ref, branch: shell.workspace.branch, anchor });
           return;
         case 'open': {
           const branch = shell.workspace.branch;
@@ -361,8 +410,12 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     const remove = onPluginIntent((intent) => {
       const navigation = intent.kind === 'page' || intent.kind === 'panel';
       if (
-        (!navigation && busy.current) ||
-        (intent.kind === 'task' && (intent.destination || intent.scope) && (task || shell.orchestration || shell.workspaceBusy || !path))
+        (!navigation && (busy.current || !!build)) ||
+        ((intent.kind === 'build' || intent.kind === 'pluginAutomation') &&
+          (task || shell.orchestration || shell.workspaceBusy || !path)) ||
+        (intent.kind === 'task' &&
+          (intent.destination || intent.scope) &&
+          (task || shell.orchestration || shell.workspaceBusy || !path))
       )
         return false;
       if (!navigation) busy.current = true;
@@ -389,6 +442,7 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     shell.pluginPage,
     shell.orchestration,
     shell.workspaceBusy,
+    build,
     task,
   ]);
   // A hidden rail entry routes through Settings. Keep the workspace mounted
@@ -452,14 +506,20 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
         event.keyCode === 229 ||
         !workbenchShortcutTargetAllows(event) ||
         (event.target instanceof Element && event.target.closest('.xterm,.monaco-editor')) ||
-        shortcutCovered() || document.querySelector('[role=listbox]:not([aria-hidden=true]):not([data-state=closed])')
+        shortcutCovered() ||
+        document.querySelector('[role=listbox]:not([aria-hidden=true]):not([data-state=closed])')
       )
         return;
       if (market) {
         event.preventDefault();
         preloadMarket();
         if (showPlugins || settingsPage.cached) actions.openSettings('plugins', null, showPlugins ? railTarget : undefined);
-        else setOpeningSettings({ path, page: shell.automationPage ?? shell.pluginPage, settings: shell.settingsOpen });
+        else
+          setOpeningSettings({
+            path,
+            page: shell.automationPage ?? shell.pluginPage,
+            settings: shell.settingsOpen,
+          });
         return;
       }
       // Work owns its configured bindings even when the plugin listener was registered first.
@@ -480,8 +540,12 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     file.scope.project === path &&
     snapshot?.epoch === file.scope.epoch &&
     snapshot.identity === file.scope.identity &&
-    activePlugins(snapshot).some((i) => i.current.manifest.hash === file.scope.hash && i.current.manifest.key === file.scope.key &&
-      featureEnabled(i, file.intent.item.kind, file.intent.item.id));
+    activePlugins(snapshot).some(
+      (i) =>
+        i.current.manifest.hash === file.scope.hash &&
+        i.current.manifest.key === file.scope.key &&
+        featureEnabled(i, file.intent.item.kind, file.intent.item.id),
+    );
   if (file && !validFile && !file.detached) setFile({ ...file, detached: true });
   return (
     <>
@@ -495,17 +559,20 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
           <div className="plugin-skeleton-bar h-0.5" />
         </div>
       )}
-      {file && (
-        <DocumentSurface file={file} close={() => setFile(undefined)} />
+      {file && <DocumentSurface file={file} close={() => setFile(undefined)} />}
+      {build && (
+        <BuildEditor
+          draft={build.kind === 'build' ? { build } : { actionIntent: build }}
+          catalog={catalog}
+          close={() => showBuild(undefined)}
+          saved={(result) => {
+            showBuild(undefined);
+            actions.openAutomations(result.id);
+          }}
+        />
       )}
       {task && snapshot && (
-        <PluginTask
-          key={task.key}
-          catalog={catalog}
-          intent={task.intent}
-          snapshot={snapshot}
-          close={() => showTask(undefined)}
-        />
+        <PluginTask key={task.key} catalog={catalog} intent={task.intent} snapshot={snapshot} close={() => showTask(undefined)} />
       )}
     </>
   );

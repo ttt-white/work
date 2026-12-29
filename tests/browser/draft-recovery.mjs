@@ -1,3 +1,4 @@
+import { paneMenu } from './support/panes.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { previewPage } from './support/preview.mjs';
@@ -112,7 +113,9 @@ test('未保存的文件阻止切换分支，关闭时使用原分支', async (t
   await page.keyboard.press('End');
   await page.keyboard.insertText(' draft from main');
   await page.waitForFunction(() => window.closeState?.[0]);
-  await page.locator('[data-tab-id]').first().click();
+  const menu = await paneMenu(page);
+  await menu.getByRole('menuitem', { name: '切换会话和文件' }).hover();
+  await page.locator('[data-slot="dropdown-menu-sub-content"] [role=menuitem]:not([data-disabled])').first().click();
   const branch = page.getByRole('button', { name: /^切换分支：/ }).first();
   await branch.click();
   await page.getByRole('option', { name: 'feature' }).click();

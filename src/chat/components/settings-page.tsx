@@ -19,6 +19,7 @@ import { IS_MAC, matchesShortcutSetting, shortcutAction } from '../lib/keyboard-
 import { useKeyboardBindings } from '../lib/use-keyboard-bindings';
 import { ShortcutSettings } from './shortcut-settings';
 import { IconThemeSetting } from '../plugins/icon-theme-setting';
+import { ThemeSettings } from '../plugins/theme-settings';
 import { useRailPreferences } from '@/chat/lib/use-rail-preferences';
 import { useScopedRead } from '@/chat/lib/use-scoped-read';
 import { QuickCommandSettings } from './quick-commands';
@@ -52,13 +53,11 @@ import {
   FolderOpen,
   Loader2,
   Minus,
-  Moon,
   Palette,
   Plug,
   Plus,
   RefreshCw,
   Search,
-  Sun,
   X,
 } from 'lucide-react';
 
@@ -75,6 +74,49 @@ import { cn } from '@/lib/class-names';
 import { AppService, type SlashCatalog } from '@/mygo';
 import { useMcpServers } from '@/chat/lib/use-mcp-servers';
 
+const AgentUsage = lazy(() => import('./agent-usage'));
+
+function AgentSettingsTabs({ initial }: { initial: 'manage' | 'usage' }) {
+  const [tab, setTab] = useState(initial);
+  const [visited, setVisited] = useState({ manage: initial === 'manage', usage: initial === 'usage' });
+  return (
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        const next = value === 'usage' ? 'usage' : 'manage';
+        setTab(next);
+        setVisited((old) => (old[next] ? old : { ...old, [next]: true }));
+      }}
+      className="flex flex-col gap-5"
+    >
+      <TabsList aria-label="智能体设置" className="self-start">
+        <TabsTrigger value="manage">管理</TabsTrigger>
+        <TabsTrigger value="usage">用量</TabsTrigger>
+      </TabsList>
+      <TabsContent value="manage" forceMount hidden={tab !== 'manage'} className="data-[state=inactive]:hidden">
+        {visited.manage && (
+          <div className="flex flex-col gap-6">
+            <AgentSettings />
+            <AwakeSettings />
+          </div>
+        )}
+      </TabsContent>
+      <TabsContent value="usage" forceMount hidden={tab !== 'usage'} className="data-[state=inactive]:hidden">
+        {visited.usage && (
+          <Suspense
+            fallback={
+              <p role="status" className="text-muted-foreground py-8 text-sm">
+                正在加载用量…
+              </p>
+            }
+          >
+            <AgentUsage active={tab === 'usage'} />
+          </Suspense>
+        )}
+      </TabsContent>
+    </Tabs>
+  );
+}
 function AwakeSettings() {
   const {
     shell: { agentPrefs },
@@ -558,6 +600,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
   const activeSection = shell.settingsSection;
   const skillsMcpPage = activeSection === 'skills-mcp';
   const pluginsPage = activeSection === 'plugins' && localPlugins();
+  const agentUsage = activeSection === 'agents' && shell.settingsTarget === 'agent-usage';
   const editorPage = activeSection === 'general' && shell.settingsTarget === 'general-editor-settings';
   const activeProject =
     activeSection === 'project'
@@ -762,7 +805,8 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
         >
           <div
             className={cn(
-              'mx-auto w-full max-w-[784px] px-6 pt-4 max-[760px]:px-4',
+              'mx-auto w-full px-6 pt-4 max-[760px]:px-4',
+              activeSection === 'agents' ? 'max-w-[960px]' : 'max-w-[784px]',
               skillsMcpPage
                 ? 'flex h-full min-h-0 flex-col gap-6 pb-4 [@media(max-height:27rem)]:gap-2 [@media(max-height:27rem)]:py-1'
                 : pluginsPage
@@ -774,7 +818,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
               <div className="space-y-1">
                 <h1 className="text-foreground text-xl font-semibold tracking-tight">{sectionTitle}</h1>
                 {activeSection === 'agents' && (
-                  <p className="text-muted-foreground text-sm leading-5">管理智能体、默认项与命令</p>
+                  <p className="text-muted-foreground text-sm leading-5">管理智能体、默认项、命令与 Token 用量</p>
                 )}
                 {activeSection === 'orchestration' && (
                   <p className="text-muted-foreground text-sm leading-5">
@@ -855,7 +899,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                       { setting: 'showActivity', label: '活动' },
                       ...(isMyGo()
                         ? [
-                            ...railDestinations.filter((row) => row.id !== 'plugins' || localPlugins()),
+                            ...railDestinations.filter((row) => row.id === 'automations' || localPlugins()),
                             { setting: 'showBoard', label: '工作区板' } as const,
                           ]
                         : []),
@@ -960,10 +1004,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
             ) : null}
 
             {activeSection === 'agents' ? (
-              <div className="space-y-6">
-                <AgentSettings />
-                <AwakeSettings />
-              </div>
+              <AgentSettingsTabs key={shell.settingsTarget} initial={agentUsage ? 'usage' : 'manage'} />
             ) : null}
 
             {activeSection === 'chat-voice' ? (
@@ -1124,45 +1165,9 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
             ) : null}
 
             {activeSection === 'appearance' ? (
-              <div className="space-y-6">
+              <div className="flex flex-col gap-6">
                 <SettingsCard title="主题">
-                  <SettingsRow
-                    icon={shell.theme === 'dark' ? <Moon className="size-4" /> : <Sun className="size-4" />}
-                    title="界面主题"
-                    description="在浅色与深色工作区外观之间切换"
-                    control={
-                      <div className="inline-flex rounded-md bg-(--work-field) p-0.5">
-                        <Button
-                          variant="plain"
-                          type="button"
-                          onClick={() => actions.setTheme('light')}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium',
-                            shell.theme === 'light'
-                              ? 'bg-background text-foreground shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          <Sun className="size-3.5" />
-                          <span>浅色</span>
-                        </Button>
-                        <Button
-                          variant="plain"
-                          type="button"
-                          onClick={() => actions.setTheme('dark')}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium',
-                            shell.theme === 'dark'
-                              ? 'bg-background text-foreground shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground',
-                          )}
-                        >
-                          <Moon className="size-3.5" />
-                          <span>深色</span>
-                        </Button>
-                      </div>
-                    }
-                  />
+                  <ThemeSettings />
                   {localPlugins() && <IconThemeSetting />}
                 </SettingsCard>
               </div>

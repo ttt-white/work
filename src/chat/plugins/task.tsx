@@ -11,8 +11,9 @@ import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { SelectField } from '../ui/select';
 import { Textarea } from '../ui/textarea';
-import { pluginError, refreshPlugins, type TaskIntent } from './client';
+import { grantPluginAccess, pluginError, refreshPlugins, type TaskIntent } from './client';
 import { activePlugins, featureEnabled, hasGrant, permissions, pluginRef } from './model';
+import { ConfirmationDetails } from './approval-dialog';
 import { useApproval } from './review';
 type ScheduleEditor = typeof import('../components/automations/editor').default;
 
@@ -44,7 +45,7 @@ export default function PluginTask({
   const [editor, showEditor] = useState<{ Component: ScheduleEditor; config: AutomationConfig }>();
   const [launched, markLaunched] = useState(false);
   const pending = useRef(false);
-  const { approve, dialog } = useApproval();
+  const { approve, dialog, review } = useApproval();
   const taskDisabled = !!install && !featureEnabled(install, 'chat', task.id);
   const invalid =
     !install ||
@@ -243,186 +244,185 @@ export default function PluginTask({
         </Button>
       </div>
     );
+  const form = (
+    <>
+      <DialogHeader>
+        <DialogTitle className="pr-6 text-base font-semibold">{title}</DialogTitle>
+        <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
+          {title !== manifest.name && manifest.name + ' · '}
+          {manifest.key} ·{' '}
+          {destination
+            ? '请核对内容和个人信息。此步骤不会发送消息或执行任务。'
+            : message
+              ? '仅处理选定的消息内容'
+              : '原聊天草稿与附件将保留'}
+        </DialogDescription>
+      </DialogHeader>
+      {stale && taskDisabled && sameProject(scope, snapshot) && scope.project === shell.workspace.path ? (
+        <>
+          <p role="alert" className="text-muted-foreground text-sm">
+            此任务已关闭。可在插件详情中重新启用。{prompt && '关闭窗口前可复制草稿。'}
+          </p>
+          {prompt && <Textarea aria-label="任务草稿" value={prompt} readOnly rows={7} className="max-h-[42dvh] resize-y" />}
+        </>
+      ) : stale ? (
+        <p role="alert" className="text-destructive text-sm">
+          插件或工作区已变更，请重新发起操作。
+        </p>
+      ) : need.length ? (
+        <>
+          <div className="bg-muted space-y-2 rounded-lg p-4 text-sm">
+            <p className="flex items-center gap-2 font-medium">
+              <ShieldCheck className="size-4" />
+              允许插件在此项目中读取以下内容？
+            </p>
+            <p className="text-muted-foreground text-xs break-all">{scope.project || '请先打开本机项目'}</p>
+            {need.map((cap) => (
+              <p key={cap}>{permissions[cap]}</p>
+            ))}
+          </div>
+          <p className="text-muted-foreground text-xs">只在你调用插件时读取。可在插件详情中撤销统一授权。</p>
+        </>
+      ) : prompt === null ? (
+        !error && (
+          <div className="flex items-center gap-2 text-sm" role="status">
+            <LoaderCircle className="size-4 motion-safe:animate-spin" />
+            正在生成任务草稿…
+          </div>
+        )
+      ) : (
+        <>
+          <label className="flex flex-col gap-1 text-xs font-medium">
+            任务草稿
+            <Textarea
+              autoFocus
+              aria-label="任务草稿"
+              value={prompt}
+              rows={7}
+              disabled={busy}
+              className="text-form max-h-[clamp(5rem,calc(100dvh-19rem),42dvh)] min-h-20 resize-y font-normal"
+              onChange={(e) => edit(e.target.value)}
+            />
+          </label>
+          <div className="grid min-w-0 gap-3 min-[460px]:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="text-muted-foreground text-xs">智能体与模型</div>
+              <AgentLaunchPicker
+                chatOnly
+                handoff
+                hidePermissions
+                allowedAgents={agentChoices}
+                c={options}
+                update={(patch) => pick({ ...options, ...patch })}
+                disabled={busy || !agent}
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="text-muted-foreground text-xs">目标工作区</div>
+              <SelectField
+                label="目标工作区"
+                value={switching || scope.project}
+                options={[...targets.values()]}
+                placeholder="选择本机项目"
+                disabled={busy || shell.workspaceBusy || !targets.size}
+                change={changeWorkspace}
+              />
+            </div>
+          </div>
+          {!agent ? (
+            <p className="text-muted-foreground text-xs">
+              没有可用的智能体模型。
+              <Button variant="ghost" size="xs" onClick={() => void actions.refreshModels()} disabled={shell.catalogBusy}>
+                刷新模型
+              </Button>
+            </p>
+          ) : (
+            <p className="text-muted-foreground text-xs wrap-anywhere">
+              {scope.project || '请先打开本机项目'} ·{' '}
+              {destination === 'automation'
+                ? '默认暂停，可在编辑器中更改'
+                : draftOnly
+                  ? '仅打开草稿'
+                  : agent === 'pi'
+                    ? 'Pi 具有完全访问权限'
+                    : '请求批准'}
+              {intent.project !== scope.project && ' · 已切换工作区，草稿来自原项目'}
+            </p>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive text-xs wrap-anywhere">
+          {error}
+        </p>
+      )}
+      <DialogFooter className="flex-wrap">
+        <Button variant="outline" disabled={busy} onClick={close}>
+          {stale ? '关闭' : '取消'}
+        </Button>
+        {!stale &&
+          (need.length ? (
+            <Button disabled={busy || !scope.identity} onClick={() => void run(() => grantPluginAccess(scope, need))}>
+              允许全部 Work 项目
+            </Button>
+          ) : (
+            prompt !== null && (
+              <>
+                {draftOnly && canRun && (
+                  <Button
+                    disabled={draftDisabled}
+                    onClick={() => {
+                      try {
+                        actions.openPluginDraft(scope, destination, prompt, agent, selection);
+                        close();
+                      } catch (e) {
+                        fail(pluginError(e));
+                      }
+                    }}
+                  >
+                    {destination === 'workbench' ? <MessagesSquare /> : <Workflow />}
+                    {destination === 'workbench' ? '打开工作台草稿' : '打开编排编辑器'}
+                  </Button>
+                )}
+                {canSave && !draftOnly && (
+                  <Button
+                    variant={destination ? 'default' : 'secondary'}
+                    disabled={disabled}
+                    onClick={() => openSchedule(automation(prompt, options))}
+                  >
+                    <CalendarClock />
+                    {destination ? '设置自动化' : '保存为自动化'}
+                  </Button>
+                )}
+                {canRun && !destination && (
+                  <Button disabled={disabled} onClick={launch}>
+                    审阅任务
+                    <ChevronRight />
+                  </Button>
+                )}
+              </>
+            )
+          ))}
+      </DialogFooter>
+    </>
+  );
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (open) return;
+        if (review) review.finish(false);
+        else if (!busy) close();
       }}
     >
       <DialogContent
         data-plugin-task=""
+        data-plugin-review={review?.request.operation.kind}
         className="plugin-security-chrome max-w-[640px] gap-3 p-4 sm:gap-4 sm:p-6"
-        showClose={!busy}
+        showClose={!busy || !!review}
         onInteractOutside={(e) => e.preventDefault()}
       >
-        <DialogHeader>
-          <DialogTitle className="pr-6 text-base font-semibold">{title}</DialogTitle>
-          <DialogDescription className="text-muted-foreground text-xs wrap-anywhere">
-            {title !== manifest.name && manifest.name + ' · '}
-            {manifest.key} ·{' '}
-            {destination
-              ? '请核对内容和个人信息。此步骤不会发送消息或执行任务。'
-              : message
-                ? '仅处理选定的消息内容'
-                : '原聊天草稿与附件将保留'}
-          </DialogDescription>
-        </DialogHeader>
-        {stale && taskDisabled && sameProject(scope, snapshot) && scope.project === shell.workspace.path ? (
-          <>
-            <p role="alert" className="text-muted-foreground text-sm">
-              此任务已关闭。可在插件详情中重新启用。{prompt && '关闭窗口前可复制草稿。'}
-            </p>
-            {prompt && <Textarea aria-label="任务草稿" value={prompt} readOnly rows={7} className="max-h-[42dvh] resize-y" />}
-          </>
-        ) : stale ? (
-          <p role="alert" className="text-destructive text-sm">
-            插件或工作区已变更，请重新发起操作。
-          </p>
-        ) : need.length ? (
-          <>
-            <div className="bg-muted space-y-2 rounded-lg p-4 text-sm">
-              <p className="flex items-center gap-2 font-medium">
-                <ShieldCheck className="size-4" />
-                允许插件在此项目中读取以下内容？
-              </p>
-              <p className="text-muted-foreground text-xs break-all">{scope.project || '请先打开本机项目'}</p>
-              {need.map((cap) => (
-                <p key={cap}>{permissions[cap]}</p>
-              ))}
-            </div>
-            <p className="text-muted-foreground text-xs">只在你调用插件时读取。可在插件详情中撤销项目授权。</p>
-          </>
-        ) : prompt === null ? (
-          !error && (
-            <div className="flex items-center gap-2 text-sm" role="status">
-              <LoaderCircle className="size-4 motion-safe:animate-spin" />
-              正在生成任务草稿…
-            </div>
-          )
-        ) : (
-          <>
-            <label className="space-y-2 text-xs font-medium">
-              任务草稿
-              <Textarea
-                autoFocus
-                aria-label="任务草稿"
-                value={prompt}
-                rows={7}
-                disabled={busy}
-                className="mt-2 max-h-[clamp(5rem,calc(100dvh-19rem),42dvh)] min-h-20 resize-y text-sm font-normal"
-                onChange={(e) => edit(e.target.value)}
-              />
-            </label>
-            <div className="grid min-w-0 gap-3 min-[460px]:grid-cols-2">
-              <div className="min-w-0 space-y-1.5">
-                <div className="text-muted-foreground text-xs">智能体与模型</div>
-                <AgentLaunchPicker
-                  chatOnly
-                  handoff
-                  hidePermissions
-                  allowedAgents={agentChoices}
-                  c={options}
-                  update={(patch) => pick({ ...options, ...patch })}
-                  disabled={busy || !agent}
-                />
-              </div>
-              <div className="min-w-0 space-y-1.5">
-                <div className="text-muted-foreground text-xs">目标工作区</div>
-                <SelectField
-                  label="目标工作区"
-                  value={switching || scope.project}
-                  options={[...targets.values()]}
-                  placeholder="选择本机项目"
-                  disabled={busy || shell.workspaceBusy || !targets.size}
-                  change={changeWorkspace}
-                />
-              </div>
-            </div>
-            {!agent ? (
-              <p className="text-muted-foreground text-xs">
-                没有可用的智能体模型。
-                <Button variant="ghost" size="xs" onClick={() => void actions.refreshModels()} disabled={shell.catalogBusy}>
-                  刷新模型
-                </Button>
-              </p>
-            ) : (
-              <p className="text-muted-foreground text-xs wrap-anywhere">
-                {scope.project || '请先打开本机项目'} ·{' '}
-                {destination === 'automation'
-                  ? '默认暂停，可在编辑器中更改'
-                  : draftOnly
-                    ? '仅打开草稿'
-                    : agent === 'pi'
-                      ? 'Pi 具有完全访问权限'
-                      : '请求批准'}
-                {intent.project !== scope.project && ' · 已切换工作区，草稿来自原项目'}
-              </p>
-            )}
-          </>
-        )}
-        {error && (
-          <p role="alert" className="text-destructive text-xs wrap-anywhere">
-            {error}
-          </p>
-        )}
-        <DialogFooter className="flex-wrap">
-          <Button variant="outline" disabled={busy} onClick={close}>
-            {stale ? '关闭' : '取消'}
-          </Button>
-          {!stale &&
-            (need.length ? (
-              <Button
-                disabled={busy || !scope.identity}
-                onClick={() =>
-                  void run(async () => {
-                    for (const cap of need) await PluginService.grant(scope, cap, scope.project, true);
-                    await refreshPlugins();
-                  })
-                }
-              >
-                允许当前项目
-              </Button>
-            ) : (
-              prompt !== null && (
-                <>
-                  {draftOnly && canRun && (
-                    <Button
-                      disabled={draftDisabled}
-                      onClick={() => {
-                        try {
-                          actions.openPluginDraft(scope, destination, prompt, agent, selection);
-                          close();
-                        } catch (e) {
-                          fail(pluginError(e));
-                        }
-                      }}
-                    >
-                      {destination === 'workbench' ? <MessagesSquare /> : <Workflow />}
-                      {destination === 'workbench' ? '打开工作台草稿' : '打开编排编辑器'}
-                    </Button>
-                  )}
-                  {canSave && !draftOnly && (
-                    <Button
-                      variant={destination ? 'default' : 'secondary'}
-                      disabled={disabled}
-                      onClick={() => openSchedule(automation(prompt, options))}
-                    >
-                      <CalendarClock />
-                      {destination ? '设置自动化' : '保存为自动化'}
-                    </Button>
-                  )}
-                  {canRun && !destination && (
-                    <Button disabled={disabled} onClick={launch}>
-                      审阅任务
-                      <ChevronRight />
-                    </Button>
-                  )}
-                </>
-              )
-            ))}
-        </DialogFooter>
-        {dialog}
+        {review ? <ConfirmationDetails key={review.request.id} review={review} /> : form}
       </DialogContent>
     </Dialog>
   );

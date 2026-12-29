@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 
 async function open(t) {
   const { page, url } = await previewPage(t);
@@ -51,7 +52,7 @@ test('小窗口中项目和分支列表按整行滚动，键盘与搜索能找�
       };
     };
   });
-  await page.locator('[data-sidebar-row-path="/beta"]').click();
+  await openWorkspace(page, 'beta');
   await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
   const viewport = page.locator('[data-slot="command-scroll"]');
   const top = () => viewport.evaluate((el) => el.scrollTop);
@@ -118,7 +119,7 @@ test('长分支列表单独滚动，从当前分支新建时验证名称并保�
       };
     };
   });
-  await page.locator('[data-sidebar-row-path="/beta"]').click();
+  await openWorkspace(page, 'beta');
   await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
   await branch.click();
   const viewport = page.locator('[data-slot="command-scroll"]');
@@ -161,7 +162,7 @@ test('工作树名称自动聚焦且边框、阴影保持不变', async (t) => {
       return [style.borderColor, style.boxShadow, style.outlineStyle];
     });
   const focused = await decoration();
-  await page.locator('[data-worktree-dialog] [data-cancel]').focus();
+  await page.locator('[data-worktree-popover] [data-cancel]').focus();
   assert.ok(await field.evaluate((el) => el !== document.activeElement));
   assert.deepEqual(await decoration(), focused);
   await field.click();

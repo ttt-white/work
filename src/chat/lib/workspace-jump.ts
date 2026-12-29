@@ -1,4 +1,5 @@
 import type { SidebarEntry } from './sidebar-sections.ts';
+import type { SidebarSession } from './sidebar-sessions.ts';
 import type { BoardProject } from './workspace-board.ts';
 import type { WorkspaceActivity, WorkspaceTabSummary } from '../store.tsx';
 
@@ -20,6 +21,7 @@ export type JumpResult = {
 } & (
   | { kind: 'workspace'; entry: SidebarEntry; match?: string | undefined }
   | { kind: 'tab'; entry: SidebarEntry; tab: WorkspaceTabSummary }
+  | { kind: 'session'; entry: SidebarEntry; session: SidebarSession }
   | { kind: 'project'; project: BoardProject }
   | { kind: 'group'; group: string; project: BoardProject }
   | { kind: 'command'; action: JumpAction }
@@ -31,6 +33,8 @@ export function jumpResults({
   entries,
   visible,
   activity,
+  sessions,
+  archived,
   current,
   filter,
   commands,
@@ -43,6 +47,8 @@ export function jumpResults({
   entries: SidebarEntry[];
   visible: ReadonlySet<string>;
   activity: ReadonlyMap<string, WorkspaceActivity>;
+  sessions: ReadonlyMap<string, readonly SidebarSession[]>;
+  archived: ReadonlySet<string>;
   current: string;
   filter: readonly string[];
   commands: JumpAction[];
@@ -68,6 +74,7 @@ export function jumpResults({
     return 0;
   };
   const tabs: JumpResult[] = [],
+    history: JumpResult[] = [],
     workspaces: JumpResult[] = [],
     projects: JumpResult[] = [],
     actions: JumpResult[] = [];
@@ -104,9 +111,23 @@ export function jumpResults({
       });
     }
     const live = activity.get(row.path);
+    const folder = sessions.get(row.path) ?? [];
+    const records = new Map(folder.flatMap(({ agent, record }) => (agent && record ? [[agent.tabId, record] as const] : [])));
     for (const tab of live?.tabs ?? []) {
+      if (tab.kind === 'chat' && archived.has('live:' + tab.tabId)) continue;
       if (!input && (tab.current || tab.kind === 'file' || !visible.has(row.id))) continue;
-      const score = matches(tab.title, tab.file ?? '', tab.agent ?? '', label, project.name);
+      const record = records.get(tab.tabId);
+      const score = matches(
+        tab.title,
+        tab.file ?? '',
+        tab.agent ?? '',
+        label,
+        project.name,
+        record?.title ?? '',
+        record?.firstPrompt ?? '',
+        record?.preview ?? '',
+        record?.model ?? '',
+      );
       if (!score) continue;
       tabs.push({
         kind: 'tab',
@@ -119,6 +140,30 @@ export function jumpResults({
         score,
         secondary: tab.file ?? label,
       });
+    }
+    if (input) {
+      for (const session of folder) {
+        if (session.agent || !session.record || archived.has(session.id)) continue;
+        const score = matches(
+          session.title,
+          session.record.firstPrompt,
+          session.record.preview,
+          session.record.model,
+          project.name,
+        );
+        if (!score) continue;
+        history.push({
+          kind: 'session',
+          id: 'session:' + session.id,
+          title: session.title,
+          entry,
+          session,
+          project,
+          order: session.time,
+          score,
+          secondary: label,
+        });
+      }
     }
     if (!input || seenProjects.has(project.path)) continue;
     seenProjects.add(project.path);
@@ -173,6 +218,7 @@ export function jumpResults({
   const tabLimit = input || expanded['最近的聊天和终端'] ? 50 : 6;
   add(input ? '打开标签页' : '最近的聊天和终端', tabs, tabLimit);
   const tabCount = sections[0]?.rows.length ?? 0;
+  add('历史会话', history);
   add(input ? '工作空间' : '最近的工作空间', workspaces, input ? 50 : tabCount ? Math.min(5, Math.max(1, 10 - tabCount)) : 10);
   add('项目和分组', projects);
   add('操作与设置', actions);

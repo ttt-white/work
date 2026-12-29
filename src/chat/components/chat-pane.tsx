@@ -1,11 +1,11 @@
+import { useChatExtension } from './chat-extension';
 import { retryableLazy } from './retryable-lazy';
-import { useEffect,useMemo, useRef, useState } from 'react';
-import { absoluteFilePath,hasFileDrag,readFileDrag } from '@/chat/lib/workspace-drag';
-import {ConversationFiles} from '@/chat/lib/conversation-files';
-import {fileScopeOf} from '@/chat/lib/workspace-files';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { absoluteFilePath, hasFileDrag, readFileDrag } from '@/chat/lib/workspace-drag';
+import { ConversationFiles } from '@/chat/lib/conversation-files';
+import { fileScopeOf } from '@/chat/lib/workspace-files';
 import { Paperclip } from 'lucide-react';
 
-import { ChatPaneHeader } from '@/chat/components/chat-pane-header';
 import { useWorkerFeed } from '@/chat/lib/use-worker-feed';
 import { Composer } from '@/chat/components/composer';
 import { Transcript } from '@/chat/components/transcript';
@@ -17,11 +17,11 @@ const WorkerDock = retryableLazy('编排状态', async () => ({ default: (await 
 
 function ChatWorkers({ tabId, addressed }: { tabId: string; addressed: boolean }) {
   const rows = useWorkerFeed();
-  if (!addressed && !rows.some(row => row.sourceTab === tabId)) return null;
+  if (!addressed && !rows.some((row) => row.sourceTab === tabId)) return null;
   return <WorkerDock />;
 }
 
-function FileDropOverlay({workspace}:{workspace:boolean}) {
+function FileDropOverlay({ workspace }: { workspace: boolean }) {
   return (
     <div
       data-native-chat-drop-overlay="true"
@@ -31,36 +31,49 @@ function FileDropOverlay({workspace}:{workspace:boolean}) {
         <span className="bg-foreground/10 mb-1 flex size-9 items-center justify-center rounded-full">
           <Paperclip className="size-4.5" />
         </span>
-        <span className="text-sm font-medium">{workspace?'松开以添加文件引用或图片':'松开以添加附件'}</span>
-        {!workspace?<span className="text-muted-foreground text-xs">支持图片和 UTF-8 文本文件</span>:null}
+        <span className="text-sm font-medium">{workspace ? '松开以添加文件引用或图片' : '松开以添加附件'}</span>
+        {!workspace ? <span className="text-muted-foreground text-xs">支持图片和 UTF-8 文本文件</span> : null}
       </div>
     </div>
   );
 }
 
 export function ChatPane() {
+  const extension = useChatExtension();
   const { state, actions } = useChat();
-  const { shell,actions:shellActions } = useShellFields('settingsOpen', 'automationPage', 'workspaceBusy');
+  const { shell, actions: shellActions } = useShellFields('settingsOpen', 'automationPage', 'workspaceBusy');
   const { tabId, isActiveGroup } = state;
   useEffect(() => {
-    if (isActiveGroup && !shell.settingsOpen && !shell.automationPage && !document.hidden && document.hasFocus()) {
+    if (!extension && isActiveGroup && !shell.settingsOpen && !shell.automationPage && !document.hidden && document.hasFocus()) {
       shellActions.markAgentRead(tabId, true);
     }
-  }, [isActiveGroup, shell.settingsOpen, shell.automationPage, shellActions, tabId]);
-  const fileInsertion=useRef<((paths:string[])=>void)|null>(null);
-  const [workspaceDrag,setWorkspaceDrag]=useState(false);
+  }, [extension, isActiveGroup, shell.settingsOpen, shell.automationPage, shellActions, tabId]);
+  const fileInsertion = useRef<((paths: string[]) => void) | null>(null);
+  const [workspaceDrag, setWorkspaceDrag] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
-  const hasFiles = (event: React.DragEvent) => hasFileDrag(event.dataTransfer)||event.dataTransfer.types.includes('Files');
-  useEffect(()=>{
-    if(!dragActive)return;
-    const end=()=>{dragDepth.current=0;setDragActive(false)};
-    window.addEventListener('dragend',end,true);window.addEventListener('drop',end,true);window.addEventListener('blur',end);
-    return ()=>{window.removeEventListener('dragend',end,true);window.removeEventListener('drop',end,true);window.removeEventListener('blur',end)};
-  },[dragActive]);
+  const hasFiles = (event: React.DragEvent) => hasFileDrag(event.dataTransfer) || event.dataTransfer.types.includes('Files');
+  useEffect(() => {
+    if (!dragActive) return;
+    const end = () => {
+      dragDepth.current = 0;
+      setDragActive(false);
+    };
+    window.addEventListener('dragend', end, true);
+    window.addEventListener('drop', end, true);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('dragend', end, true);
+      window.removeEventListener('drop', end, true);
+      window.removeEventListener('blur', end);
+    };
+  }, [dragActive]);
   const workspaceKey = JSON.stringify([state.workspace.path, state.workspace.branch, state.workspace.detached]);
-  const {path,branch,detached}=state.workspace;
-  const folder=useMemo(()=>({workspace:{path,branch,detached},chatId:state.tabId}),[path,branch,detached,state.tabId]);
+  const { path, branch, detached } = state.workspace;
+  const folder = useMemo(
+    () => ({ workspace: { path, branch, detached }, chatId: state.tabId }),
+    [path, branch, detached, state.tabId],
+  );
   const { width, appearanceStyle } = useChatAppearance();
   return (
     <div
@@ -70,10 +83,10 @@ export function ChatPane() {
       data-native-chat-width={width}
       style={appearanceStyle}
       className={cn(
-        'native-chat-appearance bg-chat-canvas relative flex h-full min-h-0 w-full flex-col overflow-hidden outline-none [container-type:size]',
+        'native-chat-appearance bg-chat-canvas relative flex h-full min-h-0 w-full flex-col overflow-hidden outline-none',
       )}
       onDragEnter={(event) => {
-        if (!hasFiles(event)) {
+        if (extension || !hasFiles(event)) {
           return;
         }
         event.preventDefault();
@@ -82,15 +95,15 @@ export function ChatPane() {
         setDragActive(true);
       }}
       onDragOverCapture={(event) => {
-        if (!hasFiles(event)) {
+        if (extension || !hasFiles(event)) {
           return;
         }
         event.preventDefault();
-        if(hasFileDrag(event.dataTransfer))event.stopPropagation();
+        if (hasFileDrag(event.dataTransfer)) event.stopPropagation();
         event.dataTransfer.dropEffect = 'copy';
       }}
       onDragLeave={(event) => {
-        if (!hasFiles(event)) {
+        if (extension || !hasFiles(event)) {
           return;
         }
         dragDepth.current = Math.max(0, dragDepth.current - 1);
@@ -98,21 +111,29 @@ export function ChatPane() {
           setDragActive(false);
         }
       }}
-      onDropCapture={(event)=>{
-        if(!hasFileDrag(event.dataTransfer))return;
-        event.preventDefault();event.stopPropagation();
-        dragDepth.current=0;setDragActive(false);
-        const scope=fileScopeOf(state.workspace);
-        const drag=readFileDrag(event.dataTransfer,JSON.stringify(scope));
-        if(!drag||shell.workspaceBusy){shellActions.notifyToast('只能拖入当前工作区的文件');return}
-        const images=drag.rows.filter(row=>!row.directory&&/\.(png|jpe?g|webp|gif)$/i.test(row.path));
-        const references=drag.rows.filter(row=>!images.includes(row)).map(row=>absoluteFilePath(drag.root,row.path));
-        if(references.some(path=>/[\r\n\0]/.test(path))){shellActions.notifyToast('无法引用含换行符的路径');return}
-        if(references.length)fileInsertion.current?.(references);
-        if(images.length)void actions.addFiles({images,scope});
+      onDropCapture={(event) => {
+        if (extension || !hasFileDrag(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dragDepth.current = 0;
+        setDragActive(false);
+        const scope = fileScopeOf(state.workspace);
+        const drag = readFileDrag(event.dataTransfer, JSON.stringify(scope));
+        if (!drag || shell.workspaceBusy) {
+          shellActions.notifyToast('只能拖入当前工作区的文件');
+          return;
+        }
+        const images = drag.rows.filter((row) => !row.directory && /\.(png|jpe?g|webp|gif)$/i.test(row.path));
+        const references = drag.rows.filter((row) => !images.includes(row)).map((row) => absoluteFilePath(drag.root, row.path));
+        if (references.some((path) => /[\r\n\0]/.test(path))) {
+          shellActions.notifyToast('无法引用含换行符的路径');
+          return;
+        }
+        if (references.length) fileInsertion.current?.(references);
+        if (images.length) void actions.addFiles({ images, scope });
       }}
       onDrop={(event) => {
-        if (!hasFiles(event)) {
+        if (extension || !hasFiles(event)) {
           return;
         }
         event.preventDefault();
@@ -124,9 +145,10 @@ export function ChatPane() {
         }
       }}
     >
-      <ChatPaneHeader />
-      <ConversationFiles value={folder}><Transcript key={`transcript:${workspaceKey}`} /></ConversationFiles>
-      <ChatWorkers key={state.tabId} tabId={state.tabId} addressed={!!state.coordinatorTarget} />
+      <ConversationFiles value={folder}>
+        <Transcript key={`transcript:${workspaceKey}`} />
+      </ConversationFiles>
+      {!extension && <ChatWorkers key={state.tabId} tabId={state.tabId} addressed={!!state.coordinatorTarget} />}
       <Composer key={`composer:${workspaceKey}`} fileInsertion={fileInsertion} />
       {dragActive ? <FileDropOverlay workspace={workspaceDrag} /> : null}
     </div>

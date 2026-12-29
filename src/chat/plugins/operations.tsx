@@ -6,7 +6,7 @@ import { PluginService, type PluginSnapshot } from '../../mygo';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
-import { source } from './model';
+import { isRead, source } from './model';
 import { catalogName, catalogSourceLabel, marketEntries } from './market';
 import { gitInstallSource, repositoryInput } from './install-source';
 
@@ -276,7 +276,7 @@ function Development({ ops, snapshot }: Props) {
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">开发文件夹</DialogTitle>
         <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-          直接从本地文件夹加载插件。更改文件后会自动重载，同时清除项目授权、React 界面和 Worker 信任。
+          直接从本地文件夹加载插件。更改文件后会自动重载，同时清除统一授权、React 界面和 Worker 信任。
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-3">
@@ -347,6 +347,8 @@ export function MarketDialogs({ ops, snapshot }: Props) {
     queue,
   } = ops;
   const decision = mode === 'uninstall' || mode === 'rollback';
+  const canGrant = review?.release.manifest.capabilities.some(isRead);
+  const canGrantWorklog = review?.release.manifest.capabilities.includes('worklog:manage');
   const close = () => {
     if (!busy) show(null);
   };
@@ -413,11 +415,23 @@ export function MarketDialogs({ ops, snapshot }: Props) {
               <Origin release={review.release} />
             </div>
             <Permissions manifest={review.release.manifest} />
+            {canGrant && (
+              <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">
+                选择「{review.replaces ? '更新' : '安装'}并授权」将为 Work
+                已加入及以后加入的全部项目开启上面标注为「统一授权」的权限。
+              </p>
+            )}
+            {canGrantWorklog && (
+              <p className="text-muted-foreground text-xs leading-5">
+                选择「{review.replaces ? '更新' : '安装'}
+                并授权工作日志」后，此版本可读写已有日志，并从现在起记录本机所有现有和新增项目的任务标题、状态、需求和结果摘录。可在插件详情中撤销。
+              </p>
+            )}
             {review.release.source.kind === 'development' && (
-              <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除项目授权、React 界面和 Worker 信任。</p>
+              <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除统一授权、React 界面和 Worker 信任。</p>
             )}
             {review.replaces && (
-              <p className="text-muted-foreground text-xs">更新会清除项目授权、React 界面和 Worker 信任，并保留上一版本。</p>
+              <p className="text-muted-foreground text-xs">更新会清除统一授权、React 界面和 Worker 信任，并保留上一版本。</p>
             )}
             <ErrorLine error={error || review.release.manifest.problems.join('，')} />
             <DialogFooter className="flex-wrap">
@@ -429,10 +443,26 @@ export function MarketDialogs({ ops, snapshot }: Props) {
                   {busy && <Loader2 className="animate-spin" />}重新检查
                 </Button>
               ) : (
-                <Button disabled={busy || !!review.release.manifest.problems.length} onClick={ops.accept}>
-                  {busy && <Loader2 className="animate-spin" />}
-                  {review.replaces ? '确认更新' : '确认安装'}
-                </Button>
+                <>
+                  <Button
+                    variant={canGrant || canGrantWorklog ? 'outline' : 'default'}
+                    disabled={busy || !!review.release.manifest.problems.length}
+                    onClick={() => ops.accept()}
+                  >
+                    {busy && <Loader2 className="animate-spin" />}
+                    {review.replaces ? '确认更新' : '确认安装'}
+                  </Button>
+                  {canGrant && (
+                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('project')}>
+                      {review.replaces ? '更新并授权' : '安装并授权'}
+                    </Button>
+                  )}
+                  {canGrantWorklog && (
+                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('worklog')}>
+                      {review.replaces ? '更新并授权工作日志' : '安装并授权工作日志'}
+                    </Button>
+                  )}
+                </>
               )}
             </DialogFooter>
           </>
@@ -445,7 +475,7 @@ export function MarketDialogs({ ops, snapshot }: Props) {
               <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
                 {mode === 'rollback'
                   ? '恢复到版本 ' + target.installed?.previous?.manifest.version + '。回滚后需重新授权。'
-                  : '其设置、私有存储与项目授权也会被移除。已保存的自动化仍可独立运行。'}
+                  : '其设置、私有存储与统一授权也会被移除。已保存的自动化仍可独立运行。'}
               </DialogDescription>
             </DialogHeader>
             <ErrorLine error={error} />

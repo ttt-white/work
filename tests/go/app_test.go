@@ -299,6 +299,8 @@ func TestCatalogAndTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	// Prevent the GUI's Homebrew fallback from probing the developer's DSH.
+	writePickerFixture(t, filepath.Join(bin, "dsh"), "#!/bin/sh\nexit 1\n")
 	for name, body := range map[string]string{
 		"pi": `read -r req
 case "$req" in
@@ -339,7 +341,7 @@ fi`,
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	catalog, err := s.Catalog(ctx)
-	if err != nil || len(catalog.Models) != 3 || len(catalog.Unavailable) != 0 {
+	if err != nil || len(catalog.Models) != 3 || !slices.Equal(catalog.Unavailable, []string{"dsh"}) {
 		t.Fatal(catalog, err)
 	}
 	for _, m := range catalog.Models {

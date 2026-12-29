@@ -369,6 +369,7 @@ func (s *AppService) SelectWorktree(ctx context.Context, repositoryPath, id stri
 
 // The graph's branch badge may have gone stale since the last catalog scan.
 func (s *AppService) SelectWorktreeAtBranch(ctx context.Context, repositoryPath, id, branch string) (Workspace, error) {
+	defer s.trackPluginProjectRemovals()()
 	if len(id) != sha256.Size*2 {
 		return Workspace{}, errors.New("工作树标识无效，请刷新后重试")
 	}
@@ -551,6 +552,7 @@ func (s *AppService) saveWorktreeStatus(ctx context.Context, repositoryPath stri
 }
 
 func (s *AppService) RemoveWorktree(ctx context.Context, repositoryPath, id, removalKey string) (WorkspaceBoard, error) {
+	defer s.trackPluginProjectRemovals()()
 	board, err := s.ListWorktrees(ctx, repositoryPath)
 	if err != nil {
 		return WorkspaceBoard{}, err

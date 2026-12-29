@@ -449,7 +449,7 @@ test('取消自动规划不会派发，聊天里的原始命令仍在', async (t
   await page.waitForFunction(() => window.calls.some(([name]) => name === 'DiscussOrchestration'));
   await editor.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
-  await page.getByText('/orchestration 核对接口', { exact: true }).first().waitFor();
+  await page.locator('[data-tab-group-body-id]:visible').getByText('/orchestration 核对接口', { exact: true }).first().waitFor();
   assert.deepEqual(
     await page.evaluate(() =>
       window.calls

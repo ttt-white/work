@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 
 function watchFixture() {
   const base = window.mygo.callWith;
@@ -269,7 +270,7 @@ test('idle watches expire, cached rows stay visible during revalidation, and swi
   await tree.locator('[data-tree-file="src/current.ts"]').waitFor();
   assert.deepEqual(await page.evaluate(() => window.reads.sort()), ['', 'docs', 'src']);
   await hide();
-  await page.locator('[data-sidebar-row-path="/beta"]').click();
+  await openWorkspace(page, 'beta');
   await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
   await page.waitForFunction(() => window.stopped.length === 6);
   await show();

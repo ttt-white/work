@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium, devices, webkit } from 'playwright';
 import { preview } from 'vite';
-import { assets, releases, version } from '../../scripts/release/catalog.mjs';
+import { assets, releases, stable, version } from '../../scripts/release/catalog.mjs';
 
 let server, url;
 before(async () => {
@@ -39,8 +39,9 @@ async function open(t, options = {}, engine = chromium) {
   return page;
 }
 
-const names = assets();
-const href = (name) => releases + '/download/v' + version + '/' + name;
+const publishedVersion = stable.test(version) ? version : undefined;
+const names = assets(version.split('-')[0]);
+const href = (name) => (publishedVersion ? releases + '/download/v' + publishedVersion + '/' + name : releases);
 test('官网静态内容、全部架构和工具包在禁用脚本时仍可用', async (t) => {
   const page = await open(t, { javaScriptEnabled: false });
   const links = await page.locator('a').evaluateAll((items) => items.map((a) => a.getAttribute('href')));
@@ -60,11 +61,76 @@ test('官网静态内容、全部架构和工具包在禁用脚本时仍可用',
     names.sums,
     'install.sh',
   ];
-  assert.deepEqual(links.filter((link) => link.includes('/download/')).sort(), files.map(href).sort());
-  assert(links.includes(releases + '/tag/v' + version));
+  assert.deepEqual(links.filter((link) => link.includes('/download/')).sort(), publishedVersion ? files.map(href).sort() : []);
+  assert(links.includes(publishedVersion ? releases + '/tag/v' + publishedVersion : releases));
+  assert.equal(await page.locator('#packages a:visible').count(), 12);
+  assert(
+    await page
+      .locator('#packages a')
+      .evaluateAll((links) => links.every((link) => link.ariaLabel.includes(link.textContent.trim()))),
+  );
+  assert.equal(await page.locator('#motion').isVisible(), false);
+  assert.equal(await page.locator('[data-panel]:visible').count(), 3);
+  assert.equal(await page.locator('img[src*=workspace], img[src*=board], img[src*=review]').count(), 0);
+  assert.equal(
+    await page.locator('.skyline img').evaluateAll((images) => images.filter((img) => img.naturalWidth === 900).length),
+    3,
+  );
+  const brokenImages = await page
+    .locator('img[src]:visible')
+    .evaluateAll((images) => images.filter((img) => !img.naturalWidth).map((img) => img.src));
+  assert.deepEqual(brokenImages, []);
+  assert(await page.locator('.agents svg use').evaluateAll((icons) => icons.every((icon) => icon.getBBox().width > 0)));
   const response = await page.request.get(new URL('share.jpg', url).href);
   assert.equal(response.status(), 200);
   assert(response.headers()['content-type'].startsWith('image/jpeg'));
+});
+
+test('夜景支持鼠标视差、暂停和系统动态效果偏好', async (t) => {
+  const page = await open(t, { viewport: { width: 1366, height: 768 }, reducedMotion: 'no-preference' });
+  const motion = page.locator('#motion');
+  const hero = page.locator('.hero');
+  const running = () => hero.evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
+  assert.equal(await running(), true);
+  assert.equal(await page.evaluate(() => document.fonts.check('800 72px "Work Display"', '多个智能体')), true);
+  await page.mouse.move(1040, 300);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.rooftop').getBoundingClientRect().left <
+      document.querySelector('.city').getBoundingClientRect().left,
+  );
+  await motion.click();
+  assert.equal(await running(), false);
+  assert.equal(await motion.getAttribute('aria-label'), '开启动效');
+  await motion.press('Enter');
+  assert.equal(await running(), true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: '开启动效' }).waitFor();
+  assert.equal(await running(), false);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: '暂停动效' }).waitFor();
+  await page.locator('.secondary').click();
+  await page.waitForURL('**/#workspace');
+  await page.waitForFunction(() => document.querySelector('.shuttle').getAnimations()[0]?.playState === 'paused');
+  await page.locator('header .identity').click();
+  await page.waitForFunction(() => document.querySelector('.shuttle').getAnimations()[0]?.playState === 'running');
+});
+
+test('功能示意支持键盘切换，并且只展示当前能力', async (t) => {
+  const page = await open(t);
+  const scenes = page.locator('[data-scene]');
+  assert.equal(await page.locator('[data-panel]:visible').count(), 1);
+  assert.equal(await page.locator('#feature-agents .agent-lane').count(), 3);
+  await scenes.nth(0).press('ArrowRight');
+  assert(await page.locator('#feature-board').isVisible());
+  assert.equal(await page.locator('#feature-board .board-column').count(), 3);
+  assert.equal(await scenes.nth(1).getAttribute('aria-pressed'), 'true');
+  await scenes.nth(1).press('End');
+  assert(await page.locator('#feature-review').isVisible());
+  assert(await page.locator('.diff-added').first().isVisible());
+  await scenes.nth(2).press('Home');
+  assert(await page.locator('#feature-agents').isVisible());
+  assert.equal(await page.locator('[data-panel]:visible').count(), 1);
 });
 
 for (const [os, title, userAgent] of [
@@ -94,22 +160,13 @@ for (const [os, title, userAgent] of [
     assert.equal(await page.locator('[data-guide=cli]').isVisible(), false);
   });
 
-test('键盘和鼠标切换预览、放大、协作阶段及帮助内容', async (t) => {
+test('键盘和鼠标切换功能、协作阶段及帮助内容', async (t) => {
   const page = await open(t, { viewport: { width: 1440, height: 900 }, reducedMotion: 'no-preference' });
   assert((await page.locator('.constellation i').count()) > 0);
   await page.locator('[data-scene="0"]').press('ArrowRight');
-  assert(await page.locator('[data-shot="1"]').isVisible());
-  await page.locator('#zoom').click();
-  const lightbox = page.locator('#lightbox');
-  assert(await lightbox.isVisible());
-  for (const file of ['board.webp', 'review.webp', 'workspace.webp']) {
-    assert((await lightbox.locator('img').getAttribute('src')).endsWith(file));
-    await lightbox.locator('img').evaluate((img) => img.decode());
-    await page.keyboard.press('ArrowRight');
-  }
-  await lightbox.locator('[data-delta="-1"]').click();
-  await lightbox.locator('[data-close]').click();
-  assert(await page.locator('[data-shot="0"]').isVisible());
+  assert(await page.locator('#feature-board').isVisible());
+  await page.locator('[data-scene="2"]').click();
+  assert(await page.locator('#feature-review').isVisible());
   await page.locator('[data-step="1"]').click();
   assert.match(await page.locator('output').textContent(), /并行开发/);
   await page.keyboard.press('ArrowDown');
@@ -120,6 +177,22 @@ test('键盘和鼠标切换预览、放大、协作阶段及帮助内容', async
   }
 });
 
+test('手机横屏时导航保持在视口内，支持键盘进入和退出', async (t) => {
+  const page = await open(t, { viewport: { width: 568, height: 320 } });
+  const menu = page.locator('#menu');
+  await menu.press('Enter');
+  assert(
+    await page
+      .locator('#nav a')
+      .first()
+      .evaluate((link) => link === document.activeElement),
+  );
+  assert(await page.locator('#nav').evaluate((nav) => nav.getBoundingClientRect().bottom <= window.innerHeight));
+  await page.keyboard.press('Escape');
+  assert(await menu.evaluate((button) => button === document.activeElement));
+  assert.equal(await page.locator('#nav').isVisible(), false);
+});
+
 for (const [name, engine, width] of [
   ['iPhone 13', webkit, 390],
   ['Pixel 7', chromium, 320],
@@ -128,6 +201,15 @@ for (const [name, engine, width] of [
     const page = await open(t, { ...devices[name], viewport: { width, height: 844 } }, engine);
     assert.equal(await page.locator('#quick').innerText(), '下载 Work');
     assert.equal(await page.locator('.constellation i').count(), 0);
+    assert.equal(await page.locator('.hero').evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
+    for (const index of [1, 2, 0]) {
+      await page.locator('[data-scene="' + index + '"]').tap();
+      assert(await page.locator('[data-panel="' + index + '"]').isVisible());
+      const clipped = await page
+        .locator('[data-panel]:visible, [data-panel]:visible article')
+        .evaluateAll((nodes) => nodes.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText));
+      assert.deepEqual(clipped, []);
+    }
     await page.locator('#menu').tap();
     assert(await page.locator('#nav').isVisible());
     await page.keyboard.press('Escape');

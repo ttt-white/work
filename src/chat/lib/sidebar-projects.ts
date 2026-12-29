@@ -62,6 +62,7 @@ export function sidebarPreferences(value: unknown) {
   return {
     view: sidebarView(saved['view']),
     collapsed: ids(saved['collapsed']),
+    expanded: ids(saved['expanded']),
     order: ids(saved['order']),
     sectionCollapsed: saved['sectionCollapsed'] === true,
     names,

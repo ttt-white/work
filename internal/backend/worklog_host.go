@@ -24,7 +24,7 @@ type WorklogReview struct {
 const worklogGenerate = "worklog.generate"
 
 func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key, hash, instance, method string, raw json.RawMessage) (any, error) {
-	var p struct{ Date, Month, ID, Agent, Model string }
+	var p struct{ Date, Month, ID, Agent, Model, Effort string }
 	if json.Unmarshal(raw, &p) != nil {
 		return nil, errors.New("工作日志参数无效")
 	}
@@ -79,7 +79,7 @@ func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key,
 		if err != nil {
 			return nil, err
 		}
-		m, err := s.app.Models.Lookup(p.Agent, p.Model, "")
+		m, err := s.app.Models.Lookup(p.Agent, p.Model, p.Effort)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +89,7 @@ func (s *PluginService) worklogCall(ctx context.Context, scope pluginScope, key,
 			return nil, err
 		}
 		review := s.stageReviewLocked(scope, PluginRef{Key: key, Hash: hash}, PluginOperation{
-			Kind: worklogGenerate, Agent: m.Agent, Model: m.Value,
+			Kind: worklogGenerate, Agent: m.Agent, Model: m.Value, Effort: p.Effort,
 			Worklog: &WorklogReview{Date: d.Date, Count: len(d.Entries), Edited: d.Edited},
 		})
 		pending := s.pending[review.ID]
@@ -151,7 +151,7 @@ func (s *PluginService) generateReviewedWorklog(ctx context.Context, window int,
 		if sha256.Sum256([]byte(prompt)) != p.workFacts {
 			return "", errors.New("当天工作记录已更新，请重新确认生成")
 		}
-		return generate(ctx, agent, model, prompt)
+		return generate(context.WithValue(ctx, worklogEffort{}, p.op.Effort), agent, model, prompt)
 	})
 }
 

@@ -1,3 +1,5 @@
+import { RotateCcw } from 'lucide-react';
+import { useChatExtension } from './chat-extension';
 import { inlineImage } from '@/chat/lib/preview-bytes';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/chat/ui/collapsible';
@@ -42,6 +44,7 @@ import {
 import { isMyGo } from 'mygo-runtime';
 import { AgentIcon } from '@/chat/components/AgentIcon';
 import { FileActionLink } from '@/chat/components/file-action-link';
+import { RAIL_MIN_WIDTH } from '@/chat/lib/message-rail';
 import { MessageTurnRail } from '@/chat/components/message-turn-rail';
 import { useNativeChatPacedText } from '@/chat/lib/use-native-chat-paced-text';
 import { ChatMarkdown, isLocalRasterImagePath } from '@/chat/components/markdown';
@@ -78,7 +81,8 @@ function WorkingStatus({ startedAt }: { startedAt: number }) {
 }
 
 function SendingStatusLine({ agent }: { agent: AgentId | undefined }) {
-  const name = agentLabel(agent ?? 'pi');
+  const extension = useChatExtension();
+  const name = extension?.title ?? agentLabel(agent ?? 'pi');
   return (
     <div
       data-native-chat-turn-activity="true"
@@ -87,7 +91,7 @@ function SendingStatusLine({ agent }: { agent: AgentId | undefined }) {
       className="text-chat-foreground flex min-h-6 items-center gap-1.5 text-sm leading-relaxed"
     >
       <Loader2 className="text-chat-foreground-faint size-3.5 shrink-0 animate-spin" aria-hidden />
-      <span className="min-w-0 truncate">正在发送给 {name}...</span>
+      <span className="min-w-0 truncate">{extension ? '正在检索 ' + name + '…' : '正在发送给 ' + name + '...'}</span>
     </div>
   );
 }
@@ -128,6 +132,8 @@ function HarnessSwitchDividerRow({ info, timestamp }: { info: HarnessSwitchInfo;
 
 function ForkActionButton({ messageId, disabled }: { messageId: string; disabled?: boolean }) {
   const { actions } = useChat();
+  const extension = useChatExtension();
+  if (extension) return null;
   return (
     <Button
       variant="plain"
@@ -189,7 +195,8 @@ function CopyButton({ text, className }: { text: string; className?: string | un
           }, 1500);
         });
       }}
-      aria-label={label} tooltip
+      aria-label={label}
+      tooltip
       className={cn(
         'text-chat-foreground-faint hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-none',
         className,
@@ -215,12 +222,15 @@ function ReplyAction({
   className?: string | undefined;
 }) {
   const { actions } = useChat();
+  const extension = useChatExtension();
+  if (extension && !extension.reply) return null;
   return (
     <Button
       variant="plain"
       type="button"
       data-native-chat-reply-action=""
-      tooltip aria-label="回复"
+      tooltip
+      aria-label="回复"
       onClick={(event) => {
         actions.setReplyTarget({
           messageId,
@@ -259,6 +269,8 @@ function ReplyQuoteChip({ quote }: { quote: ReplyQuote }) {
 }
 
 function RewindActionButton({ disabledReason, onClick }: { disabledReason: string | null; onClick: () => void }) {
+  const extension = useChatExtension();
+  if (extension) return null;
   const label = '回溯到此处';
   return (
     <Button
@@ -292,6 +304,7 @@ const UserMessageRow = memo(function UserMessageRow({
   rewindDisabledReason: string | null;
   onRewind: (messageId: string) => void;
 }) {
+  const extension = useChatExtension();
   const markdown = message.markdown;
   const { display, skillName } = useMemo(() => formatUserMessageForDisplay(markdown), [markdown]);
   const foldable = useMemo(() => shouldFoldUserMessage(display), [display]);
@@ -378,6 +391,7 @@ const UserMessageRow = memo(function UserMessageRow({
           </div>
         ) : null}
       </div>
+      {extension?.message(message)}
       {markdown || message.timestamp ? (
         <div
           data-native-chat-find-skip=""
@@ -605,7 +619,9 @@ function ToolLineDetails({
             <span
               className={cn(
                 'shrink-0 text-sm transition-colors',
-                line.isError ? 'text-destructive font-medium' : 'text-chat-foreground-faint group-hover/tool-line:text-chat-foreground',
+                line.isError
+                  ? 'text-destructive font-medium'
+                  : 'text-chat-foreground-faint group-hover/tool-line:text-chat-foreground',
               )}
             >
               {label}
@@ -847,7 +863,10 @@ function ToolRunView({
               aria-label={`${failedCount} 个工具调用失败`}
               className="text-destructive shrink-0 font-sans text-xs font-semibold tabular-nums"
             >
-              <span aria-hidden className="text-chat-foreground-faint font-normal">·</span> {failedCount} 个失败
+              <span aria-hidden className="text-chat-foreground-faint font-normal">
+                ·
+              </span>{' '}
+              {failedCount} 个失败
             </span>
           ) : null}
           {interruptedCount > 0 ? (
@@ -1044,6 +1063,7 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
   // text would move the action buttons while the user is clicking them.
   const settledPlan = !streaming && message.id.startsWith('orchestration-plan:');
   const paced = useNativeChatPacedText(message.id, message.markdown, streaming, rootRef, settledPlan);
+  const extension = useChatExtension();
   const hasMarkdown = message.markdown.length > 0;
   const hasBlocks = !!message.blocks?.some((block) => block.kind !== 'text');
   const hasReasoning = Boolean(message.reasoning?.trim());
@@ -1082,12 +1102,27 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
             className="text-chat-hint"
           />
         ) : null}
-        <ForkActionButton messageId={message.id} disabled={!canFork} />
+        {extension ? (
+          extension.retry && (
+            <Button
+              variant="plain"
+              size="icon-toolbar"
+              aria-label="重新回答"
+              disabled={!canFork || extension.canRetry?.(message.id) === false}
+              onClick={() => extension.retry?.(message.id)}
+            >
+              <RotateCcw className="size-3.5" />
+            </Button>
+          )
+        ) : (
+          <ForkActionButton messageId={message.id} disabled={!canFork} />
+        )}
         <Button
           variant="plain"
           type="button"
           onClick={jumpToPrompt}
-          tooltip aria-label="跳转至对应用户消息"
+          tooltip
+          aria-label="跳转至对应用户消息"
           className="text-chat-hint hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
           <ArrowUp className="size-3.5" />
@@ -1191,22 +1226,25 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
               </TranscriptDisclosure>
             ) : null}
             <div>
-              {hasMarkdown ? (
-                <ChatMarkdown
-                  content={paced.text}
-                  streaming={streaming || paced.revealing}
-                  fadeFrom={paced.fadeFrom}
-                  fadeHold={paced.fadeHold}
-                  fadeAnimates={paced.fadeAnimates}
-                  workspacePath={message.sourceWorkspacePath}
-                  quoteSource
-                  className="text-sm"
-                />
-              ) : null}
+              {hasMarkdown
+                ? (extension?.body?.(message) ?? (
+                    <ChatMarkdown
+                      content={paced.text}
+                      streaming={streaming || paced.revealing}
+                      fadeFrom={paced.fadeFrom}
+                      fadeHold={paced.fadeHold}
+                      fadeAnimates={paced.fadeAnimates}
+                      workspacePath={message.sourceWorkspacePath}
+                      quoteSource
+                      className="text-sm"
+                    />
+                  ))
+                : null}
               {settledPlan && <ConversationPlan id={message.id} />}
               {message.id.startsWith('orchestration:') && message.id.endsWith(':workflow') && (
                 <ConversationWorkflow id={message.id.slice('orchestration:'.length, -':workflow'.length)} />
               )}
+              {extension?.message(message)}
               {actions}
             </div>
           </>
@@ -1477,7 +1515,11 @@ export default function TranscriptContent({
       const nextShowJump = !followingRef.current && distance > BOTTOM_THRESHOLD_PX;
       setShowJump((previous) => (previous === nextShowJump ? previous : nextShowJump));
     };
-    const resize = new ResizeObserver(sync);
+    const resize = new ResizeObserver((entries) => {
+      const size = entries.find((entry) => entry.target === scroller)?.contentRect;
+      if (size?.width) scroller.toggleAttribute('data-native-chat-wide-scroll', size.width >= RAIL_MIN_WIDTH);
+      sync();
+    });
     resize.observe(inner);
     resize.observe(scroller);
     return () => resize.disconnect();

@@ -140,7 +140,7 @@ function ProjectFilter({ view, change, projects }: Pick<SidebarOptionsProps, 'vi
           onValueChange={setQuery}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="h-8 py-2 text-xs"
+          className="h-8 py-0 text-xs"
           wrapperClassName="mx-1 rounded-[7px] border border-border/70 px-2 py-0"
           iconClassName="size-3.5"
           onKeyDown={(event) => {

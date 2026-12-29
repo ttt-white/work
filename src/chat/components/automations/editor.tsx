@@ -1,3 +1,6 @@
+import { usePlugins, type ActionIntent, type BuildIntent } from '@/chat/plugins/client';
+import { authorized, initialPipeline, readPlan } from '@/chat/lib/automation-build';
+import { automationActions, type ActionGrant } from '@/chat/lib/automation-actions';
 import { WorkflowSnapshot } from './workflow-snapshot';
 import { Textarea } from '@/chat/ui/textarea';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
@@ -18,12 +21,16 @@ import { message, TemplateCards } from './shared';
 const Prompt = lazy(() => import('./prompt'));
 export type EditorDraft = {
   task?: Automation;
+  build?: BuildIntent;
+  pipeline?: boolean;
+  actionIntent?: ActionIntent;
+  pluginTask?: boolean;
   template?: AutomationTemplate;
   initialConfig?: AutomationConfig;
   reviewSave?: (config: AutomationConfig) => Promise<Automation | null>;
 };
 export default function AutomationEditor({
-  draft: { task, template, initialConfig, reviewSave },
+  draft: { task, template, initialConfig, reviewSave, build, pipeline, actionIntent, pluginTask },
   catalog,
   close,
   saved,
@@ -34,9 +41,35 @@ export default function AutomationEditor({
   saved: (task: Automation) => void;
 }) {
   const { shell } = useShell();
+  const { snapshot } = usePlugins();
+  const choices = automationActions(snapshot);
+  const [grant, authorize] = useState<ActionGrant>();
   const [initial] = useState(() => {
     const current = shell.workspace.path || shell.workspace.recent[0]?.path || '';
     const project = catalog.byPath.get(current)?.repository.path || current;
+    if (actionIntent || pluginTask) {
+      const first = choices.find((c) => c.handler === 'worker.run' && !c.disabled);
+      const path = actionIntent?.scope.project ?? project;
+      return {
+        ...initialAutomation(path, path, 'plugin'),
+        surface: 'plugin',
+        missedRunGraceMinutes: 0,
+        pluginAction: actionIntent ? actionIntent.manifest.key + '/' + actionIntent.item.id : (first?.value ?? ''),
+        pluginHash: actionIntent?.manifest.hash ?? first?.hash ?? '',
+        name: actionIntent?.item.title ?? '',
+      };
+    }
+    if (build)
+      return initialPipeline(
+        build.scope.project,
+        build.manifest.key + '/' + build.item.id,
+        build.manifest.hash,
+        build.source.draft.target.key + (build.source.mode === 'build' ? ' 定时构建' : ' 定时巡检'),
+      );
+    if (pipeline) {
+      const first = choices.find((c) => c.handler === 'build.pipeline' && !c.disabled);
+      return initialPipeline(project, first?.value ?? '', first?.hash ?? '', '');
+    }
     const agent = shell.available.includes(shell.defaultAgent) ? shell.defaultAgent : shell.available[0] || shell.defaultAgent;
     return task?.config ?? initialConfig ?? initialAutomation(project, current, agent, template);
   });
@@ -62,9 +95,16 @@ export default function AutomationEditor({
       : { ...config, rule, workspacePath: '' };
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const preview = useSchedulePreview(picker, config);
-  const canSave = !saving && !!config.projectPath && (!task || dirty);
+  const standalone = config.surface === 'build' || config.surface === 'plugin';
+  const selected = choices.find((c) => c.value === config.pluginAction && c.hash === config.pluginHash && !c.disabled);
+  const generic = config.surface === 'plugin' || !!config.pluginPlan || selected?.handler === 'worker.run';
+  const requiresReview = generic || standalone || !!config.buildPlan || selected?.handler === 'build.pipeline';
+  const validReview = generic
+    ? selected?.handler === 'worker.run' && !!config.pluginPlan && !!grant?.confirmed && !!grant.token
+    : selected?.handler === 'build.pipeline' && authorized(readPlan(config.buildPlan), grant);
+  const canSave = !saving && !!config.projectPath && (!task || dirty) && (!requiresReview || validReview);
   const invalidName = !config.name.trim() || Array.from(config.name.trim()).length > 160;
-  const invalidPrompt = !config.prompt.trim();
+  const invalidPrompt = !standalone && !config.prompt.trim();
   const missingWorkspace = config.workspaceMode === 'existing' ? !config.workspacePath : !config.baseBranch;
   const update = (patch: Partial<AutomationConfig>) => {
     setError('');
@@ -102,9 +142,28 @@ export default function AutomationEditor({
     setSaving(true);
     setError('');
     try {
-      const result = reviewSave
-        ? await reviewSave(draft)
-        : await AppService.saveAutomation(task?.id ?? '', task?.revision ?? 0, draft);
+      const result =
+        generic && grant
+          ? await AppService.savePluginAutomation(
+              task?.id ?? '',
+              task?.revision ?? 0,
+              draft,
+              grant.token,
+              grant.confirmed,
+              grant.extraConfirmed,
+            )
+          : requiresReview && grant
+            ? await AppService.saveBuildAutomation(
+                task?.id ?? '',
+                task?.revision ?? 0,
+                draft,
+                grant.token,
+                grant.confirmed,
+                grant.extraConfirmed,
+              )
+            : reviewSave
+              ? await reviewSave(draft)
+              : await AppService.saveAutomation(task?.id ?? '', task?.revision ?? 0, draft);
       if (result) saved(result);
       else {
         setSaving(false);
@@ -169,7 +228,7 @@ export default function AutomationEditor({
       >
         <header className="border-border/50 relative flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2 pr-12 pl-4 text-[13px] font-medium">
           <DialogTitle className="min-w-0 text-sm leading-snug font-semibold">{task ? '编辑自动化' : '创建自动化'}</DialogTitle>
-          {!task && (
+          {!task && !standalone && (
             <Popover open={picking && !saving} onOpenChange={pick}>
               <PopoverTrigger asChild>
                 <Button
@@ -213,7 +272,12 @@ export default function AutomationEditor({
           inert={saving}
           className="scrollbar-sleek flex min-h-0 flex-1 flex-col @max-[35rem]:overflow-y-auto @min-[35rem]:flex-row"
         >
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-6 py-4 @max-[35rem]:flex-none @max-[35rem]:px-4">
+          <section
+            className={
+              'scrollbar-sleek flex min-h-0 min-w-0 flex-1 flex-col px-6 py-4 @max-[35rem]:flex-none @max-[35rem]:px-4 ' +
+              (requiresReview ? 'overflow-auto @max-[35rem]:overflow-visible' : 'overflow-hidden')
+            }
+          >
             <div className="group/title mb-4 flex max-w-full min-w-0 items-start gap-1">
               <Textarea
                 ref={title}
@@ -248,29 +312,50 @@ export default function AutomationEditor({
                 请输入 1 到 160 个字符的自动化名称
               </p>
             )}
-            <div className="text-muted-foreground mb-2 text-xs font-medium">提示词</div>
-            <div
-              data-slot="automation-prompt-editor"
-              aria-invalid={attempted && invalidPrompt}
-              aria-describedby={attempted && invalidPrompt ? 'automation-prompt-error' : undefined}
-              className="border-border/70 focus-within:border-ring focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 relative min-h-0 w-full flex-1 overflow-hidden rounded-lg border [--vscode-editor-placeholder-foreground:color-mix(in_srgb,var(--muted-foreground)_50%,transparent)] focus-within:ring-[3px] @max-[35rem]:min-h-[max(12rem,40vh)]"
-            >
-              <Suspense fallback={<div aria-hidden className="bg-background size-full" />}>
-                <Prompt ref={prompt} value={config.prompt} change={(prompt) => update({ prompt })} />
-              </Suspense>
-            </div>
-            <WorkflowSnapshot raw={config.workflow} />
-            {attempted && invalidPrompt && (
-              <p role="alert" id="automation-prompt-error" className="text-destructive mt-1 text-xs">
-                请输入自动化要执行的任务。
-              </p>
+            {!standalone && (
+              <>
+                <div className="text-muted-foreground mb-2 text-xs font-medium">提示词</div>
+                <div
+                  data-slot="automation-prompt-editor"
+                  style={requiresReview ? { minHeight: '12rem' } : undefined}
+                  aria-invalid={attempted && invalidPrompt}
+                  aria-describedby={attempted && invalidPrompt ? 'automation-prompt-error' : undefined}
+                  className="border-border/70 focus-within:border-ring focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 relative min-h-0 w-full flex-1 overflow-hidden rounded-lg border [--vscode-editor-placeholder-foreground:color-mix(in_srgb,var(--muted-foreground)_50%,transparent)] focus-within:ring-[3px] @max-[35rem]:min-h-[max(12rem,40vh)]"
+                >
+                  <Suspense fallback={<div aria-hidden className="bg-background size-full" />}>
+                    <Prompt ref={prompt} value={config.prompt} change={(prompt) => update({ prompt })} />
+                  </Suspense>
+                </div>
+                <WorkflowSnapshot raw={config.workflow} />
+                {attempted && invalidPrompt && (
+                  <p role="alert" id="automation-prompt-error" className="text-destructive mt-1 text-xs">
+                    请输入自动化要执行的任务。
+                  </p>
+                )}
+                <p className="text-muted-foreground mt-2 text-xs">
+                  支持技能、文件路径和内置命令，例如 <code className="bg-muted rounded px-1 font-mono text-[11px]">/goal</code>。
+                </p>
+              </>
             )}
-            <p className="text-muted-foreground mt-2 text-xs">
-              支持技能、文件路径和内置命令，例如 <code className="bg-muted rounded px-1 font-mono text-[11px]">/goal</code>。
-            </p>
-            {!reviewSave && <PluginActionPicker config={config} update={update} />}
+            {!reviewSave && !config.workflow && (
+              <PluginActionPicker
+                config={config}
+                update={update}
+                source={
+                  build &&
+                  config.pluginAction === build.manifest.key + '/' + build.item.id &&
+                  config.pluginHash === build.manifest.hash
+                    ? build.source
+                    : undefined
+                }
+                intent={actionIntent}
+                grant={grant}
+                authorize={authorize}
+              />
+            )}
           </section>
           <EditorSettings
+            requiresReview={requiresReview}
             leave={leave}
             preview={preview}
             workspaceInvalid={attempted && missingWorkspace}
@@ -301,7 +386,17 @@ export default function AutomationEditor({
               取消
             </Button>
             <Button disabled={!canSave} onClick={() => void save()}>
-              {saving ? (reviewSave ? '等待确认…' : '保存中…') : reviewSave ? '审阅执行计划' : task ? '保存更改' : '创建'}
+              {saving
+                ? reviewSave
+                  ? '等待确认…'
+                  : '保存中…'
+                : reviewSave
+                  ? '审阅执行计划'
+                  : requiresReview
+                    ? '授权并保存'
+                    : task
+                      ? '保存更改'
+                      : '创建'}
             </Button>
           </div>
         </DialogFooter>

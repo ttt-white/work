@@ -1,3 +1,8 @@
+import * as WorkFocusScope from '@radix-ui/react-focus-scope';
+import * as WorkDismissableLayer from '@radix-ui/react-dismissable-layer';
+import type { WorkUI, WorkWorkspaceChatInput, ExecutionTaskBinding } from '../../../packages/plugin-sdk/src/sdk';
+import { pluginUI } from './controlled-chat';
+import { usePluginModelPicker } from './model-picker';
 import { ShieldCheck } from 'lucide-react';
 import * as React from 'react';
 import { memo, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
@@ -10,22 +15,20 @@ import { Button } from '../ui/button';
 import { usePluginAppearance } from './appearance';
 import { getPlugins, pluginError, refreshPlugins, usePlugins } from './client';
 import { tracePlugin } from './debug-events';
-import { featureEnabled, trustsReact, type Extension } from './model';
-import { usePageRetention, type PageLifecycle } from './page-lifecycle';
+import { featureEnabled, hasGrant, trustsReact } from './model';
+import { usePageRetention, usePageScroll } from './page-lifecycle';
 import { designTokens, subscribePanel, usePanelEvents, usePanelMethods } from './panel-host';
 import { createReactAPI } from './react-api';
 import { useApproval } from './review';
-
-type Props = {
-  scope: PluginRef;
-  extension: Extension;
-  page: boolean;
-  lifecycle?: PageLifecycle | undefined;
-  previewTheme?: string | undefined;
-};
+import type { PanelRenderProps as Props } from './panel-loader';
 
 type PanelModule = { Component?: React.ComponentType<ReactPanelProps>; css?: string } | undefined;
-type View = { root: HTMLElement; api: ReturnType<typeof createReactAPI>; Component: React.ComponentType<ReactPanelProps> };
+type View = {
+  root: HTMLElement;
+  api: ReturnType<typeof createReactAPI>;
+  Component: React.ComponentType<ReactPanelProps>;
+  ui: WorkUI;
+};
 
 function currentInstall(snapshot: PluginSnapshot | null, scope: PluginRef, surface: string, id: string) {
   if (snapshot?.project !== scope.project || snapshot.identity !== scope.identity || snapshot.epoch !== scope.epoch) return;
@@ -98,7 +101,7 @@ async function loadFactory(source: string) {
     if (typeof module.default !== 'function') throw new Error('React 入口无效，请使用插件公共包构建');
     return module.default as (runtime: {
       React: typeof React;
-      ReactDOM: typeof ReactDOM;
+      ReactDOM: typeof ReactDOM & { WorkFocusScope: typeof WorkFocusScope; WorkDismissableLayer: typeof WorkDismissableLayer };
       jsxRuntime: typeof jsxRuntime;
     }) => PanelModule;
   } finally {
@@ -116,9 +119,12 @@ function TrustedView({ scope, extension, page, lifecycle, previewTheme }: Props)
   const [attempt, retry] = useState(0);
   const visible = usePageRetention(lifecycle, !!view && !error);
   const extra = usePanelMethods(extension, page);
+  const { chooseModel, modelPicker } = usePluginModelPicker(visible);
   const initialMethods = useEffectEvent(() => extra);
+  const pageState = useEffectEvent(() => lifecycle?.state);
   const emit = usePanelEvents(visible, (event, payload) => view?.api.emit(event, payload));
-  const { shell } = useShellFields('theme');
+  const { shell, actions } = useShellFields('theme', 'workspace');
+  usePageScroll(host, lifecycle, !!view);
   const { theme } = usePluginAppearance();
   useLayoutEffect(() => {
     view?.api.updateMethods(extra);
@@ -173,19 +179,111 @@ function TrustedView({ scope, extension, page, lifecycle, previewTheme }: Props)
       const shadow = node.shadowRoot ?? node.attachShadow({ mode: 'open' });
       const root = document.createElement('div');
       root.dataset['workReactRoot'] = '';
+      Object.assign(root.style, { height: '100%', minHeight: '0', minWidth: '0', display: 'flex', flexDirection: 'column' });
       // Default body portals must stay styled and hidden with their panel.
       const createPortal: typeof ReactDOM.createPortal = (children, container, key) =>
         ReactDOM.createPortal(children, container === document.body ? root : container, key);
-      const result = create({ React, ReactDOM: { ...ReactDOM, createPortal }, jsxRuntime });
+      const result = create({ React, ReactDOM: { ...ReactDOM, createPortal, WorkFocusScope, WorkDismissableLayer }, jsxRuntime });
       if (!result?.Component) throw new Error('React 入口必须默认导出一个组件');
       const style = document.createElement('style');
       style.textContent = result.css ?? '';
       shadow.replaceChildren(style, root);
-      const api = createReactAPI(node, current, surface, id, instance, methods, initialMethods(), ctrl.signal);
+      const allowedChats = new Set<string>();
+      function requireRead(capability: string) {
+        const install = currentInstall(getPlugins(), current, surface, id);
+        if (!install || !hasGrant(install, current, capability)) throw new Error('请先授予插件读取权限');
+      }
+      const WorkspaceChat: WorkUI['WorkspaceChat'] = (target) =>
+        allowedChats.has(target.groupId + ':' + target.tabId) ? <pluginUI.WorkspaceChat {...target} /> : null;
+      const api = createReactAPI(
+        node,
+        current,
+        surface,
+        id,
+        instance,
+        methods,
+        initialMethods(),
+        ctrl.signal,
+        pageState(),
+        (method, params) => {
+          check();
+          const input = params as {
+            tasks?: ExecutionTaskBinding[];
+            allocate?: boolean;
+            route?: import('../../../packages/plugin-sdk/src/sdk').JSONValue;
+            id?: string;
+            draft?: boolean;
+            deliveryOpen?: boolean;
+            task?: ExecutionTaskBinding;
+          };
+          if (method === 'work.context') {
+            requireRead('workspace:read');
+            return { path: shell.workspace.path, branch: shell.workspace.branch };
+          }
+          if (method === 'work.closePage') {
+            actions.closePluginPage();
+            return { closed: true };
+          }
+          if (method === 'work.chooseProject') {
+            requireRead('workspace:read');
+            return new Promise((resolve, reject) => {
+              let selected = false;
+              void actions
+                .chooseProject((path) => {
+                  selected = true;
+                  resolve({ path });
+                })
+                .then(() => {
+                  if (!selected) resolve(null);
+                }, reject);
+            });
+          }
+          if (method === 'work.openSession') {
+            requireRead('chat:read');
+            const record = (params as { record: import('../../mygo').SessionRecord })?.record;
+            if (!record || typeof record.id !== 'string' || typeof record.filePath !== 'string') throw Error('对话记录无效');
+            return actions.openSessionRecord(record).then(() => ({ opened: true }));
+          }
+          if (method === 'work.openChat')
+            return actions.openPluginChat(current, params as WorkWorkspaceChatInput).then((target) => {
+              check();
+              allowedChats.add(target.groupId + ':' + target.tabId);
+              return target;
+            });
+          if (method === 'work.openTaskPane') {
+            if (!input.task?.ref?.runId || !input.task.ref.taskId || !input.task.ref.dispatchId) throw Error('插件任务无效');
+            const task = input.task;
+            actions.openPluginTask({
+              ...task,
+              page: { scope: current, panel: id, route: { topic: task.topicId, task: JSON.parse(JSON.stringify(task.ref)) } },
+            });
+            return { opened: true };
+          }
+          if (method === 'work.navigate') {
+            actions.openPluginPage({ scope: current, panel: id, ...(input.route === undefined ? {} : { route: input.route }) });
+            return { opened: true };
+          }
+          if (method === 'work.paneState') {
+            if (typeof input.id === 'string')
+              actions.updatePluginPane(input.id, { draft: !!input.draft, deliveryOpen: !!input.deliveryOpen }, current.key);
+            return {};
+          }
+          if (!Array.isArray(input.tasks) || input.tasks.length > 128) throw Error('插件任务列表无效');
+          actions.syncPluginPanes(
+            input.tasks.map((task) => ({
+              ...task,
+              page: { scope: current, panel: id, route: { topic: task.topicId, task: JSON.parse(JSON.stringify(task.ref)) } },
+            })),
+            input.allocate !== false,
+          );
+          return {};
+        },
+        chooseModel,
+      );
       off = subscribePanel(current, id, instance, (event, payload) => emit(event, payload));
       clearTimeout(timer);
       tracePlugin(debug, '加载', 'react', performance.now() - began);
-      setView({ root, api, Component: memo(result.Component) });
+      setView({ root, api, Component: memo(result.Component), ui: { ...pluginUI, WorkspaceChat } });
     }
     void load(node).catch((e) => stop(pluginError(e) || 'React 界面加载失败'));
     return () => stop();
@@ -215,10 +313,11 @@ function TrustedView({ scope, extension, page, lifecycle, previewTheme }: Props)
         !view && loading
       )}
       <div className="scrollbar-sleek min-h-0 w-full flex-1 overflow-auto overscroll-contain" hidden={!view} ref={host} />
+      {modelPicker}
       {view &&
         ReactDOM.createPortal(
           <Suspense fallback={loading}>
-            <view.Component work={view.api.work} visible={visible} />
+            <view.Component work={view.api.work} visible={visible} ui={view.ui} route={lifecycle?.route} />
           </Suspense>,
           view.root,
         )}

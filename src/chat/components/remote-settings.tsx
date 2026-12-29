@@ -48,7 +48,7 @@ function LinkOutput({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between text-xs">
         <span>{label}</span>
         <Button
@@ -372,11 +372,11 @@ export function RemoteSettings() {
         />
         <div className="space-y-3 px-5 py-4 text-xs">
           <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5">
+            <label className="flex flex-col gap-1">
               <span>设备名称</span>
               <Input value={settings.name} density="compact" maxLength={64} onChange={(e) => edit({ name: e.target.value })} />
             </label>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1">
               <span>连接方式</span>
               <SelectField
                 label="连接方式"
@@ -391,7 +391,7 @@ export function RemoteSettings() {
           {settings.mode !== 'lan' && (
             <>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5">
+                <label className="flex flex-col gap-1">
                   <span>中继服务器</span>
                   <Input
                     autoComplete="off"
@@ -401,7 +401,7 @@ export function RemoteSettings() {
                     onChange={(e) => edit({ relay: e.target.value })}
                   />
                 </label>
-                <label className="space-y-1.5">
+                <label className="flex flex-col gap-1">
                   <span>中继密钥</span>
                   <Input
                     autoComplete="new-password"
@@ -417,7 +417,7 @@ export function RemoteSettings() {
                   />
                 </label>
               </div>
-              <label className="block space-y-1.5">
+              <label className="flex flex-col gap-1">
                 <span>服务器证书指纹（可选）</span>
                 <Input
                   density="compact"
@@ -627,7 +627,7 @@ export function RemoteSettings() {
               <DialogDescription className="text-muted-foreground text-sm leading-6">{descriptions[current]}</DialogDescription>
             </DialogHeader>
             {current === 'add' && (
-              <label className="space-y-2 text-sm">
+              <label className="text-form flex flex-col gap-1">
                 <span>服务器名称</span>
                 <Input
                   disabled={busy}
@@ -639,7 +639,7 @@ export function RemoteSettings() {
               </label>
             )}
             {(current === 'add' || (current === 'grant' && !review)) && (
-              <label className="space-y-2 text-sm">
+              <label className="text-form flex flex-col gap-1">
                 <span>{current === 'add' ? '配对链接或异地授权' : '异地申请'}</span>
                 <Textarea
                   autoComplete="off"

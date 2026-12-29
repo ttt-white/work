@@ -21,6 +21,11 @@ const names = new Set([
   'page.closed',
   'work.openPage',
   'worklog.edit',
+  'model.list',
+  'model.begin',
+  'project.select',
+  'project.linksChanged',
+  'model.generate',
   'worklog.generate',
   'worklog.openSource',
 ]);

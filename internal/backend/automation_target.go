@@ -129,7 +129,21 @@ func normalizeAutomation(c *AutomationConfig) error {
 	if c.Name == "" || utf8.RuneCountInString(c.Name) > 160 || strings.ContainsAny(c.Name, "\r\n\x00") {
 		return errors.New("请输入 1 到 160 个字符的单行任务名称")
 	}
-	if c.Prompt == "" || len(c.Prompt) > 256<<10 || strings.ContainsRune(c.Prompt, 0) {
+	if c.Surface == pluginSurface && c.PluginPlan == "" {
+		return errActionReview
+	}
+	if c.PluginPlan != "" {
+		if _, err := parseActionPlan(c.PluginPlan); err != nil || c.BuildPlan != "" || c.PluginAction == "" || c.PluginHash == "" || c.Workflow != "" || c.Retries != 0 || c.Surface == buildSurface {
+			return errActionReview
+		}
+	}
+	if c.BuildPlan != "" {
+		plan, err := parseBuildPlan(c.BuildPlan)
+		if err != nil || c.PluginAction == "" || c.PluginHash == "" || c.Workflow != "" || c.Retries != 0 || c.Surface != buildSurface && plan.Mode != "build" {
+			return errBuildReview
+		}
+	}
+	if !c.background() && c.Prompt == "" || len(c.Prompt) > 256<<10 || strings.ContainsRune(c.Prompt, 0) {
 		return errors.New("请输入提示词，限制为 256 KiB")
 	}
 	if c.MissedRunGraceMinutes < 0 || c.MissedRunGraceMinutes > 7*24*60 {
@@ -143,6 +157,12 @@ func normalizeAutomation(c *AutomationConfig) error {
 	}
 	if c.PrecheckTimeoutSeconds < 1 || c.PrecheckTimeoutSeconds > 600 {
 		return errors.New("检查超时应为 1 到 600 秒")
+	}
+	if c.background() {
+		if c.plan() == "" || c.Agent != c.Surface || c.Prompt != "" || c.Model != "" || c.Effort != "" || c.Fast || c.AllowEdits || c.Precheck != "" || c.ExtraAgentArgs != "" || c.ReuseSession || c.WorkspaceMode != "existing" || c.WorkspacePath != c.ProjectPath || c.SetupHash != "" || c.BaseBranch != "" {
+			return errBuildReview
+		}
+		return nil
 	}
 	if c.Surface != "chat" && c.Surface != "terminal" {
 		return errors.New("打开方式无效")

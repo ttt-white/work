@@ -1,7 +1,7 @@
-export function focusPaneComposer(groupId: string) {
+export function focusPaneComposer(groupId?: string) {
   requestAnimationFrame(() => {
     document
-      .querySelector(`[data-tab-group-id="${CSS.escape(groupId)}"]`)
+      .querySelector(groupId ? `[data-tab-group-id="${CSS.escape(groupId)}"]` : '[data-tab-group-id][data-active-group]')
       ?.querySelector<HTMLElement>('[data-native-chat-prompt-editor]')
       ?.focus({ preventScroll: true });
   });

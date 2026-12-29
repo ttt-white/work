@@ -15,6 +15,8 @@ var AutomationsChanged = mygo.NewEvent[bool]("automations-changed")
 // Inputs contain only editable choices. Identity, revision and schedule cursors
 // are minted by the local owner and cannot be moved by a stale WebView.
 type AutomationConfig struct {
+	PluginPlan             string `json:"pluginPlan,omitempty"`
+	BuildPlan              string `json:"buildPlan,omitempty"`
 	Workflow               string `json:"workflow,omitempty"`
 	Retries                int    `json:"retries,omitempty"`
 	PluginAction           string `json:"pluginAction,omitempty"`
@@ -43,41 +45,43 @@ type AutomationConfig struct {
 }
 
 type Automation struct {
-	ID             string           `json:"id"`
-	Revision       int              `json:"revision"`
-	Config         AutomationConfig `json:"config"`
-	TargetIdentity string           `json:"targetIdentity"`
-	CreatedAt      int64            `json:"createdAt"`
-	UpdatedAt      int64            `json:"updatedAt"`
-	NextRunAt      int64            `json:"nextRunAt"`
-	LastRunAt      int64            `json:"lastRunAt"`
-	RunCount       int              `json:"runCount"`
+	Execution      *ExecutionRunSource `json:"executionSource,omitempty"`
+	ID             string              `json:"id"`
+	Revision       int                 `json:"revision"`
+	Config         AutomationConfig    `json:"config"`
+	TargetIdentity string              `json:"targetIdentity"`
+	CreatedAt      int64               `json:"createdAt"`
+	UpdatedAt      int64               `json:"updatedAt"`
+	NextRunAt      int64               `json:"nextRunAt"`
+	LastRunAt      int64               `json:"lastRunAt"`
+	RunCount       int                 `json:"runCount"`
 }
 
 type AutomationRun struct {
-	Retry         int    `json:"retry,omitempty"`
-	PluginResult  string `json:"pluginResult,omitempty"`
-	ID            string `json:"id"`
-	AutomationID  string `json:"automationId"`
-	Number        int    `json:"number"`
-	Name          string `json:"name"`
-	Agent         string `json:"agent"`
-	Model         string `json:"model"`
-	Surface       string `json:"surface"`
-	ProjectPath   string `json:"projectPath"`
-	WorkspacePath string `json:"workspacePath"`
-	WorktreeID    string `json:"worktreeId"`
-	Branch        string `json:"branch"`
-	Trigger       string `json:"trigger"`
-	Status        string `json:"status"`
-	RerunOf       string `json:"rerunOf"`
-	ReusedFrom    string `json:"reusedFrom"`
-	ScheduledFor  int64  `json:"scheduledFor"`
-	CreatedAt     int64  `json:"createdAt"`
-	StartedAt     int64  `json:"startedAt"`
-	CompletedAt   int64  `json:"completedAt"`
-	Error         string `json:"error"`
-	Tokens        int    `json:"tokens"`
+	ExecutionTopic string `json:"executionTopic,omitempty"`
+	Retry          int    `json:"retry,omitempty"`
+	PluginResult   string `json:"pluginResult,omitempty"`
+	ID             string `json:"id"`
+	AutomationID   string `json:"automationId"`
+	Number         int    `json:"number"`
+	Name           string `json:"name"`
+	Agent          string `json:"agent"`
+	Model          string `json:"model"`
+	Surface        string `json:"surface"`
+	ProjectPath    string `json:"projectPath"`
+	WorkspacePath  string `json:"workspacePath"`
+	WorktreeID     string `json:"worktreeId"`
+	Branch         string `json:"branch"`
+	Trigger        string `json:"trigger"`
+	Status         string `json:"status"`
+	RerunOf        string `json:"rerunOf"`
+	ReusedFrom     string `json:"reusedFrom"`
+	ScheduledFor   int64  `json:"scheduledFor"`
+	CreatedAt      int64  `json:"createdAt"`
+	StartedAt      int64  `json:"startedAt"`
+	CompletedAt    int64  `json:"completedAt"`
+	Error          string `json:"error"`
+	Tokens         int    `json:"tokens"`
 }
 
 type AutomationCheck struct {

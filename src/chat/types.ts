@@ -1,7 +1,27 @@
 import type { PickedSkill } from '@/chat/lib/slash-picker';
 import type { Model, TurnRejection } from '@/mygo';
 
-export type AgentId = 'claude' | 'codex' | 'pi' | 'antigravity' | 'opencode' | 'cursor';
+export type AgentId =
+  | 'claude'
+  | 'codex'
+  | 'pi'
+  | 'antigravity'
+  | 'opencode'
+  | 'cursor'
+  | 'dsh'
+  | 'hermes'
+  | 'gemini'
+  | 'kimi'
+  | 'copilot'
+  | 'omp'
+  | 'grokbuild'
+  | 'codebuddy'
+  | 'qoder'
+  | 'qoder-cn'
+  | 'mcode'
+  | 'zcode'
+  | 'stepcode'
+  | 'openclaw';
 
 export type PermissionMode = 'ask' | 'accept-edits' | 'auto' | 'full-access';
 

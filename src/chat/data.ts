@@ -1,27 +1,16 @@
+import { AGENT_SPECS } from './agent-registry.ts';
 import type { AgentDef, AgentId, AgentSelection, PermissionMode } from '@/chat/types';
 import type { Model } from '@/mygo';
 
-export const AGENT_NAMES: Record<AgentId, string> = {
-  pi: 'Pi',
-  claude: 'Claude',
-  codex: 'Codex',
-  opencode: '历史智能体',
-  cursor: '历史智能体',
-  antigravity: 'Antigravity',
-};
-// Older transcripts still carry the legacy adapter IDs. Only these agents
-// belong in launchers, preferences and the active model catalog.
-export const AGENT_ORDER: AgentId[] = ['pi', 'claude', 'codex', 'antigravity'];
-// Interactive chats only. Unattended tasks have a separate, narrower tool list.
-export const AGENT_PERMISSION_MODES: Record<AgentId, PermissionMode[]> = {
-  claude: ['ask', 'accept-edits', 'auto', 'full-access'],
-  codex: ['ask', 'auto', 'full-access'],
-  // Pi can run its tools directly but has no per-action approval protocol.
-  pi: ['full-access'],
-  opencode: ['ask', 'full-access'],
-  cursor: ['ask', 'full-access'],
-  antigravity: ['ask', 'accept-edits', 'auto', 'full-access'],
-};
+export const AGENT_NAMES = Object.fromEntries([
+  ...AGENT_SPECS.map((row) => [row.id, row.label]),
+  ['cursor', '历史智能体'],
+]) as Record<AgentId, string>;
+export const AGENT_ORDER = AGENT_SPECS.map((row) => row.id);
+export const AGENT_PERMISSION_MODES = Object.fromEntries([
+  ...AGENT_SPECS.map((row) => [row.id, row.permissions]),
+  ['cursor', ['ask', 'full-access']],
+]) as Record<AgentId, PermissionMode[]>;
 
 export function chatPermissionMode(agent: AgentId, value: unknown): PermissionMode {
   return AGENT_PERMISSION_MODES[agent].find((mode) => mode === value) ?? 'ask';

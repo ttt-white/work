@@ -21,39 +21,45 @@ type OrchestrationTask struct {
 	Held           bool   `json:"held,omitempty"`
 }
 type WorkerDispatch struct {
-	ForQuestion    string `json:"forQuestion,omitempty"`
-	TerminalOutput string `json:"terminalOutput,omitempty"`
-	ID             string `json:"id"`
-	TaskID         string `json:"taskId"`
-	WorkerID       string `json:"workerId"`
-	Agent          string `json:"agent"`
-	Surface        string `json:"surface"`
-	Status         string `json:"status"`
-	Attempt        int    `json:"attempt"`
-	StartedAt      int64  `json:"startedAt"`
-	CompletedAt    int64  `json:"completedAt"`
-	Result         string `json:"result"`
-	Error          string `json:"error"`
-	StopReason     string `json:"stopReason"`
-	TerminalID     string `json:"terminalId"`
-	SessionID      string `json:"sessionId"`
+	ExecutionFiles          []ExecutionFile `json:"executionFiles,omitempty"`
+	ExecutionWebSuccess     bool            `json:"executionWebSuccess,omitempty"`
+	ExecutionToolsTruncated bool            `json:"executionToolsTruncated,omitempty"`
+	ExecutionTools          []ExecutionTool `json:"executionTools,omitempty"`
+	ExecutionTranscript     []string        `json:"executionTranscript,omitempty"`
+	ForQuestion             string          `json:"forQuestion,omitempty"`
+	TerminalOutput          string          `json:"terminalOutput,omitempty"`
+	ID                      string          `json:"id"`
+	TaskID                  string          `json:"taskId"`
+	WorkerID                string          `json:"workerId"`
+	Agent                   string          `json:"agent"`
+	Surface                 string          `json:"surface"`
+	Status                  string          `json:"status"`
+	Attempt                 int             `json:"attempt"`
+	StartedAt               int64           `json:"startedAt"`
+	CompletedAt             int64           `json:"completedAt"`
+	Result                  string          `json:"result"`
+	Error                   string          `json:"error"`
+	StopReason              string          `json:"stopReason"`
+	TerminalID              string          `json:"terminalId"`
+	SessionID               string          `json:"sessionId"`
 }
 type WorkerMessage struct {
-	CreatedMicros int64  `json:"createdMicros,omitempty"`
-	ID            string `json:"id"`
-	From          string `json:"from"`
-	To            string `json:"to"`
-	Type          string `json:"type"`
-	Subject       string `json:"subject"`
-	Body          string `json:"body"`
-	ReplyTo       string `json:"replyTo"`
-	ThreadID      string `json:"threadId"`
-	Priority      string `json:"priority"`
-	Payload       string `json:"payload"`
-	Outcome       string `json:"outcome"`
-	CreatedAt     int64  `json:"createdAt"`
-	ReadAt        int64  `json:"readAt"`
-	DeliveryID    string `json:"deliveryId"`
+	ExecutionWants string `json:"executionWants,omitempty"`
+	CreatedMicros  int64  `json:"createdMicros,omitempty"`
+	ID             string `json:"id"`
+	From           string `json:"from"`
+	To             string `json:"to"`
+	Type           string `json:"type"`
+	Subject        string `json:"subject"`
+	Body           string `json:"body"`
+	ReplyTo        string `json:"replyTo"`
+	ThreadID       string `json:"threadId"`
+	Priority       string `json:"priority"`
+	Payload        string `json:"payload"`
+	Outcome        string `json:"outcome"`
+	CreatedAt      int64  `json:"createdAt"`
+	ReadAt         int64  `json:"readAt"`
+	DeliveryID     string `json:"deliveryId"`
 }
 
 // A grant is bound to the confirmed checkout, independently of task order.
@@ -141,16 +147,18 @@ type OrchestrationPlan struct {
 	Prompts      []string                  `json:"prompts"`
 }
 type WorkerExchange struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Question   string `json:"question"`
-	Answer     string `json:"answer"`
-	Decision   string `json:"decision"`
-	By         string `json:"by"`
-	CreatedAt  int64  `json:"createdAt"`
-	AnsweredAt int64  `json:"answeredAt"`
+	ExecutionQuestion *ExecutionCardSpec `json:"executionQuestion,omitempty"`
+	ID                string             `json:"id"`
+	Kind              string             `json:"kind"`
+	Question          string             `json:"question"`
+	Answer            string             `json:"answer"`
+	Decision          string             `json:"decision"`
+	By                string             `json:"by"`
+	CreatedAt         int64              `json:"createdAt"`
+	AnsweredAt        int64              `json:"answeredAt"`
 }
 type OrchestrationWorker struct {
+	ExecutionWants string           `json:"executionWants,omitempty"`
 	EditGranted    bool             `json:"editGranted,omitempty"`
 	Attached       bool             `json:"attached,omitempty"`
 	Inject         bool             `json:"inject,omitempty"`
@@ -211,6 +219,8 @@ type OrchestrationCommand struct {
 }
 
 type OrchestrationRun struct {
+	// Set only by the desktop Execution service or its confirmed workflow.
+	Execution *ExecutionRunSource `json:"execution,omitempty"`
 	// The coordinator's display stream can contain progress messages. Only
 	// this separately captured final answer may be copied to the journal.
 	journalSummary     string
@@ -281,6 +291,11 @@ func (r OrchestrationRun) snapshot() OrchestrationRun {
 	r.Removed = slices.Clone(r.Removed)
 	r.Tasks = slices.Clone(r.Tasks)
 	r.Dispatches = slices.Clone(r.Dispatches)
+	for i := range r.Dispatches {
+		r.Dispatches[i].ExecutionFiles = slices.Clone(r.Dispatches[i].ExecutionFiles)
+		r.Dispatches[i].ExecutionTools = slices.Clone(r.Dispatches[i].ExecutionTools)
+		r.Dispatches[i].ExecutionTranscript = slices.Clone(r.Dispatches[i].ExecutionTranscript)
+	}
 	r.Grants = slices.Clone(r.Grants)
 	for i := range r.Grants {
 		r.Grants[i].Spec.DependsOn = slices.Clone(r.Grants[i].Spec.DependsOn)
@@ -363,42 +378,47 @@ const workerReleaseDelay = 2 * time.Minute
 const workerLimit = orchestration.MaxTasks
 
 type orchestrationStore struct {
-	acceptance  acceptanceManager
-	journal     *workJournal
-	cliBinary   string
-	previews    map[string]coordinatorPreview
-	writerMu    sync.Mutex
-	writers     map[string]chan struct{}
-	mu          sync.Mutex
-	wg          sync.WaitGroup
-	path        string
-	lock        *os.File
-	db          *orchstore.Store
-	stopped     bool
-	lifetime    context.Context
-	shutdown    context.CancelFunc
-	notify      func()
-	ready       bool
-	runs        map[string]*OrchestrationRun
-	live        map[string]*orchestrationExecution
-	autoRelease bool
-	dirty       map[string]bool
-	warnings    []string
-	changed     chan struct{}
-	readers     map[*mailWaiter]struct{}
-	terminals   map[string]*automationTerminal
+	executionRetrySince   map[string]int64
+	executionCursor       int64
+	executionVersions     map[string]int64
+	executionRetryWindows map[string]int // transient, released on window close or process exit
+	acceptance            acceptanceManager
+	journal               *workJournal
+	cliBinary             string
+	previews              map[string]coordinatorPreview
+	writerMu              sync.Mutex
+	writers               map[string]chan struct{}
+	mu                    sync.Mutex
+	wg                    sync.WaitGroup
+	path                  string
+	lock                  *os.File
+	db                    *orchstore.Store
+	stopped               bool
+	lifetime              context.Context
+	shutdown              context.CancelFunc
+	notify                func()
+	ready                 bool
+	runs                  map[string]*OrchestrationRun
+	live                  map[string]*orchestrationExecution
+	autoRelease           bool
+	dirty                 map[string]bool
+	warnings              []string
+	changed               chan struct{}
+	readers               map[*mailWaiter]struct{}
+	terminals             map[string]*automationTerminal
 }
 type orchestrationExecution struct {
-	cli          *coordinatorCLI
-	userTurns    int
-	ctx          context.Context
-	cancel       context.CancelFunc
-	cancelled    bool
-	workers      map[int]*workerAttempt
-	answers      map[string]chan WorkerExchange
-	coordinating bool
-	lastReview   int
-	reviewedMail int
+	executionWindow *int
+	cli             *coordinatorCLI
+	userTurns       int
+	ctx             context.Context
+	cancel          context.CancelFunc
+	cancelled       bool
+	workers         map[int]*workerAttempt
+	answers         map[string]chan WorkerExchange
+	coordinating    bool
+	lastReview      int
+	reviewedMail    int
 }
 
 // Tool activity is a live preview keyed by dispatch. Neither arguments nor

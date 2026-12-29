@@ -31,6 +31,15 @@ func (s *PluginService) automationAction(c AutomationConfig) (string, plugins.Co
 	if !i.featureEnabled(a.Kind, id) {
 		return "", a, errPluginFeatureDisabled
 	}
+	if (a.Action == workerHandler) != (c.PluginPlan != "") {
+		return "", a, errActionReview
+	}
+	if (a.Action == buildHandler) != (c.BuildPlan != "") {
+		return "", a, errBuildReview
+	}
+	if (a.Action == buildHandler || a.Action == workerHandler) && !validBackgroundAction(i, id, a.Action) {
+		return "", a, errActionUnavailable
+	}
 	if a.Action == "worklog.summarize" && (i.WorklogSince <= 0 || !i.has(worklogCapability)) {
 		return "", a, errWorklogDenied
 	}
@@ -45,6 +54,11 @@ func (s *PluginService) runSuccessAction(ctx context.Context, d AutomationRunDet
 		return "", err
 	}
 	switch action.Action {
+	case buildHandler, workerHandler:
+		if d.Config.background() {
+			return "", errBuildReview
+		}
+		return s.runBackground(ctx, d)
 	case "worklog.summarize":
 		date := workDate(d.Run.CompletedAt)
 		day, err := s.journal.summarize(ctx, key, d.Config.PluginHash, date, d.Run.Agent, d.Run.Model, generate, true)
@@ -84,7 +98,9 @@ func (s *PluginService) runSuccessAction(ctx context.Context, d AutomationRunDet
 func (s *AppService) finishPluginAction(ctx context.Context, d AutomationRunDetail, answer string) {
 	var message string
 	err := errPluginDesktop
-	if s.plugins != nil {
+	if d.Config.plan() != "" && !s.currentActionRun(d) {
+		err = errors.New("自动化已更改，未执行插件动作")
+	} else if s.plugins != nil {
 		message, err = s.plugins.runSuccessAction(ctx, d, answer, s.generateWorkText)
 	}
 	if err != nil {
@@ -93,6 +109,9 @@ func (s *AppService) finishPluginAction(ctx context.Context, d AutomationRunDeta
 	m := &s.automations
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if d.Config.plan() != "" {
+		delete(m.live, d.Run.ID)
+	}
 	for i, r := range m.state.Runs {
 		if r.ID == d.Run.ID && r.PluginResult == pluginActionRunning {
 			next := m.state.copy()

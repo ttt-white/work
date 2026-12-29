@@ -31,8 +31,10 @@ export function composerScreen(term: import('@xterm/xterm').Terminal): ComposerS
 }
 
 const rule = /^\s*─{4,}\s*$/u;
-const pasteChip = /^\[(?:paste #\d+(?: \+\d+ lines?)?|pasted (?:text(?: #\d+)?(?: \+\d+ lines?)?|content \d+ chars?|~?\d+ lines?)|已粘贴[^\]\r\n]*)\]$/i;
-const busyPrompt = /allow (?:this|once)|would you like to (?:proceed|allow|run)|enter to confirm|esc(?:ape)? to (?:cancel|interrupt|stop)|ctrl\+c to (?:cancel|interrupt|stop)|需要授权|是否允许|按回车确认|按 esc (?:取消|停止|中断)/i;
+const pasteChip =
+  /^\[(?:paste #\d+(?: \+\d+ lines?)?|pasted (?:text(?: #\d+)?(?: \+\d+ lines?)?|content \d+ chars?|~?\d+ lines?)|已粘贴[^\]\r\n]*)\]$/i;
+const busyPrompt =
+  /allow (?:this|once)|would you like to (?:proceed|allow|run)|enter to confirm|esc(?:ape)? to (?:cancel|interrupt|stop)|ctrl\+c to (?:cancel|interrupt|stop)|需要授权|是否允许|按回车确认|按 esc (?:取消|停止|中断)/i;
 
 // Read only the current input box. Text in history, an earlier paste chip or
 // a prompt glyph in the transcript cannot prove that the live input is empty.
@@ -59,7 +61,8 @@ function composerText(agent: AgentId, frame: ComposerScreen): string | undefined
     const spacer = box.lastIndexOf('');
     if (box[0] || caret <= start || caret >= start + spacer || spacer >= box.length - 1) return;
     const value = box.slice(1, spacer).join('\n').trim();
-    if (!cursor.before.replace(prefix, '').trim() && /^(Ask anything|Run a command)(?:…|\.\.\.)(?: "[^"]*"?)?$/.test(value)) return '';
+    if (!cursor.before.replace(prefix, '').trim() && /^(Ask anything|Run a command)(?:…|\.\.\.)(?: "[^"]*"?)?$/.test(value))
+      return '';
     return value;
   }
   if (agent === 'pi' && cursor && from(rule) >= 0 && rows.slice(caret + 1).some((row) => rule.test(row))) {
@@ -70,9 +73,13 @@ function composerText(agent: AgentId, frame: ComposerScreen): string | undefined
     prefix = agent === 'codex' ? /^\s*› ?/u : agent === 'claude' ? /^\s*❯\u00a0/u : agent === 'cursor' ? /^\s*→ ?/u : /^\s*> ?/u;
     start = from(prefix);
     if (start < 0) return;
-    const boundary = rows.findIndex((row, i) => i > start && (rule.test(row) ||
-      (agent === 'codex' && /·|\? for shortcuts/u.test(row)) ||
-      (agent === 'claude' && /\? for shortcuts/u.test(row))));
+    const boundary = rows.findIndex(
+      (row, i) =>
+        i > start &&
+        (rule.test(row) ||
+          (agent === 'codex' && /·|\? for shortcuts/u.test(row)) ||
+          (agent === 'claude' && /\? for shortcuts/u.test(row))),
+    );
     end = boundary < 0 ? rows.length : boundary;
     if (cursor && (caret < start || caret >= end)) return;
   }
@@ -80,7 +87,13 @@ function composerText(agent: AgentId, frame: ComposerScreen): string | undefined
   for (let i = start + 1; i < end; i++) value += (wrapped?.[i] ? '' : '\n') + rows[i];
   // Only ignore a dim suggestion when the caret precedes all the visible
   // text. Normal text to the right of a moved caret is still a user draft.
-  if (cursor?.dimAfter && caret === start && !cursor.before.replace(prefix, '').trim() && !rows.slice(start + 1, end).some((row) => row.trim())) return '';
+  if (
+    cursor?.dimAfter &&
+    caret === start &&
+    !cursor.before.replace(prefix, '').trim() &&
+    !rows.slice(start + 1, end).some((row) => row.trim())
+  )
+    return '';
   return value.trim();
 }
 
@@ -103,30 +116,40 @@ export function terminalChoiceKeys(screen: string) {
   const lines = screen.split('\n');
   const choice = /^[\s│]*([>❯›]?)\s*([1-9])[.:)）]\s*/u;
   let pointer = lines.length - 1;
-  while (pointer>=0 && !lines[pointer]?.match(choice)?.[1]) pointer--;
+  while (pointer >= 0 && !lines[pointer]?.match(choice)?.[1]) pointer--;
   const keys = new Set<string>();
   if (pointer >= 0) {
-    let first=pointer, last=pointer;
-    while(first>0 && choice.test(lines[first-1]!)) first--;
-    while(last+1<lines.length && choice.test(lines[last+1]!)) last++;
-    for(const line of lines.slice(first,last+1)) keys.add(line.match(choice)![2]!);
+    let first = pointer,
+      last = pointer;
+    while (first > 0 && choice.test(lines[first - 1]!)) first--;
+    while (last + 1 < lines.length && choice.test(lines[last + 1]!)) last++;
+    for (const line of lines.slice(first, last + 1)) keys.add(line.match(choice)![2]!);
   } else if (/(?:press|select|choose|输入|按)\s*(?:a number|[1-9](?:\s*[-–~至]\s*[1-9])?)/iu.test(lines.slice(-4).join(' '))) {
-    for (const line of lines) { const digit=line.match(choice)?.[2]; if (digit) keys.add(digit); }
+    for (const line of lines) {
+      const digit = line.match(choice)?.[2];
+      if (digit) keys.add(digit);
+    }
   }
-  if (/\b[yn]\s*\/\s*[yn]\b|\b[yn]\)\s*(?:yes|no)/i.test(screen)) {keys.add('y');keys.add('n')}
+  if (/\b[yn]\s*\/\s*[yn]\b|\b[yn]\)\s*(?:yes|no)/i.test(screen)) {
+    keys.add('y');
+    keys.add('n');
+  }
   return [...keys];
 }
 
 export function startupChoice(agent: AgentId, text: string) {
   if (agent !== 'claude') return false;
   const tail = text.trimEnd().split('\n').slice(-3).join(' ');
-  return (/^\s*[❯›]\s*\S/mu.test(text) && /(?:↑\s*\/\s*↓|arrow keys) to navigate\s*·\s*enter to (?:continue|select)/iu.test(tail)) ||
-    (/choose the text style|select login method|let.s get started|security notes/i.test(text) && /(?:press )?enter to (?:continue|select)/i.test(tail));
+  return (
+    (/^\s*[❯›]\s*\S/mu.test(text) && /(?:↑\s*\/\s*↓|arrow keys) to navigate\s*·\s*enter to (?:continue|select)/iu.test(tail)) ||
+    (/choose the text style|select login method|let.s get started|security notes/i.test(text) &&
+      /(?:press )?enter to (?:continue|select)/i.test(tail))
+  );
 }
 export function hasAgentComposer(agent: AgentId, { bracketedPaste, alternate, rows }: ComposerScreen) {
   if (!bracketedPaste) return false;
   const text = rows.join('\n');
-  if (startupDialog.test(text) || startupChoice(agent,text)) return false;
+  if (startupDialog.test(text) || startupChoice(agent, text)) return false;
   switch (agent) {
     case 'claude':
       // A trust prompt has the same pointer, but lacks the non-breaking space.
@@ -148,6 +171,8 @@ export function hasAgentComposer(agent: AgentId, { bracketedPaste, alternate, ro
     case 'pi':
     case 'cursor':
       return text.trim().length > 0;
+    default:
+      return false;
   }
 }
 
@@ -188,7 +213,9 @@ export function startTerminalHandoff({
   let pasted = false;
   let priorEchoes = 0;
   const echoes = (rows: string[]) =>
-    rows.filter((row) => row.includes(text.slice(0, 8)) || /\[paste(?: #\d+|d (?:text|content \d+ chars?\]|~?\d+))|\[已粘贴/i.test(row)).length;
+    rows.filter(
+      (row) => row.includes(text.slice(0, 8)) || /\[paste(?: #\d+|d (?:text|content \d+ chars?\]|~?\d+))|\[已粘贴/i.test(row),
+    ).length;
   let sending = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cancel = () => {
@@ -217,7 +244,8 @@ export function startTerminalHandoff({
     if (pasted) {
       // Wait for an echo or the TUI's collapsed multi-line paste pill. Some
       // versions redraw asynchronously. Leave an unconfirmed paste editable.
-      if (!frame.bracketedPaste || startupDialog.test(frame.rows.join('\n')) || startupChoice(agent,frame.rows.join('\n'))) return finish('manual');
+      if (!frame.bracketedPaste || startupDialog.test(frame.rows.join('\n')) || startupChoice(agent, frame.rows.join('\n')))
+        return finish('manual');
       if (!guarded && echoes(frame.rows) <= priorEchoes) return;
       if (agent === 'claude') return finish('draft');
     }

@@ -1,4 +1,5 @@
 import { lifeKey, lifePreferences, cleanupTargets, draftBlock } from './worktree-life';
+import { worktreeCreationAnchor, type WorktreeCreationAnchor } from './worktree-creation';
 import { recovery } from './recovery-drafts';
 import { hostStorageKey } from './remote-window';
 import {
@@ -59,9 +60,13 @@ export function useWorktreeCatalog() {
   const [projectMeta, updateProjectMeta] = useSidebarPreferences(projectMetaKey, projectMetadata);
   const [globalVisibility, updateGlobalVisibility] = useSidebarPreferences(globalVisibilityKey, visibilityOptions);
   const [open, setOpen] = useState(false);
-  const [creation, setCreation] = useState<{ path: string; status: string; parent?: BoardCard; initialBranch?: string } | null>(
-    null,
-  );
+  const [creation, setCreation] = useState<{
+    path: string;
+    status: string;
+    parent?: BoardCard;
+    initialBranch?: string;
+    anchor: WorktreeCreationAnchor;
+  } | null>(null);
   const [settings, setPreferences] = useState(loadPreferences);
   const latestSettings = useRef(settings);
   const [columnError, setColumnError] = useState('');
@@ -86,7 +91,6 @@ export function useWorktreeCatalog() {
       refresh();
     }
   };
-  const key = JSON.stringify([workspace.path, workspace.branch, workspace.recent]);
   const projects = useMemo(() => {
     const rows: BoardProject[] = workspace.recent.map((project) =>
       project.path === workspace.path ? { ...project, branch: workspace.branch } : project,
@@ -96,7 +100,8 @@ export function useWorktreeCatalog() {
   const paths = JSON.stringify(projects.map((row) => row.path));
   const starting = shell.workspaceView === 'starting';
   const updatedAt = useRef(0);
-  const request = `${key}:${version}`;
+  // Switching between known checkouts does not change their inventory.
+  const request = JSON.stringify([projects, version]);
   useEffect(() => {
     if (!isMyGo() || starting || shell.workspaceBusy || writing || request === snapshot?.request) return;
     const controller = new AbortController();
@@ -213,7 +218,13 @@ export function useWorktreeCatalog() {
   }, []);
   const loading = isMyGo() && request !== data?.request;
   const locked = shell.workspaceBusy || shell.gitBusy || writing;
-  const requestCreation = (path = workspace.path, lane?: string, parent?: BoardCard, initialBranch?: string) => {
+  const requestCreation = (
+    path = workspace.path,
+    lane?: string,
+    parent?: BoardCard,
+    initialBranch?: string,
+    trigger?: HTMLElement,
+  ) => {
     if (locked || pending.current) return;
     if (!projects.length) {
       void actions.chooseProject();
@@ -221,7 +232,13 @@ export function useWorktreeCatalog() {
     }
     const status = columns.find((column) => column.id === (lane ?? 'in-progress'))?.id ?? columns[0]?.id ?? '';
     if (!loading && (!cards.length || !status)) return actions.notifyToast(data?.failures[0] ?? '没有可用的 Git 仓库');
-    setCreation({ path, status, ...(parent ? { parent } : {}), ...(initialBranch ? { initialBranch } : {}) });
+    setCreation({
+      path,
+      status,
+      anchor: worktreeCreationAnchor(trigger),
+      ...(parent ? { parent } : {}),
+      ...(initialBranch ? { initialBranch } : {}),
+    });
   };
   const save = (patch: Partial<BoardPreferences>) => {
     const next = boardPreferences({ ...latestSettings.current, ...patch });
@@ -293,16 +310,38 @@ export function useWorktreeCatalog() {
           groups.set(path, ids);
         }
         if ([...groups.values()].some((ids) => ids.length > 100)) throw new Error('每个仓库一次最多移动 100 张卡片');
+        const previous = new Map(changed.map((card) => [card.id, card.status]));
+        const confirmed = new Set<string>();
+        const preview = (rollback = false) => {
+          const updating = new Set([...previous.keys()].filter((id) => !confirmed.has(id)));
+          setSnapshot(
+            (current) =>
+              current && {
+                ...current,
+                boards: current.boards.map((board) => ({
+                  ...board,
+                  worktrees: board.worktrees.map((tree) =>
+                    updating.has(tree.id) ? { ...tree, status: rollback ? previous.get(tree.id)! : status } : tree,
+                  ),
+                })),
+              },
+          );
+        };
+        // Commit the visual move with pointer release, then reconcile with Git.
+        if (order) save({ order });
+        preview();
         let moved = 0;
         for (const [path, ids] of groups) {
           try {
             await AppService.moveWorktrees(path, ids, status);
+            ids.forEach((id) => confirmed.add(id));
           } catch (error) {
+            if (order) save({ order: settings.order });
+            preview(true);
             throw new Error(`${moved ? `已移动 ${moved} 项；` : ''}${message(error)}`, { cause: error });
           }
           moved += ids.length;
         }
-        if (order) save({ order });
       });
     } catch (error) {
       actions.notifyToast(message(error));

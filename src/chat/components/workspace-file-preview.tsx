@@ -2,10 +2,10 @@ import { previewBlob } from '@/chat/lib/preview-bytes';
 import { PluginSuggestion } from '../plugins/suggestions';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { IS_MAC } from '@/chat/lib/workbench-shortcuts';
-import {WorkspaceMediaPlayer} from './workspace-media-player';
+import { WorkspaceMediaPlayer } from './workspace-media-player';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Copy, File, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import * as ContextMenu from 'radix-ui/context-menu';
+import * as ContextMenu from '@/chat/ui/context-menu';
 import { AppService, type WorkspaceDocument } from '@/mygo';
 import { type FileTabState, useShellActions } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
@@ -204,7 +204,8 @@ export function WorkspaceImage({
       </ContextMenu.Root>
       <div className="work-pane-tools flex-wrap gap-x-3 border-t border-(--work-divider) py-1 tabular-nums">
         <div className="flex items-center gap-1">
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className={control}
             tooltip={IS_MAC ? '缩小 (⌘-)' : '缩小 (Ctrl+-)'}
@@ -214,7 +215,8 @@ export function WorkspaceImage({
           >
             <ZoomOut size={14} />
           </Button>
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className={control}
             tooltip={IS_MAC ? '适应窗口 (⌘0)' : '适应窗口 (Ctrl+0)'}
@@ -224,7 +226,8 @@ export function WorkspaceImage({
           >
             <RotateCcw size={14} />
           </Button>
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className={control}
             tooltip={IS_MAC ? '放大 (⌘+)' : '放大 (Ctrl++)'}
@@ -234,7 +237,8 @@ export function WorkspaceImage({
           >
             <ZoomIn size={14} />
           </Button>
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className="hover:bg-accent hover:text-foreground ml-1 rounded px-1 disabled:hover:bg-transparent"
             tooltip="实际大小"
@@ -285,7 +289,7 @@ export function WorkspaceFilePreview({ tab, document: doc }: { tab: FileTabState
         <PdfPreview tab={tab} source={blob ?? doc.content} />
       </Suspense>
     );
-  const reveal = tab.linked?null:(
+  const reveal = tab.linked ? null : (
     <Button
       type="button"
       size="xs"
@@ -309,7 +313,18 @@ export function WorkspaceFilePreview({ tab, document: doc }: { tab: FileTabState
       </div>
     );
   if (!failed && (doc.kind === 'audio' || doc.kind === 'video')) {
-    return <WorkspaceMediaPlayer key={doc.version} tab={tab} kind={doc.kind} version={doc.version} src={source} size={sizeLabel(doc.size)} reveal={tab.linked?null:reveal} failed={()=>setFailed(true)}/>;
+    return (
+      <WorkspaceMediaPlayer
+        key={doc.version}
+        tab={tab}
+        kind={doc.kind}
+        version={doc.version}
+        src={source}
+        size={sizeLabel(doc.size)}
+        reveal={tab.linked ? null : reveal}
+        failed={() => setFailed(true)}
+      />
+    );
   }
   return (
     <div className="file-pane-status" role="status" data-document-kind={doc.kind}>

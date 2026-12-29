@@ -11,18 +11,23 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/protocol"
 )
 
 func fixture(t *testing.T) (string, string) {
+	return compressedFixture(t, false)
+}
+
+func compressedFixture(t *testing.T, compressEntry bool) (string, string) {
 	t.Helper()
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
 	for name, data := range map[string]string{"index.html": "<!doctype html>", "assets/main.js": "const app = 'Work'", "assets/worker.js": "const worker = true", "pdf/font.woff2": "WOFF", "a": strings.Repeat("a", 5<<20), "b": strings.Repeat("b", 5<<20)} {
 		method := uint16(zip.Deflate)
-		if name == "index.html" || name == "assets/main.js" {
+		if name == "index.html" || (name == "assets/main.js" && !compressEntry) {
 			method = zip.Store
 		}
 		w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: method})
@@ -43,7 +48,13 @@ func fixture(t *testing.T) (string, string) {
 	return path, fmt.Sprintf("%x", sha256.Sum256(b.Bytes()))
 }
 func TestServing(t *testing.T) {
-	path, digest := fixture(t)
+	for _, compressed := range []bool{false, true} {
+		t.Run(fmt.Sprint(compressed), func(t *testing.T) { testServing(t, compressed) })
+	}
+}
+
+func testServing(t *testing.T, compressed bool) {
+	path, digest := compressedFixture(t, compressed)
 	if _, err := Open(path, "wrong"); err == nil {
 		t.Fatal("accepted mismatched archive")
 	}
@@ -97,5 +108,29 @@ func TestServing(t *testing.T) {
 	}
 	if b, err := io.ReadAll(f); err != nil || string(b) != "a" {
 		t.Fatal("evicted reader", b, err)
+	}
+}
+
+func TestConcurrentCompressedEntryReads(t *testing.T) {
+	path, digest := compressedFixture(t, true)
+	a, err := Open(path, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	var readers sync.WaitGroup
+	for range 16 {
+		readers.Go(func() {
+			for range 4 {
+				data, err := fs.ReadFile(a, "assets/main.js")
+				if err != nil || string(data) != "const app = 'Work'" {
+					t.Errorf("concurrent entry read %q: %v", data, err)
+				}
+			}
+		})
+	}
+	readers.Wait()
+	if a.used > cacheBudget {
+		t.Fatal("cache exceeded its budget", a.used)
 	}
 }

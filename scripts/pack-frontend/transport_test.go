@@ -21,11 +21,13 @@ func TestInstallerRoundTrip(t *testing.T) {
 		"font.woff2":          {Data: []byte("woff2")},
 		"empty.txt":           {},
 	}
-	var b bytes.Buffer
-	if err := pack(dist, &b); err != nil {
-		t.Fatal(err)
+	for _, compressEntry := range []bool{false, true} {
+		var b bytes.Buffer
+		if err := packWithEntryCompression(dist, &b, compressEntry); err != nil {
+			t.Fatal(err)
+		}
+		checkTransport(t, b.Bytes())
 	}
-	checkTransport(t, b.Bytes())
 }
 
 func TestProductionInstallerRoundTrip(t *testing.T) {

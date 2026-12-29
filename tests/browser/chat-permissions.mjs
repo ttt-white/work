@@ -110,9 +110,10 @@ async function open(t, saved = null, agentPrefs = null) {
   const { page, url } = await previewPage(t);
   await page.addInitScript(desktop, { saved, agentPrefs });
   await page.goto(url + (saved ? '?transfer=test&project=/example/project' : ''));
-  const model = page.locator('[data-native-chat-model-picker]:visible');
+  const active = page.locator('[data-active-group]');
+  const model = active.locator('[data-native-chat-model-picker]:visible');
   await model.waitFor();
-  const picker = page.getByRole('button', { name: /^权限 / });
+  const picker = active.getByRole('button', { name: /^权限 / });
   const changeAgent = async (agent) => {
     await model.click();
     await page.getByRole('tab', { name: agent, exact: true }).click();
@@ -131,7 +132,7 @@ async function open(t, saved = null, agentPrefs = null) {
   };
   const choose = (name) => page.getByRole('menuitemradio', { name, exact: true }).click();
   const enter = async (text) => {
-    const editor = page.locator('[data-native-chat-prompt-editor]:visible');
+    const editor = active.locator('[data-native-chat-prompt-editor]:visible');
     await editor.fill(text);
     await editor.press('Enter');
   };
@@ -267,13 +268,15 @@ test('远程窗口恢复原智能体的权限，审批只回到原主机且不�
 
 test('从历史记录打开新聊天使用记录所属的智能体，不继承当前聊天的完全访问权限', async (t) => {
   const { page, picker, show, choose, enter } = await open(t, null, { permission: 'ask' });
+  // Keep the permission control visible as history opens additional panes.
+  await page.setViewportSize({ width: 1740, height: 980 });
   await show(four, '请求批准');
   await choose('完全访问');
   await page.getByRole('tab', { name: '智能体会话历史' }).click();
   for (const agent of ['codex', 'antigravity', 'claude', 'pi']) {
     const row = page.locator('[data-vault-session="' + agent + '-history"]');
-    await row.hover();
-    await row.getByRole('button', { name: '在新聊天中打开历史' }).click();
+    await row.locator('.orca-vault-row-hit').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '在新聊天中打开历史' }).click();
     if (agent === 'pi') {
       assert.equal(await picker.count(), 0);
     } else {
@@ -331,7 +334,7 @@ test('旧窗口的授权不会迁移给其他智能体', async (t) => {
     permissions: { cursor: 'full-access', opencode: 'full-access' },
     messages: [{ id: 'old', role: 'user', markdown: '保留旧记录', timestamp: Date.now() }],
   });
-  await page.getByText('保留旧记录', { exact: true }).first().waitFor();
+  await page.locator('[data-workbench-root]').getByText('保留旧记录', { exact: true }).first().waitFor();
   assert.equal(await picker.count(), 0);
   await enter('在 Pi 中继续');
   await page.waitForFunction(() => window.sent.length === 1);

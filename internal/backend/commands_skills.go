@@ -58,6 +58,17 @@ func AgentSkillRoots(agent, cwd, home string) []skillRootSpec {
 		both(".claude")
 		both(".codex")
 		both(".grok")
+	case "dsh", "hermes", "kimi", "copilot", "omp", "grokbuild", "codebuddy", "qoder", "qoder-cn", "mcode", "zcode", "openclaw":
+		add("home", agentHome(agent, home), "skills")
+		if spec, ok := specFor(agent); ok && spec.HomeDir != "" {
+			add("repo", cwd, strings.Split(spec.HomeDir, "/")[0], "skills")
+		}
+	case "stepcode":
+		add("home", agentHome(agent, home), "agent", "skills")
+		add("repo", cwd, ".stepcode", "skills")
+	case "gemini":
+		add("home", agentHome(agent, home), ".gemini", "skills")
+		add("repo", cwd, ".gemini", "skills")
 	case "antigravity":
 		add("home", home, ".gemini", "config", "skills")
 		add("home", home, ".gemini", "antigravity-cli", "skills")

@@ -10,22 +10,20 @@ type Group<T extends TabNavItem> = {
 export type TabNavTarget<T extends TabNavItem = TabNavItem> = { groupId: string; tab: T };
 export type TabIntent = { kind: 'recent' | 'same' | 'all' | 'terminal'; direction: -1 | 1 } | { kind: 'index'; index: number };
 
-export function orderedTabs<T extends TabNavItem>(groups: readonly Group<T>[], activeGroupId: string, order: TabOrder) {
+export function orderedTabs<T extends TabNavItem>(
+  groups: readonly Group<T>[],
+  activeGroupId: string,
+  order: TabOrder,
+  recency?: ReadonlyMap<string, number>,
+) {
   const current = groups.find((group) => group.id === activeGroupId);
-  const entries = current?.tabs.map((tab) => ({ tab, groupId: current.id })) ?? [];
   const active = current?.activeTabId ?? null;
-  if (!current || order === 'sequential') return { items: entries, active };
-  const byId = new Map(entries.map((entry) => [entry.tab.id, entry]));
-  const items: TabNavTarget<T>[] = [];
-  for (const id of [current.activeTabId, ...current.recentTabIds.slice().reverse()]) {
-    if (!id) continue;
-    const row = byId.get(id);
-    if (row && row.groupId === current.id) {
-      items.push(row);
-      byId.delete(id);
-    }
+  const items = current ? groups.flatMap((group) => group.tabs.map((tab) => ({ tab, groupId: group.id }))) : [];
+  if (current && order === 'mru') {
+    const recent = recency ?? new Map(current.recentTabIds.map((id, i) => [id, i]));
+    const rank = (id: string) => (id === active ? Infinity : (recent.get(id) ?? -1));
+    items.sort((a, b) => rank(b.tab.id) - rank(a.tab.id));
   }
-  items.push(...byId.values());
   return { items, active };
 }
 
@@ -47,12 +45,22 @@ export function cycleTab<T extends TabNavItem>(entries: TabNavTarget<T>[], curre
 export function tabNavigationIntent(e: KeyboardEvent, mac: boolean): TabIntent | null {
   const action = shortcutAction(e, mac, true);
   switch (action) {
-    case 'recent-tab': case 'recent-reverse': return { kind: 'recent', direction: action === 'recent-tab' ? 1 : -1 };
-    case 'previous-terminal': case 'next-terminal': return { kind: 'terminal', direction: action === 'next-terminal' ? 1 : -1 };
-    case 'previous-same': case 'next-same': return { kind: 'same', direction: action === 'next-same' ? 1 : -1 };
-    case 'previous-tab': case 'next-tab': return { kind: 'all', direction: action === 'next-tab' ? 1 : -1 };
-    case 'tab-index': return { kind: 'index', index: Number(shortcutKey(e)?.at(-1)) - 1 };
-    default: return null;
+    case 'recent-tab':
+    case 'recent-reverse':
+      return { kind: 'recent', direction: action === 'recent-tab' ? 1 : -1 };
+    case 'previous-terminal':
+    case 'next-terminal':
+      return { kind: 'terminal', direction: action === 'next-terminal' ? 1 : -1 };
+    case 'previous-same':
+    case 'next-same':
+      return { kind: 'same', direction: action === 'next-same' ? 1 : -1 };
+    case 'previous-tab':
+    case 'next-tab':
+      return { kind: 'all', direction: action === 'next-tab' ? 1 : -1 };
+    case 'tab-index':
+      return { kind: 'index', index: Number(shortcutKey(e)?.at(-1)) - 1 };
+    default:
+      return null;
   }
 }
 export function switcherReleased(event: KeyboardEvent) {

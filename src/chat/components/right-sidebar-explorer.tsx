@@ -1,3 +1,4 @@
+import { actionPopoverAnchor, type ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { scopedShortcut } from '@/chat/lib/keyboard-bindings';
 import {
   Activity,
@@ -103,7 +104,7 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
   const root = returnRoot ? '' : preferred;
   const [options, setOptions] = useState(() => readOptions(path));
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
-  const [adding, setAdding] = useState('');
+  const [adding, setAdding] = useState<{ dir: string; anchor: ActionPopoverAnchor } | null>(null);
   const [inline, setInline] = useState<InlineEdit | null>(null);
   const [selection, setSelection] = useState(() => singleSelection());
   const [flashing, setFlashing] = useState('');
@@ -322,7 +323,15 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
     duplicate,
     collapse,
     find,
-    add: setAdding,
+    add: (dir) => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-row-path]')).find(
+        (node) => node.dataset['rowPath'] === dir,
+      );
+      setAdding({
+        dir,
+        anchor: row ? actionPopoverAnchor(row) : { trigger: null, rect: new DOMRect(menu?.x ?? 16, menu?.y ?? 72, 0, 0) },
+      });
+    },
     fail,
   });
   const context = (x: number, y: number, row?: ExplorerRow) => {
@@ -412,11 +421,7 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
       )
     )
       return;
-    if (
-      shortcut === 'find' &&
-      (!editable || target?.hasAttribute('data-file-search-input')) &&
-      inDock
-    ) {
+    if (shortcut === 'find' && (!editable || target?.hasAttribute('data-file-search-input')) && inDock) {
       stop();
       if (!event.repeat) openSearch({ select: true });
       return;
@@ -562,7 +567,7 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
         />
       </WorkspaceSearch>
       {menu ? <ContextMenu menu={menu} onClose={closeMenu} /> : null}
-      {adding ? <AddFolderDialog dir={adding} close={() => setAdding('')} /> : null}
+      {adding ? <AddFolderDialog dir={adding.dir} anchor={adding.anchor} close={() => setAdding(null)} /> : null}
     </div>
   );
 }

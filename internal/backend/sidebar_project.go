@@ -48,6 +48,7 @@ func (s *AppService) OpenWorktreeWindow(ctx context.Context, repositoryPath, tre
 // this repository leave together. Reject an outdated confirmation instead of
 // closing a newly opened checkout or silently leaving an alias behind.
 func (s *AppService) RemoveWorkspaceProject(ctx context.Context, repositoryPath string, confirmedPaths []string) (Workspace, error) {
+	defer s.trackPluginProjectRemovals()()
 	p := s.Projects
 	p.Mu.Lock()
 	defer p.Mu.Unlock()

@@ -132,7 +132,7 @@ func TestPluginFeatureFramesAndReviews(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.methodsLocked(1, ref, "panels", "build", "panel-instance"); !errors.Is(err, errPluginFeatureDisabled) {

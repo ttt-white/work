@@ -1,14 +1,14 @@
-import {PanelButton, PluginPanel} from '../plugins/panel';
+import { PanelButton, PluginPanel } from '../plugins/panel';
 import { PendingContext, usePendingSource } from '../lib/use-pending-activity';
 import PluginCenter from '../plugins/center';
 import { settingsPage } from '../lib/page-loader';
-import { retryableDialog, retryableLazy } from './retryable-lazy';
-import {usePlugins} from '../plugins/client';
+import { retryableAction, retryableDialog, retryableLazy } from './retryable-lazy';
+import { usePlugins } from '../plugins/client';
 import { AppearanceContext, usePluginResources } from '../plugins/appearance';
-import {localPlugins} from '../plugins/client';
+import { localPlugins } from '../plugins/client';
 import { railTarget } from '../plugins/model';
 import { PluginPages } from '../plugins/pages';
-import {PluginRuntime, PluginStatus} from '../plugins/runtime';
+import { PluginRuntime, PluginStatus } from '../plugins/runtime';
 import { AgentCLIUpdates } from './agent-cli-updates';
 import { GitHubProvider } from './github-pulls';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
@@ -17,8 +17,8 @@ import { isRemote, windowsDesktop } from '../lib/remote-window';
 import { ProjectAdmissionProvider } from './add-project-menu';
 import { Button } from '@/chat/ui/button';
 import { PanelLoading } from '@/chat/ui/panel-loading';
-import { Activity, Suspense } from 'react';
-import { automationPageHeader, PageHeader, pageSurface } from './page-layout';
+import { Activity, memo, Suspense } from 'react';
+import { pageSurface } from './page-layout';
 import { useWorkerReports } from '@/chat/lib/use-worker-feed';
 import { useAutomationTerminals } from '@/chat/lib/use-automation-terminals';
 import { ReviewNotesContext, useReviewNotesState } from '@/chat/lib/use-review-notes';
@@ -34,40 +34,54 @@ import { ResourceManager } from './resource-manager';
 import { PortsStatusButton } from './ports-status';
 import { WorkspacePortsContext, useWorkspacePortMonitor } from '@/chat/lib/use-terminal-ports';
 import { projectNameFor } from '@/chat/lib/sidebar-projects';
-import {
-  useCallback,
-  useLayoutEffect,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useCallback, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { ArrowLeft, ArrowRight, FolderGit2, Moon, RefreshCw, Sun } from 'lucide-react';
 import { AgentIcon } from '@/chat/components/AgentIcon';
 import { AppRail, useRailWidth } from './app-rail';
 import { useActivityBar } from './right-activity-bar';
-import { LEFT_MIN, RIGHT_MIN } from '../lib/sidebar-layout';
+import { SidebarResizeHandle } from './sidebar-resize-handle';
+import { SidebarToggleGlyph } from './sidebar-toggle-glyph';
 import type { ChangeScope } from '@/chat/lib/source-control';
 import { WorkbenchSurface } from '@/chat/components/workbench';
 import { WorkspaceLanding } from '@/chat/components/workspace-landing';
 import { WorktreeCatalogContext, useWorktreeCatalog, type WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import { AGENT_NAMES } from '@/chat/data';
-import { useShellFields, useShell, type ChatTabState, type WorkbenchGroup, type WorkbenchNode } from '@/chat/store';
+import {
+  useShell,
+  useShellActions,
+  useShellFields,
+  useSidebarSize,
+  type ChatTabState,
+  type WorkbenchGroup,
+  type WorkbenchNode,
+} from '@/chat/store';
+import { activityPreferences } from '@/chat/lib/activity-bar';
+import { useSidebarPreferences } from '@/chat/lib/use-sidebar-preferences';
 import { cn } from '@/lib/class-names';
-import * as StatusMenu from 'radix-ui/context-menu';
+import * as StatusMenu from '@/chat/ui/context-menu';
 import { Check } from 'lucide-react';
 import { statusItemLabels, statusItems, useStatusItems } from '@/chat/lib/use-status-items';
 import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { LineBlameStatus } from './line-blame-status';
+import { WorktreePopover } from './worktree-popover';
 
 const RightAiVaultPanel = retryableLazy('历史会话', async () => ({
   default: (await import('./right-sidebar-ai-vault')).RightAiVaultPanel,
 }));
-const WorktreeDialog = retryableDialog(
+const WorktreeDialog = retryableLazy(
   '新建工作区',
   async () => ({ default: (await import('./workspace-board-dialog')).WorktreeDialog }),
-  ({ onClose }) => onClose(),
+  {
+    wrapError: (alert, props) => (
+      <WorktreePopover
+        anchor={props.action.kind === 'create' ? props.action.anchor : undefined}
+        title="新建工作区加载失败"
+        onClose={props.onClose}
+      >
+        {alert}
+      </WorktreePopover>
+    ),
+  },
 );
 const ConversationFileDialog = retryableDialog('会话文件', async () => ({
   default: (await import('./linked-folder-list')).ConversationFileDialog,
@@ -100,129 +114,53 @@ const RightSourceControlPanel = retryableLazy('源代码管理', async () => ({
 const SettingsPage = retryableLazy('设置', async () => ({ default: (await settingsPage.load()).SettingsPage }), {
   preloaded: () => settingsPage.cached?.SettingsPage,
 });
-const WorkspaceBoardPanel = retryableDialog(
+const WorkspaceBoardPanel = retryableLazy(
   '工作区看板',
-  async () => ({ default: (await import('./workspace-board')).WorkspaceBoardPanel }),
-  ({ catalog }) => catalog.close(),
+  async () => ({
+    default: (await import('./workspace-board')).WorkspaceBoardPanel,
+  }),
+  {
+    wrapError: (alert, props) => (
+      <div
+        data-workspace-board-error=""
+        className="bg-background absolute inset-0 flex items-center justify-center rounded-xl p-4"
+        ref={(node) => {
+          node?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            props.catalog.close();
+          }
+        }}
+      >
+        {alert}
+      </div>
+    ),
+  },
 );
-const SessionHandoffDialog = retryableDialog('会话交接', async () => ({
-  default: (await import('./session-handoff-dialog')).SessionHandoffDialog,
-}));
-
-
-function SidebarToggleGlyph({ side = 'left' }: { side?: 'left' | 'right' }) {
-  if (side === 'right') {
-    return (
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" strokeWidth="1.4" />
-        <path d="M12.3 3.5H10V12.5H12.3A2.2 2.2 0 0 0 14.5 10.3V5.7A2.2 2.2 0 0 0 12.3 3.5Z" fill="currentColor" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M3.7 3.5H6V12.5H3.7A2.2 2.2 0 0 1 1.5 10.3V5.7A2.2 2.2 0 0 1 3.7 3.5Z" fill="currentColor" />
-    </svg>
-  );
-}
-
-function useResizeDrag(
-  onStart: (clientX: number) => void,
-  onMove: (clientX: number, clientY: number) => void,
-) {
-  const moveRef = useRef(onMove);
-  useLayoutEffect(() => {
-    moveRef.current = onMove;
-  }, [onMove]);
-  const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    if (!dragging) return;
-    const previousUserSelect = document.body.style.userSelect;
-    document.body.style.userSelect = 'none';
-    const move = (event: PointerEvent) => moveRef.current(event.clientX, event.clientY);
-    const finish = () => {
-      setDragging(false);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
-    return () => {
-      document.body.style.userSelect = previousUserSelect;
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-    };
-  }, [dragging]);
-
-  const begin = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
-      onStart(event.clientX);
-      setDragging(true);
-    },
-    [onStart],
-  );
-  return { dragging, begin };
-}
-
-function SidebarResizeHandle({
-  side,
-  width,
-  maxWidth,
-  setWidth,
-}: {
-  side: 'left' | 'right';
-  width: number;
-  maxWidth: number;
-  setWidth: (width: number) => void;
-}) {
-  const left = side === 'left';
-  const direction = left ? 1 : -1;
-  const minWidth = left ? LEFT_MIN : RIGHT_MIN;
-  const drag = useRef({ startX: 0, startWidth: 0 });
-  const { dragging, begin } = useResizeDrag(
-    (clientX) => {
-      drag.current = { startX: clientX, startWidth: width };
-    },
-    (clientX) => setWidth(drag.current.startWidth + direction * (clientX - drag.current.startX)),
-  );
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={left ? '调整侧边栏宽度' : '调整右侧边栏宽度'}
-      aria-valuemin={minWidth}
-      aria-valuemax={maxWidth}
-      aria-valuenow={width}
-      tabIndex={0}
-      data-dragging={dragging}
-      className={left ? 'app-sidebar-resize' : 'right-resize-handle'}
-      onPointerDown={begin}
-      onDoubleClick={() => setWidth(left ? 280 : 350)}
-      onKeyDown={(event) => {
-        switch (event.key) {
-          case 'ArrowLeft': setWidth(width - direction * 10); break;
-          case 'ArrowRight': setWidth(width + direction * 10); break;
-          case 'Home': setWidth(minWidth); break;
-          case 'End': setWidth(maxWidth); break;
-          default: return;
-        }
-        event.preventDefault();
-      }}
-    />
-  );
-}
+const SessionHandoffDialog = retryableAction(
+  '会话交接',
+  async () => ({
+    default: (await import('./session-handoff-dialog')).SessionHandoffDialog,
+  }),
+  { dismiss: ({ close }) => close(), anchor: ({ request }) => request.anchor },
+);
 
 function TitlebarLeft() {
-  const { shell, actions } = useShellFields('automationPage', 'pluginPage', 'settingsOpen', 'sidebarOpen', 'canGoBack', 'workspaceBusy', 'canGoForward');
+  const { shell, actions } = useShellFields(
+    'automationPage',
+    'pluginPage',
+    'settingsOpen',
+    'sidebarOpen',
+    'canGoBack',
+    'workspaceBusy',
+    'canGoForward',
+  );
   const page = !!shell.automationPage || !!shell.pluginPage || shell.settingsOpen;
   const listVisible = shell.sidebarOpen && !page;
   return (
-    <div className="app-titlebar-left" data-titlebar-left="">
+    <div className={cn('app-titlebar-left')} data-titlebar-left="">
       <div className="app-titlebar-inner">
         <div className="app-titlebar-traffic-pad" aria-hidden="true" />
         {shell.sidebarOpen && <span className="app-titlebar-name">Work</span>}
@@ -231,7 +169,8 @@ function TitlebarLeft() {
           type="button"
           className="sidebar-toggle"
           aria-label="切换侧边栏"
-          shortcut="toggle-left" tooltipSide="bottom"
+          shortcut="toggle-left"
+          tooltipSide="bottom"
           aria-expanded={listVisible}
           onClick={page ? () => actions.returnToWorkspaces() : actions.toggleSidebar}
         >
@@ -243,7 +182,8 @@ function TitlebarLeft() {
             type="button"
             className="sidebar-toggle sidebar-toggle-compact"
             aria-label="后退"
-            shortcut="history-back" tooltipSide="bottom"
+            shortcut="history-back"
+            tooltipSide="bottom"
             disabled={!shell.canGoBack || shell.workspaceBusy}
             data-history-available={shell.canGoBack || undefined}
             onClick={actions.goBack}
@@ -255,7 +195,8 @@ function TitlebarLeft() {
             type="button"
             className="sidebar-toggle sidebar-toggle-compact"
             aria-label="前进"
-            shortcut="history-forward" tooltipSide="bottom"
+            shortcut="history-forward"
+            tooltipSide="bottom"
             disabled={!shell.canGoForward || shell.workspaceBusy}
             data-history-available={shell.canGoForward || undefined}
             onClick={actions.goForward}
@@ -293,59 +234,67 @@ function StatusRingGauge({ percent }: { percent: number }) {
 }
 
 function AppLeftColumn({ catalog, pageOpen }: { catalog: WorktreeCatalog; pageOpen: boolean }) {
-  const { shell, actions } = useShellFields('sidebarOpen', 'sidebarWidth', 'sidebarMaxWidth', 'workspaceBusy', 'settingsOpen', 'settingsTarget');
+  const { shell, actions } = useShellFields('sidebarOpen', 'workspaceBusy', 'settingsOpen', 'settingsTarget');
+  const { width, maxWidth } = useSidebarSize('left');
   // The titlebar keeps the saved column width even when the list is temporarily hidden.
-  const leftWidth = useRailWidth() + (shell.sidebarOpen ? shell.sidebarWidth : 0);
+  const leftWidth = useRailWidth() + (shell.sidebarOpen ? width : 0);
   return (
     <div
       className={pageOpen ? 'relative flex min-h-0 shrink-0' : 'app-left-column'}
       data-app-left-column=""
       data-workspace-busy={shell.workspaceBusy || undefined}
       data-sidebar-open={shell.sidebarOpen}
-      style={{ '--left-column-width': `${leftWidth}px` } as CSSProperties}
+      style={{ '--left-column-width': `${leftWidth}px`, '--workspace-sidebar-width': `${width}px` } as CSSProperties}
     >
-      {(!shell.settingsOpen || shell.settingsTarget===railTarget) && <TitlebarLeft />}
+      {(!shell.settingsOpen || shell.settingsTarget === railTarget) && <TitlebarLeft />}
       {/* The rail stays in the same slot at the same height, including during lazy page loads. */}
-      <div className="app-rail-shell">
-        <div className="app-rail-spacer" />
-        <AppRail catalog={catalog} />
-      </div>
-      <Activity mode={pageOpen ? 'hidden' : 'visible'}>
-        <WorkspaceSidebar catalog={catalog}>
-          {shell.sidebarOpen ? <SidebarResizeHandle side="left" width={shell.sidebarWidth} maxWidth={shell.sidebarMaxWidth} setWidth={actions.setSidebarWidth} /> : null}
-        </WorkspaceSidebar>
-      </Activity>
+      <LeftSidebarContent catalog={catalog} pageOpen={pageOpen} />
+      {!pageOpen && shell.sidebarOpen && (
+        <SidebarResizeHandle side="left" width={width} maxWidth={maxWidth} setWidth={actions.setSidebarWidth} />
+      )}
     </div>
   );
 }
+
+const LeftSidebarContent = memo(function LeftSidebarContent({
+  catalog,
+  pageOpen,
+}: {
+  catalog: WorktreeCatalog;
+  pageOpen: boolean;
+}) {
+  return (
+    <>
+      <div className="app-rail-shell">
+        <div className="app-rail-spacer" />
+        <AppRail />
+      </div>
+      <Activity mode={pageOpen ? 'hidden' : 'visible'}>
+        <WorkspaceSidebar catalog={catalog} />
+      </Activity>
+    </>
+  );
+});
 
 function findGroupById(node: WorkbenchNode, groupId: string): WorkbenchGroup | null {
   if (node.kind === 'group') return node.group.id === groupId ? node.group : null;
   return findGroupById(node.first, groupId) ?? findGroupById(node.second, groupId);
 }
 
-function RightSidebar({ repository }: { repository: string }) {
-  const { shell, actions } = useShellFields('rightSidebarTab', 'rightSidebarWidth', 'rightSidebarMaxWidth', 'workspace');
+const RightSidebarContent = memo(function RightSidebarContent({ repository }: { repository: string }) {
+  const { shell, actions } = useShellFields('rightSidebarTab', 'workspace');
   const tab = shell.rightSidebarTab;
   const { panel } = usePlugins();
   const activity = useActivityBar(panel);
-  const sideWidth = activity.side ? 40 : 0;
-  const [scope, setScope] = useState<ChangeScope>('all');
+  const [selection, setSelection] = useState<{ path: string; scope: ChangeScope }>();
+  const scope = selection?.path === shell.workspace.path ? selection.scope : 'all';
 
   return (
-    <aside
-      className="app-right-sidebar-shell"
-      data-right-sidebar-open=""
-      aria-label="右侧边栏"
-      style={{ '--right-sidebar-panel-width': `${shell.rightSidebarWidth + sideWidth}px` } as CSSProperties}
-    >
-      <SidebarResizeHandle side="right" width={shell.rightSidebarWidth} maxWidth={shell.rightSidebarMaxWidth} setWidth={actions.setRightSidebarWidth} />
+    <>
       <div className="app-right-column" data-right-sidebar-panel-column="">
         <div className="app-right-header">
           {activity.side ? (
-            <span className="text-foreground min-w-0 flex-1 truncate pl-3 text-xs font-medium">
-              {activity.title}
-            </span>
+            <span className="text-foreground min-w-0 flex-1 truncate pl-3 text-xs font-medium">{activity.title}</span>
           ) : (
             activity.bar
           )}
@@ -356,7 +305,8 @@ function RightSidebar({ repository }: { repository: string }) {
               type="button"
               className="sidebar-toggle mr-1"
               aria-label="切换右侧边栏"
-              shortcut="toggle-right" tooltipSide="bottom"
+              shortcut="toggle-right"
+              tooltipSide="bottom"
               aria-expanded={true}
               aria-controls="right-sidebar-content"
               onClick={actions.toggleRightSidebar}
@@ -374,15 +324,15 @@ function RightSidebar({ repository }: { repository: string }) {
         >
           <Suspense fallback={null}>
             {panel ? (
-              <PluginPanel panel={panel} />
+              <PluginPanel key={shell.workspace.path} panel={panel} />
             ) : tab === 'search' ? (
-              <SearchPanel />
+              <SearchPanel key={shell.workspace.path} />
             ) : tab === 'changes' ? (
               <RightSourceControlPanel
                 loadingFallback={<PanelLoading label="源代码管理" />}
                 repository={repository}
                 scope={scope}
-                setScope={setScope}
+                setScope={(value) => setSelection({ path: shell.workspace.path, scope: value })}
                 reveal={actions.revealInExplorer}
                 key={JSON.stringify([shell.workspace.path, shell.workspace.branch, repository])}
               />
@@ -393,6 +343,23 @@ function RightSidebar({ repository }: { repository: string }) {
         </div>
       </div>
       {activity.side ? activity.bar : null}
+    </>
+  );
+});
+
+function RightSidebar({ repository }: { repository: string }) {
+  const { width, maxWidth } = useSidebarSize('right');
+  const actions = useShellActions();
+  const [{ side }] = useSidebarPreferences('work:activity-bar', activityPreferences);
+  return (
+    <aside
+      className="app-right-sidebar-shell"
+      data-right-sidebar-open=""
+      aria-label="右侧边栏"
+      style={{ width: width + (side ? 40 : 0) }}
+    >
+      <SidebarResizeHandle side="right" width={width} maxWidth={maxWidth} setWidth={actions.setRightSidebarWidth} />
+      <RightSidebarContent repository={repository} />
     </aside>
   );
 }
@@ -432,6 +399,7 @@ function StatusBar({ catalog }: { catalog: WorktreeCatalog }) {
   const modelCount = shell.available.reduce((total, id) => total + shell.catalog[id].length, 0);
   const selectedModel = activeChat && activeAgent ? activeChat.session.selections[activeAgent]?.model || '' : '';
   const warning = shell.catalogWarning || workspace.gitWarning;
+  const readingEnvironment = shell.catalogBusy || (shell.workspaceBusy && !workspace.path);
 
   return (
     <StatusMenu.Root modal={false}>
@@ -448,7 +416,7 @@ function StatusBar({ catalog }: { catalog: WorktreeCatalog }) {
             <PluginStatus side="left" />
             {show.usage && (
               <span className="app-status-item app-status-usage" title={selectedModel || undefined}>
-                {shell.catalogBusy || shell.workspaceBusy ? (
+                {readingEnvironment ? (
                   <>
                     <span className="app-status-dot" data-busy="true" />
                     <span>{isRemote ? '正在读取主机环境…' : '正在读取本机环境…'}</span>
@@ -496,7 +464,7 @@ function StatusBar({ catalog }: { catalog: WorktreeCatalog }) {
                 void actions.refreshSessionHistory();
               }}
             >
-              <RefreshCw className={cn((shell.workspaceBusy || shell.catalogBusy) && 'animate-spin')} />
+              <RefreshCw className={cn(readingEnvironment && 'animate-spin')} />
             </Button>
             {warning ? (
               <span className="app-status-item app-status-warning app-status-secondary" ref={titleOnOverflow(warning)}>
@@ -548,10 +516,7 @@ function StatusBar({ catalog }: { catalog: WorktreeCatalog }) {
         </footer>
       </StatusMenu.Trigger>
       <StatusMenu.Portal>
-        <StatusMenu.Content
-          aria-label="自定义状态栏"
-          className="work-menu z-[90] min-w-44 text-xs"
-        >
+        <StatusMenu.Content aria-label="自定义状态栏" className="work-menu z-[90] min-w-44 text-xs">
           {statusItems.map((id) => (
             <StatusMenu.CheckboxItem
               key={id}
@@ -593,19 +558,22 @@ function Toast() {
 
 function WorkspaceContent({ catalog }: { catalog: WorktreeCatalog }) {
   const { shell } = useShellFields('workspace');
-  const create = () => catalog.requestCreation();
+  const create = (trigger: HTMLButtonElement) => catalog.requestCreation(undefined, undefined, undefined, undefined, trigger);
   const landing = <WorkspaceLanding onCreate={create} />;
   return (
     <div className="app-card-slot relative" data-shell-card-slot="">
       <WorkbenchSurface landing={landing} />
       <MarkdownCommands />
-      {catalog.open ? <WorkspaceBoardPanel catalog={catalog} active={shell.workspace.path} /> : null}
+      {catalog.open ? (
+        <WorkspaceBoardPanel onLoadErrorClose={() => catalog.close()} catalog={catalog} active={shell.workspace.path} />
+      ) : null}
       {catalog.creation ? (
         <WorktreeDialog
           catalog={catalog}
           action={{ kind: 'create', ...catalog.creation, enter: true }}
           active={catalog.creation.path}
           onClose={catalog.dismissCreation}
+          onLoadErrorClose={catalog.dismissCreation}
         />
       ) : null}
     </div>
@@ -618,15 +586,17 @@ function PortProvider({ children }: { children: React.ReactNode }) {
   return <WorkspacePortsContext value={monitor}>{children}</WorkspacePortsContext>;
 }
 
-function PendingProvider({children}:{children:React.ReactNode}){
-  const source=usePendingSource();
+function PendingProvider({ children }: { children: React.ReactNode }) {
+  const source = usePendingSource();
   return <PendingContext value={source}>{children}</PendingContext>;
 }
 export function AppShell() {
   return (
     <PortProvider>
       <GitHubProvider>
-        <PendingProvider><AppFrame /></PendingProvider>
+        <PendingProvider>
+          <AppFrame />
+        </PendingProvider>
       </GitHubProvider>
     </PortProvider>
   );
@@ -639,7 +609,7 @@ function RailPage({ catalog }: { catalog: WorktreeCatalog }) {
   return (
     <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-clip" data-app-page-column="">
       <div className="h-(--app-header-height) shrink-0 select-none [--app-region:drag]" />
-      {shell.settingsOpen && shell.settingsSection==='plugins' && shell.settingsTarget===railTarget && localPlugins() ? (
+      {shell.settingsOpen && shell.settingsSection === 'plugins' && shell.settingsTarget === railTarget && localPlugins() ? (
         <PluginCenter />
       ) : shell.automationPage ? (
         <AutomationsPage
@@ -647,10 +617,7 @@ function RailPage({ catalog }: { catalog: WorktreeCatalog }) {
           route={shell.automationPage}
           onLoadErrorClose={actions.closeAutomations}
           loadingFallback={
-            <div className={cn(pageSurface, '@container')} aria-busy="true">
-              <PageHeader divided={false} className={automationPageHeader}>
-                <span className="text-[15px] font-semibold tracking-tight">自动化</span>
-              </PageHeader>
+            <div className={pageSurface} aria-busy="true">
               <span className="text-muted-foreground m-auto text-sm" role="status">
                 正在加载自动化…
               </span>
@@ -668,8 +635,21 @@ function AppFrame() {
   useAutomationTerminals();
   const catalog = useWorktreeCatalog();
   useWorkerReports(catalog);
-  const { shell, actions } = useShellFields('theme', 'settingsOpen', 'automationPage', 'pluginPage', 'workspace', 'workspaceDetailsBusy', 'conversationPreview', 'rightSidebarOpen', 'sidebarOpen', 'orchestration', 'handoffRequest');
-  const appearance = usePluginResources(shell.theme, actions.setPluginTheme, actions.notifyToast);
+  const { shell, actions } = useShellFields(
+    'theme',
+    'themeStyle',
+    'settingsOpen',
+    'automationPage',
+    'pluginPage',
+    'workspace',
+    'workspaceDetailsBusy',
+    'conversationPreview',
+    'rightSidebarOpen',
+    'sidebarOpen',
+    'orchestration',
+    'handoffRequest',
+  );
+  const appearance = usePluginResources(shell.theme, actions.setPluginTheme, actions.notifyToast, shell.themeStyle);
   const { handoffRequest } = shell;
   const pageOpen = shell.settingsOpen || !!shell.automationPage || !!shell.pluginPage;
   const review = useReviewNotesState(catalog.byPath.get(shell.workspace.path)?.id);
@@ -678,58 +658,73 @@ function AppFrame() {
       className={cn('app-layout', shell.theme === 'dark' && 'dark')}
       data-windows={windowsDesktop || undefined}
       data-theme={shell.theme}
+      data-theme-style={shell.themeStyle}
       data-workspace-details-busy={shell.workspaceDetailsBusy || undefined}
     >
-      <AppearanceContext value={appearance}><ProjectAdmissionProvider catalog={catalog}>
-        <div className="app-shell-frame app-layout-frame" data-shell-card="">
-          <WorktreeCatalogContext value={catalog}>
-            <ReviewNotesContext value={review}>
-              <ExplorerDock>
-                <div className="app-shell-main">
-                  <div className="app-shell-row">
-                    <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
-                    {localPlugins() && <PluginPages key={shell.workspace.path} target={shell.pluginPage} />}
-                    {!shell.pluginPage && (pageOpen ? <RailPage catalog={catalog} /> : <WorkspaceContent catalog={catalog} />)}
+      <AppearanceContext value={appearance}>
+        <ProjectAdmissionProvider catalog={catalog}>
+          <div className="app-shell-frame app-layout-frame" data-shell-card="">
+            <WorktreeCatalogContext value={catalog}>
+              <ReviewNotesContext value={review}>
+                <ExplorerDock>
+                  <div className="app-shell-main">
+                    <div className="app-shell-row">
+                      <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
+                      {localPlugins() && <PluginPages key={shell.workspace.path} target={shell.pluginPage} />}
+                      {!shell.pluginPage && pageOpen && <RailPage catalog={catalog} />}
+                      <Activity mode={pageOpen ? 'hidden' : 'visible'}>
+                        <WorkspaceContent catalog={catalog} />
+                      </Activity>
+                    </div>
                   </div>
-                </div>
-                {!pageOpen && <ClearReviewNotes />}
-                {!pageOpen && shell.conversationPreview && (
-                  <ConversationFileDialog preview={shell.conversationPreview} onLoadErrorClose={actions.closeConversationPreview} />
-                )}
-                {!pageOpen && shell.rightSidebarOpen && (
-                  <RightSidebar
-                    key={shell.workspace.path}
-                    repository={catalog.byPath.get(shell.workspace.path)?.repository.path ?? shell.workspace.path}
-                  />
-                )}
-              </ExplorerDock>
-            </ReviewNotesContext>
-          </WorktreeCatalogContext>
-        </div>
-        {shell.sidebarOpen && !pageOpen ? (
-          <Button
-            variant="plain"
-            type="button"
-            className="mobile-sidebar-scrim"
-            aria-label="关闭侧边栏遮罩"
-            tabIndex={-1}
-            onClick={() => actions.setSidebarOpen(false)}
-          />
-        ) : null}
-        <StatusBar catalog={catalog} />
-        {localPlugins() && <PluginRuntime catalog={catalog}/>} 
-        {shell.orchestration && (
-          <OrchestrationDialog seed={shell.orchestration} catalog={catalog} onLoadErrorClose={() => actions.closeOrchestration()} />
-        )}
-        {handoffRequest && (
-          <SessionHandoffDialog
-            key={handoffRequest.nonce}
-            request={handoffRequest}
-            onLoadErrorClose={() => actions.consumeSessionHandoff(handoffRequest.nonce)}
-          />
-        )}
-        <ExplorerConfirmation />
-      </ProjectAdmissionProvider></AppearanceContext>
+                  {!pageOpen && <ClearReviewNotes />}
+                  {!pageOpen && shell.conversationPreview && (
+                    <ConversationFileDialog
+                      preview={shell.conversationPreview}
+                      onLoadErrorClose={actions.closeConversationPreview}
+                    />
+                  )}
+                  {shell.rightSidebarOpen && (
+                    <Activity mode={pageOpen ? 'hidden' : 'visible'}>
+                      <RightSidebar
+                        repository={catalog.byPath.get(shell.workspace.path)?.repository.path ?? shell.workspace.path}
+                      />
+                    </Activity>
+                  )}
+                </ExplorerDock>
+              </ReviewNotesContext>
+            </WorktreeCatalogContext>
+          </div>
+          {shell.sidebarOpen && !pageOpen ? (
+            <Button
+              variant="plain"
+              type="button"
+              className="mobile-sidebar-scrim"
+              aria-label="关闭侧边栏遮罩"
+              tabIndex={-1}
+              onClick={() => actions.setSidebarOpen(false)}
+            />
+          ) : null}
+          <StatusBar catalog={catalog} />
+          {localPlugins() && <PluginRuntime catalog={catalog} />}
+          {shell.orchestration && (
+            <OrchestrationDialog
+              seed={shell.orchestration}
+              catalog={catalog}
+              onLoadErrorClose={() => actions.closeOrchestration()}
+            />
+          )}
+          {handoffRequest && (
+            <SessionHandoffDialog
+              key={handoffRequest.nonce}
+              request={handoffRequest}
+              close={() => actions.consumeSessionHandoff(handoffRequest.nonce)}
+              onLoadErrorClose={() => actions.consumeSessionHandoff(handoffRequest.nonce)}
+            />
+          )}
+          <ExplorerConfirmation />
+        </ProjectAdmissionProvider>
+      </AppearanceContext>
       <Toast />
     </div>
   );

@@ -61,6 +61,10 @@ func initialFiles(dist fs.FS) (map[string]bool, error) {
 }
 
 func pack(dist fs.FS, out io.Writer) error {
+	return packWithEntryCompression(dist, out, os.Getenv("WORK_FRONTEND_COMPRESS_ENTRY") == "1")
+}
+
+func packWithEntryCompression(dist fs.FS, out io.Writer, compressEntry bool) error {
 	initial, err := initialFiles(dist)
 	if err != nil {
 		return err
@@ -77,7 +81,9 @@ func pack(dist fs.FS, out io.Writer) error {
 			return nil
 		}
 		method := uint16(zip.Deflate)
-		if initial[name] || path.Ext(name) == ".woff2" || path.Ext(name) == ".woff" {
+		ext := path.Ext(name)
+		compressInitial := compressEntry && (ext == ".js" || ext == ".mjs" || ext == ".css")
+		if (initial[name] && !compressInitial) || ext == ".woff2" || ext == ".woff" {
 			method = zip.Store
 		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: method})

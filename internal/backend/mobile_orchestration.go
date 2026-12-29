@@ -170,7 +170,7 @@ func (s *AppService) applyMobile(op mobileOperation) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	r := o.runs[op.Run]
-	if r == nil || r.Legacy || r.CompletedAt != 0 || r.Config.ProjectPath != op.Project || r.Revision != op.Revision {
+	if r == nil || r.Execution != nil || r.Legacy || r.CompletedAt != 0 || r.Config.ProjectPath != op.Project || r.Revision != op.Revision {
 		return errRunGone
 	}
 	i := r.workerIndex(op.Worker)

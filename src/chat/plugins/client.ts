@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import type { ActionPopoverAnchor } from '../lib/action-popover';
+import { desktopDraft } from './desktop-draft';
 import { isMyGo } from 'mygo-runtime';
 import {
   PluginService,
@@ -9,11 +11,20 @@ import {
   type PluginSnapshot,
   type SlashCatalog,
 } from '../../mygo';
-import type { TaskDestination } from './panel-task';
+import type { panelAutomation, panelBuild, TaskDestination } from './panel-task';
 import { isRemote } from '../lib/remote-window';
 import { sessionCommands, type SlashItem, type SlashTrigger } from '../lib/slash-picker';
 import type { AgentId } from '../types';
-import { contributionKey, contributions, readOnlyCatalog, slashExtensions, type ChatExtension, type Extension } from './model';
+import {
+  contributionKey,
+  contributions,
+  hasAuthorization,
+  isRead,
+  readOnlyCatalog,
+  slashExtensions,
+  type ChatExtension,
+  type Extension,
+} from './model';
 
 export const localPlugins = () => isMyGo() && !isRemote && !/Android|iPhone|iPad|iPod/.test(navigator.userAgent);
 export const pluginError = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -44,6 +55,39 @@ const read = () => state;
 export const usePlugins = () => useSyncExternalStore(subscribePlugins, read);
 export function getPlugins() {
   return state.snapshot;
+}
+
+// Consent covers all registered Work projects. The review still binds the
+// release and window selection, so a stale dialog cannot grant another version.
+export async function grantPluginAccess(scope: PluginRef, capabilities: string[]) {
+  const current = () => {
+    const snapshot = getPlugins();
+    const install = snapshot?.installed.find((i) => i.current.manifest.key === scope.key);
+    if (
+      !snapshot ||
+      snapshot.epoch !== scope.epoch ||
+      snapshot.identity !== scope.identity ||
+      snapshot.project !== scope.project ||
+      !install?.enabled ||
+      install.current.manifest.hash !== scope.hash ||
+      install.current.manifest.problems.length
+    )
+      throw new Error('插件或项目已变化，请重新核对权限');
+    return install;
+  };
+  const install = current();
+  if (capabilities.some((cap) => !isRead(cap) || !install.current.manifest.capabilities.includes(cap)))
+    throw new Error('此权限不支持统一授权');
+  try {
+    for (const cap of new Set(capabilities)) {
+      if (!hasAuthorization(current(), cap)) await PluginService.grant(scope, cap, '', true);
+    }
+  } finally {
+    // On partial success a retry requests only the missing grants.
+    await refreshPlugins();
+  }
+  const updated = current();
+  if (capabilities.some((cap) => !hasAuthorization(updated, cap))) throw new Error('未能确认统一授权，请重试');
 }
 export function clearPluginTheme(notify: (message: string) => void) {
   const theme = contributions(state.snapshot, 'themes').find(
@@ -94,7 +138,10 @@ async function loadPlugins(current: number): Promise<PluginSnapshot | null> {
     return current === generation ? null : latestRefresh;
   } finally {
     clearTimeout(timeout);
-    if (current === generation) listeners.forEach((fn) => fn());
+    if (current === generation) {
+      desktopDraft.invalidate(state.snapshot);
+      listeners.forEach((fn) => fn());
+    }
   }
 }
 // A page and a side panel can share a Worker, but a new installation or workspace cannot.
@@ -160,9 +207,16 @@ export type TaskIntent = {
   destination?: TaskDestination;
   scope?: PluginRef;
 } & ChatExtension;
-export type DocumentIntent = { kind: 'open' | 'create'; path: string } & Extension;
+export type DocumentIntent = { kind: 'open' | 'create'; path: string; anchor?: ActionPopoverAnchor } & Extension;
+export type ActionIntent = ReturnType<typeof panelAutomation>;
+export type BuildIntent = ReturnType<typeof panelBuild>;
 export type PluginIntent =
-  TaskIntent | ({ kind: 'command' | 'panel' | 'page' } & Extension) | DocumentIntent | { kind: 'worker'; manifest: Manifest };
+  | ActionIntent
+  | BuildIntent
+  | TaskIntent
+  | ({ kind: 'command' | 'panel' | 'page' } & Extension)
+  | DocumentIntent
+  | { kind: 'worker'; manifest: Manifest };
 let receiver: ((intent: PluginIntent) => boolean) | null = null;
 export function onPluginIntent(fn: (intent: PluginIntent) => boolean) {
   receiver = fn;
@@ -172,7 +226,13 @@ export function onPluginIntent(fn: (intent: PluginIntent) => boolean) {
 }
 export function requestPlugin(intent: PluginIntent) {
   const accepted = localPlugins() && receiver?.(intent);
-  if (!accepted && intent.kind === 'task' && (intent.destination || intent.scope)) throw new Error('请先关闭当前任务窗口再试');
+  if (
+    !accepted &&
+    (intent.kind === 'build' ||
+      intent.kind === 'pluginAutomation' ||
+      (intent.kind === 'task' && (intent.destination || intent.scope)))
+  )
+    throw new Error('请先关闭当前任务窗口再试');
 }
 const catalogs = new Map<string, SlashCatalog>();
 export function rememberAgentCommands(agent: AgentId, path: string, catalog: SlashCatalog) {

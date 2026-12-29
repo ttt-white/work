@@ -1,8 +1,9 @@
+import { ActionPopover } from './action-popover';
+import type { ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
-import { Check, ChevronDown, Cloud, GitBranch, GitBranchPlus, Info, Loader2, RefreshCw, X } from 'lucide-react';
+import { Check, ChevronDown, Cloud, GitBranch, GitBranchPlus, Info, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useState, useMemo } from 'react';
-import * as Dialog from 'radix-ui/dialog';
 import { useShell } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
 import { CommandGroup, CommandItem } from '@/chat/ui/command';
@@ -279,38 +280,25 @@ export function BaseRefDialog({
   defaultBase,
   select,
   close,
+  anchor,
 }: {
   current: string;
   defaultBase: string;
   select: (ref: string) => void;
   close: () => void;
+  anchor: ActionPopoverAnchor;
 }) {
   const {
     shell: { workspace },
   } = useShell();
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(next) => {
-        if (!next) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/40" />
-        <Dialog.Content className="bg-popover text-popover-foreground shadow-floating fixed top-1/2 left-1/2 z-[101] flex max-h-[min(85vh,36rem)] w-[calc(100%-2rem)] max-w-xl -translate-1/2 flex-col gap-4 overflow-hidden rounded-xl border p-4">
-          <header className="shrink-0 space-y-1.5">
-            <Dialog.Title className="text-sm font-semibold">更改基础引用</Dialog.Title>
-            <Dialog.Description className="text-muted-foreground text-xs">选择此存储库的分支比较目标</Dialog.Description>
-          </header>
-          <div className="scrollbar-sleek -m-1 min-h-0 space-y-3 overflow-y-auto p-1">
-            <BaseRefPicker current={current} defaultBase={defaultBase} branches={workspace.branches} select={select} />
-          </div>
-          <Dialog.Close className="text-muted-foreground hover:text-foreground absolute top-4 right-4" aria-label="关闭">
-            <X className="size-4" />
-          </Dialog.Close>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <ActionPopover anchor={anchor} title="更改基础引用" wide onClose={close}>
+      <header className="flex flex-col gap-1.5">
+        <h2 className="text-sm font-semibold">更改基础引用</h2>
+        <p className="text-muted-foreground text-xs">选择此存储库的分支比较目标</p>
+      </header>
+      <BaseRefPicker current={current} defaultBase={defaultBase} branches={workspace.branches} select={select} />
+    </ActionPopover>
   );
 }
 

@@ -39,7 +39,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
         id: 'agents',
         label: '智能体',
         keywords:
-          'agents pi claude codex antigravity agy 默认智能体 打开方式 聊天 终端 权限 版本 安装 CLI 更新 刷新 命令 模型 防止电脑休眠 保持屏幕常亮 合盖保持联网 合盖不断网 盒盖 Mac 唤醒 awake',
+          'usage token tokens 用量 消耗 统计 缓存 命中率 请求 agents pi claude codex antigravity agy 默认智能体 打开方式 聊天 终端 权限 版本 安装 CLI 更新 刷新 命令 模型 防止电脑休眠 保持屏幕常亮 合盖保持联网 合盖不断网 盒盖 Mac 唤醒 awake',
         icon: Bot,
       },
       {
@@ -97,7 +97,8 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       {
         id: 'appearance',
         label: '外观',
-        keywords: 'appearance theme light dark icons 浅色 深色 主题 文件图标 文件夹',
+        keywords:
+          'appearance theme light dark system icons 风格 经典 科技风 玫瑰色 暮光紫 森林绿 暖沙金 浅色 深色 跟随系统 自动切换 主题 终端 配色 文件图标 文件夹',
         icon: Palette,
       },
       { id: 'shortcuts', label: '键盘快捷键', keywords: 'shortcuts keybindings 快捷键 ⌘T ⌘D ⌘W', icon: Keyboard },

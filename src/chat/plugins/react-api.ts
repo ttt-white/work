@@ -1,5 +1,6 @@
 import type { JSONValue, Listener, PanelAPI, RequestOptions, Setting } from '../../../packages/plugin-sdk/src/sdk';
 import type { PluginRef } from '../../mygo';
+import type { PageState } from './page-memory';
 import { tracePlugin } from './debug-events';
 import { callPanel, panelAction, panelAPIVersion } from './panel-host';
 
@@ -14,11 +15,35 @@ export function createReactAPI(
   methods: string[],
   extra: string[],
   signal: AbortSignal,
+  state?: PageState,
+  navigate?: (method: string, params: unknown) => unknown,
+  chooseModel?: (
+    node: HTMLElement,
+    params: unknown,
+    models: { agent: string; model: string }[],
+    signal: AbortSignal,
+  ) => Promise<unknown>,
 ) {
   const debug = JSON.stringify(scope);
   const listeners = new Map<string, Set<Listener<unknown>>>();
   const subscriptions = new Set<string>();
-  const has = (method: string) => !signal.aborted && (methods.includes(method) || extra.includes(method));
+  const has = (method: string) =>
+    !signal.aborted &&
+    (methods.includes(method) ||
+      extra.includes(method) ||
+      (method === 'model.pick' && methods.includes('model.list')) ||
+      ([
+        'work.panes',
+        'work.paneState',
+        'work.navigate',
+        'work.openTaskPane',
+        'work.openChat',
+        'work.closePage',
+        'work.context',
+        'work.openSession',
+        'work.chooseProject',
+      ].includes(method) &&
+        methods.includes('plugin.request')));
   let inflight = 0;
   signal.addEventListener('abort', () => listeners.clear(), { once: true });
   async function call<T = unknown>(method: string, params?: JSONValue, options?: RequestOptions): Promise<T> {
@@ -33,6 +58,25 @@ export function createReactAPI(
     options?.signal?.addEventListener('abort', abort);
     inflight++;
     try {
+      if (
+        navigate &&
+        [
+          'work.panes',
+          'work.paneState',
+          'work.navigate',
+          'work.openTaskPane',
+          'work.openChat',
+          'work.closePage',
+          'work.context',
+          'work.openSession',
+          'work.chooseProject',
+        ].includes(method)
+      )
+        return (await navigate(method, params)) as T;
+      if (method === 'model.pick' && chooseModel) {
+        const models = await call<{ agent: string; model: string }[]>('model.list');
+        return (await chooseModel(node, params, models, controller.signal)) as T;
+      }
       const result = extra.includes(method)
         ? panelAction(node, scope, id, method, params)
         : await callPanel(scope, surface, instance, method, params, controller.signal);
@@ -70,9 +114,20 @@ export function createReactAPI(
   }
   const work: PanelAPI = {
     api: panelAPIVersion,
+    get visible() {
+      return !signal.aborted && node.isConnected && !node.closest('[inert]');
+    },
+    ...(state && {
+      pageState: {
+        get: () => (signal.aborted ? null : state.get()),
+        set(value: JSONValue) {
+          if (!signal.aborted) state.set(value);
+        },
+      },
+    }),
     locale: 'zh-CN',
     surface: surface === 'leftSidebar' ? 'page' : 'panel',
-    host: { has, call },
+    host: { has, call: call as PanelAPI['host']['call'] },
     on: on as PanelAPI['on'],
     plugin: {
       request: async (name, input, options) =>

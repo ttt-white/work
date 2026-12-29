@@ -1,8 +1,9 @@
+import { ActionPopover } from './action-popover';
+import type { ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { Input } from '@/chat/ui/input';
 import { Textarea } from '@/chat/ui/textarea';
 import { useState, useRef, type Dispatch, type SetStateAction, type ReactNode } from 'react';
-import * as Dialog from 'radix-ui/dialog';
-import { GitBranch, Plus, X } from 'lucide-react';
+import { GitBranch, Plus } from 'lucide-react';
 import { useShell } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
 import { Checkbox } from '@/chat/ui/checkbox';
@@ -17,12 +18,12 @@ import { SystemConfirmation } from './system-confirmation';
 import { WorktreeVisibilityDialog } from './worktree-visibility';
 
 export type SidebarDialogState =
-  | { kind: 'group'; project: BoardProject }
+  | { kind: 'group'; project: BoardProject; anchor: ActionPopoverAnchor }
   | { kind: 'remove'; project: BoardProject }
-  | { kind: 'visibility'; project: BoardProject }
-  | { kind: 'rename'; name: string }
+  | { kind: 'visibility'; project: BoardProject; anchor: ActionPopoverAnchor }
+  | { kind: 'rename'; name: string; anchor: ActionPopoverAnchor }
   | { kind: 'delete-group'; name: string; projects: BoardProject[] }
-  | { kind: 'details'; row: SidebarRow }
+  | { kind: 'details'; row: SidebarRow; anchor: ActionPopoverAnchor }
   | { kind: 'parent'; row: SidebarRow; point: MenuPoint };
 type Layout = ReturnType<typeof sidebarPreferences>;
 type Props = {
@@ -35,7 +36,7 @@ type Props = {
   close: () => void;
 };
 const field =
-  'border-input bg-background focus-visible:ring-ring flex w-full rounded-md border px-3 py-2 text-sm outline-none focus-visible:ring-1';
+  'border-input bg-background focus-visible:ring-ring flex w-full min-w-0 rounded-md border px-2.5 py-1.5 text-form outline-none focus-visible:ring-1';
 
 function FormDialog({
   title,
@@ -45,6 +46,7 @@ function FormDialog({
   children,
   button,
   wide = false,
+  anchor,
 }: {
   title: string;
   description: string;
@@ -53,78 +55,59 @@ function FormDialog({
   children: ReactNode;
   button: string;
   wide?: boolean;
+  anchor: ActionPopoverAnchor;
 }) {
   return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
+    <ActionPopover
+      anchor={anchor}
+      title={title}
+      wide={wide}
+      onClose={close}
+      onOpenAutoFocus={(event) => {
+        const root = event.currentTarget;
+        const input = root instanceof HTMLElement && root.querySelector('input');
+        if (input) {
+          event.preventDefault();
+          input.focus({ preventScroll: true });
+          input.select();
+        }
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/35" />
-        <Dialog.Content
-          className={
-            'work-dialog fixed top-1/2 left-1/2 z-[101] flex max-h-[calc(100vh-3rem)] w-[calc(100%-2rem)] -translate-1/2 flex-col gap-4 p-4 ' +
-            (wide ? 'max-w-[640px]' : 'max-w-sm')
+      <header className="flex flex-col gap-1">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="text-muted-foreground text-xs">{description}</p>
+      </header>
+      <form
+        className="flex min-h-0 flex-col gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            event.preventDefault();
+            return;
           }
-          onOpenAutoFocus={(event) => {
-            const input = (event.target as HTMLElement).querySelector('input');
-            if (input) {
-              event.preventDefault();
-              input.focus();
-              input.select();
-            }
-          }}
-          onEscapeKeyDown={(event) => {
-            if (event.isComposing || event.keyCode === 229) event.preventDefault();
-          }}
-        >
-          <header className="space-y-1.5 pr-4">
-            <Dialog.Title className={wide ? 'text-base font-semibold' : 'text-sm font-semibold'}>{title}</Dialog.Title>
-            <Dialog.Description className="text-muted-foreground text-xs">{description}</Dialog.Description>
-          </header>
-          <form
-            className="flex min-h-0 flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              save();
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key !== 'Enter' ||
-                event.nativeEvent.isComposing ||
-                event.keyCode === 229 ||
-                event.altKey ||
-                event.shiftKey
-              )
-                return;
-              if (event.metaKey || event.ctrlKey || event.target instanceof HTMLTextAreaElement) {
-                event.preventDefault();
-                event.stopPropagation();
-                save();
-              }
-            }}
-          >
-            <div className="scrollbar-sleek -mx-1 min-h-0 space-y-4 overflow-y-auto px-1 py-1">{children}</div>
-            <footer className="flex justify-end gap-2">
-              <Button type="button" size="sm" variant="ghost" onClick={close}>
-                取消
-              </Button>
-              <Button type="submit" size="sm">
-                {button}
-              </Button>
-            </footer>
-          </form>
-          <Dialog.Close
-            aria-label="关闭"
-            className="text-muted-foreground hover:text-foreground absolute top-4 right-4 cursor-pointer rounded-sm"
-          >
-            <X className="size-4" />
-          </Dialog.Close>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          if (event.altKey || event.shiftKey) return;
+          if (event.metaKey || event.ctrlKey || event.target instanceof HTMLTextAreaElement) {
+            event.preventDefault();
+            event.stopPropagation();
+            save();
+          }
+        }}
+      >
+        <div className="scrollbar-sleek -mx-1 flex min-h-0 flex-col gap-3 overflow-y-auto px-1 py-1">{children}</div>
+        <footer className="flex justify-end gap-2">
+          <Button type="button" size="sm" variant="ghost" onClick={close}>
+            取消
+          </Button>
+          <Button type="submit" size="sm">
+            {button}
+          </Button>
+        </footer>
+      </form>
+    </ActionPopover>
   );
 }
 
@@ -134,7 +117,8 @@ function WorkspaceDetails({
   layout,
   setLayout,
   close,
-}: Pick<Props, 'catalog' | 'layout' | 'setLayout' | 'close'> & { row: SidebarRow }) {
+  anchor,
+}: Pick<Props, 'catalog' | 'layout' | 'setLayout' | 'close'> & { row: SidebarRow; anchor: ActionPopoverAnchor }) {
   const [name, setName] = useState(layout.names[row.id] ?? '');
   const [notes, setNotes] = useState(catalog.details[row.id]?.notes ?? '');
   const [expanded, setExpanded] = useState(!!notes);
@@ -156,18 +140,27 @@ function WorkspaceDetails({
     close();
   };
   return (
-    <FormDialog title="工作区详情" description="为此工作区设置显示名称并记录备注。" wide close={close} save={save} button="保存">
-      <label className="block space-y-2 text-sm font-medium">
+    <FormDialog
+      anchor={anchor}
+      title="工作区详情"
+      description="为此工作区设置显示名称并记录备注。"
+      wide
+      close={close}
+      save={save}
+      button="保存"
+    >
+      <label className="text-form flex flex-col gap-1 font-medium">
         显示名称
-        <Input surface="plain"
-          className={field}
+        <Input
+          surface="plain"
+          className={field + ' h-8'}
           placeholder="自定义显示名称..."
           maxLength={120}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
       </label>
-      <div className="space-y-2">
+      <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           {expanded ? (
             <label htmlFor="workspace-comment" className="text-sm font-medium">
@@ -183,7 +176,8 @@ function WorkspaceDetails({
         </div>
         {expanded ? (
           <>
-            <Textarea variant="plain"
+            <Textarea
+              variant="plain"
               id="workspace-comment"
               placeholder="关于此工作树的注释..."
               className={field + ' max-h-60 resize-none'}
@@ -365,6 +359,7 @@ export function SidebarDialog({ dialog, rows, catalog, labelFor, layout, setLayo
       };
       return (
         <FormDialog
+          anchor={dialog.anchor}
           title={create ? '新建分组' : '重命名分组'}
           description={create ? '新建分组并将当前项目移入其中' : '更新侧边栏中显示的分组名称'}
           button={create ? '创建' : '重命名'}
@@ -373,8 +368,9 @@ export function SidebarDialog({ dialog, rows, catalog, labelFor, layout, setLayo
         >
           <label className="text-muted-foreground block space-y-1 text-[11px]">
             分组名称
-            <Input surface="plain"
-              className={field + ' text-foreground'}
+            <Input
+              surface="plain"
+              className={field + ' text-foreground h-8'}
               value={groupName}
               maxLength={120}
               onChange={(event) => {
@@ -449,9 +445,18 @@ export function SidebarDialog({ dialog, rows, catalog, labelFor, layout, setLayo
         />
       );
     case 'visibility':
-      return <WorktreeVisibilityDialog project={dialog.project} catalog={catalog} close={close} />;
+      return <WorktreeVisibilityDialog anchor={dialog.anchor} project={dialog.project} catalog={catalog} close={close} />;
     case 'details':
-      return <WorkspaceDetails row={dialog.row} catalog={catalog} layout={layout} setLayout={setLayout} close={close} />;
+      return (
+        <WorkspaceDetails
+          anchor={dialog.anchor}
+          row={dialog.row}
+          catalog={catalog}
+          layout={layout}
+          setLayout={setLayout}
+          close={close}
+        />
+      );
     case 'parent':
       return (
         <ParentPicker

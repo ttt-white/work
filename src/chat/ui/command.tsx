@@ -37,13 +37,7 @@ export function Command({
   surface?: CommandSurface | undefined;
   density?: CommandDensity | undefined;
 }) {
-  return (
-    <CommandPrimitive
-      data-slot="command"
-      className={cn(commandClassName(surface, density), className)}
-      {...props}
-    />
-  );
+  return <CommandPrimitive data-slot="command" className={cn(commandClassName(surface, density), className)} {...props} />;
 }
 
 export function CommandInput({
@@ -66,14 +60,14 @@ export function CommandInput({
       data-cmdk-input-wrapper=""
       className={cn(
         variant === 'switcher'
-          ? 'flex h-[38px] shrink-0 items-center gap-2 border-b border-border bg-transparent px-[11px] py-0'
+          ? 'border-border flex h-[38px] shrink-0 items-center gap-2 border-b bg-transparent px-[11px] py-0'
           : cn(
-              'flex items-center bg-muted/30 px-3 py-1',
-              variant === 'default' && 'border-b border-border',
-              variant === 'menu' && 'h-8 border-b border-menu-separator bg-transparent px-2.5 py-0',
+              'bg-muted/30 flex items-center px-2.5 py-0',
+              variant === 'default' && 'border-border h-8 border-b',
+              variant === 'menu' && 'border-menu-separator h-8 border-b bg-transparent px-2.5 py-0',
               variant === 'pill' &&
-                'h-9 rounded-md border border-transparent bg-muted/70 px-2.5 py-0 transition-[background-color,border-color] focus-within:border-border focus-within:bg-background',
-              variant === 'picker' && 'h-9 border-b border-border px-2.5 py-0',
+                'bg-muted/70 focus-within:border-border focus-within:bg-background h-8 rounded-md border border-transparent px-2.5 py-0 transition-[background-color,border-color]',
+              variant === 'picker' && 'border-border h-8 border-b px-2.5 py-0',
             ),
         wrapperClassName,
       )}
@@ -82,9 +76,9 @@ export function CommandInput({
         className={cn(
           'mr-2 h-4 w-4 shrink-0 opacity-50',
           variant === 'menu' && 'hidden',
-          variant === 'pill' && 'mr-2 size-3.5 text-muted-foreground opacity-70',
+          variant === 'pill' && 'text-muted-foreground mr-2 size-3.5 opacity-70',
           variant === 'switcher' && 'mr-0 size-3.5 opacity-50',
-          variant === 'picker' && 'size-3.5 text-muted-foreground opacity-100',
+          variant === 'picker' && 'text-muted-foreground size-3.5 opacity-100',
           iconClassName,
         )}
       />
@@ -92,7 +86,7 @@ export function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          'flex h-10 w-full min-w-0 rounded-md bg-transparent py-3 text-sm text-ellipsis outline-none placeholder:text-muted-foreground placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
+          'text-form placeholder:text-muted-foreground flex h-full w-full min-w-0 rounded-md bg-transparent py-1 text-ellipsis outline-none placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
           variant === 'menu' && 'h-8 py-0 text-[13px]',
           (variant === 'pill' || variant === 'picker') && 'h-full py-0 text-[13px]',
           variant === 'switcher' && 'h-9 flex-1 rounded-none py-0 text-[13px] leading-[18.57px]',
@@ -116,7 +110,7 @@ export function CommandList({
     <CommandPrimitive.List
       data-slot="command-list"
       className={cn(
-        'max-h-[min(400px,60vh)] overflow-x-hidden overflow-y-auto scrollbar-sleek scroll-pb-4 scroll-pt-4',
+        'scrollbar-sleek max-h-[min(400px,60vh)] scroll-pt-4 scroll-pb-4 overflow-x-hidden overflow-y-auto',
         animateHeight &&
           'h-[min(var(--cmdk-list-height),400px,60vh)] transition-[height] duration-150 ease-out motion-reduce:transition-none',
         className,
@@ -126,14 +120,11 @@ export function CommandList({
   );
 }
 
-export function CommandEmpty({
-  className,
-  ...props
-}: React.ComponentProps<typeof CommandPrimitive.Empty>) {
+export function CommandEmpty({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Empty>) {
   return (
     <CommandPrimitive.Empty
       data-slot="command-empty"
-      className={cn('py-6 text-center text-sm text-muted-foreground', className)}
+      className={cn('text-muted-foreground py-6 text-center text-sm', className)}
       {...props}
     />
   );
@@ -150,9 +141,9 @@ export function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        'overflow-hidden text-foreground [&_[cmdk-group-heading]]:text-muted-foreground',
+        'text-foreground [&_[cmdk-group-heading]]:text-muted-foreground overflow-hidden',
         variant === 'menu'
-          ? 'p-0 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-[5px] [&_[cmdk-group-heading]]:pb-[3px] [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-semibold'
+          ? '[&_[cmdk-group-heading]]:text-2xs p-0 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-[5px] [&_[cmdk-group-heading]]:pb-[3px] [&_[cmdk-group-heading]]:font-semibold'
           : 'p-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium',
         className,
       )}
@@ -175,7 +166,7 @@ export function CommandItem({
         COMMAND_ITEM_BASE_CLASS,
         selection === 'palette' && 'jump-palette-item',
         selection === 'menu' &&
-          'data-[selected=true]:bg-black/8 data-[selected=true]:text-popover-foreground dark:data-[selected=true]:bg-white/14',
+          'data-[selected=true]:text-popover-foreground data-[selected=true]:bg-black/8 dark:data-[selected=true]:bg-white/14',
         className,
       )}
       {...props}

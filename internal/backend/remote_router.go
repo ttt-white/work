@@ -73,7 +73,7 @@ func newRemoteRouter(s *AppService) *remoteRouter {
 		"desktopResources": s.DesktopResources, "endResourceSessions": s.EndResourceSessions, "resolveTurnApproval": s.ResolveTurnApproval,
 		"notebookEnvironments": s.NotebookEnvironments, "startNotebookKernel": s.StartNotebookKernel, "runNotebookCell": s.RunNotebookCell, "interruptNotebookCell": s.InterruptNotebookCell, "stopNotebookKernel": s.StopNotebookKernel,
 		"readOrchestrationSetup": s.ReadOrchestrationSetup, "listOrchestrations": s.ListOrchestrations, "readOrchestration": s.ReadOrchestration,
-		"readUsage": s.ReadUsage, "automationMetrics": s.AutomationMetrics, "listAutomations": s.ListAutomations, "readAutomationRun": s.ReadAutomationRun,
+		"readUsage": s.ReadUsage, "readUsageStats": s.ReadUsageStats, "refreshUsageSources": s.RefreshUsageSources, "automationMetrics": s.AutomationMetrics, "listAutomations": s.ListAutomations, "readAutomationRun": s.ReadAutomationRun,
 	}}
 }
 func (r *remoteRouter) owner(request context.Context, peer string) *remoteWorkspace {

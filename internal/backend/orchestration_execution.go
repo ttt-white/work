@@ -144,10 +144,16 @@ func workerPrompt(r *OrchestrationRun, i int) string {
 		}
 	}
 	prompt += fmt.Sprintf("\n\n派发标识：%s %s。没有编排命令工具时，完成后只输出一个 JSON 对象，不要附加正文。示例：{\"orchestration\":\"worker_done\",\"taskId\":%q,\"dispatchId\":%q,\"outcome\":\"succeeded\",\"body\":\"中文成果、验证证据和风险\"}。无法完成时 outcome 必须为 failed，body 给出具体原因。需要问题或授权时按指南先提问。", w.TaskID, w.DispatchID, w.TaskID, w.DispatchID)
+	if r.Execution != nil && t.Agent == "pi" {
+		prompt += "\n本次 Pi 未提供 shell 或 MCP。不得搜索用户主目录寻找命令替代品。若任务必须运行 dws 等外部命令且没有对应工具，立即说明缺少执行工具并报告失败，不要推测实时结果。钉钉待办可在消息页使用独立只读查询。"
+	}
+	if r.Execution != nil && !r.Execution.Scheduled {
+		prompt += "\n若成果已交付但还需真人回复，可在最终 JSON 加 wants 字段，写一个简短问题。需要在执行中等待答案时，用 ask，可附 options 字符串数组、multiple、allowText 和 skippable 布尔字段。"
+	}
 	return prompt
 }
 func workerCompletion(text string, w OrchestrationWorker) (WorkerMessage, error) {
-	var msg struct{ Orchestration, Type, TaskID, DispatchID, Outcome, Body string }
+	var msg struct{ Orchestration, Type, TaskID, DispatchID, Outcome, Body, Wants string }
 	if json.Unmarshal(workerJSON(text), &msg) != nil || (msg.Orchestration != "worker_done" && msg.Type != "worker_done") ||
 		msg.TaskID != w.TaskID || msg.DispatchID != w.DispatchID || msg.Outcome != "succeeded" && msg.Outcome != "failed" {
 		return WorkerMessage{}, errUnconfirmed
@@ -156,7 +162,7 @@ func workerCompletion(text string, w OrchestrationWorker) (WorkerMessage, error)
 	if body == "" || body == "中文成果、验证证据和风险" {
 		return WorkerMessage{}, errUnconfirmed
 	}
-	return WorkerMessage{Type: "worker_done", Outcome: msg.Outcome, Body: body}, nil
+	return WorkerMessage{Type: "worker_done", Outcome: msg.Outcome, Body: body, ExecutionWants: executionShortText(msg.Wants, 120)}, nil
 }
 func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, snap OrchestrationRun, i int, a *workerAttempt) (WorkerMessage, error) {
 	var none WorkerMessage
@@ -192,6 +198,11 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 		if err := s.waitWhileHeld(ctx, r, i, a); err != nil {
 			return none, err
 		}
+		// Scheduled runs can have waited for a checkout or a free slot. A
+		// resumed worker can also be returning to a different topic branch.
+		if err := s.checkExecutionOrigin(ctx, snap.Execution, i); err != nil {
+			return none, err
+		}
 		o.mu.Lock()
 		incoming := r.readWorkerMail(a.id)
 		if incoming != "" {
@@ -201,8 +212,15 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 		req.Prompt = prompt
 		turnCtx, cancel := context.WithCancel(o.lifetime)
 		a.interrupt = cancel
+		if r.Execution != nil {
+			o.touchExecutionRun(r)
+		}
 		req.Resume = r.Workers[i].Thread
 		turnCtx = context.WithValue(turnCtx, usageRunKey{}, snap.ID)
+		if snap.Execution != nil {
+			turnCtx = context.WithValue(turnCtx, remoteChangeKey{}, executionFileSink{store: o, ref: ExecutionTaskRef{snap.ID, w.TaskID, a.id}, root: env.target.path})
+			turnCtx = context.WithValue(turnCtx, executionTurnKey{}, executionTurn{web: i < len(snap.Execution.Web) && snap.Execution.Web[i]})
+		}
 		turnCtx = s.workerSessionContext(turnCtx, r, i, &req)
 		turnCtx = s.workerApprovals(turnCtx, r, i, env, t, req.AllowEdits)
 		turnCtx = o.withCLI(turnCtx, a.capability)
@@ -223,12 +241,20 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 				o.mu.Lock()
 				defer o.mu.Unlock()
 				if !o.stopped && !a.abandoned && !a.cancelled && r.Workers[i].DispatchID == a.id {
+					if r.Execution != nil {
+						if out.tool != nil {
+							r.dispatch(a.id).addExecutionTool(*out.tool)
+						}
+						o.touchExecution(a.id)
+					}
 					if out.tool == nil {
 						r.Workers[i].Output = out.output
-					} else if !a.recordTool(*out.tool) {
+					} else if !a.recordTool(*out.tool) && r.Execution == nil {
 						return
 					}
-					o.signal()
+					if r.Execution == nil {
+						o.signal()
+					}
 				}
 			})
 			done <- response{result, err}
@@ -263,6 +289,12 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 			current.SessionID = result.thread.ThreadID
 		}
 		more := r.hasWorkerMail(a.id) || r.Tasks[i].Held
+		if r.Execution != nil {
+			if d := r.dispatch(a.id); d != nil && result.output != "" && (more || len(current.Exchanges) > exchanges) {
+				d.ExecutionTranscript = append(d.ExecutionTranscript, workerText(result.output, 16<<10))
+			}
+			o.touchExecutionRun(r)
+		}
 		if a.reported {
 			report, _ := r.reportFor(a.id)
 			o.mu.Unlock()
@@ -323,7 +355,17 @@ func (s *AppService) executeWorker(ctx context.Context, r *OrchestrationRun, sna
 				return none, errors.New("并行编辑需要独立工作树")
 			}
 		}
-		answer, err := s.workerExchange(ctx, r, i, env, kind, q, false)
+		var spec *ExecutionCardSpec
+		if snap.Execution != nil && kind == "ask" {
+			var card ExecutionCardSpec
+			if json.Unmarshal(workerJSON(result.output), &card) == nil && (len(card.Options) > 0 || card.Skippable) {
+				card.Kind, card.Title, card.People = "question", executionShortText(q, 240), nil
+				if card.validate() == nil {
+					spec = &card
+				}
+			}
+		}
+		answer, err := s.workerExchange(ctx, r, i, env, kind, q, false, spec)
 		if err != nil {
 			return none, err
 		}

@@ -33,7 +33,7 @@ test('未安装、禁用和已隐藏的智能体不进入启动列表，已安�
   assert.equal(agentSurface(prefs, 'codex'), 'chat');
   assert.equal(agentSurface(prefs, 'claude'), 'terminal');
   assert.equal(prefs.overrides.cursor.enabled, false);
-  assert.equal(prefs.overrides.opencode.enabled, false);
+  assert.equal(prefs.overrides.opencode.enabled, true);
 });
 
 test('单独指定的模型优先于最近模型，失效时使用已发现的默认模型', () => {
@@ -65,4 +65,15 @@ test('终端命令显示真实可执行文件，独立权限和参数优先，�
   assert.equal(agentCommandPreview(prefs, 'pi'), 'pi');
   const disabled = readAgentPreferences({ overrides: Object.fromEntries(AGENT_ORDER.map((id) => [id, { enabled: false }])) });
   assert.deepEqual(launchAgents(disabled, AGENT_ORDER, []), ['pi']);
+});
+
+test('CLI 专用智能体强制终端，真实会话模型在首次发现前保留用户选择', () => {
+  const prefs = readAgentPreferences({ surface: 'chat', overrides: { hermes: { model: 'my-provider/model' } } });
+  for (const id of ['qoder', 'mcode', 'zcode', 'stepcode', 'openclaw'] as const)
+    assert.equal(agentSurface(prefs, id), 'terminal');
+  assert.deepEqual(launchAgents(prefs, [], [cli('mcode', '/bin/mcode'), cli('stepcode', '/bin/step')]), ['mcode', 'stepcode']);
+  assert.equal(newAgentSelection(prefs, 'hermes', []).model, 'my-provider/model');
+  assert.equal(agentCommandPreview(prefs, 'dsh'), 'dsh --profile web');
+  assert.equal(agentCommandPreview(prefs, 'hermes'), 'hermes --tui');
+  assert.equal(agentCommandPreview(prefs, 'openclaw'), 'openclaw tui');
 });

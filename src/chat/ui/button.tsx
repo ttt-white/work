@@ -38,9 +38,9 @@ const buttonVariants = cva(
       },
       size: {
         landing: "max-w-full gap-1.5 px-4 py-2 @max-xs:w-full @max-xs:px-2 [&_svg:not([class*='size-'])]:size-3.5",
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
+        default: 'h-8 px-3 py-1.5 text-form has-[>svg]:px-2.5',
         xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
+        sm: 'h-7 gap-1.5 rounded-md px-2.5 py-1 text-form has-[>svg]:px-2',
         toolbar: 'h-7 gap-1.5 rounded-md px-2.5 text-xs has-[>svg]:px-2',
         'icon-toolbar': 'size-7 rounded-md',
         inline: 'h-6 gap-1 px-0 has-[>svg]:px-0',
@@ -63,11 +63,22 @@ const buttonVariants = cva(
 const Button = React.forwardRef<
   HTMLButtonElement,
   React.ComponentProps<'button'> &
-    VariantProps<typeof buttonVariants> & ButtonHint & {
+    VariantProps<typeof buttonVariants> &
+    ButtonHint & {
       asChild?: boolean;
     }
 >(function Button(input, ref) {
-  const { className, variant = 'default', size = 'default', asChild = false, tooltip, tooltipSide, shortcut, 'aria-describedby': description, ...props } = input;
+  const {
+    className,
+    variant = 'default',
+    size = 'default',
+    asChild = false,
+    tooltip,
+    tooltipSide,
+    shortcut,
+    'aria-describedby': description,
+    ...props
+  } = input;
   const Comp = asChild ? Slot.Root : 'button';
 
   // Icon-only actions have no visible name. Text buttons, swatches and list rows opt in explicitly.
@@ -94,11 +105,19 @@ const Button = React.forwardRef<
     />
   );
   if (!hasHint) return button;
-  const suppressed = ('data-state' in props && props['data-state'] === 'open') ||
+  const suppressed =
+    ('data-state' in props && props['data-state'] === 'open') ||
     (!!props['aria-haspopup'] && (props['aria-expanded'] === true || props['aria-expanded'] === 'true')) ||
-    ('data-dragging' in props && !!props['data-dragging']) || ('data-shifting' in props && !!props['data-shifting']);
+    ('data-dragging' in props && !!props['data-dragging']) ||
+    ('data-shifting' in props && !!props['data-shifting']);
   return (
-    <ButtonTooltip tooltip={'tooltip' in input ? tooltip : true} tooltipSide={tooltipSide} shortcut={shortcut} suppressed={suppressed} description={description}>
+    <ButtonTooltip
+      tooltip={'tooltip' in input ? tooltip : true}
+      tooltipSide={tooltipSide}
+      shortcut={shortcut}
+      suppressed={suppressed}
+      description={description}
+    >
       {button}
     </ButtonTooltip>
   );

@@ -113,6 +113,8 @@ func (f CodexFailure) describe(stage string) error {
 
 type codexItem struct {
 	ID, Type, Text, Command, Status, Phase string
+	Query, Tool                            string
+	Arguments                              json.RawMessage
 	Summary                                []string
 	AggregatedOutput                       *string
 	ExitCode                               *int
@@ -324,7 +326,7 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 					params["threadId"], params["excludeTurns"] = req.Resume.ThreadID, true
 					return false, enc.Encode(Frame{"id": 2, "method": "thread/resume", "params": params})
 				}
-				params["model"], params["ephemeral"], params["threadSource"] = req.Model, false, "user"
+				params["model"], params["ephemeral"], params["threadSource"] = req.Model, isExecutionTurn(ctx), "user"
 				params["developerInstructions"] = "请默认使用简体中文回复。"
 				return false, enc.Encode(Frame{"id": 2, "method": "thread/start", "params": params})
 			case "2":
@@ -339,6 +341,10 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 					path, err := filepath.EvalSymlinks(rpc.Result.Thread.Path)
 					if err != nil || path != resumePath || threadID != req.Resume.ThreadID || rpc.Result.Thread.Cwd != req.Path || rpc.Result.Thread.Ephemeral {
 						return false, errors.New("Codex 返回的会话与所选记录不符，消息未发送")
+					}
+				} else if isExecutionTurn(ctx) {
+					if !rpc.Result.Thread.Ephemeral || rpc.Result.Thread.Cwd != req.Path {
+						return false, errors.New("Codex 未提供当前工作区的临时会话，请检查本机 CLI")
 					}
 				} else {
 					t := rpc.Result.Thread
@@ -406,6 +412,9 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 				failure = event.Error
 			}
 		case "thread/tokenUsage/updated":
+			if event.TurnID == "" {
+				event.TurnID = turnID
+			}
 			usage.Tokens = event.TokenUsage.Last.TotalTokens
 			captureCodexUsage(ctx, req.Model, event)
 			if event.TokenUsage.ModelContextWindow > 0 {
@@ -436,6 +445,19 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 				if done && len(item.Summary) > 0 {
 					return false, send(ReasoningChunkPrefix + strings.Join(item.Summary, "\n"))
 				}
+			case "webSearch", "mcpToolCall":
+				tool := StreamedToolEvent{CallID: item.ID, Kind: "search", Label: "联网搜索", Detail: workerText(item.Query, 256), State: "running"}
+				if item.Type == "mcpToolCall" {
+					tool.Kind, tool.Label = classifyToolKind(item.Tool), toolDisplayLabel(item.Tool)
+					var args map[string]any
+					if json.Unmarshal(item.Arguments, &args) == nil {
+						tool.Detail = extractToolDetail(args, req.Path)
+					}
+				}
+				if done {
+					tool.State = toolCallState(item.Status != "completed" && (item.Type != "webSearch" || item.Status != ""))
+				}
+				return false, updateToolCall(ctx, calls, send, tool, nil)
 			case "commandExecution":
 				tool := StreamedToolEvent{CallID: item.ID, Detail: item.Command, State: "running"}
 				if item.Command != "" {

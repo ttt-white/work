@@ -1,8 +1,9 @@
 import { usePendingActivity } from '../lib/use-pending-activity';
 import { useSidebarPreferences } from '../lib/use-sidebar-preferences';
 import { activityMarks } from '../lib/activity';
-import { localPlugins, requestPlugin } from '../plugins/client';
+import { localPlugins, requestPlugin, usePlugins } from '../plugins/client';
 import { PluginsIcon, resolvePanelIcon } from '../plugins/icons';
+import { preloadPluginPage } from '../plugins/panel-loader';
 import { useRailPanels } from '../plugins/rail';
 import { preloadMarket, preloadMarketCards } from '../plugins/market-loader';
 import { railTarget } from '../plugins/model';
@@ -18,15 +19,13 @@ import {
   CalendarClock,
   Check,
   ChevronLeft,
-  Crosshair,
   Ellipsis,
-  Kanban,
   Layers,
   PanelLeftDashed,
   Pin,
   Settings,
 } from 'lucide-react';
-import * as ContextMenu from 'radix-ui/context-menu';
+import * as ContextMenu from '@/chat/ui/context-menu';
 import { useComposedRefs } from 'radix-ui/internal';
 import { isMyGo } from 'mygo-runtime';
 import { useShell } from '@/chat/store';
@@ -34,7 +33,6 @@ import { useGitHub } from '@/chat/lib/use-github';
 import { useRailPreferences } from '@/chat/lib/use-rail-preferences';
 import { useRailReorder } from '@/chat/lib/use-rail-reorder';
 import { useAppRailAutoHide } from '@/chat/lib/use-app-rail-auto-hide';
-import type { WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,24 +47,54 @@ import { cn } from '@/lib/class-names';
 
 import { moveRail, railDestinations, partitionRail, type RailDestination, type SidebarBody } from '@/chat/lib/rail-layout';
 const icons = { automations: CalendarClock, plugins: PluginsIcon };
+function pageIntent(row: RailDestination) {
+  if ('panel' in row) return (event: { currentTarget: HTMLElement }) => preloadPluginPage(row.panel, event.currentTarget);
+  return row.id === 'plugins' ? preloadMarket : undefined;
+}
 function destinationIcon(row: RailDestination) {
   if (!('panel' in row)) return icons[row.id];
   return resolvePanelIcon(row.panel.item.icon);
 }
+function PluginBadge({ pluginKey }: { pluginKey: string }) {
+  const { snapshot } = usePlugins();
+  const count = snapshot?.installed.find((i) => i.enabled && i.current.manifest.key === pluginKey)?.badge ?? 0;
+  return count > 0 ? (
+    <span
+      aria-label={count + ' 条未读'}
+      className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 min-w-3 rounded-full px-0.5 text-[9px] leading-3"
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  ) : null;
+}
 function ActivityDot() {
   const { shell } = useShell();
   const github = useGitHub();
-  const {items,now}=usePendingActivity();
-  const [marks]=useSidebarPreferences('work:activity-receipts',activityMarks);
-  const visible=(id:string,stamp:number)=>{const m=marks.items[id];return m?.stamp!==stamp||m.until<=now};
+  const { items, now } = usePendingActivity();
+  const [marks] = useSidebarPreferences('work:activity-receipts', activityMarks);
+  const visible = (id: string, stamp: number) => {
+    const m = marks.items[id];
+    return m?.stamp !== stamp || m.until <= now;
+  };
   const attention =
-    Array.from(items).some(([id,item])=>{const m=marks.items[id];return m?.stamp!==item.when||(!m.read&&m.until<=now)}) ||
-    Array.from(shell.workspaceActivity.values()).some((row) => row.agents.some((agent) => (agent.unread || agent.waiting) && visible('agent:'+agent.tabId,agent.latest||row.visited))) ||
-    Array.from(github.projects.values()).some((project) => project.pulls.some((pull) => pull.unread && visible('github:'+JSON.stringify([project.path,project.repository,pull.number]),pull.activityAt||pull.updatedAt)));
+    Array.from(items).some(([id, item]) => {
+      const m = marks.items[id];
+      return m?.stamp !== item.when || (!m.read && m.until <= now);
+    }) ||
+    Array.from(shell.workspaceActivity.values()).some((row) =>
+      row.agents.some((agent) => (agent.unread || agent.waiting) && visible('agent:' + agent.tabId, agent.latest || row.visited)),
+    ) ||
+    Array.from(github.projects.values()).some((project) =>
+      project.pulls.some(
+        (pull) =>
+          pull.unread &&
+          visible('github:' + JSON.stringify([project.path, project.repository, pull.number]), pull.activityAt || pull.updatedAt),
+      ),
+    );
   return attention ? (
     <span
       aria-label="新活动"
-      className="ring-worktree-sidebar pointer-events-none absolute top-[5px] right-[5px] size-[7px] rounded-full bg-blue-500 ring-2"
+      className="ring-worktree-sidebar bg-foreground pointer-events-none absolute top-[5px] right-[5px] size-[7px] rounded-full ring-2"
     />
   ) : null;
 }
@@ -89,9 +117,7 @@ function RailButton({
       if (item !== 'account' && item !== 'workspaces' && node && node === document.activeElement)
         node
           .closest('[role=toolbar]')
-          ?.querySelector<HTMLElement>(
-            item === 'revealCurrent' || item === 'workspaceBoard' ? '[data-app-rail-item=account]' : '[data-app-rail-menu]',
-          )
+          ?.querySelector<HTMLElement>(item === 'workspaceBoard' ? '[data-app-rail-item=account]' : '[data-app-rail-menu]')
           ?.focus({ preventScroll: true });
     };
   }, [item]);
@@ -102,7 +128,15 @@ function RailButton({
       type="button"
       tooltip
       tooltipSide="right"
-      shortcut={item === 'account' ? 'open-settings' : item === 'plugins' ? 'open-plugins' : item === 'workspaceBoard' ? 'workspace-board' : undefined}
+      shortcut={
+        item === 'account'
+          ? 'open-settings'
+          : item === 'plugins'
+            ? 'open-plugins'
+            : item === 'workspaceBoard'
+              ? 'workspace-board'
+              : undefined
+      }
       {...props}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
@@ -117,7 +151,7 @@ function RailButton({
     />
   );
 }
-export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
+export function AppRail() {
   const { shell, actions } = useShell();
   const [preferences, changeRail] = useRailPreferences();
   const extensions = useRailPanels();
@@ -142,18 +176,19 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
   const [lastFocus, setLastFocus] = useState('');
   const selectedPage = shell.pluginPage;
   const pluginMarket = shell.settingsOpen && shell.settingsSection === 'plugins' && shell.settingsTarget === railTarget;
-  const current = pluginMarket ? 'plugins' : shell.settingsOpen
-    ? 'account'
-    : shell.automationPage
-      ? 'automations'
-      : selectedPage
-        ? 'panel:' + selectedPage.scope.key + '/' + selectedPage.panel
-        : showActivity ? shell.sidebarBody : 'workspaces';
+  const current = pluginMarket
+    ? 'plugins'
+    : shell.settingsOpen
+      ? 'account'
+      : shell.automationPage
+        ? 'automations'
+        : selectedPage
+          ? 'panel:' + selectedPage.scope.key + '/' + selectedPage.panel
+          : showActivity
+            ? shell.sidebarBody
+            : 'workspaces';
   const activeList = current === 'workspaces' || current === 'activity';
   const listVisible = activeList && shell.sidebarOpen;
-  const showReveal = current === 'workspaces' && listVisible && !!shell.workspace.path;
-  const showBoard =
-    preferences.showBoard && current === 'workspaces' && listVisible && isMyGo() && shell.workspace.recent.length > 0;
   const pageOpen = shell.settingsOpen || !!shell.automationPage || !!selectedPage;
   useLayoutEffect(() => {
     const el = toolbar.current;
@@ -171,7 +206,7 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [pageOpen]);
-  const { primary, folded, items } = partitionRail(preferences, capacity, showReveal, showBoard, isMyGo(), localPlugins(), extensions.visible);
+  const { primary, folded, items } = partitionRail(preferences, capacity, false, isMyGo(), localPlugins(), extensions.visible);
   const sortable = useRailReorder((from, to) => changeRail((prev) => moveRail(prev, extensions.panels, from, to)));
   const more = folded.length > 0;
   const menuActive = folded.some((row) => row.id === current);
@@ -194,30 +229,29 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
   const tabStop = items.includes(lastFocus) ? lastFocus : menuActive ? 'more' : items.includes(current) ? current : 'workspaces';
   const toggleHide = () => changeRail((prev) => ({ ...prev, autoHide: !prev.autoHide }));
   const hideLabel = autoHide ? '保持导航栏展开' : '隐藏导航栏';
-  const workspacePath = shell.workspace.path;
-  const repo = catalog.byPath.get(workspacePath)?.repository.path ?? workspacePath;
-  const unavailable = catalog.projectMeta[repo]?.hidden ? '显示“项目”以显示此工作区' : '';
   const customize = (
     <>
       {isMyGo() &&
-        railDestinations.filter(row=>row.id!=='plugins'||localPlugins()).map(({ id, setting, label }) => {
-          const Icon = icons[id];
-          return (
-            <DropdownMenuItem
-              key={id}
-              role="menuitemcheckbox"
-              aria-checked={preferences[setting]}
-              onSelect={(e) => {
-                e.preventDefault();
-                changeRail((p) => ({ ...p, [setting]: !p[setting] }));
-              }}
-            >
-              <Icon className="size-3.5" />
-              <span className="min-w-0 flex-1 truncate">{label}</span>
-              <Check className={cn('text-muted-foreground size-3.5', !preferences[setting] && 'invisible')} />
-            </DropdownMenuItem>
-          );
-        })}
+        railDestinations
+          .filter((row) => row.id === 'automations' || localPlugins())
+          .map(({ id, setting, label }) => {
+            const Icon = icons[id];
+            return (
+              <DropdownMenuItem
+                key={id}
+                role="menuitemcheckbox"
+                aria-checked={preferences[setting]}
+                onSelect={(e) => {
+                  e.preventDefault();
+                  changeRail((p) => ({ ...p, [setting]: !p[setting] }));
+                }}
+              >
+                <Icon className="size-3.5" />
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+                <Check className={cn('text-muted-foreground size-3.5', !preferences[setting] && 'invisible')} />
+              </DropdownMenuItem>
+            );
+          })}
       {extensions.panels.map((row) => {
         const Icon = destinationIcon(row);
         const checked = !extensions.hidden.includes(row.id);
@@ -280,7 +314,7 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
             : 'relative min-h-0 w-10 flex-1 shrink-0',
           autoHide && !peeking && '-translate-x-[calc(100%+16px)]',
           !autoHide &&
-            (listVisible || shell.settingsOpen) &&
+            (listVisible || (shell.settingsOpen && !pluginMarket)) &&
             'after:bg-worktree-sidebar-border after:pointer-events-none after:absolute after:top-2.5 after:right-0 after:bottom-2.5 after:w-px',
         )}
         {...navHandlers}
@@ -367,10 +401,11 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
                   {...sortable(id, index)}
                   aria-controls={'panel' in row && current === id ? 'plugin-page' : undefined}
                   onClick={() => openPage(row)}
-                  onPointerEnter={id === 'plugins' ? preloadMarket : undefined}
-                  onFocus={id === 'plugins' ? preloadMarket : undefined}
+                  onPointerEnter={pageIntent(row)}
+                  onFocus={pageIntent(row)}
                 >
                   <Icon />
+                  {'panel' in row && <PluginBadge pluginKey={row.panel.manifest.key} />}
                 </RailButton>
               );
             })}
@@ -410,8 +445,8 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
                       return (
                         <DropdownMenuItem
                           key={id}
-                          onPointerEnter={id === 'plugins' ? preloadMarket : undefined}
-                          onFocus={id === 'plugins' ? preloadMarket : undefined}
+                          onPointerEnter={pageIntent(row)}
+                          onFocus={pageIntent(row)}
                           onSelect={() => {
                             navigating.current = !('panel' in row) && current !== id;
                             openPage(row);
@@ -436,33 +471,6 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
             </DropdownMenu>
           </div>
           <div className="app-rail-group">
-            {showReveal ? (
-              <RailButton
-                item="revealCurrent"
-                label="显示当前项"
-                tooltip={unavailable || '显示当前项'}
-                aria-description={unavailable || undefined}
-                aria-disabled={!!unavailable || undefined}
-                tabStop={tabStop}
-                onClick={() => {
-                  if (!unavailable) actions.revealActiveWorkspace();
-                }}
-              >
-                <Crosshair />
-              </RailButton>
-            ) : null}
-            {showBoard ? (
-              <RailButton
-                item="workspaceBoard"
-                label="工作区板"
-                data-workspace-board-trigger=""
-                aria-pressed={catalog.open}
-                tabStop={tabStop}
-                onClick={catalog.toggle}
-              >
-                <Kanban />
-              </RailButton>
-            ) : null}
             <ContextMenu.Root modal={false}>
               <ContextMenu.Trigger asChild>
                 <RailButton
@@ -515,7 +523,8 @@ export function AppRail({ catalog }: { catalog: WorktreeCatalog }) {
           type="button"
           tabIndex={-1}
           aria-label={hideLabel}
-          tooltip tooltipSide="right"
+          tooltip
+          tooltipSide="right"
           data-app-rail-hide-handle=""
           onClick={toggleHide}
           className="group/grab pointer-events-none absolute top-1/2 right-0 z-0 flex h-24 w-[14px] -translate-y-1/2 items-center justify-center outline-none group-hover/rail:pointer-events-auto"

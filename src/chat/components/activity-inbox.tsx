@@ -40,7 +40,6 @@ import {
 } from '@/chat/ui/dropdown-menu';
 import { cn } from '@/lib/class-names';
 import { AgentIcon } from './AgentIcon';
-const UsageCenter = lazy(() => import('./usage-center'));
 const RecoveryCenter = lazy(() => import('./recovery-center'));
 const baseFilters = { all: '全部', attention: '需要处理', done: '已完成', failed: '失败' };
 const filters = { ...baseFilters, later: '稍后提醒', ...activitySources };
@@ -69,7 +68,6 @@ type Row = {
 };
 export default function ActivityInbox() {
   const { shell, actions } = useShell();
-  const [usage, showUsage] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const github = useGitHub();
   const [{ unreads, status: savedStatus }, setFilter] = useSidebarPreferences('work:activity-inbox', parse);
@@ -244,14 +242,15 @@ export default function ActivityInbox() {
         >
           <ArchiveRestore />
         </Button>
-        <Button size="icon-xs" variant="ghost-muted" tooltip="成本与用量" aria-label="成本与用量" onClick={() => showUsage(true)}>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          tooltip="成本与用量"
+          aria-label="成本与用量"
+          onClick={() => actions.openSettings('agents', null, 'agent-usage')}
+        >
           <ChartColumn />
         </Button>
-        {usage && (
-          <Suspense fallback={<span>加载中…</span>}>
-            <UsageCenter close={() => showUsage(false)} />
-          </Suspense>
-        )}
         {recovering && (
           <Suspense fallback={<span role="status">加载中…</span>}>
             <RecoveryCenter close={() => setRecovering(false)} />
@@ -510,7 +509,7 @@ export default function ActivityInbox() {
               {row.unread && (
                 <span
                   aria-label="未读"
-                  className="ring-sidebar absolute -right-0.5 bottom-0 size-2 rounded-full bg-blue-500 ring-2"
+                  className="ring-sidebar bg-foreground absolute -right-0.5 bottom-0 size-2 rounded-full ring-2"
                 />
               )}
             </div>

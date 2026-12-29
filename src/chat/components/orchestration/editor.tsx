@@ -245,8 +245,8 @@ export function OrchestrationEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-orchestration-editor="">
       <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <div className="grid min-w-0 gap-4 @min-[680px]/workers:grid-cols-[minmax(0,1fr)_252px]" inert={!!pending}>
-          <div className="grid min-w-0 auto-rows-min gap-4">
+        <div className="grid min-w-0 gap-3 @min-[680px]/workers:grid-cols-[minmax(0,1fr)_252px]" inert={!!pending}>
+          <div className="grid min-w-0 auto-rows-min gap-3">
             {isRemote && (
               <p role="alert" className="text-destructive text-sm">
                 编排只支持本机项目，请返回本地主机。
@@ -400,7 +400,7 @@ export function OrchestrationEditor({
               </Button>
             )}
           </div>
-          <aside className="order-first grid min-w-0 auto-rows-min gap-4 @min-[680px]/workers:order-last">
+          <aside className="order-first grid min-w-0 auto-rows-min gap-3 @min-[680px]/workers:order-last">
             {!draft.followUp && (
               <Field label="编排方式">
                 <SelectField label="编排方式" options={workerModes} value={draft.mode} change={chooseMode} />

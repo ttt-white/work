@@ -58,7 +58,13 @@ func (i PluginInstall) has(capability string) bool {
 	return slices.Contains(i.Current.Manifest.Capabilities, capability)
 }
 func (i PluginInstall) granted(scope pluginScope, capability string) bool {
-	return i.has(capability) && scope.identity != "" && slices.Contains(i.Grants, PluginGrant{scope.path, scope.identity, capability})
+	return scope.identity != "" && i.authorized(capability)
+}
+
+// Empty project and identity denote an explicit grant for all registered Work
+// projects. Legacy per-project records never silently acquire a wider scope.
+func (i PluginInstall) authorized(capability string) bool {
+	return i.has(capability) && slices.Contains(i.Grants, PluginGrant{Capability: capability})
 }
 func (s *PluginService) Grant(ctx context.Context, ref PluginRef, capability, project string, allow bool) error {
 	id, err := s.caller(ctx)
@@ -72,7 +78,7 @@ func (s *PluginService) Grant(ctx context.Context, ref PluginRef, capability, pr
 func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project string, allow bool) error {
 	// A user can remove old grants without re-enabling an inactive plugin.
 	// Project identity and the installed hash are still bound to this review.
-	scope, i, err := s.resolveInstallLocked(id, ref, allow)
+	_, i, err := s.resolveInstallLocked(id, ref, allow)
 	if err != nil {
 		return err
 	}
@@ -90,21 +96,24 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
 		db.Installed[ref.Key] = i
 		return s.commitLocked(db, ref.Key, message, !allow)
 	}
-	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read"}, capability) || !i.has(capability) {
+	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability}, capability) || !i.has(capability) {
 		return errors.New("不能永久授予此权限")
 	}
+	if allow && project != "" {
+		return errors.New("请在新版 Work 中确认统一授权，范围为 Work 已加入及以后加入的全部项目")
+	}
+	if allow && i.authorized(capability) {
+		return nil
+	}
 	previous := len(i.Grants)
-	i.Grants = slices.DeleteFunc(slices.Clone(i.Grants), func(g PluginGrant) bool { return g.Project == project && g.Capability == capability })
+	i.Grants = slices.DeleteFunc(slices.Clone(i.Grants), func(g PluginGrant) bool { return g.Capability == capability })
 	if !allow && previous == len(i.Grants) {
 		return nil
 	}
-	message := "已撤销项目权限 "
+	message := "已撤销全部 Work 项目的统一授权 "
 	if allow {
-		if scope.path != project || scope.identity == "" {
-			return errPluginChanged
-		}
-		i.Grants = append(i.Grants, PluginGrant{project, scope.identity, capability})
-		message = "已授予项目权限 "
+		i.Grants = append(i.Grants, PluginGrant{Capability: capability})
+		message = "已统一授权 Work 已加入及以后加入的全部项目 "
 	}
 	db := s.nextLocked()
 	db.Installed[ref.Key] = i
@@ -129,14 +138,14 @@ func (s *PluginService) draftLocked(ctx context.Context, id int, ref PluginRef, 
 		return "", errPluginFeatureDisabled
 	}
 	if fromMessage && (!i.granted(scope, "chat:read") || !slices.ContainsFunc(m.Tasks, func(c plugins.TaskCommand) bool { return c.ID == command && c.MessageAction })) {
-		return "", errors.New("请先允许该插件读取当前项目中选定的消息")
+		return "", errors.New("请先统一授权该插件读取 Work 项目中选定的消息")
 	}
 	path, branch := "", ""
 	if slices.ContainsFunc(m.Tasks, func(c plugins.TaskCommand) bool {
 		return c.ID == command && (strings.Contains(c.Template, "{{branch}}") || strings.Contains(c.Template, "{{workspace}}"))
 	}) {
 		if !i.granted(scope, "workspace:read") {
-			return "", errors.New("请先允许读取当前工作区")
+			return "", errors.New("请先统一授权读取 Work 项目")
 		}
 		path = scope.path
 		branch, _ = CurrentBranch(ctx, path)
@@ -184,6 +193,7 @@ type pluginPending struct {
 	op        PluginOperation
 	revision  uint64
 	target    string
+	modelKey  string
 	workFacts [32]byte
 	worker    *pluginWorker
 	feedback  chan workerResult
@@ -209,7 +219,7 @@ func (s *PluginService) prepare(ctx context.Context, id int, ref PluginRef, op P
 	}
 	var target string
 	if op.Kind == "automation" {
-		if op.Automation == nil || !i.has("automation:write") || op.Automation.Workflow != "" || op.Automation.PluginAction != "" || op.Automation.PluginHash != "" {
+		if op.Automation == nil || !i.has("automation:write") || op.Automation.plan() != "" || op.Automation.background() || op.Automation.Workflow != "" || op.Automation.PluginAction != "" || op.Automation.PluginHash != "" {
 			return PluginRequest{}, errPluginChanged
 		}
 		config := *op.Automation
@@ -344,10 +354,16 @@ func (s *PluginService) reviewLocked(id int, ref PluginRef, op PluginOperation) 
 
 // Only call this after validating the operation against its source and scope.
 func (s *PluginService) stageReviewLocked(scope pluginScope, ref PluginRef, op PluginOperation) PluginRequest {
-	// A window can have only one active approval dialog per kind. A new review
-	// retires stale copies, including large binary save buffers.
+	return s.stageFrameReviewLocked(scope, ref, op, "")
+}
+
+func (s *PluginService) stageFrameReviewLocked(scope pluginScope, ref PluginRef, op PluginOperation, linkedFrame string) PluginRequest {
+	// A window can have one approval dialog per operation. Linked submissions
+	// have no dialog and must not retire another frame's pending approval.
 	for id, r := range s.pending {
-		if r.scope.window == scope.window && r.op.Kind == op.Kind || time.Now().After(r.expires) {
+		sameDialog := linkedFrame == "" && r.modelKey == ""
+		sameFrame := linkedFrame != "" && r.modelKey != "" && r.target == linkedFrame
+		if r.scope.window == scope.window && r.op.Kind == op.Kind && (sameDialog || sameFrame) || time.Now().After(r.expires) {
 			s.retireLocked(id)
 		}
 	}
@@ -378,7 +394,14 @@ func (s *PluginService) takeLocked(id int, token, kind string) (pluginPending, e
 		r.complete(nil, err)
 		return pluginPending{}, err
 	}
-	s.logLocked(r.key, "已逐次确认 "+kind)
+	if r.modelKey != "" {
+		if !s.selectedModelLocked(r.key, r.modelKey, r.op.Agent, r.op.Model, r.op.Effort) {
+			return pluginPending{}, errPluginChanged
+		}
+		s.logLocked(r.key, "已使用关联模型 "+kind)
+	} else {
+		s.logLocked(r.key, "已逐次确认 "+kind)
+	}
 	return r, nil
 }
 func (s *PluginService) Cancel(ctx context.Context, token string) error {

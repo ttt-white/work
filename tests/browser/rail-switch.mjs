@@ -1,3 +1,5 @@
+import { activePane, newChat, newTab, splitPane } from './support/panes.mjs';
+import { desktop as workspace } from './support/desktop.mjs';
 // Run after pnpm build:web, with Playwright and its WebKit browser installed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -37,7 +39,7 @@ function observeRail() {
   const items = [
     nav,
     ...document.querySelectorAll('[data-titlebar-left] button'),
-    ...['workspaces', 'activity', 'automations', 'customize', 'account'].map((id) =>
+    ...['workspaces', 'messages', 'activity', 'automations', 'customize', 'account'].map((id) =>
       nav.querySelector(`[data-app-rail-item="${id}"]`),
     ),
   ];
@@ -85,102 +87,91 @@ test('Work shows its name in the title bar and welcome screen and restores the p
   await page.locator('[data-workspace-landing]').getByRole('heading', { name: 'Work', exact: true }).waitFor();
 });
 
-function tabAppearance(tabs) {
-  return tabs.evaluateAll(async (items) => {
-    await document.fonts.ready;
-    const transitions = items.flatMap((tab) => tab.getAnimations({ subtree: true }));
-    await Promise.all(transitions.map((animation) => animation.finished));
-    return items.map((tab) => {
-      const { backgroundColor, borderRadius, color, font, height, padding, width } = getComputedStyle(tab);
-      const iconGap = getComputedStyle(tab.querySelector('.tab-item-icon')).marginRight;
-      const closeOpacity = getComputedStyle(tab.querySelector('[data-tab-close-button]')).opacity;
-      return { backgroundColor, borderRadius, color, font, height, padding, width, iconGap, closeOpacity };
-    });
-  });
+async function workbench(t, theme = 'light', autoHide = false) {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(workspace, { theme, agent: 'codex', leftSidebarView: 'workspaces' });
+  if (autoHide) await page.addInitScript(() => localStorage.setItem('work:app-rail', JSON.stringify({ autoHide: true })));
+  await page.goto(url);
+  await activePane(page).locator('[data-tab-id]').waitFor();
+  return page;
 }
 
-test('collapsed workspace tabs share the title bar without changing their appearance or displacing the pane', async (t) => {
-  const { page, url } = await previewPage(t);
-  await page.addInitScript(desktop, 'light');
-  await page.goto(url);
+test('collapsed pane headers share the title bar without overlapping the native controls', async (t) => {
+  const page = await workbench(t);
   const toggle = page.getByRole('button', { name: '切换侧边栏', exact: true });
-  const tabs = page.locator('[data-tab-id]');
-  const body = page.locator('[data-tab-group-body-id]');
-  await page.locator('[data-chat-header-action="new-chat"]').click();
-  await tabs.nth(1).waitFor();
-  const appearance = await tabAppearance(tabs);
+  const title = activePane(page).locator('[data-tab-id]');
+  const body = activePane(page).locator('[data-tab-group-body-id]');
   const expanded = await body.boundingBox();
+  const bar = activePane(page).locator('.workbench-pane-header');
+  assert.equal((await bar.boundingBox()).height, 32);
+  assert.equal(await title.evaluate((el) => getComputedStyle(el).borderRadius), '0px');
   await toggle.click();
   await page.locator('[data-shell-card-below-header]').waitFor();
   const header = await page.locator('[data-titlebar-left]').boundingBox();
-  const strip = await page.locator('[data-tab-group-strip-id]').boundingBox();
+  const strip = await bar.boundingBox();
   assert.equal(strip.y, header.y);
   assert.equal(strip.height, header.height);
-  assert.deepEqual(await tabAppearance(tabs), appearance);
-  assert.equal((await body.boundingBox()).y, expanded.y);
-  const first = await tabs.first().boundingBox();
-  assert.equal(first.x, 182);
-  assert.equal(first.x, header.x + header.width + 6);
+  assert.equal((await body.boundingBox()).y, strip.height);
+  const first = await title.boundingBox();
+  assert.ok(first.x >= header.x + header.width);
   assert.equal(first.y + first.height / 2, strip.y + (strip.height - 1) / 2);
   const forward = await page.getByRole('button', { name: '前进', exact: true }).boundingBox();
   assert.equal(forward.x + forward.width / 2, 153);
-  await tabs.first().click();
-  assert.equal(await tabs.first().getAttribute('data-active'), 'true');
-  await page.getByRole('button', { name: '新标签页', exact: true }).click();
+  await newTab(page);
   const menu = page.getByRole('dialog', { name: '新建标签页' });
   await menu.getByRole('separator').first().waitFor();
-  assert.ok(await menu.evaluate((el) => {
-    const surface = el.closest('[data-slot="popover-content"]');
-    return surface && surface.scrollWidth === surface.clientWidth;
-  }), '新标签菜单不应横向溢出');
+  assert.ok(
+    await menu.evaluate((el) => {
+      const surface = el.closest('[data-slot="popover-content"]');
+      return surface && surface.scrollWidth === surface.clientWidth;
+    }),
+    '新标签菜单不应横向溢出',
+  );
   await page.keyboard.press('Escape');
   await toggle.click();
   assert.deepEqual(await body.boundingBox(), expanded);
 });
 
 test('only the top left pane clears the collapsed controls with an auto-hidden rail', async (t) => {
-  const { page, url } = await previewPage(t);
-  await page.addInitScript(desktop, 'dark');
-  await page.addInitScript(() => localStorage.setItem('work:app-rail', JSON.stringify({ autoHide: true })));
-  await page.goto(url);
-  const tab = page.locator('[data-tab-id]');
-  await tab.waitFor();
-  const appearance = await tabAppearance(tab);
+  const page = await workbench(t, 'dark', true);
   await page.getByRole('button', { name: '切换侧边栏', exact: true }).click();
-  assert.deepEqual(await tabAppearance(tab), appearance);
-  await page.locator('[data-chat-header-action="split-right"]').click();
+  await splitPane(page);
   const landing = page.locator('[data-split-pane-landing]');
   await landing.waitFor();
   assert.equal((await landing.boundingBox()).y, 36);
   await landing.getByText(/新建 .* 智能体/).click();
-  const strips = page.locator('[data-tab-group-strip-id]');
+  const strips = page.locator('.workbench-pane-header');
   await strips.nth(1).waitFor();
   const left = await strips.first().boundingBox();
   const right = await strips.nth(1).boundingBox();
   assert.equal(left.y, 0);
   assert.equal(right.y, left.y);
-  assert.equal((await strips.first().locator('[data-tab-id]').boundingBox()).x, 182);
-  assert.equal((await strips.nth(1).locator('[data-tab-id]').boundingBox()).x, right.x + 6);
+  const controls = await page.locator('[data-titlebar-left]').boundingBox();
+  assert.ok((await strips.first().locator('[data-tab-id]').boundingBox()).x >= controls.x + controls.width);
+  assert.equal((await strips.nth(1).locator('[data-tab-id]').boundingBox()).x, right.x + 12);
 });
 
-test('expanding the sidebar keeps the selected tab in view when the strip overflows', async (t) => {
-  const { page, url } = await previewPage(t);
+test('expanding the sidebar keeps all nine pane titles and the active controls in view', async (t) => {
+  const page = await workbench(t);
   await page.setViewportSize({ width: 1080, height: 720 });
-  await page.addInitScript(desktop, 'light');
-  await page.goto(url);
   const toggle = page.getByRole('button', { name: '切换侧边栏', exact: true });
   await toggle.click();
-  const newChat = page.locator('[data-chat-header-action="new-chat"]');
-  for (let i = 0; i < 9; i++) await newChat.click();
-  const last = page.locator('[data-tab-id]').last();
-  const id = await last.getAttribute('data-tab-id');
+  await activePane(page).locator('[data-native-chat-prompt-editor]').fill('保留第一格');
+  for (let i = 0; i < 8; i++) await newChat(page);
+  const id = await activePane(page).getAttribute('data-tab-group-id');
   await toggle.click();
-  await page.waitForFunction(() => {
-    const strip = document.querySelector('[data-tab-strip-scroller]');
-    const active = strip.querySelector('[data-active="true"]').getBoundingClientRect();
-    return strip.scrollWidth > strip.clientWidth && active.right <= strip.getBoundingClientRect().right + 1;
-  });
-  assert.equal(await page.locator('[data-tab-id][data-active="true"]').getAttribute('data-tab-id'), id);
+  assert.equal(await page.locator('.workbench-pane-header').count(), 9);
+  assert.equal(await activePane(page).getAttribute('data-tab-group-id'), id);
+  assert.equal(await page.locator('[data-tab-strip-scroller]').count(), 0);
+  assert.ok(
+    await page.locator('.workbench-pane-header').evaluateAll((headers) =>
+      headers.every((header) => {
+        const bounds = header.getBoundingClientRect();
+        const actions = header.querySelector('.workbench-pane-actions').getBoundingClientRect();
+        return actions.left >= bounds.left && actions.right <= bounds.right + 1;
+      }),
+    ),
+  );
 });
 
 for (const theme of ['light', 'dark']) {
@@ -333,7 +324,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
   await page.goto(url);
   const item = (id) => page.locator(`[data-app-rail-item="${id}"]`);
   const order = () => page.locator('[data-app-rail-item]').evaluateAll((buttons) => buttons.map((b) => b.dataset.appRailItem));
-  const initial = ['workspaces', 'activity', 'automations', 'plugins', 'customize', 'account'];
+  const initial = ['workspaces', 'messages', 'activity', 'automations', 'plugins', 'customize', 'account'];
   await item('plugins').waitFor();
   assert.deepEqual(await order(), initial);
   assert.equal(await item('plugins').locator('svg.lucide-blocks').count(), 1);
@@ -342,7 +333,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
     assert.ok(await item(id).getAttribute('aria-label'));
   }
   await item('workspaces').hover();
-  await page.getByRole('tooltip').waitFor({state: 'attached'});
+  await page.getByRole('tooltip').waitFor({ state: 'attached' });
   assert.equal(await page.getByRole('tooltip').textContent(), await item('workspaces').getAttribute('aria-label'));
   assert.equal(await page.locator('[data-app-rail-hide-handle]').getAttribute('aria-label'), '隐藏导航栏');
   await page.evaluate(() => {
@@ -377,7 +368,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
   assert.deepEqual(await order(), initial);
   await startDrag('plugins', 'workspaces');
   await page.mouse.up();
-  const sorted = ['plugins', 'workspaces', 'activity', 'automations', 'customize', 'account'];
+  const sorted = ['plugins', 'workspaces', 'messages', 'activity', 'automations', 'customize', 'account'];
   assert.deepEqual(await order(), sorted);
   assert.equal(await item('workspaces').getAttribute('aria-current'), 'page');
   await item('plugins').press('ArrowDown');
@@ -387,7 +378,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
   assert.deepEqual(await order(), sorted);
   await startDrag('workspaces', 'automations');
   await page.mouse.up();
-  assert.deepEqual(await order(), ['plugins', 'activity', 'automations', 'workspaces', 'customize', 'account']);
+  assert.deepEqual(await order(), ['plugins', 'messages', 'activity', 'automations', 'workspaces', 'customize', 'account']);
   assert.equal(await item('workspaces').getAttribute('aria-expanded'), 'true');
   await item('customize').click();
   await page.getByRole('menuitem', { name: '重置导航顺序' }).click();

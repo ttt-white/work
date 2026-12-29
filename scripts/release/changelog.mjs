@@ -60,10 +60,7 @@ export function releaseSection(markdown, v) {
   const match = found[0];
   if (!match) return;
   if (match.unpublished) throw Error('版本 ' + v + ' 已标记为未发布');
-  const notes = markdown
-    .slice(match.bodyStart)
-    .split(/^## /m)[0]
-    .trim();
+  const notes = markdown.slice(match.bodyStart).split(/^## /m)[0].trim();
   if (!notes) throw Error('更新日志不可留空 ' + v);
   return { notes, date: match.date };
 }
@@ -73,7 +70,11 @@ function ensure(v) {
   const current = load();
   if (releaseSection(current, v)) return;
   // Tags are created before the build. A failed build must not hide its changes from the next release.
-  const unpublished = new Set(releaseHeadings(current).filter((h) => h.unpublished).map((h) => h.version));
+  const unpublished = new Set(
+    releaseHeadings(current)
+      .filter((h) => h.unpublished)
+      .map((h) => h.version),
+  );
   const initial = !hasHead();
   const previous = initial
     ? undefined
@@ -134,12 +135,24 @@ export function releaseNotes(v) {
   ].join('\n');
 }
 
+// A beta identifies a development build only. Keep release assets and tags stable-only.
+function compareBuilds(next, previous) {
+  const parse = (value) => {
+    const match = /^([0-9.]+)(?:-beta\.([1-9]\d*))?$/.exec(value);
+    if (!match || !stable.test(match[1])) throw Error('版本号须为 X.Y.Z 或 X.Y.Z-beta.N');
+    return [match[1], match[2] ? BigInt(match[2]) : null];
+  };
+  const [a, x] = parse(next);
+  const [b, y] = parse(previous);
+  return compareVersions(a, b) || (x === y ? 0 : x === null || (y !== null && x > y) ? 1 : -1);
+}
+
 function main([command, arg]) {
   const metadata = JSON.parse(readFileSync('package.json', 'utf8'));
   const v = metadata.version;
   if (command === 'prepare') {
     const next = arg?.replace(/^v/, '');
-    if (compareVersions(next, v) <= 0) throw Error('新版本必须高于 ' + v);
+    if (!stable.test(next) || compareBuilds(next, v) <= 0) throw Error('新版本必须高于 ' + v);
     if (git('tag', '--list', 'v' + next)) throw Error('该版本标签已存在');
     ensure(next);
     metadata.version = next;
@@ -148,8 +161,9 @@ function main([command, arg]) {
     const staged = JSON.parse(git('show', ':package.json')).version;
     const original = hasHead() ? JSON.parse(git('show', 'HEAD:package.json')).version : undefined;
     if (staged === original) return;
-    if (!stable.test(staged)) throw Error('请输入正式版本号，例如 0.1.1');
-    if (original && compareVersions(staged, original) <= 0) throw Error('版本号必须递增');
+    const order = compareBuilds(staged, original ?? staged);
+    if (original && order <= 0) throw Error('版本号必须递增');
+    if (!stable.test(staged)) return;
     if (git('diff', '--name-only', '--', file) || git('ls-files', '--others', '--exclude-standard', '--', file))
       throw Error('请先暂存更新日志中的本地修改');
     if (!releaseSection(load(), staged)) {

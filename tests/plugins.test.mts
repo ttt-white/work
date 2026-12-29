@@ -45,6 +45,7 @@ function pkg(key = 'local.task', hash = 'v1'): Release {
       version: '1.0.0',
       description: 'Café',
       images: [],
+      capabilities: ['chat:read'],
       tasks: [{ id: 'plan', slash: 'test-task', title: '测试任务', template: '{{input}}', messageAction: true }],
       kinds: ['chat', 'customEditors'],
       items: [{ kind: 'customEditors', id: 'draft', extensions: ['.note'] }],
@@ -80,7 +81,14 @@ test('市场类别合并目录别名，保留扩展类别，official 标签不�
   const theme = { ...local, categories: ['terminal-themes', 'app-themes', 'interface-language', 'i18n'] };
   assert.deepEqual([...pluginFilterKinds(custom)], ['icons', 'tools.git-tools', 'commands']);
   assert.deepEqual([...pluginFilterKinds({ ...local, categories: ['official'] })], ['commands', 'editors']);
-  assert.deepEqual(catalogCategories([custom, local, theme]), ['themes', 'translations', 'icons', 'editors', 'commands', 'tools.git-tools']);
+  assert.deepEqual(catalogCategories([custom, local, theme]), [
+    'themes',
+    'translations',
+    'icons',
+    'editors',
+    'commands',
+    'tools.git-tools',
+  ]);
   assert.equal(pluginCategoryLabel('tools.git-tools'), 'Git Tools');
   assert.equal(pluginCategoryLabel('language-packs'), '翻译');
   assert.equal(pluginCategoryLabel('vm-recipes'), '远程/虚拟机');
@@ -102,19 +110,25 @@ test('目录与类别同时生效，移除来源时仅清除失效项', () => {
   assert.deepEqual([...next.sourceIds], [catalogUrl]);
   assert.equal(pluginFilterSize(filter), 4);
   assert.equal(reconcilePluginFilter(next, catalogCategories([entry, local]), sources), next);
-  assert.deepEqual(reconcilePluginFilter(next, catalogCategories([local]), []), { categories: new Set(['commands']), sourceIds: new Set() });
+  assert.deepEqual(reconcilePluginFilter(next, catalogCategories([local]), []), {
+    categories: new Set(['commands']),
+    sourceIds: new Set(),
+  });
 });
 
 test('右侧活动栏包含无左侧入口的面板，同名项可区分，移除或停用后不显示', () => {
   const current = pkg();
   const item = { ...current.manifest.items[0], kind: 'panels', id: 'tools', title: '版本', leftSidebarTitle: '' };
-  current.manifest.items.push(item, { ...item, id: 'other' }, { ...item, title:'日志', id: 'log' });
+  current.manifest.items.push(item, { ...item, id: 'other' }, { ...item, title: '日志', id: 'log' });
   const live = snapshot(current);
-  assert.deepEqual(rightSidebarPanels(live).map(({id,label})=>[id,label]), [
-    ['panel:local.task/tools','版本 · local.task/tools'],
-    ['panel:local.task/other','版本 · local.task/other'],
-    ['panel:local.task/log','日志'],
-  ]);
+  assert.deepEqual(
+    rightSidebarPanels(live).map(({ id, label }) => [id, label]),
+    [
+      ['panel:local.task/tools', '版本 · local.task/tools'],
+      ['panel:local.task/other', '版本 · local.task/other'],
+      ['panel:local.task/log', '日志'],
+    ],
+  );
   assert.deepEqual(leftSidebarPanels(live), []);
   live.installed[0].enabled = false;
   assert.deepEqual(rightSidebarPanels(live), []);
@@ -153,10 +167,13 @@ test('同一 ID 的菜单面板、侧栏面板与任务独立开关，关闭菜�
   const state = snapshot(current);
   const install = state.installed[0];
   const target = { panel: 'plan', scope: pluginRef(state, current.manifest) };
-  assert.deepEqual(featureItems(current.manifest).map(({ kind, title }) => [kind, title]), [
-    ['panels', '速记'],
-    ['leftSidebar', '全部笔记'],
-  ]);
+  assert.deepEqual(
+    featureItems(current.manifest).map(({ kind, title }) => [kind, title]),
+    [
+      ['panels', '速记'],
+      ['leftSidebar', '全部笔记'],
+    ],
+  );
   // Defaults are applied only on installation. The live preference may override them.
   assert.equal(rightSidebarPanels(state).length, 1);
   install.disabledFeatures = { 'panels/plan': true, 'chat/plan': true };
@@ -195,7 +212,10 @@ test('关闭命令同时停用关联快捷键，不影响同 ID 编辑器和其�
   assert.equal(fileEditors(state, 'a.note').length, 2);
   state.installed[0].disabledFeatures = { 'customEditors/draft': true };
   assert.equal(contributions(state, 'keybindings').length, 1);
-  assert.deepEqual(fileEditors(state, 'a.note').map(({ manifest }) => manifest.key), ['other.notes']);
+  assert.deepEqual(
+    fileEditors(state, 'a.note').map(({ manifest }) => manifest.key),
+    ['other.notes'],
+  );
 });
 
 test('插件目录只读副本保留条目且不携带项目、授权、设置、日志或 Worker 状态', () => {
@@ -342,20 +362,17 @@ test('停用与不兼容插件不注册贡献，首选编辑器按后缀匹配',
   assert.equal(fileEditors(null, 'A.note').length, 0);
 });
 
-test('项目能力同时匹配插件版本、项目身份和路径', () => {
+test('统一授权覆盖其他 Work 项目，旧授权不扩权且仍校验版本和本机身份', () => {
   const state = snapshot(pkg());
   const item = state.installed[0];
   const scope = pluginRef(state, item.current.manifest);
   item.grants.push({ capability: 'chat:read', project: scope.project, identity: scope.identity });
+  assert.ok(!hasGrant(item, scope, 'chat:read'));
+  item.grants = [{ capability: 'chat:read', project: '', identity: '' }];
   assert.ok(hasGrant(item, scope, 'chat:read'));
+  assert.ok(hasGrant(item, { ...scope, identity: 'other-id', project: '/other' }, 'chat:read'));
   assert.ok(!hasGrant(item, scope, 'workspace:read'));
-  for (const change of [
-    { hash: 'v2' },
-    { key: 'different.task' },
-    { identity: 'recreated' },
-    { identity: '' },
-    { project: '/other' },
-  ])
+  for (const change of [{ hash: 'v2' }, { key: 'different.task' }, { identity: '' }])
     assert.ok(!hasGrant(item, { ...scope, ...change }, 'chat:read'));
 });
 

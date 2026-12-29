@@ -1,7 +1,7 @@
 import { inlineImage } from '@/chat/lib/preview-bytes';
-import {conversationImage,useConversationFolder} from '@/chat/lib/conversation-files';
+import { conversationImage, useConversationFolder } from '@/chat/lib/conversation-files';
 import { Button } from '@/chat/ui/button';
-import {documentLink} from '@/chat/lib/markdown-source';
+import { documentLink } from '@/chat/lib/markdown-source';
 import {
   createContext,
   isValidElement,
@@ -137,7 +137,8 @@ export function CodeBlock({ language, children }: { language?: string | undefine
           </span>
           {code ? (
             <div className="flex shrink-0 items-center gap-0.5">
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 onClick={() => setWrapped((value) => !value)}
                 tooltip
@@ -150,7 +151,8 @@ export function CodeBlock({ language, children }: { language?: string | undefine
               >
                 <WrapText className="size-3.5" />
               </Button>
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 onClick={copy}
                 tooltip
@@ -185,7 +187,8 @@ export function CodeBlock({ language, children }: { language?: string | undefine
       </pre>
       {code && !language ? (
         <div className="can-hover:pointer-events-none can-hover:opacity-0 absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-100 transition-opacity group-hover/code:pointer-events-auto group-hover/code:opacity-100">
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             onClick={() => setWrapped((value) => !value)}
             tooltip
@@ -198,7 +201,8 @@ export function CodeBlock({ language, children }: { language?: string | undefine
           >
             <WrapText className="size-3.5" />
           </Button>
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             onClick={copy}
             tooltip
@@ -254,14 +258,14 @@ function ChatMarkdownImage({ src, alt, node }: ComponentProps<'img'> & ExtraProp
   const [failed, setFailed] = useState<string>();
   const [viewing, setViewing] = useState<ViewerImage | null>(null);
   const local = !!src && isLocalImageSource(src);
-  const source=src&&local?markdownFileTarget(src)?.path:undefined;
-  const conversation=useConversationFolder(source??'',path);
+  const source = src && local ? markdownFileTarget(src)?.path : undefined;
+  const conversation = useConversationFolder(source ?? '', path);
   const auto = node?.properties?.['dataNativeChatAutoImage'] !== undefined;
   useEffect(() => {
     if (!src || !local || !isMyGo()) return;
     let current = true;
     const controller = new AbortController();
-    const read=conversation?conversationImage(conversation,source??''):inlineImage(path,src,controller.signal);
+    const read = conversation ? conversationImage(conversation, source ?? '') : inlineImage(path, src, controller.signal);
     void read.then(
       (data) => {
         if (current) setLoaded({ source: src, path, data });
@@ -274,7 +278,7 @@ function ChatMarkdownImage({ src, alt, node }: ComponentProps<'img'> & ExtraProp
       current = false;
       controller.abort();
     };
-  }, [src, local, path,source,conversation]);
+  }, [src, local, path, source, conversation]);
   const imageSrc = local ? (loaded?.source === src && loaded?.path === path ? loaded?.data : undefined) : src;
   if (!src || (local && !isMyGo()) || imageSrc === '' || (imageSrc && failed === imageSrc)) {
     return auto ? null : (
@@ -284,13 +288,14 @@ function ChatMarkdownImage({ src, alt, node }: ComponentProps<'img'> & ExtraProp
   if (!imageSrc) return <span className="text-chat-foreground-faint text-xs">正在加载图片…</span>;
   return (
     <>
-      <Button variant="plain"
+      <Button
+        variant="plain"
         type="button"
         onClick={() =>
           setViewing({
             name: alt || src.split('/').pop() || '图片',
             dataUrl: imageSrc,
-            ...(local&&!conversation ? { sourcePath: src, workspacePath: path } : {}),
+            ...(local && !conversation ? { sourcePath: src, workspacePath: path } : {}),
           })
         }
         aria-label={alt ? `查看图片：${alt}` : '查看图片'}
@@ -314,9 +319,9 @@ function ChatMarkdownLink({ href, children }: { href?: string | undefined; child
   const { shell, actions } = useShellFields('workspace');
   const workspacePath = useContext(MarkdownWorkspace) ?? shell.workspace.path;
   const target = href && isMyGo() ? markdownFileTarget(href) : undefined;
-  const conversation=useConversationFolder(target?.path??'',workspacePath);
+  const conversation = useConversationFolder(target?.path ?? '', workspacePath);
   if (href && target) {
-    const image = !conversation&&isLocalRasterImagePath(href);
+    const image = !conversation && isLocalRasterImagePath(href);
     const { path, location } = target;
     const openImage = async () => {
       try {
@@ -360,6 +365,19 @@ const chatUrlTransform: UrlTransform = (url, key, node) => {
 
 const CHAT_COMPONENTS: Components = {
   span: FadingSpan,
+  table({ children }) {
+    return (
+      <div
+        data-native-chat-table-scroll=""
+        role="region"
+        aria-label="消息表格"
+        tabIndex={0}
+        className="scrollbar-sleek focus-visible:outline-ring my-3 w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-lg outline-offset-2 focus-visible:outline-2"
+      >
+        <table className="m-0!">{children}</table>
+      </div>
+    );
+  },
   img(props) {
     const measuring = useContext(Measuring);
     return measuring ? <span className="text-xs">{props.alt}</span> : <ChatMarkdownImage {...props} />;
@@ -375,16 +393,34 @@ const CHAT_COMPONENTS: Components = {
   a: ChatMarkdownLink,
 };
 
-export function FileMarkdown({content,path,workspacePath,blocks}:{content:string;path:string;workspacePath:string;blocks:()=> (root:import('mdast').Root)=>void}){
-  return <MarkdownWorkspace.Provider value={workspacePath}>
-    <div className="native-chat-markdown">
-      <MemoizedMarkdown remarkPlugins={[...REMARK_PLUGINS,blocks]} components={CHAT_COMPONENTS} urlTransform={(url,key,node)=>{
-        const resolved=documentLink(path,url);
-        if(key==='src'&& !isLocalImageSource(resolved)&& !RASTER_DATA_URL.test(resolved))return '';
-        return chatUrlTransform(resolved,key,node);
-      }}>{content}</MemoizedMarkdown>
-    </div>
-  </MarkdownWorkspace.Provider>;
+export function FileMarkdown({
+  content,
+  path,
+  workspacePath,
+  blocks,
+}: {
+  content: string;
+  path: string;
+  workspacePath: string;
+  blocks: () => (root: import('mdast').Root) => void;
+}) {
+  return (
+    <MarkdownWorkspace.Provider value={workspacePath}>
+      <div className="native-chat-markdown">
+        <MemoizedMarkdown
+          remarkPlugins={[...REMARK_PLUGINS, blocks]}
+          components={CHAT_COMPONENTS}
+          urlTransform={(url, key, node) => {
+            const resolved = documentLink(path, url);
+            if (key === 'src' && !isLocalImageSource(resolved) && !RASTER_DATA_URL.test(resolved)) return '';
+            return chatUrlTransform(resolved, key, node);
+          }}
+        >
+          {content}
+        </MemoizedMarkdown>
+      </div>
+    </MarkdownWorkspace.Provider>
+  );
 }
 
 export function ChatMarkdown({
@@ -419,43 +455,45 @@ export function ChatMarkdown({
   void hadWordFade;
   return (
     <Measuring.Provider value={measuring}>
-    <MarkdownWorkspace.Provider value={workspacePath}>
-      <div
-        className={cn('native-chat-markdown text-sm leading-relaxed', className)}
-        data-word-fade={wordFadeArmed ? '' : undefined}
-        data-block-fade={wordFadeArmed && streaming ? '' : undefined}
-        data-native-chat-quote-source={quoteSource ? '' : undefined}
-      >
-        {blocks.map((block, index) => {
-          // Only blocks reaching into the fade window or a held selection fade; earlier ones
-          // stay memoized and plain.
-          const blockEnd = block.start + block.text.length;
-          const held = fadeHold !== undefined && fadeHold.from < blockEnd && fadeHold.to > block.start;
-          // A held block the window has passed keeps one value, so its memo holds.
-          const blockFadeFrom =
-            fadeFrom !== undefined && (fadeFrom < blockEnd || held)
-              ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
-              : undefined;
-          const displayed = repaired && index === blocks.length - 1 ? repaired : block;
-          return (
-            <MemoizedMarkdown
-              key={block.start}
-              block={displayed.tree ? displayed : undefined}
-              remarkPlugins={quoteSource && isMyGo() ? IMAGE_REMARK_PLUGINS : REMARK_PLUGINS}
-              rehypePlugins={EMPTY_REHYPE_PLUGINS}
-              fadeFrom={blockFadeFrom}
-              fadeSettled={!held && index < blocks.length - 1}
-              fadeBase={block.start}
-              {...(held && fadeHold ? { fadeHoldFrom: fadeHold.from - block.start, fadeHoldTo: fadeHold.to - block.start } : {})}
-              components={CHAT_COMPONENTS}
-              urlTransform={chatUrlTransform}
-            >
-              {markdownBlockContent(displayed)}
-            </MemoizedMarkdown>
-          );
-        })}
-      </div>
-    </MarkdownWorkspace.Provider>
+      <MarkdownWorkspace.Provider value={workspacePath}>
+        <div
+          className={cn('native-chat-markdown text-sm leading-relaxed', className)}
+          data-word-fade={wordFadeArmed ? '' : undefined}
+          data-block-fade={wordFadeArmed && streaming ? '' : undefined}
+          data-native-chat-quote-source={quoteSource ? '' : undefined}
+        >
+          {blocks.map((block, index) => {
+            // Only blocks reaching into the fade window or a held selection fade; earlier ones
+            // stay memoized and plain.
+            const blockEnd = block.start + block.text.length;
+            const held = fadeHold !== undefined && fadeHold.from < blockEnd && fadeHold.to > block.start;
+            // A held block the window has passed keeps one value, so its memo holds.
+            const blockFadeFrom =
+              fadeFrom !== undefined && (fadeFrom < blockEnd || held)
+                ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
+                : undefined;
+            const displayed = repaired && index === blocks.length - 1 ? repaired : block;
+            return (
+              <MemoizedMarkdown
+                key={block.start}
+                block={displayed.tree ? displayed : undefined}
+                remarkPlugins={quoteSource && isMyGo() ? IMAGE_REMARK_PLUGINS : REMARK_PLUGINS}
+                rehypePlugins={EMPTY_REHYPE_PLUGINS}
+                fadeFrom={blockFadeFrom}
+                fadeSettled={!held && index < blocks.length - 1}
+                fadeBase={block.start}
+                {...(held && fadeHold
+                  ? { fadeHoldFrom: fadeHold.from - block.start, fadeHoldTo: fadeHold.to - block.start }
+                  : {})}
+                components={CHAT_COMPONENTS}
+                urlTransform={chatUrlTransform}
+              >
+                {markdownBlockContent(displayed)}
+              </MemoizedMarkdown>
+            );
+          })}
+        </div>
+      </MarkdownWorkspace.Provider>
     </Measuring.Provider>
   );
 }

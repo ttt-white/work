@@ -13,31 +13,40 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const supportedWorkVersion = "v1.6.0" // Plugin interface, independent of the desktop app version.
+const supportedWorkVersion = "v1.13.0" // Plugin interface, independent of the desktop app version.
 
 var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
 
 // Only normalized, inert contribution descriptors reach the trusted renderer.
 // Assets (including HTML) are read separately, only for the active digest.
+type PluginServiceSpec struct {
+	Migrations []string `json:"migrations,omitempty"`
+	Scope      string   `json:"scope"`
+	Protocol   int      `json:"protocol"`
+}
+
 type Manifest struct {
-	Listing           *CatalogListing `json:"listing,omitempty"`
-	HasCover          bool            `json:"hasCover"`
-	RequiresIsolation bool            `json:"requiresIsolation"`
-	Key               string          `json:"key"`
-	Name              string          `json:"name"`
-	Version           string          `json:"version"`
-	Description       string          `json:"description"`
-	Execution         string          `json:"execution"`
-	License           string          `json:"license"`
-	Engine            string          `json:"engine"`
-	Main              string          `json:"main"`
-	Hash              string          `json:"hash"`
-	Problems          []string        `json:"problems"`
-	Kinds             []string        `json:"kinds"`
-	Capabilities      []string        `json:"capabilities"`
-	Items             []Contribution  `json:"items"`
-	Tasks             []TaskCommand   `json:"tasks"`
-	Images            []Image         `json:"images"`
+	Service           *PluginServiceSpec `json:"service,omitempty"`
+	Listing           *CatalogListing    `json:"listing,omitempty"`
+	HasCover          bool               `json:"hasCover"`
+	RequiresIsolation bool               `json:"requiresIsolation"`
+	Key               string             `json:"key"`
+	Name              string             `json:"name"`
+	Version           string             `json:"version"`
+	Description       string             `json:"description"`
+	Execution         string             `json:"execution"`
+	License           string             `json:"license"`
+	Engine            string             `json:"engine"`
+	Main              string             `json:"main"`
+	Hash              string             `json:"hash"`
+	Problems          []string           `json:"problems"`
+	Kinds             []string           `json:"kinds"`
+	Capabilities      []string           `json:"capabilities"`
+	Items             []Contribution     `json:"items"`
+	Tasks             []TaskCommand      `json:"tasks"`
+	Images            []Image            `json:"images"`
+
+	declarative map[string]viewStorage // Derived only from validated files, never registry JSON.
 }
 type Image struct {
 	Caption string `json:"caption,omitempty"`
@@ -46,6 +55,7 @@ type Image struct {
 	SHA256  string `json:"sha256"`
 }
 type Contribution struct {
+	QueryMethods   []string   `json:"queryMethods,omitempty"`
 	DefaultEnabled *bool      `json:"defaultEnabled,omitempty"`
 	Kind           string     `json:"kind"`
 	ID             string     `json:"id"`
@@ -112,7 +122,15 @@ func (d *featureDefault) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type queryDescriptor struct {
+	ID, Title, Panel string
+	Methods          []string
+	DefaultEnabled   featureDefault
+}
+
 type workManifest struct {
+	Service *PluginServiceSpec
+
 	ManifestVersion                                                     int
 	ID, Publisher, Name, Version, Description, Execution, License, Main string
 	PluginAPI                                                           *int `json:"pluginApi"`
@@ -131,6 +149,8 @@ type workManifest struct {
 		Entry               json.RawMessage
 		DefaultEnabled      featureDefault
 	}
+	BotQueries        []queryDescriptor
+	Queries           []queryDescriptor
 	AutomationActions []struct {
 		ID, Title, Handler string
 		DefaultEnabled     featureDefault
@@ -262,6 +282,26 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	if len(src.Commands) > 64 {
 		return m, errors.New("Work 插件命令过多")
 	}
+	if src.Service != nil {
+		if src.Service.Scope != "application" || src.Service.Protocol != 1 || src.Execution != "trusted-worker" || src.Main == "" || semver.Compare("v"+strings.TrimPrefix(src.Engines.Work, ">="), "v1.11.0") < 0 {
+			return m, errors.New("应用级服务需要接口 >=1.11.0、trusted-worker、main 和协议 1")
+		}
+		if len(src.Service.Migrations) > 16 {
+			return m, errors.New("应用级服务迁移声明过多")
+		}
+		migrations := map[string]bool{}
+		pattern := regexp.MustCompile(`^[a-z0-9]+(?:[.-][a-z0-9]+)*$`)
+		for _, id := range src.Service.Migrations {
+			if len(id) > 128 || !pattern.MatchString(id) || migrations[id] {
+				return m, errors.New("应用级服务迁移声明无效")
+			}
+			migrations[id] = true
+		}
+		service := *src.Service
+		service.Migrations = slices.Clone(service.Migrations)
+		m.Service = &service
+	}
+
 	for _, k := range src.Capabilities {
 		add(&m.Capabilities, k)
 	}
@@ -270,6 +310,25 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	}
 	for _, capability := range m.Capabilities {
 		switch capability {
+		case "automation:run":
+			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.9.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" {
+				return m, errors.New("后台插件动作需要 Work 插件接口 >=1.9.0 和原生 Worker")
+			}
+		case "build:automation":
+			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.8.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "storage:own") {
+				return m, errors.New("流水线自动化需要 Work 插件接口 >=1.8.0、原生 Worker 和插件私有存储")
+			}
+		case "testing:trial":
+			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 || m.Execution != "sandboxed-ui" || slices.Contains(m.Capabilities, "testing:desktop") {
+				return m, errors.New("网页试跑需要 Work 插件接口 >=1.7.0、独立沙箱面板，且不能同时申请本机应用测试权限")
+			}
+		case "testing:desktop":
+			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 {
+				return m, errors.New("本机应用测试需要 Work 插件接口 >=1.7.0")
+			}
+			if m.Execution != "sandboxed-ui" {
+				return m, errors.New("本机应用测试仅可由沙箱面板使用")
+			}
 		case "worklog:manage":
 			if m.Execution != "sandboxed-ui" {
 				return m, errors.New("工作日志仅可由沙箱面板使用")
@@ -293,7 +352,7 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		if len(rows) > 256 {
 			return m, fmt.Errorf("%s 数量过多", kind)
 		}
-		if levels[kind] > level {
+		if levels[kind] > level && !(kind == "panels" && m.Execution == "declarative") {
 			return m, fmt.Errorf("%s 超出执行类型 %s", kind, m.Execution)
 		}
 		seen := map[string]bool{}
@@ -315,8 +374,31 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 			m.Items = append(m.Items, c)
 		}
 	}
-	// Only Work declarations can add post-success actions. No script, URL or
-	// worker from a plugin is executed in the scheduler.
+	// Bot queries are fixed, named reads. A manifest cannot nominate an arbitrary
+	// existing method (for example a panel's save or delete handler).
+	if len(src.BotQueries) > 32 {
+		return m, errors.New("Work Bot 查询过多")
+	}
+	for _, q := range append(src.BotQueries, src.Queries...) {
+		if len(q.Methods) > 16 {
+			return m, errors.New("查询方法不能超过 16 项")
+		}
+		for _, method := range q.Methods {
+			if !commandPattern.MatchString(method) {
+				return m, errors.New("查询方法名称无效")
+			}
+		}
+		_, err := m.Find("panels", q.Panel)
+		if m.Execution != "trusted-worker" || err != nil || !validID(q.ID) || !validTitle(q.Title) || len(q.Title) > 128 || slices.ContainsFunc(m.Items, func(c Contribution) bool {
+			return c.Kind == "botQueries" && (c.ID == q.ID || strings.EqualFold(strings.TrimSpace(q.Title), c.Title))
+		}) {
+			return m, errors.New("Work Bot 查询需要有效的 Worker 面板和唯一的标识、标题")
+		}
+		add(&m.Kinds, "botQueries")
+		m.Items = append(m.Items, Contribution{QueryMethods: q.Methods, Kind: "botQueries", ID: q.ID, Title: strings.TrimSpace(q.Title), Entry: q.Panel, DefaultEnabled: q.DefaultEnabled.value, Extensions: []string{}, Filenames: []string{}, Faces: []FontFace{}})
+	}
+	// Only host-defined actions are selectable. Background builds require
+	// separate trust, a pinned package and a reviewed plan, never a script or URL.
 	if len(src.AutomationActions) > 32 {
 		return m, errors.New("自动化动作过多")
 	}
@@ -324,7 +406,7 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		if !validID(action.ID) || !validTitle(action.Title) || slices.ContainsFunc(m.Items, func(c Contribution) bool { return c.Kind == "automationActions" && c.ID == action.ID }) {
 			return m, errors.New("自动化动作名称无效或标识重复")
 		}
-		capability := map[string]string{"worklog.summarize": "worklog:manage", "storage.receive": "storage:own"}[action.Handler]
+		capability := map[string]string{"worklog.summarize": "worklog:manage", "storage.receive": "storage:own", "build.pipeline": "build:automation", "worker.run": "automation:run"}[action.Handler]
 		if capability == "" || !slices.Contains(m.Capabilities, capability) {
 			return m, errors.New("不支持的自动化动作或未声明所需权限")
 		}
@@ -392,6 +474,19 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		slashes[c.Slash] = true
 		m.Tasks = append(m.Tasks, c)
 		m.addKind("chat")
+	}
+	for _, access := range m.declarative {
+		if access.tools != "" {
+			found := false
+			for _, item := range m.Items {
+				if item.Kind == "panels" && item.ID == access.tools && (item.Frame == "iframe" || item.Frame == "") {
+					found = true
+				}
+			}
+			if !found {
+				return m, errors.New("聊天 tools 必须引用当前插件注册的 iframe 面板")
+			}
+		}
 	}
 	if len(m.Kinds) == 0 {
 		add(&m.Problems, "插件没有可用的扩展")
@@ -480,7 +575,7 @@ func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Cont
 		}
 		switch kind {
 		case "panels", "customEditors":
-			if kind == "panels" && c.Frame == "react" {
+			if kind == "panels" && (c.Frame == "react" || c.Frame == "declarative" || m.Execution == "declarative") {
 				return c, m.validatePanelEntry(t, c.Entry, c.Frame)
 			}
 			if c.Frame == "isolated" {

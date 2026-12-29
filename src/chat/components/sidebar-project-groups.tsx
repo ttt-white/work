@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ChevronDown, ChevronRight, Ellipsis, FolderTree } from 'lucide-react';
+import { ChevronRight, EllipsisVertical, FolderTree } from 'lucide-react';
 import type { BoardProject } from '@/chat/lib/workspace-board';
 import type { ProjectMark } from '@/chat/lib/repo-mark';
 import type { SidebarProjectMetaMap } from '@/chat/lib/sidebar-projects';
@@ -25,10 +25,12 @@ export function ProjectGroupHeader({
 }) {
   return (
     <div className="app-project-header-wrap">
-      <Button variant="plain"
+      <Button
+        variant="plain"
         className="app-project-header"
         type="button"
         aria-expanded={expanded}
+        aria-haspopup="menu"
         onClick={toggle}
         onContextMenu={(event) => onMenu(menuPoint(event))}
         onKeyDown={(event) => {
@@ -44,16 +46,8 @@ export function ProjectGroupHeader({
         {!expanded ? <ChevronRight className="text-muted-foreground size-3 shrink-0" /> : null}
       </Button>
       <div className="app-project-header-controls">
-        <Button variant="plain"
-          type="button"
-          className="app-sidebar-icon-btn"
-          onClick={toggle}
-          tooltip
-          aria-label={(expanded ? '折叠 ' : '展开 ') + name}
-        >
-          <ChevronDown className={expanded ? '' : '-rotate-90'} />
-        </Button>
-        <Button variant="plain"
+        <Button
+          variant="plain"
           type="button"
           className="app-sidebar-icon-btn"
           aria-haspopup="menu"
@@ -61,8 +55,9 @@ export function ProjectGroupHeader({
           aria-label={name + ' 的分组操作'}
           aria-expanded={menuOpen}
           onClick={(event) => onMenu(menuPoint(event))}
+          onContextMenu={(event) => onMenu(menuPoint(event))}
         >
-          <Ellipsis />
+          <EllipsisVertical />
         </Button>
       </div>
     </div>
@@ -110,7 +105,8 @@ export function HiddenProjects({
       data-testid="hidden-projects"
       className="scrollbar-sleek border-worktree-sidebar-border max-h-[40%] shrink-0 overflow-y-auto border-t px-2 py-1"
     >
-      <Button variant="plain"
+      <Button
+        variant="plain"
         type="button"
         className="text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left text-[11px] leading-none transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
         aria-controls={listId}

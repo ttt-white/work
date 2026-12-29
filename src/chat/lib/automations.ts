@@ -208,6 +208,8 @@ export function automationGroups(
         c.projectPath,
         c.workspacePath,
         c.prompt,
+        c.pluginPlan ? '插件动作 ' + c.pluginAction + ' ' + c.pluginPlan : '',
+        c.buildPlan ? '流水线 构建 ' + c.buildPlan : '',
         c.baseBranch,
         scheduleLabel(c.rule),
         c.model,

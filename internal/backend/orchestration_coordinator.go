@@ -470,7 +470,7 @@ func (s *AppService) ResolveOrchestrationGate(ctx context.Context, runID, id, re
 		return err
 	}
 	r := o.runs[runID]
-	if r == nil {
+	if r == nil || r.Execution != nil {
 		return errRunGone
 	}
 	next := r.snapshot()
@@ -492,7 +492,7 @@ func (s *AppService) EditOrchestrationTask(ctx context.Context, runID, taskID st
 		return err
 	}
 	r := o.runs[runID]
-	if r == nil {
+	if r == nil || r.Execution != nil {
 		return errRunGone
 	}
 	if r.Revision != revision || r.Status == "summarizing" {

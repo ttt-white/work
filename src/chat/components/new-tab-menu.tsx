@@ -6,7 +6,7 @@ import { AgentIcon } from '@/chat/components/AgentIcon';
 import { agentLabel } from '@/chat/components/option-copy';
 import { focusPaneComposer } from '@/chat/lib/focus-pane-composer';
 import { Button } from '@/chat/ui/button';
-import { tabTitle, useShell, type WorkbenchGroup, type WorkbenchNode } from '@/chat/store';
+import { tabTitle, useShell } from '@/chat/store';
 import type { AgentId } from '@/chat/types';
 import { mentionHistoryFor, rankMentionFiles, rememberMentionFile } from '@/chat/lib/mention-files';
 import { cn } from '@/lib/class-names';
@@ -20,16 +20,6 @@ type NewTabEntryResult = {
   icon: ReactNode;
   run: () => void;
 };
-
-function collectGroups(node: WorkbenchNode, groups: WorkbenchGroup[] = []): WorkbenchGroup[] {
-  if (node.kind === 'group') {
-    groups.push(node.group);
-  } else {
-    collectGroups(node.first, groups);
-    collectGroups(node.second, groups);
-  }
-  return groups;
-}
 
 export default function NewTabMenu({ groupId, onClose }: { groupId: string; onClose: () => void }) {
   const { shell, actions } = useShell();
@@ -48,7 +38,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
     (agent?: AgentId) => {
       onClose();
       actions.createTab(groupId, agent);
-      focusPaneComposer(groupId);
+      focusPaneComposer();
     },
     [actions, groupId, onClose],
   );
@@ -102,7 +92,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
   const results = useMemo<NewTabEntryResult[]>(() => {
     if (tokens.length === 0) return [];
     const rows: NewTabEntryResult[] = [];
-    for (const group of collectGroups(shell.root)) {
+    for (const { group } of shell.paneGroups.values()) {
       for (const tab of group.tabs) {
         if (group.id === shell.activeGroupId && tab.id === group.activeTabId) continue;
         const title = tabTitle(tab);
@@ -126,7 +116,6 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
             ),
           run: () => {
             onClose();
-            actions.setActiveGroup(group.id);
             actions.activateTab(group.id, tab.id);
           },
         });
@@ -178,7 +167,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
     matchesTokens,
     normalized,
     onClose,
-    shell.root,
+    shell.paneGroups,
     shell.activeGroupId,
     shell.workspace.files,
     shell.workspace.path,
@@ -304,7 +293,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
             placeholder="搜索打开的标签页、历史记录、文件、URL 和智能体…"
             spellCheck={false}
             autoComplete="off"
-            className="text-foreground placeholder:text-muted-foreground h-9 w-full min-w-0 rounded-none border-0 bg-transparent px-0 text-xs font-normal shadow-none outline-none placeholder:font-normal focus-visible:border-0 focus-visible:ring-0 aria-invalid:border-0 aria-invalid:ring-0"
+            className="text-foreground placeholder:text-muted-foreground h-8 w-full min-w-0 rounded-none border-0 bg-transparent px-0 text-xs font-normal shadow-none outline-none placeholder:font-normal focus-visible:border-0 focus-visible:ring-0 aria-invalid:border-0 aria-invalid:ring-0"
           />
         </div>
         {hasQuery && results.length === 0 ? (

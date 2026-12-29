@@ -1,11 +1,25 @@
+import { pluginTaskStatus } from '../lib/plugin-panes';
 import { FileTypeIcon } from './file-type-icon';
 import { retryableDialog, retryableLazy } from './retryable-lazy';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
-import { RunningCloseDialog, UnsavedFileDialog } from './editor-close';
-import { SplitHandle } from './split-handle';
-import { QuickCommandDialog, QuickCommandStrip, useProjectQuickCommands } from './quick-commands';
-import {hasFileDrag,readFileDrag} from '@/chat/lib/workspace-drag';
+import { SplitHandle, dividerRect, gridPosition } from './split-handle';
+import { QuickCommandDialog, QuickCommandPopover, useProjectQuickCommands } from './quick-commands';
+import { ChatPaneMenu } from './chat-pane-header';
+import { gridPlacements, movePane, resizeGrid, splitOptions, splitPane, visiblePanes, type PaneRect } from '@/chat/lib/pane-grid';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/chat/ui/dropdown-menu';
+import { Folder, LocateFixed, MessageSquarePlus, Play, PanelsTopLeft } from 'lucide-react';
+import { hasFileDrag, readFileDrag } from '@/chat/lib/workspace-drag';
 import { fileName, fileNameError, fileParent, fileScopeOf, isMarkdown, joinFile } from '@/chat/lib/workspace-files';
 import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { AppService } from '@/mygo';
@@ -23,19 +37,49 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { isMyGo } from 'mygo-runtime';
-import * as ContextMenuPrimitive from 'radix-ui/context-menu';
-import * as Dialog from 'radix-ui/dialog';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, ChevronRight, Columns2, Copy, CopyX, Ellipsis, ExternalLink, Eye, FileDiff, GitGraph, FileText, ListX, Maximize2, Minimize2, Moon, PanelLeft, Pencil, Pin, PinOff, Plus, Rows2, SquareArrowOutUpRight, SquareTerminal, Sun, Trash2, X } from 'lucide-react';
+import * as ContextMenuPrimitive from '@/chat/ui/context-menu';
+import {
+  Bot,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bell,
+  ChevronRight,
+  Columns2,
+  Copy,
+  CopyX,
+  Ellipsis,
+  ExternalLink,
+  Eye,
+  FileDiff,
+  GitGraph,
+  FileText,
+  ListX,
+  Maximize2,
+  Minimize2,
+  Moon,
+  PanelLeft,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Rows2,
+  SquareArrowOutUpRight,
+  SquareTerminal,
+  Sun,
+  X,
+} from 'lucide-react';
 import { AgentIcon } from '@/chat/components/AgentIcon';
 import { ChatActivityMark } from '@/chat/components/chat-activity-mark';
 import { ChatPane } from '@/chat/components/chat-pane';
-import { RecentTabSwitcher, flattenGroups, focusTabContent } from '@/chat/components/recent-tab-switcher';
+import { RecentTabSwitcher, focusTabContent } from '@/chat/components/recent-tab-switcher';
 import { focusPaneComposer } from '@/chat/lib/focus-pane-composer';
 import { Button } from '@/chat/ui/button';
-import { Checkbox } from '@/chat/ui/checkbox';
-import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
+import { Popover, PopoverContent, PopoverAnchor } from '@/chat/ui/popover';
 import {
   BoundChat,
+  PaneScope,
   chatActivity,
   groupWindowMoveBlockReason,
   isDirtyFileTab,
@@ -43,25 +87,36 @@ import {
   useShell,
   type FileTabState,
   type WorkbenchGroup,
-  type WorkbenchNode,
   type WorkbenchTab,
 } from '@/chat/store';
 import type { AgentId } from '@/chat/types';
 import { IS_MAC, shortcutAction } from '@/chat/lib/keyboard-bindings';
 import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
-import { listenForWorkbenchKeys, shortcutCovered, terminalOwnsShortcut, workbenchShortcut, workbenchShortcutTargetAllows } from '@/chat/lib/workbench-shortcuts';
+import {
+  listenForWorkbenchKeys,
+  shortcutCovered,
+  terminalOwnsShortcut,
+  workbenchShortcut,
+  workbenchShortcutTargetAllows,
+} from '@/chat/lib/workbench-shortcuts';
 import { requestMarkdown } from './markdown-commands';
 import { cn } from '@/lib/class-names';
 
+const WorkbenchCloseDialogs = retryableDialog('关闭窗格', () => import('./workbench-close'));
+const PluginTaskPane = retryableLazy('插件任务', () => import('../plugins/task-pane'));
 const SplitPaneLanding = retryableLazy('拆分面板', async () => ({
   default: (await import('./split-pane-landing')).SplitPaneLanding,
 }));
-const TerminalTab = retryableLazy('终端', async () => ({ default: (await import('./terminal-tab')).TerminalTab }));
+const TerminalPane = retryableLazy('终端', async () => ({ default: (await import('./terminal-pane')).TerminalPane }));
 const GitReviewPane = retryableLazy('Git 审查', async () => ({ default: (await import('./git-review-pane')).GitReviewPane }));
 const NewTabMenu = retryableLazy('新标签菜单', () => import('./new-tab-menu'));
 const FilePane = retryableLazy('文件', () => import('./file-pane'));
 
-const QuickOpen = retryableDialog('转到文件', () => import('./quick-open'), ({ close }) => close());
+const QuickOpen = retryableDialog(
+  '转到文件',
+  () => import('./quick-open'),
+  ({ close }) => close(),
+);
 const NARROW_QUERY = '(max-width: 760px)';
 const RENAME_TAB_EVENT = 'work:rename-tab';
 
@@ -83,28 +138,27 @@ type DragInfo = {
   tabId: string;
   sourceGroupId: string;
   title: string;
-  kind: WorkbenchTab['kind'];
+  kind: WorkbenchTab['kind'] | 'plugin-task';
   agent: AgentId | null;
 };
 
-type DropMode = 'before' | 'after' | 'end' | 'split-left' | 'split-right' | 'split-top' | 'split-bottom';
+type DropMode = 'end' | 'split-left' | 'split-right' | 'split-top' | 'split-bottom';
 
 type DragState = DragInfo & {
   x: number;
   y: number;
   targetGroupId: string | null;
-  targetTabId: string | null;
   mode: DropMode | null;
 };
 
-type DropTarget = Pick<DragState, 'targetGroupId' | 'targetTabId' | 'mode'>;
+type DropTarget = Pick<DragState, 'targetGroupId' | 'mode'>;
 
 type WorkbenchDnd = {
   drag: DragState | null;
   startDrag: (event: ReactPointerEvent<HTMLElement>, info: DragInfo) => void;
 };
 
-const EMPTY_DROP_TARGET: DropTarget = { targetGroupId: null, targetTabId: null, mode: null };
+const EMPTY_DROP_TARGET: DropTarget = { targetGroupId: null, mode: null };
 
 const WorkbenchDragContext = createContext<WorkbenchDnd | null>(null);
 
@@ -121,14 +175,9 @@ function locateDropTarget(x: number, y: number, info: DragInfo): DropTarget {
   if (!pane) return EMPTY_DROP_TARGET;
   const targetGroupId = pane.dataset['tabGroupId'] ?? null;
   if (!targetGroupId) return EMPTY_DROP_TARGET;
-  const slot = element.closest<HTMLElement>('[data-tab-slot-id]');
+  const slot = element.closest<HTMLElement>('[data-tab-id]');
   if (slot && pane.contains(slot)) {
-    const targetTabId = slot.dataset['tabSlotId'] ?? null;
-    if (!targetTabId) return EMPTY_DROP_TARGET;
-    if (targetTabId === info.tabId) return EMPTY_DROP_TARGET;
-    const rect = slot.getBoundingClientRect();
-    const mode: DropMode = x < rect.left + rect.width / 2 ? 'before' : 'after';
-    return { targetGroupId, targetTabId, mode };
+    return targetGroupId === info.sourceGroupId ? EMPTY_DROP_TARGET : { targetGroupId, mode: 'end' };
   }
   const body = element.closest<HTMLElement>('[data-tab-group-body-id]');
   if (body) {
@@ -138,36 +187,56 @@ function locateDropTarget(x: number, y: number, info: DragInfo): DropTarget {
     const centeredHorizontally = x > rect.left + rect.width * 0.2 && x < rect.right - rect.width * 0.2;
     const centeredVertically = y > rect.top + rect.height * 0.2 && y < rect.bottom - rect.height * 0.2;
     if (rect.height > 180 && y < rect.top + edgeY && centeredHorizontally) {
-      return { targetGroupId, targetTabId: null, mode: 'split-top' };
+      return { targetGroupId, mode: 'split-top' };
     }
     if (rect.height > 180 && y > rect.bottom - edgeY && centeredHorizontally) {
-      return { targetGroupId, targetTabId: null, mode: 'split-bottom' };
+      return { targetGroupId, mode: 'split-bottom' };
     }
     if (rect.width > 180 && x < rect.left + edgeX && centeredVertically) {
-      return { targetGroupId, targetTabId: null, mode: 'split-left' };
+      return { targetGroupId, mode: 'split-left' };
     }
     if (rect.width > 180 && x > rect.right - edgeX && centeredVertically) {
-      return { targetGroupId, targetTabId: null, mode: 'split-right' };
+      return { targetGroupId, mode: 'split-right' };
     }
-    return { targetGroupId, targetTabId: null, mode: 'end' };
+    return targetGroupId === info.sourceGroupId ? EMPTY_DROP_TARGET : { targetGroupId, mode: 'end' };
   }
-  if (element.closest('[data-tab-group-strip-id]')) {
-    return { targetGroupId, targetTabId: null, mode: 'end' };
+  if (targetGroupId !== info.sourceGroupId && element.closest('[data-tab-group-strip-id]')) {
+    return { targetGroupId, mode: 'end' };
   }
   return EMPTY_DROP_TARGET;
 }
 
-function splitOverlaySide(mode: DropMode | null): 'left' | 'right' | 'top' | 'bottom' | null {
-  if (mode === 'split-left') return 'left';
-  if (mode === 'split-right') return 'right';
-  if (mode === 'split-top') return 'top';
-  if (mode === 'split-bottom') return 'bottom';
-  return null;
+const dropEdges = {
+  'split-top': ['column', 'before'],
+  'split-bottom': ['column', 'after'],
+  'split-left': ['row', 'before'],
+  'split-right': ['row', 'after'],
+} as const;
+
+function paneStyle({ x, y, width, height }: PaneRect) {
+  return { left: x + '%', top: y + '%', width: width + '%', height: height + '%' };
 }
 
-function findGroupInNode(node: WorkbenchNode, groupId: string): WorkbenchGroup | null {
-  if (node.kind === 'group') return node.group.id === groupId ? node.group : null;
-  return findGroupInNode(node.first, groupId) ?? findGroupInNode(node.second, groupId);
+// Preview the actual destination, including full-grid swaps and unequal rows.
+function PaneDropPreview({ drag }: { drag: DragState }) {
+  const { shell } = useShell();
+  const { targetGroupId: target, sourceGroupId: source, mode } = drag;
+  if (!target || !mode) return null;
+  let grid = shell.grid;
+  let id = target;
+  if (mode !== 'end') {
+    const [direction, side] = dropEdges[mode];
+    if (source === target) {
+      if ((shell.paneGroups.get(source)?.group.tabs.length ?? 0) < 2) return null;
+      id = 'drop-preview';
+      grid = splitPane(grid, target, id, direction, side);
+    } else {
+      id = source;
+      grid = movePane(grid, source, target, direction, side);
+    }
+  }
+  const rect = gridPlacements(grid).panes.find((pane) => pane.id === id);
+  return rect ? <div className="workbench-drop-preview" style={paneStyle(rect)} aria-hidden="true" /> : null;
 }
 
 function copyTabReference(tab: WorkbenchTab, notify: (text: string) => void) {
@@ -212,7 +281,7 @@ function canRenameFile(tab: FileTabState) {
   );
 }
 
-function TabItem({ group, tab, isActive }: { group: WorkbenchGroup; tab: WorkbenchTab; isActive: boolean }) {
+function PaneTitle({ group, tab }: { group: WorkbenchGroup; tab: WorkbenchTab }) {
   const { shell, actions } = useShell();
   const dnd = useWorkbenchDnd();
   const title = tabTitle(tab);
@@ -294,8 +363,8 @@ function TabItem({ group, tab, isActive }: { group: WorkbenchGroup; tab: Workben
   const agent = tab.kind === 'chat' ? (tab.session.pendingSwitch ?? tab.session.activeAgent) : null;
   const activityStatus = tab.kind === 'chat' ? chatActivity(tab.session) : undefined;
   const isDragging = dnd.drag?.tabId === tab.id;
-  const isDropBefore = dnd.drag?.targetGroupId === group.id && dnd.drag.targetTabId === tab.id && dnd.drag.mode === 'before';
-  const isDropAfter = dnd.drag?.targetGroupId === group.id && dnd.drag.targetTabId === tab.id && dnd.drag.mode === 'after';
+  const focused = shell.activeGroupId === group.id;
+  const folder = shell.workspace.path.split(/[\\/]/).filter(Boolean).at(-1);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -312,157 +381,139 @@ function TabItem({ group, tab, isActive }: { group: WorkbenchGroup; tab: Workben
     <ContextMenuPrimitive.Root modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
       <ContextMenuPrimitive.Trigger asChild disabled={editing}>
         <div
-          className="tab-slot"
-          data-tab-strip-slot=""
-          data-tab-slot-id={tab.id}
+          ref={tabRef}
+          className={cn('workbench-title', tab.kind === 'file' && tab.preview && 'italic')}
+          data-preview={(tab.kind === 'file' && tab.preview) || undefined}
           onContextMenu={(event) => {
             event.stopPropagation();
             if (!menuOpen && !editing) window.dispatchEvent(new Event('work:dismiss-tab-menu'));
           }}
-        >
-          {isDropBefore ? <span className="tab-drop-line" data-side="before" /> : null}
-          <div
-            ref={tabRef}
-            className={cn('tab-item', tab.kind === 'file' && tab.preview && 'italic')}
-            data-preview={(tab.kind === 'file' && tab.preview) || undefined}
-            data-testid="sortable-tab"
-            data-tab-id={tab.id}
-            data-tab-title={title}
-            data-closes-on-middle-click={!tab.pinned && !editing}
-            data-pinned={tab.pinned ? 'true' : 'false'}
-            data-unsaved={isDirtyFileTab(tab) || undefined}
-            data-tab-color={tab.color ?? undefined}
-            data-active={isActive}
-            data-dragging={isDragging}
-            data-agent-activity-status={activityStatus}
-            role="button"
-            tabIndex={0}
-            aria-roledescription="sortable"
-            onClick={(event) => {
-              if ((event.target as Element).closest('.tab-close')) return;
-              actions.activateTab(group.id, tab.id);
-            }}
-            onDoubleClick={(event) => {
-              if (editing || (event.target as Element).closest('.tab-close')) return;
-              if (tab.kind === 'file') return actions.keepPreview(tab.id);
-              event.stopPropagation();
-              beginRename();
-            }}
-            onKeyDown={(event) => {
-              if (event.target !== event.currentTarget) return;
-              if (!editing && openKeyboardContextMenu(event)) return;
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                actions.activateTab(group.id, tab.id);
-              }
-            }}
-            onPointerDown={(event) => {
-              if (event.button !== 0 || editing) return;
-              if ((event.target as Element).closest('.tab-close')) return;
-              dnd.startDrag(event, {
-                tabId: tab.id,
-                sourceGroupId: group.id,
-                title,
-                kind: tab.kind,
-                agent,
-              });
-            }}
-            onMouseDown={(event) => {
-              if (event.button === 1) event.preventDefault();
-            }}
-            onMouseUp={(event) => {
-              if (event.button === 1) event.preventDefault();
-            }}
-            onAuxClick={(event) => {
-              if (event.button !== 1) return;
+          data-tab-id={tab.id}
+          data-tab-title={title}
+          data-closes-on-middle-click={!tab.pinned && !editing}
+          data-pinned={tab.pinned ? 'true' : 'false'}
+          data-unsaved={isDirtyFileTab(tab) || undefined}
+          data-tab-color={tab.color ?? undefined}
+          data-active="true"
+          data-dragging={isDragging}
+          data-agent-activity-status={activityStatus}
+          role="button"
+          tabIndex={0}
+          aria-label={title}
+          onClick={() => {
+            actions.activateTab(group.id, tab.id);
+          }}
+          onDoubleClick={(event) => {
+            if (editing) return;
+            if (tab.kind === 'file') return actions.keepPreview(tab.id);
+            event.stopPropagation();
+            beginRename();
+          }}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            if (!editing && openKeyboardContextMenu(event)) return;
+            if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
-              event.stopPropagation();
-              if (!tab.pinned && !editing) actions.closeTab(group.id, tab.id);
-            }}
-          >
-            {activityStatus === 'working' || activityStatus === 'waiting' ? (
-              <ChatActivityMark waiting={activityStatus === 'waiting'} className="mr-1" />
-            ) : activityStatus === 'failed' ? (
-              <span className="bg-destructive mr-1.5 size-2 shrink-0 rounded-full" aria-label="对话失败" />
-            ) : tab.kind === 'chat' && tab.session.hasUnreadReply ? (
-              <Bell className="mr-1 size-3 shrink-0 fill-current text-amber-500" aria-label="未读回复" />
-            ) : null}
-            <span className="tab-item-icon" aria-hidden="true">
-              {tab.kind === 'chat' ? (
-                <AgentIcon agent={agent} size={12} />
-              ) : tab.kind === 'terminal' ? (
-                tab.agent ? (
-                  <AgentIcon agent={tab.agent} size={12} />
-                ) : (
-                  <SquareTerminal />
-                )
-              ) : tab.gitView ? (
-                tab.gitView.kind === 'graph' ? (
-                  <GitGraph />
-                ) : (
-                  <FileDiff />
-                )
+              actions.activateTab(group.id, tab.id);
+            }
+          }}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || editing) return;
+            dnd.startDrag(event, {
+              tabId: tab.id,
+              sourceGroupId: group.id,
+              title,
+              kind: tab.kind,
+              agent,
+            });
+          }}
+          onMouseDown={(event) => {
+            if (event.button === 1) event.preventDefault();
+          }}
+          onMouseUp={(event) => {
+            if (event.button === 1) event.preventDefault();
+          }}
+          onAuxClick={(event) => {
+            if (event.button !== 1) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!tab.pinned && !editing) actions.closeTab(group.id, tab.id);
+          }}
+        >
+          {activityStatus === 'working' || activityStatus === 'waiting' ? (
+            <ChatActivityMark waiting={activityStatus === 'waiting'} className="mr-1" />
+          ) : activityStatus === 'failed' ? (
+            <span className="bg-destructive mr-1.5 size-2 shrink-0 rounded-full" aria-label="对话失败" />
+          ) : tab.kind === 'chat' && tab.session.hasUnreadReply ? (
+            <Bell className="mr-1 size-3 shrink-0 fill-current text-amber-500" aria-label="未读回复" />
+          ) : null}
+          {tab.kind === 'terminal' && !tab.agent ? (
+            <span className="bg-foreground/[0.055] shrink-0 rounded px-1 py-0.5 text-[10px] leading-3 font-normal">终端</span>
+          ) : tab.kind === 'file' ? (
+            tab.gitView ? (
+              tab.gitView.kind === 'graph' ? (
+                <GitGraph />
               ) : (
-                <FileTypeIcon path={tab.path} className="size-3.5" />
-              )}
-            </span>
-            {rename ? (
-              <Input surface="plain"
-                ref={focusRenameInput}
-                className="tab-rename-input"
-                data-tab-rename-input="true"
-                aria-label={`重命名 ${title}`}
-                value={rename.value}
-                spellCheck={false}
-                onChange={(event) => setRename({ ...rename, value: event.target.value })}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => event.stopPropagation()}
-                onDoubleClick={(event) => event.stopPropagation()}
-                onAuxClick={(event) => event.stopPropagation()}
-                onBlur={() => finishRename(true)}
-                onKeyDown={(event) => {
-                  event.stopPropagation();
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                  if (event.key === 'Enter' || event.key === 'Escape') {
-                    event.preventDefault();
-                    finishRename(event.key === 'Enter');
-                    requestAnimationFrame(() => tabRef.current?.focus());
-                  }
-                }}
-              />
+                <FileDiff />
+              )
             ) : (
-              <>
-                <span className="tab-item-label">{title}</span>
-                {tab.color ? (
-                  <span
-                    data-tab-color-dot=""
-                    className="mr-1.5 size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: tab.color }}
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <Button variant="plain"
-                  type="button"
-                  className="tab-close"
-                  data-tab-close-button="true"
-                  tooltip={!menuOpen && !dnd.drag && '关闭选项卡'}
-                  shortcut={isMyGo() && isActive && shell.activeGroupId === group.id ? 'close-tab' : undefined}
-                  aria-label={`关闭选项卡 ${title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    actions.closeTab(group.id, tab.id);
-                  }}
-                >
-                  {tab.pinned ? <Pin className="tab-close-pin" /> : null}
-                  {isDirtyFileTab(tab) ? (
-                    <span className="tab-close-dirty size-2 rounded-full bg-current" aria-label="未保存" />
-                  ) : null}
-                  <X className="tab-close-x" />
-                </Button>
-              </>
-            )}
-          </div>
-          {isDropAfter ? <span className="tab-drop-line" data-side="after" /> : null}
+              <FileTypeIcon path={tab.path} className="size-3.5" />
+            )
+          ) : null}
+          {!editing && tab.kind === 'chat' && focused && folder ? (
+            <span className="pane-project">
+              <Folder /> <span className="truncate">{folder}</span>
+              <span className="opacity-60">/</span>
+            </span>
+          ) : null}
+          {tab.kind === 'terminal' && !tab.agent && <Folder className="opacity-75" />}
+          {tab.pinned && <Pin aria-label="已固定" className="fill-current" />}
+          {isDirtyFileTab(tab) && <span className="size-1.5 shrink-0 rounded-full bg-current" aria-label="未保存" />}
+          {rename ? (
+            <Input
+              surface="plain"
+              ref={focusRenameInput}
+              className="tab-rename-input"
+              data-tab-rename-input="true"
+              aria-label={`重命名 ${title}`}
+              value={rename.value}
+              spellCheck={false}
+              onChange={(event) => setRename({ ...rename, value: event.target.value })}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => event.stopPropagation()}
+              onAuxClick={(event) => event.stopPropagation()}
+              onBlur={() => finishRename(true)}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Enter' || event.key === 'Escape') {
+                  event.preventDefault();
+                  finishRename(event.key === 'Enter');
+                  requestAnimationFrame(() => tabRef.current?.focus());
+                }
+              }}
+            />
+          ) : (
+            <>
+              <span className="truncate" ref={titleOnOverflow(title)}>
+                {title}
+              </span>
+              {tab.kind === 'terminal' && (tab.pane.status === 'exited' || tab.pane.status === 'error') && (
+                <span className="shrink-0 text-[10px]" title={tab.pane.error}>
+                  {tab.pane.status === 'error' ? '错误' : '已退出'}
+                </span>
+              )}
+              {tab.color ? (
+                <span
+                  data-tab-color-dot=""
+                  className="mr-1.5 size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: tab.color }}
+                  aria-hidden="true"
+                />
+              ) : null}
+            </>
+          )}
         </div>
       </ContextMenuPrimitive.Trigger>
       <TabContextMenu
@@ -491,7 +542,6 @@ const TAB_SPLIT_DIRECTIONS = [
 
 const TAB_COLORS = [
   { value: null, label: '无颜色' },
-  { value: '#3b82f6', label: '蓝色' },
   { value: '#a855f7', label: '紫色' },
   { value: '#ec4899', label: '粉色' },
   { value: '#ef4444', label: '红色' },
@@ -552,8 +602,11 @@ function TabContextMenu({
   onCloseAutoFocus: (event: Event) => void;
 }) {
   const { shell, actions } = useShell();
-  const { labels: { 'rename-tab': renameTabShortcut, 'close-tab': closeTabShortcut, 'close-editors': closeEditorsShortcut } } = useKeyboardBindings();
+  const {
+    labels: { 'rename-tab': renameTabShortcut, 'close-tab': closeTabShortcut, 'close-editors': closeEditorsShortcut },
+  } = useKeyboardBindings();
   const itemClass = 'tab-context-item';
+  const allowed = splitOptions(shell.grid, group.id);
   const divider = <ContextMenuPrimitive.Separator className="tab-context-separator" />;
   return (
     <ContextMenuPrimitive.Portal>
@@ -574,6 +627,7 @@ function TabContextMenu({
                   <ContextMenuPrimitive.Item
                     key={label}
                     className={itemClass}
+                    disabled={!allowed[direction]}
                     onSelect={() => actions.splitGroupWithTab(group.id, tab.id, group.id, direction, side)}
                   >
                     <Icon /> {label}
@@ -648,7 +702,7 @@ function TabContextMenu({
             <span className="tab-context-shortcut">{closeEditorsShortcut}</span>
           </ContextMenuPrimitive.Item>
         ) : null}
-        {shell.paneCount > 1 ? (
+        {shell.paneCount > 1 && group.tabs.length > 1 ? (
           <>
             {divider}
             <ContextMenuPrimitive.Item className={itemClass} data-destructive="" onSelect={() => actions.closePane(group.id)}>
@@ -717,383 +771,426 @@ function TabContextMenu({
   );
 }
 
-function BulkTabCloseDialog({ kind }: { kind: 'others' | 'editors' }) {
-  const { actions } = useShell();
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) actions.resolveBulkTabClose(false);
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/35" />
-        <Dialog.Content className="work-dialog fixed top-1/2 left-1/2 z-[101] flex w-[calc(100%-2rem)] max-w-sm -translate-1/2 flex-col gap-4 p-4">
-          <div className="flex flex-col gap-1.5">
-            <Dialog.Title className="text-sm font-semibold">
-              {kind === 'editors' ? '关闭所有编辑器标签页？' : '关闭其他标签页？'}
-            </Dialog.Title>
-            <Dialog.Description className="text-muted-foreground text-xs">
-              固定标签页、运行中和有排队消息的聊天会保留。未保存的文件会逐一询问。
-              {kind === 'others' ? '其他终端中的进程会停止。' : null}
-            </Dialog.Description>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Dialog.Close asChild>
-              <Button type="button" size="sm" variant="outline">
-                取消
-              </Button>
-            </Dialog.Close>
-            <Button type="button" size="sm" variant="destructive" onClick={() => actions.resolveBulkTabClose(true)}>
-              关闭标签页
-            </Button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-function PinnedTabCloseDialog({ title }: { title: string }) {
-  const { actions } = useShell();
-  const [dontAskAgain, setDontAskAgain] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) actions.cancelClosePinnedTab();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/35" />
-        <Dialog.Content
-          className="work-dialog fixed top-1/2 left-1/2 z-[101] flex w-[calc(100%-2rem)] max-w-sm -translate-1/2 flex-col gap-4 p-4"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            closeRef.current?.focus();
-          }}
-        >
-          <div className="flex flex-col gap-1.5">
-            <Dialog.Title className="text-sm font-semibold">关闭固定标签页？</Dialog.Title>
-            <Dialog.Description className="text-muted-foreground text-xs">此标签页已固定。确定要关闭吗？</Dialog.Description>
-          </div>
-          <p className="truncate text-xs font-medium" ref={titleOnOverflow(title)}>
-            {title}
-          </p>
-          <label className="text-muted-foreground flex items-center gap-2 text-xs">
-            <Checkbox checked={dontAskAgain} onCheckedChange={(checked) => setDontAskAgain(checked === true)} />
-            不再提示关闭固定标签页
-          </label>
-          <div className="flex justify-end gap-2">
-            <Dialog.Close asChild>
-              <Button type="button" size="sm" variant="outline">
-                取消
-              </Button>
-            </Dialog.Close>
-            <Button
-              ref={closeRef}
-              type="button"
-              size="sm"
-              variant="destructive"
-              onClick={() => actions.confirmClosePinnedTab(dontAskAgain)}
-            >
-              关闭
-            </Button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-type MenuState = { x: number; y: number; trigger?: HTMLButtonElement };
-
-function PaneContextMenu({
+function PaneHeader({
   group,
+  tab,
+  edges,
   menu,
-  onClose,
-  onAddCommand,
+  menuOpen,
+  setMenuOpen,
 }: {
   group: WorkbenchGroup;
-  menu: MenuState;
-  onClose: () => void;
-  onAddCommand: () => void;
+  tab: WorkbenchTab | undefined;
+  edges: PaneEdges;
+  menu?: ReactNode;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
 }) {
   const { shell, actions } = useShell();
-  const menuRef = useRef<HTMLDivElement>(null);
-  const isExpanded = shell.expandedGroupId === group.id;
-  const { labels: { 'split-right': splitRightShortcut, 'split-down': splitDownShortcut, 'expand-pane': expandPaneShortcut } } = useKeyboardBindings();
-  const hasMultiplePanes = shell.paneCount > 1;
-  const moveBlockReason = !isMyGo() ? '请在桌面应用中移动分组' : groupWindowMoveBlockReason(group);
-  useEffect(() => {
-    const first = menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-    first?.focus();
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && (menuRef.current?.contains(event.target) || menu.trigger?.contains(event.target)))
-        return;
-      onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        menu.trigger?.focus({ preventScroll: true });
+  const { labels, terminalFirst } = useKeyboardBindings();
+  const { project, commands } = useProjectQuickCommands();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [picker, setPicker] = useState<'new' | 'commands' | 'add' | null>(null);
+  const focused = shell.activeGroupId === group.id;
+  const expanded = shell.expandedGroupId === group.id;
+  const dnd = useWorkbenchDnd();
+  const pluginTask = group.pluginTask;
+  const allowed = splitOptions(shell.grid, group.id);
+  const split = (direction: 'row' | 'column') =>
+    tab?.kind === 'terminal' ? actions.splitTerminalPane(group.id, tab.id, direction) : actions.splitGroup(group.id, direction);
+  const moveBlock = !isMyGo() || !!groupWindowMoveBlockReason(group);
+  const newChat = () => {
+    actions.createTab(group.id);
+    focusPaneComposer();
+  };
+  const showShortcuts = tab?.kind !== 'terminal' || !terminalFirst;
+  const close = () => (tab ? actions.closeTab(group.id, tab.id) : actions.closePane(group.id));
+  const displayed = visiblePanes(shell.grid);
+  return (
+    <header
+      className="workbench-pane-header"
+      data-tab-group-strip-id={group.id}
+      data-shell-top-strip={edges.top ? '' : undefined}
+      data-worktree-id={
+        group.pluginTask?.task.target?.workspacePath ||
+        group.pluginTask?.task.scope.workspacePath ||
+        shell.workspace.path ||
+        undefined
       }
-    };
-    const onDismiss = () => onClose();
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', onDismiss);
-    window.addEventListener('blur', onDismiss);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', onDismiss);
-      window.removeEventListener('blur', onDismiss);
-    };
-  }, [menu.trigger, onClose]);
-
-  const left = typeof window === 'undefined' ? menu.x : Math.max(8, Math.min(menu.x, window.innerWidth - 196));
-  const top = typeof window === 'undefined' ? menu.y : Math.min(menu.y, Math.max(8, window.innerHeight - 380));
-
-  const content = (
-    <>
-      <Button variant="plain"
-        type="button"
-        role="menuitem"
-        data-pane-menu-item="add-command"
-        className="tab-context-item"
-        onClick={() => {
-          onClose();
-          onAddCommand();
-        }}
-      >
-        <Plus />
-        添加快捷命令…
-      </Button>
-      <div className="tab-context-separator" role="separator" />
-      <Button variant="plain"
-        type="button"
-        role="menuitem"
-        data-pane-menu-item="move-group-new-window"
-        className="tab-context-item disabled:pointer-events-auto disabled:cursor-not-allowed"
-        disabled={Boolean(moveBlockReason)}
-        tooltip={moveBlockReason}
-        onClick={() => {
-          onClose();
-          void actions.moveGroupToNewWindow(group.id);
-        }}
-      >
-        <SquareArrowOutUpRight />
-        将分组移至新窗口
-      </Button>
-      {menu.trigger ? null : (
-        <>
-          <div className="tab-context-separator" role="separator" />
-          <Button variant="plain"
-            type="button"
-            role="menuitem"
-            className="tab-context-item"
-            onClick={() => {
-              onClose();
-              actions.createTab(group.id);
-            }}
+      data-top-left={edges.top && edges.left ? '' : undefined}
+      data-top-right={edges.top && edges.right ? '' : undefined}
+    >
+      {edges.top && edges.left && (
+        <Button
+          variant="plain"
+          type="button"
+          className="workbench-strip-btn workbench-mobile-sidebar-btn"
+          aria-label="显示工作区侧边栏"
+          shortcut="toggle-left"
+          tooltipSide="bottom"
+          onClick={() => {
+            actions.setSidebarOpen(true);
+            actions.revealActiveWorkspace();
+          }}
+        >
+          <PanelLeft />
+        </Button>
+      )}
+      {pluginTask ? (
+        <button
+          type="button"
+          data-tab-id={group.id}
+          className="workbench-title"
+          data-dragging={dnd.drag?.sourceGroupId === group.id}
+          title={pluginTask.task.prompt}
+          onDoubleClick={() => actions.toggleExpandGroup(group.id)}
+          onPointerDown={(event) => {
+            if (event.button === 0)
+              dnd.startDrag(event, {
+                tabId: group.id,
+                sourceGroupId: group.id,
+                title: pluginTask.task.name,
+                kind: 'plugin-task',
+                agent: null,
+              });
+          }}
+        >
+          <Bot />
+          <span className="truncate">{pluginTask.task.name}</span>
+          {pluginTask.pinned && <Pin />}
+          <span
+            className={cn(
+              'shrink-0 font-normal',
+              pluginTask.task.status === 'failed'
+                ? 'text-destructive'
+                : pluginTask.task.status === 'waiting'
+                  ? 'text-theme-accent'
+                  : 'text-muted-foreground',
+            )}
           >
-            <Plus />
-            新标签页
-          </Button>
-          <Button variant="plain"
+            {pluginTaskStatus(pluginTask.task)}
+          </span>
+        </button>
+      ) : tab ? (
+        <PaneTitle key={tab.id} group={group} tab={tab} />
+      ) : (
+        <span className="workbench-title">新建会话</span>
+      )}
+      <div className="workbench-pane-actions">
+        {edges.top && edges.right && (
+          <Button
+            variant="plain"
             type="button"
-            role="menuitem"
-            className="tab-context-item"
-            onClick={() => {
-              onClose();
-              actions.splitGroup(group.id, 'row');
-            }}
+            className="workbench-strip-btn workbench-mobile-theme-btn"
+            tooltip
+            tooltipSide="bottom"
+            aria-label={shell.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            onClick={actions.toggleTheme}
           >
-            <Columns2 />
-            向右拆分
-            <span className="tab-context-shortcut">{splitRightShortcut}</span>
+            {shell.theme === 'dark' ? <Sun /> : <Moon />}
           </Button>
-          <Button variant="plain"
+        )}
+        {shell.paneCount > 1 && (
+          <Button
+            variant="plain"
             type="button"
-            role="menuitem"
-            className="tab-context-item"
-            onClick={() => {
-              onClose();
-              actions.splitGroup(group.id, 'column');
-            }}
+            className="workbench-strip-btn"
+            shortcut="expand-pane"
+            tooltipSide="bottom"
+            aria-label={expanded ? '还原窗格' : '展开窗格'}
+            onClick={() => actions.toggleExpandGroup(group.id)}
           >
-            <Rows2 />
-            向下拆分
-            <span className="tab-context-shortcut">{splitDownShortcut}</span>
+            {expanded ? <Minimize2 /> : <Maximize2 />}
           </Button>
-          {hasMultiplePanes || isExpanded ? (
-            <Button variant="plain"
+        )}
+        {pluginTask ? (
+          <>
+            <Button
+              variant="plain"
               type="button"
-              role="menuitem"
-              className="tab-context-item"
-              onClick={() => {
-                onClose();
-                actions.toggleExpandGroup(group.id);
+              className="workbench-strip-btn"
+              aria-label="查看所属话题"
+              tooltip
+              onClick={() => actions.openPluginPage(pluginTask.task.page)}
+            >
+              <ExternalLink />
+            </Button>
+            <Button
+              variant="plain"
+              type="button"
+              className="workbench-strip-btn"
+              aria-label={pluginTask.pinned ? '取消固定任务' : '固定任务'}
+              aria-pressed={pluginTask.pinned}
+              tooltip
+              onClick={() => actions.updatePluginPane(group.id, { pinned: !pluginTask.pinned })}
+            >
+              {pluginTask.pinned ? <PinOff /> : <Pin />}
+            </Button>
+          </>
+        ) : (
+          <DropdownMenu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={trigger}
+                variant="plain"
+                type="button"
+                className="workbench-strip-btn"
+                aria-label="窗格操作"
+                tooltip="更多"
+                tooltipSide="bottom"
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              sideOffset={4}
+              aria-label="窗格菜单"
+              className="w-[206px] p-1 [&_[role=menuitem]]:min-h-7.5 [&_[role=menuitem]]:gap-2.5"
+              onCloseAutoFocus={(event) => {
+                if (picker || !focused) event.preventDefault();
               }}
             >
-              {isExpanded ? <Minimize2 /> : <Maximize2 />}
-              {isExpanded ? '还原窗格' : '展开窗格'}
-              <span className="tab-context-shortcut">{expandPaneShortcut}</span>
-            </Button>
-          ) : null}
-        </>
-      )}
-      {!menu.trigger || hasMultiplePanes ? (
-        <>
-          <div className="tab-context-separator" role="separator" />
-          <Button variant="plain"
-            type="button"
-            role="menuitem"
-            className="tab-context-item"
-            data-destructive={menu.trigger ? '' : undefined}
-            disabled={!hasMultiplePanes}
-            onClick={() => {
-              onClose();
-              actions.closePane(group.id);
-            }}
-          >
-            {menu.trigger ? <X /> : <Trash2 />}
-            {menu.trigger ? '关闭拆分窗格' : '关闭窗格'}
-          </Button>
-        </>
-      ) : null}
-    </>
-  );
-
-  return createPortal(
-    <div
-      ref={menuRef}
-      className="tab-context-menu"
-      role="menu"
-      aria-label="窗格菜单"
-      style={{ left: `${left}px`, top: `${top}px` }}
-      onKeyDown={(event) => {
-        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
-        if (buttons.length === 0) return;
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          buttons[(index + 1) % buttons.length]?.focus();
-        } else if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          buttons[(index - 1 + buttons.length) % buttons.length]?.focus();
-        } else if (event.key === 'Home') {
-          event.preventDefault();
-          buttons[0]?.focus();
-        } else if (event.key === 'End') {
-          event.preventDefault();
-          buttons[buttons.length - 1]?.focus();
-        }
-      }}
-    >
-      {content}
-    </div>,
-    document.body,
-  );
-}
-
-function NewTabMenuButton({ groupId }: { groupId: string }) {
-  const [open, setOpen] = useState(false);
-  const escapedRef = useRef(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="plain" type="button" className="workbench-add-tab" aria-label="新标签页" tooltip tooltipSide="bottom">
-          <Plus />
+              {tab?.kind === 'chat' && (
+                <BoundChat groupId={group.id} tabId={tab.id}>
+                  <ChatPaneMenu trigger={trigger} />
+                </BoundChat>
+              )}
+              {menu}
+              <DropdownMenuItem onSelect={() => actions.openTerminalTab({ groupId: group.id })}>
+                <SquareTerminal /> 打开终端{showShortcuts && <DropdownMenuShortcut>{labels['new-tab']}</DropdownMenuShortcut>}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => {
+                  actions.setSidebarOpen(true);
+                  actions.revealActiveWorkspace();
+                }}
+              >
+                <LocateFixed /> 在侧栏中定位
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem data-chat-header-action="new-chat" onSelect={newChat}>
+                <MessageSquarePlus /> 新建聊天
+                {showShortcuts && <DropdownMenuShortcut>{labels['new-agent']}</DropdownMenuShortcut>}
+              </DropdownMenuItem>
+              <DropdownMenuItem data-pane-menu-item="new" onSelect={() => setPicker('new')}>
+                <Plus /> 新建标签页
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger disabled={!allowed.row && !allowed.column}>
+                  <Columns2 /> 分屏
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuItem data-chat-header-action="split-right" disabled={!allowed.row} onSelect={() => split('row')}>
+                    <Columns2 /> 向右拆分{showShortcuts && <DropdownMenuShortcut>{labels['split-right']}</DropdownMenuShortcut>}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem disabled={!allowed.column} onSelect={() => split('column')}>
+                    <Rows2 /> 向下拆分{showShortcuts && <DropdownMenuShortcut>{labels['split-down']}</DropdownMenuShortcut>}
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <PanelsTopLeft /> 切换会话和文件
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-h-[min(65vh,420px)] w-64 overflow-y-auto">
+                  {[...shell.paneGroups.values()].flatMap(({ group: target, workspace }) =>
+                    target.tabs.map((row) => (
+                      <DropdownMenuItem
+                        key={row.id}
+                        disabled={row.id === tab?.id}
+                        onSelect={() => actions.activateTab(target.id, row.id)}
+                      >
+                        {row.kind === 'chat' ? (
+                          <AgentIcon agent={row.session.pendingSwitch ?? row.session.activeAgent} size={14} />
+                        ) : row.kind === 'terminal' ? (
+                          <SquareTerminal />
+                        ) : (
+                          <FileText />
+                        )}
+                        <span className="min-w-0 flex-1 truncate">{tabTitle(row)}</span>
+                        <span className="text-muted-foreground max-w-20 truncate text-[11px]">
+                          {workspace.path.split(/[\\/]/).filter(Boolean).at(-1)}
+                        </span>
+                      </DropdownMenuItem>
+                    )),
+                  )}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              {tab && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={moveBlock && displayed.length < 2}>
+                    <SquareArrowOutUpRight /> 移到分组
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-[min(65vh,380px)] w-52 overflow-y-auto">
+                    {displayed.map(({ id }, index) => {
+                      if (id === group.id) return null;
+                      const other = shell.paneGroups.get(id)?.group;
+                      const active = other?.tabs.find((row) => row.id === other.activeTabId);
+                      return (
+                        <DropdownMenuItem key={id} onSelect={() => actions.moveTab(group.id, tab.id, id, null)}>
+                          <span className="text-muted-foreground">{index + 1}</span>
+                          <span className="truncate">{active ? tabTitle(active) : '空窗格'}</span>
+                        </DropdownMenuItem>
+                      );
+                    })}
+                    {displayed.length > 1 && <DropdownMenuSeparator />}
+                    <DropdownMenuItem
+                      disabled={moveBlock}
+                      data-pane-menu-item="move-group-new-window"
+                      onSelect={() => void actions.moveGroupToNewWindow(group.id)}
+                    >
+                      <SquareArrowOutUpRight /> 移至新窗口
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
+              <DropdownMenuSeparator />
+              {tab && (
+                <>
+                  <DropdownMenuItem
+                    disabled={tab.kind === 'file' && !canRenameFile(tab)}
+                    onSelect={() =>
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector('[data-tab-id="' + CSS.escape(tab.id) + '"]')
+                          ?.dispatchEvent(new Event(RENAME_TAB_EVENT)),
+                      )
+                    }
+                  >
+                    <Pencil /> {tab.kind === 'file' ? '重命名' : '更改标题'}
+                    <DropdownMenuShortcut>{labels['rename-tab']}</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => actions.togglePin(group.id, tab.id)}>
+                    {tab.pinned ? <PinOff /> : <Pin />}
+                    {tab.pinned ? '取消固定' : '固定'}
+                  </DropdownMenuItem>
+                </>
+              )}
+              {commands.length > 0 && (
+                <DropdownMenuItem onSelect={() => setPicker('commands')}>
+                  <Play /> 快捷命令<DropdownMenuShortcut>{labels['quick-commands']}</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem data-pane-menu-item="add-command" onSelect={() => setPicker('add')}>
+                <Plus /> 添加快捷命令…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <Button
+          variant="plain"
+          type="button"
+          className="workbench-strip-btn tab-close"
+          data-tab-close-button="true"
+          data-keep-pane-focus=""
+          aria-label={pluginTask ? '关闭 ' + pluginTask.task.name : tab ? '关闭 ' + tabTitle(tab) : '关闭窗格'}
+          tooltip="关闭窗格"
+          shortcut={isMyGo() && focused && showShortcuts ? 'close-tab' : undefined}
+          tooltipSide="bottom"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={close}
+        >
+          <X />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        side="bottom"
-        sideOffset={6}
-        tone="menu"
-        className="w-72 max-w-[calc(100vw-1rem)] rounded-lg p-1 shadow-floating"
-        onOpenAutoFocus={(event) => event.preventDefault()}
-        onEscapeKeyDown={() => {
-          escapedRef.current = true;
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!escapedRef.current) event.preventDefault();
-          escapedRef.current = false;
-        }}
-      >
-        <NewTabMenu groupId={groupId} onClose={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
+        <Popover open={picker === 'new'} onOpenChange={(open) => setPicker(open ? 'new' : null)}>
+          <PopoverAnchor className="pointer-events-none absolute right-6 bottom-0" />
+          <PopoverContent
+            align="end"
+            sideOffset={6}
+            tone="menu"
+            className="shadow-floating w-72 max-w-[calc(100vw-1rem)] rounded-lg p-1"
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            <NewTabMenu groupId={group.id} onClose={() => setPicker(null)} />
+          </PopoverContent>
+        </Popover>
+        <QuickCommandPopover
+          group={group}
+          focused={focused}
+          open={picker === 'commands'}
+          setOpen={(open) => setPicker(open ? 'commands' : null)}
+        />
+        {picker === 'add' && <QuickCommandDialog current={{ action: 'add' }} project={project} close={() => setPicker(null)} />}
+      </div>
+    </header>
   );
 }
 
 const outerEdges = { top: true, right: true, bottom: true, left: true };
 type PaneEdges = typeof outerEdges;
 
-function GroupView({ group, edges }: { group: WorkbenchGroup; edges: PaneEdges }) {
+function GroupView({ group, rect }: { group: WorkbenchGroup; rect: PaneRect }) {
   const { shell, actions } = useShell();
-  const dnd = useWorkbenchDnd();
-  const [menu, setMenu] = useState<MenuState | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
-  const [addCommandOpen, setAddCommandOpen] = useState(false);
-  const { project } = useProjectQuickCommands();
-  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const isActiveGroup = shell.activeGroupId === group.id;
   const isExpanded = shell.expandedGroupId === group.id;
-  const activeTab = group.tabs.find((tab) => tab.id === group.activeTabId) ?? group.tabs[0];
-  const activeTabId = activeTab?.id;
-
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller || !activeTabId) return;
-    const slot = scroller.querySelector<HTMLElement>(`[data-tab-slot-id="${CSS.escape(activeTabId)}"]`);
-    if (!slot) return;
-    const revealActiveTab = () => {
-      const left = slot.offsetLeft;
-      const right = left + slot.offsetWidth;
-      if (left < scroller.scrollLeft) scroller.scrollLeft = left;
-      else if (right > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = right - scroller.clientWidth;
-    };
-    revealActiveTab();
-    // Opening a sidebar can clip the current tab without changing the selection.
-    const observer = new ResizeObserver(revealActiveTab);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [activeTabId, group.tabs.length]);
-
-  const dropEnd = dnd.drag?.targetGroupId === group.id && dnd.drag.mode === 'end';
-  const splitSide = dnd.drag?.targetGroupId === group.id ? splitOverlaySide(dnd.drag.mode) : null;
-
-  const openPaneMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    const trigger = event.currentTarget;
-    const rect = trigger.getBoundingClientRect();
-    setMenu((current) => (current?.trigger === trigger ? null : { x: rect.right - 188, y: rect.bottom + 4, trigger }));
-  };
+  const hidden = !!shell.expandedGroupId && !isExpanded;
+  const activeTab = group.tabs.find((tab) => tab.id === group.activeTabId);
+  const { x, y, width, height } = rect;
+  const edges = isExpanded ? outerEdges : { top: y === 0, left: x === 0, right: x + width > 99.999, bottom: y + height > 99.999 };
+  const renderPane = (body: ReactNode, menu?: ReactNode) => (
+    <>
+      <div className="workbench-pane-heading">
+        <PaneHeader group={group} tab={activeTab} edges={edges} menu={menu} menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
+      </div>
+      <div
+        className="workbench-tab-body"
+        data-tab-group-body-id={group.id}
+        data-worktree-id={
+          group.pluginTask?.task.target?.workspacePath ||
+          group.pluginTask?.task.scope.workspacePath ||
+          shell.workspace.path ||
+          undefined
+        }
+        data-edge-top={edges.top || undefined}
+        data-edge-right={edges.right || undefined}
+        data-edge-bottom={edges.bottom || undefined}
+        data-edge-left={edges.left || undefined}
+      >
+        {body}
+      </div>
+    </>
+  );
 
   return (
     <div
       className="workbench-pane"
+      hidden={hidden}
+      style={isExpanded ? { inset: 0 } : gridPosition(rect)}
       data-tab-group-id={group.id}
       data-active-group={isActiveGroup ? '' : undefined}
-      data-active-kind={activeTab?.kind ?? 'landing'}
+      data-active-kind={group.pluginTask ? 'plugin-task' : (activeTab?.kind ?? 'landing')}
       data-shell-top-strip={edges.top ? '' : undefined}
-      onDragOverCapture={event=>{
-        if(!hasFileDrag(event.dataTransfer) || (event.target instanceof Element&&event.target.closest('[data-terminal-pane],[data-native-chat-root]')))return;
-        event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy';
+      onDragOverCapture={(event) => {
+        if (
+          group.pluginTask ||
+          !hasFileDrag(event.dataTransfer) ||
+          (event.target instanceof Element && event.target.closest('[data-terminal-pane],[data-native-chat-root]'))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = 'copy';
       }}
-      onDropCapture={event=>{
-        if(!hasFileDrag(event.dataTransfer) || (event.target instanceof Element&&event.target.closest('[data-terminal-pane],[data-native-chat-root]')))return;
-        event.preventDefault();event.stopPropagation();
-        const drag=readFileDrag(event.dataTransfer,JSON.stringify(fileScopeOf(shell.workspace)));
-        if(!drag || shell.workspaceBusy){actions.notifyToast('当前工作区已变更，请重新拖入');return}
-        const files=drag.rows.filter(row=>!row.directory&&!row.linked&&!row.symlink);
-        if(files.length!==drag.rows.length)actions.notifyToast('编辑器只能打开文件，已跳过文件夹和链接');
-        for(const file of files)actions.openFile(file.path,group.id,undefined,'permanent');
+      onDropCapture={(event) => {
+        if (
+          group.pluginTask ||
+          !hasFileDrag(event.dataTransfer) ||
+          (event.target instanceof Element && event.target.closest('[data-terminal-pane],[data-native-chat-root]'))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const drag = readFileDrag(event.dataTransfer, JSON.stringify(fileScopeOf(shell.workspace)));
+        if (!drag || shell.workspaceBusy) {
+          actions.notifyToast('当前工作区已变更，请重新拖入');
+          return;
+        }
+        const files = drag.rows.filter((row) => !row.directory && !row.linked && !row.symlink);
+        if (files.length !== drag.rows.length) actions.notifyToast('编辑器只能打开文件，已跳过文件夹和链接');
+        for (const file of files) actions.openFile(file.path, group.id, undefined, 'permanent');
       }}
       onPointerDownCapture={(event) => {
         if (event.button === 1 || (event.target instanceof Element && event.target.closest('.tab-close, [data-keep-pane-focus]')))
@@ -1104,136 +1201,114 @@ function GroupView({ group, edges }: { group: WorkbenchGroup; edges: PaneEdges }
         if (shell.activeGroupId !== group.id) actions.setActiveGroup(group.id);
       }}
       onContextMenu={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || group.pluginTask) return;
         event.preventDefault();
         if (shell.activeGroupId !== group.id) actions.setActiveGroup(group.id);
-        setMenu({ x: event.clientX, y: event.clientY });
+        setMenuOpen(true);
       }}
     >
-      {group.tabs.length > 0 ? (
-        <div
-          className="workbench-tab-strip @container/tab-strip"
-          data-tab-group-strip-id={group.id}
-          data-shell-top-strip={edges.top ? '' : undefined}
-          data-worktree-id={shell.workspace.path || undefined}
-          data-top-left={edges.top && edges.left ? '' : undefined}
-          data-top-right={edges.top && edges.right ? '' : undefined}
-        >
-          <div className="workbench-tabbar">
-            <div className="workbench-tab-main">
-              <div className="workbench-tab-cluster">
-                <div
-                  ref={scrollerRef}
-                  className="workbench-tab-scroller"
-                  data-tab-strip-scroller=""
-                  data-drop-end={dropEnd ? 'true' : undefined}
-                >
-                  {group.tabs.map((tab) => (
-                    <TabItem key={tab.id} group={group} tab={tab} isActive={tab.id === group.activeTabId} />
-                  ))}
-                </div>
-              </div>
-            </div>
-            <NewTabMenuButton groupId={group.id} />
-            <QuickCommandStrip group={group} focused={isActiveGroup} />
-            <div className="workbench-strip-actions">
-              <Button variant="plain"
-                type="button"
-                className="workbench-strip-btn workbench-mobile-sidebar-btn"
-                aria-label="显示工作区侧边栏" shortcut="toggle-left" tooltipSide="bottom"
-                onClick={() => {
-                  actions.setSidebarOpen(true);
-                  actions.revealActiveWorkspace();
-                }}
-              >
-                <PanelLeft />
-              </Button>
-              <Button variant="plain"
-                type="button"
-                className="workbench-strip-btn workbench-mobile-theme-btn"
-                tooltip tooltipSide="bottom" aria-label={shell.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-                onClick={actions.toggleTheme}
-              >
-                {shell.theme === 'dark' ? <Sun /> : <Moon />}
-              </Button>
-              {shell.paneCount > 1 ? (
-                <Button variant="plain"
-                  type="button"
-                  className="workbench-strip-btn"
-                  shortcut="expand-pane" tooltipSide="bottom" aria-label={isExpanded ? '还原窗格' : '展开窗格'}
-                  onClick={() => actions.toggleExpandGroup(group.id)}
-                >
-                  {isExpanded ? <Minimize2 /> : <Maximize2 />}
-                </Button>
-              ) : null}
-              <Button variant="plain"
-                type="button"
-                className="workbench-strip-btn"
-                aria-label="窗格操作" tooltip tooltipSide="bottom"
-                aria-haspopup="menu"
-                aria-expanded={Boolean(menu?.trigger)}
-                onClick={openPaneMenu}
-              >
-                <Ellipsis />
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      <div
-        className="workbench-tab-body"
-        data-tab-group-body-id={group.id}
-        data-worktree-id={shell.workspace.path || undefined}
-        data-edge-top={edges.top || undefined}
-        data-edge-right={edges.right || undefined}
-        data-edge-bottom={edges.bottom || undefined}
-        data-edge-left={edges.left || undefined}
-      >
-        {!activeTab ? (
-          <SplitPaneLanding groupId={group.id} autoFocus={isActiveGroup} />
-        ) : activeTab.kind === 'chat' ? (
-          <BoundChat key={activeTab.id} groupId={group.id} tabId={activeTab.id}>
-            <ChatPane />
-          </BoundChat>
-        ) : activeTab.kind === 'terminal' ? (
-          <TerminalTab key={activeTab.id} groupId={group.id} tab={activeTab} />
-        ) : activeTab.gitView ? (
-          <GitReviewPane key={activeTab.id} groupId={group.id} tab={activeTab} view={activeTab.gitView} />
-        ) : (
-          <FilePane key={activeTab.id} groupId={group.id} tab={activeTab} />
-        )}
-      </div>
-      {splitSide ? <div className="tab-split-overlay" data-side={splitSide} aria-hidden="true" /> : null}
-      {menu ? (
-        <PaneContextMenu group={group} menu={menu} onClose={closeMenu} onAddCommand={() => setAddCommandOpen(true)} />
-      ) : null}
-      {addCommandOpen && (
-        <QuickCommandDialog current={{ action: 'add' }} project={project} close={() => setAddCommandOpen(false)} />
+      {group.pluginTask ? (
+        renderPane(
+          <PluginTaskPane
+            key={group.pluginTask.task.ref.dispatchId}
+            pane={group.pluginTask}
+            groupId={group.id}
+            onLoadErrorClose={() => actions.closePane(group.id)}
+          />,
+        )
+      ) : !activeTab ? (
+        renderPane(<SplitPaneLanding groupId={group.id} autoFocus={isActiveGroup} />)
+      ) : activeTab.kind === 'terminal' ? (
+        <TerminalPane
+          key={activeTab.id}
+          groupId={group.id}
+          tabId={activeTab.id}
+          pane={activeTab.pane}
+          active={isActiveGroup}
+          renderPane={renderPane}
+          loadingFallback={renderPane(null)}
+        />
+      ) : (
+        renderPane(
+          activeTab.kind === 'chat' ? (
+            <BoundChat key={activeTab.id} groupId={group.id} tabId={activeTab.id}>
+              <ChatPane />
+            </BoundChat>
+          ) : activeTab.gitView ? (
+            <GitReviewPane key={activeTab.id} groupId={group.id} tab={activeTab} view={activeTab.gitView} />
+          ) : (
+            <FilePane key={activeTab.id} groupId={group.id} tab={activeTab} />
+          ),
+        )
       )}
     </div>
   );
 }
 
-function SplitView({ node, edges }: { node: Extract<WorkbenchNode, { kind: 'split' }>; edges: PaneEdges }) {
-  const { actions } = useShell();
-  const row = node.direction === 'row';
-
-  return (
-    <div className="workbench-split" data-direction={node.direction} data-split-id={node.id} data-split-ratio={node.ratio}>
-      <div className="workbench-split-child" style={{ flex: node.ratio }}>
-        <WorkbenchNodeView node={node.first} edges={{ ...edges, [row ? 'right' : 'bottom']: false }} />
-      </div>
-      <SplitHandle direction={node.direction} ratio={node.ratio} onResize={(ratio) => actions.setSplitRatio(node.id, ratio)} />
-      <div className="workbench-split-child" style={{ flex: 1 - node.ratio }}>
-        <WorkbenchNodeView node={node.second} edges={{ ...edges, [row ? 'left' : 'top']: false }} />
-      </div>
-    </div>
+function PaneGridView() {
+  const { shell, actions } = useShell();
+  const { panes, dividers } = useMemo(() => gridPlacements(shell.grid), [shell.grid]);
+  const previewResize = useCallback(
+    (id: string, host: HTMLElement) => {
+      const measure = (positions: ReturnType<typeof gridPlacements>) => [
+        ...positions.panes,
+        ...positions.dividers.map((divider) => ({ ...dividerRect(divider), id: divider.id })),
+      ];
+      const elements = new Map(
+        Array.from(host.children, (element) => {
+          const node = element as HTMLElement;
+          return [node.dataset['tabGroupId'] ?? node.dataset['splitId'], node] as const;
+        }),
+      );
+      const sides = { x: 'left', y: 'top', width: 'width', height: 'height' } as const;
+      const keys = Object.keys(sides) as (keyof PaneRect)[];
+      const original = new Map(measure({ panes, dividers }).map((rect) => [rect.id, rect]));
+      let previous = original;
+      return {
+        update(ratio: number) {
+          const next = new Map(measure(gridPlacements(resizeGrid(shell.grid, id, ratio))).map((rect) => [rect.id, rect]));
+          for (const [key, rect] of next) {
+            const node = elements.get(key);
+            if (!node) continue;
+            for (const axis of keys) {
+              const value = rect[axis];
+              if (value === undefined || value === previous.get(key)?.[axis]) continue;
+              node.style[sides[axis]] = value === original.get(key)?.[axis] ? '' : value + '%';
+            }
+          }
+          previous = next;
+        },
+        clear() {
+          for (const [key, rect] of previous) {
+            const node = elements.get(key);
+            if (!node) continue;
+            for (const axis of keys) {
+              if (rect[axis] !== original.get(key)?.[axis]) node.style[sides[axis]] = '';
+            }
+          }
+        },
+      };
+    },
+    [shell.grid, panes, dividers],
   );
-}
-
-function WorkbenchNodeView({ node, edges }: { node: WorkbenchNode; edges: PaneEdges }) {
-  if (node.kind === 'group') return <GroupView group={node.group} edges={edges} />;
-  return <SplitView node={node} edges={edges} />;
+  return (
+    <>
+      {panes.map((rect) => {
+        const item = shell.paneGroups.get(rect.id);
+        return (
+          item && (
+            <PaneScope key={rect.id} groupId={rect.id}>
+              <GroupView group={item.group} rect={rect} />
+            </PaneScope>
+          )
+        );
+      })}
+      {!shell.expandedGroupId &&
+        dividers.map((divider) => (
+          <SplitHandle key={divider.id} divider={divider} onResize={actions.setSplitRatio} previewResize={previewResize} />
+        ))}
+    </>
+  );
 }
 
 export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
@@ -1243,17 +1318,27 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
   const belowHeader = !shell.sidebarOpen && !narrowViewport;
   const [quickOpen, setQuickOpen] = useState(false);
   const connectedToRightSidebar = shell.rightSidebarOpen;
-  const expandedGroup = shell.expandedGroupId ? findGroupInNode(shell.root, shell.expandedGroupId) : null;
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       const action = shortcutAction(event);
-      if (!action || shell.settingsOpen || shell.pinnedTabClose || shell.runningTabClose || shell.dirtyFileClose ||
-        shell.bulkTabClose || shortcutCovered() || terminalOwnsShortcut(event, action)) return;
+      if (
+        !action ||
+        shell.settingsOpen ||
+        shell.pinnedTabClose ||
+        shell.runningTabClose ||
+        shell.dirtyFileClose ||
+        shell.bulkTabClose ||
+        shortcutCovered() ||
+        terminalOwnsShortcut(event, action)
+      )
+        return;
       const target = event.target instanceof Element ? event.target : null;
-      const paneTarget = target?.closest('[data-native-chat-prompt-editor], .xterm, .monaco-editor textarea.inputarea, [data-markdown-editor]');
+      const paneTarget = target?.closest(
+        '[data-native-chat-prompt-editor], .xterm, .monaco-editor textarea.inputarea, [data-markdown-editor]',
+      );
       if (action === 'save' && isMyGo()) {
-        const group = findGroupInNode(shell.root, shell.activeGroupId);
+        const group = shell.paneGroups.get(shell.activeGroupId)?.group;
         const tab = group?.tabs.find((entry) => entry.id === group.activeTabId);
         if (tab?.kind === 'file') {
           event.preventDefault();
@@ -1274,7 +1359,7 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
       }
       // In browser preview, only handle non-destructive or explicit app shortcuts; in MyGo desktop handle all.
       if (!isMyGo() && (shortcut === 'close-tab' || shortcut === 'close-editors' || shortcut === 'rename-tab')) return;
-      const group = findGroupInNode(shell.root, shell.activeGroupId);
+      const group = shell.paneGroups.get(shell.activeGroupId)?.group;
       if (!group) return;
       const tab = group.tabs.find((entry) => entry.id === group.activeTabId);
       if (shortcut === 'new-markdown' || shortcut === 'open-markdown') {
@@ -1290,7 +1375,7 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
         return;
       }
       if (shortcut === 'previous-pane' || shortcut === 'next-pane') {
-        const groups = flattenGroups(shell.root);
+        const groups = visiblePanes(shell.grid).map((cell) => shell.paneGroups.get(cell.id)!.group);
         if (groups.length < 2) return;
         const at = groups.findIndex((g) => g.id === group.id);
         const next = groups[(at + (shortcut === 'next-pane' ? 1 : -1) + groups.length) % groups.length]!;
@@ -1309,18 +1394,24 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
       }
       if (shortcut === 'new-tab' || shortcut === 'new-agent') {
         event.preventDefault();
-        if (shortcut === 'new-tab') return actions.openTerminalTab({ groupId: group.id });
-        actions.createTab(group.id);
-        focusPaneComposer(group.id);
+        if (shortcut === 'new-tab') return actions.openTerminalTab(group.pluginTask ? {} : { groupId: group.id });
+        actions.createTab(group.pluginTask ? undefined : group.id);
+        focusPaneComposer();
         return;
       }
       if (shortcut === 'move-tab-left' || shortcut === 'move-tab-right') {
         if (!tab) return;
         event.preventDefault();
-        const left = shortcut === 'move-tab-left';
-        const adjacent = group.tabs[group.tabs.indexOf(tab) + (left ? -1 : 1)];
-        if (adjacent && !!adjacent.pinned === !!tab.pinned) {
-          actions.moveTab(group.id, tab.id, group.id, adjacent.id, left ? 'before' : 'after');
+        const offset = shortcut === 'move-tab-left' ? -1 : 1;
+        const cells = visiblePanes(shell.grid);
+        const adjacent = cells[cells.findIndex((cell) => cell.id === group.id) + offset];
+        if (adjacent) {
+          actions.moveTab(group.id, tab.id, adjacent.id, null);
+        } else if (cells.length === 1) {
+          const neighbor = group.tabs[group.tabs.indexOf(tab) + offset];
+          if (neighbor && !!neighbor.pinned === !!tab.pinned) {
+            actions.moveTab(group.id, tab.id, group.id, neighbor.id, offset < 0 ? 'before' : 'after');
+          }
         }
         return;
       }
@@ -1336,7 +1427,7 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
         document.querySelector(`[data-tab-id="${CSS.escape(tab.id)}"]`)?.dispatchEvent(new Event(RENAME_TAB_EVENT));
       } else if (shortcut === 'split-right' || shortcut === 'split-down') {
         const direction = shortcut === 'split-right' ? 'row' : 'column';
-        if (tab?.kind === 'terminal') actions.splitTerminalPane(group.id, tab.id, tab.activePaneId, direction);
+        if (tab?.kind === 'terminal') actions.splitTerminalPane(group.id, tab.id, direction);
         else actions.splitGroup(group.id, direction);
       }
     };
@@ -1344,6 +1435,8 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
   }, [
     actions,
     shell.paneCount,
+    shell.grid,
+    shell.paneGroups,
     shell.workspace.path,
     shell.workspaceBusy,
     shell.activeGroupId,
@@ -1351,7 +1444,6 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
     shell.dirtyFileClose,
     shell.pinnedTabClose,
     shell.runningTabClose,
-    shell.root,
     shell.settingsOpen,
   ]);
 
@@ -1362,21 +1454,22 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
       const startX = event.clientX;
       const startY = event.clientY;
       let active = false;
-      const previousUserSelect = document.body.style.userSelect;
+      const preventSelection = (selectionEvent: Event) => selectionEvent.preventDefault();
 
       function cleanup() {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
         window.removeEventListener('keydown', onKeyDown);
-        document.body.style.userSelect = previousUserSelect;
+        document.removeEventListener('selectstart', preventSelection);
+        window.removeEventListener('blur', onCancel);
       }
 
       function onMove(moveEvent: PointerEvent) {
         if (!active) {
           if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return;
           active = true;
-          document.body.style.userSelect = 'none';
+          window.getSelection()?.removeAllRanges();
         }
         const target = locateDropTarget(moveEvent.clientX, moveEvent.clientY, info);
         setDrag({
@@ -1396,18 +1489,11 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
         const target = locateDropTarget(upEvent.clientX, upEvent.clientY, info);
         setDrag(null);
         if (!target.targetGroupId || !target.mode) return;
-        if (target.mode === 'before' || target.mode === 'after') {
-          actions.moveTab(info.sourceGroupId, info.tabId, target.targetGroupId, target.targetTabId, target.mode);
-        } else if (target.mode === 'end') {
+        if (target.mode === 'end') {
           actions.moveTab(info.sourceGroupId, info.tabId, target.targetGroupId, null);
-        } else if (target.mode === 'split-left') {
-          actions.splitGroupWithTab(info.sourceGroupId, info.tabId, target.targetGroupId, 'row', 'before');
-        } else if (target.mode === 'split-right') {
-          actions.splitGroupWithTab(info.sourceGroupId, info.tabId, target.targetGroupId, 'row', 'after');
-        } else if (target.mode === 'split-top') {
-          actions.splitGroupWithTab(info.sourceGroupId, info.tabId, target.targetGroupId, 'column', 'before');
-        } else if (target.mode === 'split-bottom') {
-          actions.splitGroupWithTab(info.sourceGroupId, info.tabId, target.targetGroupId, 'column', 'after');
+        } else {
+          const [direction, side] = dropEdges[target.mode];
+          actions.splitGroupWithTab(info.sourceGroupId, info.tabId, target.targetGroupId, direction, side);
         }
       }
 
@@ -1423,6 +1509,8 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
         }
       }
 
+      document.addEventListener('selectstart', preventSelection);
+      window.addEventListener('blur', onCancel);
       window.addEventListener('pointermove', onMove, { passive: true });
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onCancel);
@@ -1440,31 +1528,30 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
       data-shell-card-below-header={belowHeader ? '' : undefined}
       data-shell-card-right-connected={connectedToRightSidebar ? '' : undefined}
     >
-      <div className="workspace-page-column" data-app-page-column="" data-landing={shell.workspaceView !== 'workspace' || undefined}>
+      <div
+        className="workspace-page-column"
+        data-app-page-column=""
+        data-landing={shell.workspaceView !== 'workspace' || undefined}
+      >
         <div
           className="workbench-root"
           data-workbench-root=""
           data-right-sidebar-closed={!shell.rightSidebarOpen ? '' : undefined}
         >
           <WorkbenchDragContext.Provider value={dnd}>
-            {shell.workspaceView === 'workspace' ? (
-              expandedGroup ? (
-                <GroupView group={expandedGroup} edges={outerEdges} />
-              ) : (
-                <WorkbenchNodeView node={shell.root} edges={outerEdges} />
-              )
-            ) : shell.workspaceView === 'starting' ? null : (
-              landing
-            )}
+            {shell.workspaceView === 'workspace' ? <PaneGridView /> : shell.workspaceView === 'starting' ? null : landing}
+            {drag && <PaneDropPreview drag={drag} />}
           </WorkbenchDragContext.Provider>
         </div>
       </div>
       {!shell.rightSidebarOpen && shell.workspaceView === 'workspace' ? (
-        <Button variant="plain"
+        <Button
+          variant="plain"
           type="button"
           className="workbench-floating-right-toggle"
           aria-label="切换右侧边栏"
-          shortcut="toggle-right" tooltipSide="bottom"
+          shortcut="toggle-right"
+          tooltipSide="bottom"
           aria-expanded={false}
           onClick={actions.toggleRightSidebar}
         >
@@ -1473,18 +1560,17 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
       ) : null}
       {quickOpen && <QuickOpen key={shell.workspace.path} close={() => setQuickOpen(false)} />}
       <RecentTabSwitcher />
-      {shell.pinnedTabClose ? <PinnedTabCloseDialog key={shell.pinnedTabClose.tabId} title={shell.pinnedTabClose.title} /> : null}
-      {shell.runningTabClose ? (
-        <RunningCloseDialog
-          kind={shell.runningTabClose.kind}
-          title={shell.runningTabClose.title}
-          resolve={(confirm, skip) => {
-            if (shell.runningTabClose) actions.resolveRunningTabClose(shell.runningTabClose, confirm, skip);
+      {(shell.pluginTaskClose || shell.pinnedTabClose || shell.runningTabClose || shell.dirtyFileClose || shell.bulkTabClose) && (
+        <WorkbenchCloseDialogs
+          onLoadErrorClose={() => {
+            if (shell.pluginTaskClose) actions.resolvePluginClose(shell.pluginTaskClose, false);
+            if (shell.pinnedTabClose) actions.cancelClosePinnedTab();
+            if (shell.runningTabClose) actions.resolveRunningTabClose(shell.runningTabClose, false, false);
+            if (shell.dirtyFileClose) actions.resolveDirtyFileClose('cancel');
+            if (shell.bulkTabClose) actions.resolveBulkTabClose(false);
           }}
         />
-      ) : null}
-      {shell.dirtyFileClose ? <UnsavedFileDialog request={shell.dirtyFileClose} resolve={actions.resolveDirtyFileClose} /> : null}
-      {shell.bulkTabClose ? <BulkTabCloseDialog kind={shell.bulkTabClose.kind} /> : null}
+      )}
       {drag
         ? createPortal(
             <div
@@ -1496,7 +1582,13 @@ export function WorkbenchSurface({ landing }: { landing: ReactNode }) {
               }}
             >
               <span className="tab-item-icon" aria-hidden="true">
-                {drag.kind === 'chat' ? <AgentIcon agent={drag.agent} size={12} /> : <FileText className="size-3" />}
+                {drag.kind === 'plugin-task' ? (
+                  <Bot className="size-3" />
+                ) : drag.kind === 'chat' ? (
+                  <AgentIcon agent={drag.agent} size={12} />
+                ) : (
+                  <FileText className="size-3" />
+                )}
               </span>
               <span className="truncate">{drag.title}</span>
             </div>,

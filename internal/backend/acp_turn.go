@@ -17,6 +17,7 @@ type acpUpdate struct {
 	Content                         json.RawMessage
 	ToolCallID, Status, Title, Kind string
 	RawInput                        map[string]any
+	RawOutput                       json.RawMessage
 	Locations                       []struct{ Path string }
 	Used, Size                      int
 }
@@ -37,7 +38,9 @@ func acpTool(ctx context.Context, calls map[string]StreamedToolEvent, send func(
 			ev.Kind, ev.Label = "run", "运行"
 		case "edit", "delete", "move":
 			ev.Kind, ev.Label = "edit", "编辑"
-		case "search", "fetch":
+		case "fetch":
+			ev.Kind, ev.Label = "search", "抓取网页"
+		case "search":
 			ev.Kind, ev.Label = "search", "搜索"
 		default:
 			ev.Kind, ev.Label = "read", toolDisplayLabel(u.Kind)
@@ -75,6 +78,19 @@ func acpTool(ctx context.Context, calls map[string]StreamedToolEvent, send func(
 			output = &text
 		}
 	}
+	if len(u.RawOutput) > 0 {
+		var raw struct {
+			Stdout   string
+			ExitCode int
+		}
+		if json.Unmarshal(u.RawOutput, &raw) == nil {
+			text := boundedToolText(raw.Stdout)
+			output = &text
+			if raw.ExitCode != 0 {
+				ev.State = "failed"
+			}
+		}
+	}
 	err := updateToolCall(ctx, calls, send, ev, output)
 	if call := calls[u.ToolCallID]; ctx.Value(remoteChangeKey{}) != nil && err == nil && ev.State == "completed" && call.Kind == "edit" && call.State == "completed" {
 		for _, loc := range u.Locations {
@@ -109,11 +125,16 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 	}
 	setup, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	c, err := startACP(setup, req.Agent, req.Path, false, req.PermissionMode)
+	launchMode := req.PermissionMode
+	if req.Agent == "dsh" && req.Plan {
+		launchMode = ""
+	}
+	c, err := startACP(setup, req.Agent, req.Path, false, launchMode)
 	if err != nil {
-		return errors.New("无法启动智能体，请检查命令行工具和登录状态")
+		return err
 	}
 	defer c.close()
+	c.resume = req.AgentSession
 	if len(req.Images) > 0 && !c.caps.PromptCapabilities.Image {
 		return errors.New("当前智能体不支持图片，请移除图片后重试")
 	}
@@ -126,14 +147,20 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 	if req.Plan {
 		instructions += "\n" + readOnlyInstruction
 	}
-	if c.open(setup, req.Path, instructions) != nil {
-		return errors.New("无法新建会话，请检查智能体的登录状态和工作区配置")
+	if err := c.open(setup, req.Path, instructions); err != nil {
+		return err
+	}
+	if err := c.publishSession(ctx, req.Path); err != nil {
+		return err
 	}
 	if err := c.configure(setup, req); err != nil {
 		if errors.Is(err, errPermissionUnavailable) || errors.Is(err, errACPPlanUnavailable) {
 			return err
 		}
 		return errors.New("智能体无法应用当前模型、推理强度或模式，请刷新并重新选择")
+	}
+	if err := c.publishModels(ctx); err != nil {
+		return err
 	}
 	stop()
 	// Some providers keep every session. Publish their actual per-chat
@@ -159,7 +186,12 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 	calls := map[string]StreamedToolEvent{}
 	var final strings.Builder
 	c.emit = func(u acpUpdate) error {
+		if req.Agent == "hermes" {
+			u = normalizeHermesTool(u)
+		}
 		switch u.SessionUpdate {
+		case "config_option_update":
+			return c.publishModels(ctx)
 		case "available_commands_update":
 			return reportCommands()
 		case "agent_message_chunk", "agent_thought_chunk":
@@ -194,14 +226,18 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 			InputTokens, OutputTokens, CachedReadTokens, CachedWriteTokens *int
 		}
 	}
+	captureUsageSession(ctx, c.session.SessionID)
 	c.permissionMode = req.PermissionMode
+	if req.Plan {
+		c.permissionMode = ""
+	}
 	if err := c.request(ctx, "session/prompt", Frame{"sessionId": c.session.SessionID, "prompt": parts}, &result); err != nil {
 		if ctx.Err() != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 250*time.Millisecond)
 			defer cancel()
 			_ = c.write(cleanup, Frame{"jsonrpc": "2.0", "method": "session/cancel", "params": Frame{"sessionId": c.session.SessionID}})
 		}
-		return errors.New("智能体未能完成回复，请检查登录状态和模型权限")
+		return err
 	}
 	u := result.Usage
 	var cached *int
@@ -210,6 +246,7 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 		cached = &v
 	}
 	captureUsage(ctx, req.Model, u.TotalTokens, u.InputTokens, u.OutputTokens, cached, false)
+	captureUsageAggregate(ctx, req.Model, u.TotalTokens, u.InputTokens, u.OutputTokens, u.CachedReadTokens, u.CachedWriteTokens)
 	if result.Usage.TotalTokens > 0 {
 		usage.Tokens = result.Usage.TotalTokens
 	}

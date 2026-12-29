@@ -12,6 +12,7 @@ import type {
 
 export const railTarget = 'plugins-rail';
 export const pluginKinds: Record<string, string> = {
+  botQueries: 'Work Bot 查询',
   automationActions: '自动化完成动作',
   chat: '聊天任务',
   themes: '应用主题',
@@ -34,11 +35,15 @@ export const pluginKinds: Record<string, string> = {
   vmRecipes: '虚拟机配方',
 };
 export const permissions: Record<string, string> = {
+  'testing:trial': '网页试跑 · 管理测试用例和回放，逐次确认后操作网页、调用测试模型或运行本机脚本',
+  'testing:desktop': '管理 Work 项目的本机测试方案和脱敏记录，读取选定窗口，经逐次确认后控制该窗口',
   'worklog:manage': '记录本机所有现有和新增项目的工作，读写该插件的工作日志',
-  'chat:read': '读取你选中的消息或文字',
-  'workspace:read': '读取当前项目、分支与工作区信息',
-  'agent:read': '读取当前工作区的智能体状态',
+  'chat:read': '读取选中的消息或文字；应用服务还可读取当前项目的有限会话摘要',
+  'workspace:read': '读取 Work 已加入项目的信息；可信 Worker 可取得这些项目的文件目录',
+  'agent:read': '读取 Work 项目的智能体状态',
   'agent:launch': '发送审阅后的消息并启动智能体',
+  'automation:run': '按计划或在任务成功后运行已授权的插件动作',
+  'build:automation': '在授权范围内后台构建或巡检流水线',
   'automation:write': '创建或更改自动化',
   'terminal:send': '在当前工作区运行终端命令',
   'settings:own': '读取和修改自己的设置',
@@ -46,7 +51,8 @@ export const permissions: Record<string, string> = {
   'notifications:show': '显示本机通知',
   'workspace:write': '操作工作区',
 };
-export const isRead = (name: string) => ['chat:read', 'workspace:read', 'agent:read'].includes(name);
+export const isRead = (name: string) =>
+  ['chat:read', 'workspace:read', 'agent:read', 'testing:desktop', 'testing:trial'].includes(name);
 export const sourceName = (s: Source) => {
   if (s.kind === 'builtin') return '内置';
   if (s.kind === 'folder') return '本地目录';
@@ -170,7 +176,14 @@ export function hasGrant(i: PluginInstall, ref: PluginRef, capability: string) {
     !!ref.identity &&
     i.current.manifest.key === ref.key &&
     i.current.manifest.hash === ref.hash &&
-    i.grants.some((g) => g.project === ref.project && g.identity === ref.identity && g.capability === capability)
+    hasAuthorization(i, capability)
+  );
+}
+
+export function hasAuthorization(i: PluginInstall, capability: string) {
+  return (
+    i.current.manifest.capabilities.includes(capability) &&
+    i.grants.some((g) => g.project === '' && g.identity === '' && g.capability === capability)
   );
 }
 export function activePlugins(snapshot: PluginSnapshot | null) {
@@ -233,7 +246,23 @@ export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[] 
     panel,
   }));
 }
-export type PluginPageTarget = { panel: string; scope: PluginRef };
+export type PluginPageTarget = {
+  panel: string;
+  scope: PluginRef;
+  route?: import('../../../packages/plugin-sdk/src/sdk').JSONValue;
+};
+
+export function pendingPluginGrants(install: PluginInstall) {
+  return install.current.manifest.capabilities.filter((cap) => isRead(cap) && !hasAuthorization(install, cap));
+}
+
+// Only Work can present the other registered projects or confirm a new grant.
+export function projectCapability({ manifest, item }: Extension) {
+  if (manifest.execution !== 'sandboxed-ui' || manifest.main || panelFrame(item, true) !== 'iframe') return;
+  if (manifest.capabilities.includes('testing:web') && permissions['testing:web']) return 'testing:web';
+  return manifest.capabilities.includes('workspace:read') ? 'workspace:read' : undefined;
+}
+
 // A history entry never grants access. A project change, update or uninstall
 // invalidates it, including while waiting for a settings leave confirmation.
 export function resolvePluginPage(snapshot: PluginSnapshot | null, { scope, panel }: PluginPageTarget) {

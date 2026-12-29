@@ -11,20 +11,22 @@ function publishedLinks() {
   // even when main already contains a version bump for the next one.
   const source = process.env.WORK_SITE_RELEASE;
   const published = source ? JSON.parse(readFileSync(source, 'utf8')) : undefined;
-  const v = published === undefined ? version : published?.tag_name?.replace(/^v/, '');
+  const localVersion = stable.test(version) ? version : undefined;
+  const v = published === undefined ? localVersion : published?.tag_name?.replace(/^v/, '');
   if (v && !stable.test(v)) throw Error('Unsupported release tag');
   if (published && (!v || published.draft || published.prerelease)) throw Error('Expected a published stable release');
   const uploaded = published?.assets.map((file) => file.name);
   const sdkVersion = uploaded?.find((name) => /^work-plugin-\d+\.\d+\.\d+\.zip$/.test(name))?.slice(12, -4) ?? sdk.version;
-  const files = assets(v ?? version, sdkVersion);
+  // Preview builds link to Releases until a stable asset catalog is supplied.
+  const files = assets(v ?? version.split('-')[0], sdkVersion);
   const url = (name) => {
     if (!v) return releases;
     if (uploaded && !uploaded.includes(name)) throw Error('Missing download: ' + name);
     return releases + '/download/v' + v + '/' + name;
   };
   const result = {
-    label: v ? 'Work ' + v + ' 已发布' : '关注首次发布',
-    version: v ? 'v' + v : '即将发布',
+    label: v ? 'Work ' + v + ' 已发布' : published === undefined ? 'Work ' + version + ' 开发预览' : '关注首次发布',
+    version: v ? 'v' + v : published === undefined ? '开发预览' : '即将发布',
     sdkVersion: 'v' + sdkVersion,
     release: v ? releases + '/tag/v' + v : releases,
     releases,

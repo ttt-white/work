@@ -21,6 +21,9 @@ dist-ssr
 mygo_windows_*.syso
 /work_frontend_gen.go
 /chat_frontend_gen.go
+/packages/plugin-sdk/sdk_gen.zip
+/packages/plugin-sdk/sdk_gen.json
+/packages/plugin-sdk/.sdk-*
 /resources/*/frontend.zip
 /resources/*/.pack-*
 /resources/*-*/bin/work
@@ -64,3 +67,6 @@ coverage
 mygo-update*.key
 *.p12
 *.pfx
+
+# Local web testing runtime archives
+/resources/*-*/work-testing/*.zip

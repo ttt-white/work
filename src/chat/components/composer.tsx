@@ -1,7 +1,18 @@
+import { useChatExtension } from './chat-extension';
 import { ReplyStrip } from './composer-reply';
 import { retryableDialog, retryableLazy } from './retryable-lazy';
 import { Button } from '@/chat/ui/button';
-import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { autoUpdate, computePosition, offset, size } from '@floating-ui/dom';
 import { FileTypeIcon } from './file-type-icon';
@@ -35,7 +46,9 @@ import { cn } from '@/lib/class-names';
 const SessionHistoryDialog = retryableDialog('历史会话', async () => ({
   default: (await import('./right-sidebar-ai-vault')).SessionHistoryDialog,
 }));
-const ComposerAttachments = retryableLazy('附件', async () => ({ default: (await import('./composer-chrome')).ComposerAttachments }));
+const ComposerAttachments = retryableLazy('附件', async () => ({
+  default: (await import('./composer-chrome')).ComposerAttachments,
+}));
 const ComposerQueue = retryableLazy('待发送消息', async () => ({ default: (await import('./composer-chrome')).ComposerQueue }));
 
 const NativeChatMcpTray = retryableLazy('MCP 面板', async () => ({ default: (await import('./mcp-tray')).NativeChatMcpTray }));
@@ -302,7 +315,8 @@ function AutocompletePanel({
             return (
               <div key={item.id}>
                 {showGroupHeading ? heading(groupLabel) : null}
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   ref={selected ? activeItemRef : null}
                   type="button"
                   role="option"
@@ -364,7 +378,11 @@ function AutocompletePanel({
                     </>
                   ) : (
                     <>
-                      <FileTypeIcon path={item.path} directory={item.path.endsWith('/')} className="text-muted-foreground size-3.5 shrink-0" />
+                      <FileTypeIcon
+                        path={item.path}
+                        directory={item.path.endsWith('/')}
+                        className="text-muted-foreground size-3.5 shrink-0"
+                      />
                       <span className="flex min-w-0 flex-1 items-center gap-1">
                         <FilenameFirstPath path={item.path} />
                       </span>
@@ -386,7 +404,8 @@ function AutocompletePanel({
                 ) : (
                   <>
                     <span className="min-w-0 flex-1">无法加载技能</span>
-                    <Button variant="plain"
+                    <Button
+                      variant="plain"
                       type="button"
                       onPointerDown={(e) => e.preventDefault()}
                       onClick={onRetry}
@@ -418,8 +437,9 @@ function lastPromptIndex(prompts: readonly { id: string; prompt: string }[], pro
   return -1;
 }
 
-export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:string[])=>void)|null>}) {
+export function Composer({ fileInsertion }: { fileInsertion?: RefObject<((paths: string[]) => void) | null> }) {
   const { state, actions } = useChat();
+  const extension = useChatExtension();
   const composerAgent = state.pendingSwitch ?? state.activeAgent;
   const [caret, setCaret] = useState(state.draft.length);
   const [pickerSelection, setPickerSelection] = useState(initialPickerSelection);
@@ -427,21 +447,41 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
   const [recall, setRecall] = useState<RecallPosition | null>(null);
   const [lastEdit, setLastEdit] = useState({ draft: state.draft, caret, agent: composerAgent, path: state.workspace.path });
   const editorRef = useRef<import('@tiptap/react').Editor | null>(null);
-  useImperativeHandle(fileInsertion,()=>paths=>{
-    const editor=editorRef.current;
-    if(!editor||editor.isDestroyed||!paths.length)return;
-    const insert=()=>{
-      if(editorRef.current!==editor||editor.isDestroyed)return;
-      const {state,view}=editor;
-      const before = state.selection.$from.parent.textBetween(0, state.selection.$from.parentOffset, '\n', promptLeafText);
-      const text=mentionLead(before,before.length)+paths.map(formatFileReference).join(' ')+' ';
-      view.dispatch(state.tr.insertText(text).scrollIntoView());view.focus();
-    };
-    if(editor.view.composing)editor.view.dom.addEventListener('compositionend',()=>requestAnimationFrame(insert),{once:true});
-    else insert();
-  },[]);
+  useImperativeHandle(
+    fileInsertion,
+    () => (paths) => {
+      const editor = editorRef.current;
+      if (!editor || editor.isDestroyed || !paths.length) return;
+      const insert = () => {
+        if (editorRef.current !== editor || editor.isDestroyed) return;
+        const { state, view } = editor;
+        const before = state.selection.$from.parent.textBetween(0, state.selection.$from.parentOffset, '\n', promptLeafText);
+        const text = mentionLead(before, before.length) + paths.map(formatFileReference).join(' ') + ' ';
+        view.dispatch(state.tr.insertText(text).scrollIntoView());
+        view.focus();
+      };
+      if (editor.view.composing)
+        editor.view.dom.addEventListener('compositionend', () => requestAnimationFrame(insert), { once: true });
+      else insert();
+    },
+    [],
+  );
   const dictation = useComposerDictation(editorRef);
   const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const field = rootRef.current;
+    const pane = field?.closest('[data-native-chat-root]');
+    if (!field || !pane) return;
+    let height = 0;
+    const update = (next: number) => {
+      if (!next || next === height) return;
+      height = next;
+      field.style.setProperty('--chat-pane-height', next + 'px');
+    };
+    const resize = new ResizeObserver(([entry]) => update(entry?.contentRect.height ?? 0));
+    resize.observe(pane);
+    return () => resize.disconnect();
+  }, []);
   const composerAnchorRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
 
@@ -537,19 +577,27 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
   const mentionCandidates = useMemo(() => withFolderPaths(state.workspace.files), [state.workspace.files]);
   const before = state.draft.slice(0, caret);
   const trigger = useMemo(() => {
-    if (recalledUnedited) return null;
+    if (extension || recalledUnedited) return null;
     const match = slashTrigger(before, composerAgent);
     // Moving back over the separator must not reopen the picker for an existing pill.
     return match && !state.pickedSkills.some((skill) => skill.offset === match.start) ? match : null;
-  }, [before, composerAgent, recalledUnedited, state.pickedSkills]);
-  const {snapshot:plugins}=usePlugins();
+  }, [extension, before, composerAgent, recalledUnedited, state.pickedSkills]);
+  const { snapshot: plugins } = usePlugins();
   const scan = useSlashCatalog(composerAgent, state.workspace.path, !!trigger && trigger.triggerKey !== dismissedKey);
   const autocomplete = useMemo<Autocomplete>(() => {
-    if (recalledUnedited) return { mode: 'none' };
+    if (extension || recalledUnedited) return { mode: 'none' };
     if (trigger)
-      return { mode: 'slash', ...trigger, items: [...slashItems(composerAgent, trigger, scan.catalog, state.runtimeCommands), ...pluginSlashRows(composerAgent,state.workspace.path,plugins,trigger,state.runtimeCommands,scan.catalog)] };
+      return {
+        mode: 'slash',
+        ...trigger,
+        items: [
+          ...slashItems(composerAgent, trigger, scan.catalog, state.runtimeCommands),
+          ...pluginSlashRows(composerAgent, state.workspace.path, plugins, trigger, state.runtimeCommands, scan.catalog),
+        ],
+      };
     return deriveMention(before, mentionCandidates, state.workspace.path);
   }, [
+    extension,
     recalledUnedited,
     trigger,
     composerAgent,
@@ -666,7 +714,7 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
         actions.closeMcpTray();
       } else if (state.replyTarget) {
         actions.setReplyTarget(null);
-      } else if (state.isWorking && !state.isStopping) {
+      } else if (state.isWorking && !state.isStopping && (!extension || extension.stop)) {
         actions.stop();
       }
       return;
@@ -773,7 +821,17 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
     visible,
     IS_MAC ? 'Meta' : 'Control',
   );
-  const placeholder = state.planning ? (state.planning.ready ? '告诉我如何调整计划，或回复“确认执行”' : '补充任务目标、分工或约束…') : state.coordinatorTarget ? '给协调者追加要求，例如“让 Claude 暂停，先请 Codex 检查”' : state.isStopping ? '将消息加入队列，在停止后运行' : '有问题尽管问，@ 或 /';
+  const placeholder =
+    extension?.placeholder ??
+    (state.planning
+      ? state.planning.ready
+        ? '告诉我如何调整计划，或回复“确认执行”'
+        : '补充任务目标、分工或约束…'
+      : state.coordinatorTarget
+        ? '给协调者追加要求，例如“让 Claude 暂停，先请 Codex 检查”'
+        : state.isStopping
+          ? '将消息加入队列，在停止后运行'
+          : '有问题尽管问，@ 或 /');
 
   return (
     <div
@@ -800,10 +858,7 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
           {state.mcpTrayOpen && <NativeChatMcpTray onClose={actions.closeMcpTray} onLoadErrorClose={actions.closeMcpTray} />}
           {state.queue.length > 0 && <ComposerQueue />}
           {state.approval && <TurnApprovalCard key={state.approval.id} approval={state.approval} />}
-          <div
-            data-native-chat-dock-pinned=""
-            className="group/composer native-chat-input native-chat-composer-card relative"
-          >
+          <div data-native-chat-dock-pinned="" className="group/composer native-chat-input native-chat-composer-card relative">
             <ReplyStrip onDone={focusComposer} />
             {state.attachments.length > 0 && <ComposerAttachments />}
             <PromptEditor
@@ -820,10 +875,8 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
               ariaControls={visible ? listboxId : undefined}
               ariaActiveDescendant={visible && items.length > 0 ? `${listboxId}-option-${safeIndex}` : undefined}
               className={cn(
-                'min-h-12 pointer-coarse:min-h-14',
-                state.attachments.length > 0
-                  ? 'max-h-[min(clamp(calc(8lh+0.5rem),calc(50cqh-var(--spacing)*25),calc(20lh+0.5rem)),max(3rem,calc(60cqh-var(--spacing)*42.5)))]'
-                  : 'max-h-[min(clamp(calc(8lh+0.5rem),calc(50cqh-var(--spacing)*25),calc(20lh+0.5rem)),max(3rem,calc(60cqh-var(--spacing)*25)))]',
+                'native-chat-editor-height min-h-12 pointer-coarse:min-h-14',
+                state.attachments.length > 0 && 'native-chat-editor-with-attachments',
               )}
             >
               {visible ? (
@@ -858,7 +911,7 @@ export function Composer({fileInsertion}:{fileInsertion?:RefObject<((paths:strin
               />
             </div>
           </div>
-          <WorkspaceBar />
+          {!extension && <WorkspaceBar />}
         </div>
       </div>
     </div>

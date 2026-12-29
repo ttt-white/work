@@ -56,7 +56,9 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
           <FileArchive className="text-muted-foreground size-5 shrink-0" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
             <p className="text-sm font-medium wrap-anywhere">{sdkFile}</p>
-            <p className="text-muted-foreground text-xs leading-5">React、shadcn/ui 组件、开发 Skill 和 TypeScript 接口</p>
+            <p className="text-muted-foreground text-xs leading-5">
+              声明式模板、React、shadcn/ui 组件、开发 Skill 和 TypeScript 接口
+            </p>
           </div>
           <Button size="sm" variant="outline" disabled={busy} onClick={download}>
             {downloading ? <Loader2 className="animate-spin" /> : <Download />}
@@ -92,8 +94,11 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
           </div>
           <p className="text-muted-foreground text-xs leading-5">
             用 <code>$work-plugin-ui</code> 开发右侧面板 <code>ui/panel.tsx</code> 和左侧菜单页{' '}
-            <code>{menuFrame === 'react' ? 'ui/notebook.react.tsx' : 'ui/page.tsx'}</code>。 首次运行 <code>pnpm install</code>
-            ，再用 <code>pnpm dev</code> 监听修改。审核后会自动重载 <code>src/</code>。
+            <code>
+              {menuFrame === 'declarative' ? 'src/note.json' : menuFrame === 'react' ? 'ui/notebook.react.tsx' : 'ui/page.tsx'}
+            </code>
+            。{menuFrame === 'declarative' && '仅修改 JSON 时可直接预览。'}修改 TSX 前先运行 <code>pnpm install</code>，再用{' '}
+            <code>pnpm dev</code> 监听修改。审核后会自动重载 <code>src/</code>。
           </p>
         </div>
       ) : canCreate ? (
@@ -111,7 +116,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
                   epoch,
                   id,
                   name: name.trim(),
-                  ...(menuFrame === 'react' && { menuFrame }),
+                  ...(menuFrame !== 'iframe' && { menuFrame }),
                 }),
               ),
             );
@@ -124,11 +129,11 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               <Label htmlFor="plugin-sdk-name">插件名称</Label>
               <Input id="plugin-sdk-name" value={name} onChange={(e) => setName(e.target.value)} required disabled={busy} />
             </div>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               <Label htmlFor="plugin-sdk-id">插件 ID</Label>
               <Input
                 id="plugin-sdk-id"
@@ -147,7 +152,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
           <p id="plugin-id-hint" className={valid ? 'text-muted-foreground text-xs' : 'text-destructive text-xs'}>
             {reserved ? '此 ID 是保留名称，请换一个。' : 'ID 使用小写字母或数字，可用单个连字符分隔，最多 64 位。'}
           </p>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1">
             <Label htmlFor="plugin-sdk-frame">菜单渲染方式</Label>
             <SelectField
               id="plugin-sdk-frame"
@@ -155,12 +160,14 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
               value={menuFrame}
               disabled={busy}
               change={setMenuFrame}
-              options={{ iframe: 'iframe · 沙箱隔离', react: 'React · 共享宿主运行时' }}
+              options={{ declarative: '声明式 · 内置组件', iframe: 'iframe · 沙箱隔离', react: 'React · 共享宿主运行时' }}
             />
             <p className="text-muted-foreground text-xs leading-5">
-              {menuFrame === 'react'
-                ? '菜单可直接使用 React 和 hooks，首次运行需单独完全信任。右侧面板仍使用 iframe。'
-                : '菜单和右侧面板都在沙箱内运行。两种渲染方式都会保留最近打开的菜单页。'}
+              {menuFrame === 'declarative'
+                ? '适合笔记、表单、清单和仪表盘。菜单使用 Work 内置组件，只需编辑 JSON。右侧面板仍使用 iframe。'
+                : menuFrame === 'react'
+                  ? '菜单可直接使用 React 和 hooks，首次运行需单独完全信任。右侧面板仍使用 iframe。'
+                  : '菜单和右侧面板都在沙箱内运行。三种渲染方式都会保留最近打开的菜单页。'}
             </p>
           </div>
           <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">

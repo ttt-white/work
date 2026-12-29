@@ -5,6 +5,7 @@ import { sampleCatalog } from './support/plugin-catalog.mjs';
 import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
+import { openWorkspace } from './support/workspace.mjs';
 const report = sampleCatalog();
 const editors = process.env.WORK_PLUGIN_REPORT ? JSON.parse(readFileSync(process.env.WORK_PLUGIN_REPORT, 'utf8')) : null;
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -189,11 +190,19 @@ function fixture({ packages, bundles, assets, files, content, documents, catalog
         entry.running = false;
         return;
       case 'PluginService.Grant':
-        if (args[3]) entry.grants.push({ project: key.project, identity: key.identity, capability: op });
-        else entry.grants = entry.grants.filter((g) => g.capability !== op);
+        if (op === 'worklog:manage') {
+          if (args[2] !== '') throw new Error('invalid worklog scope');
+          entry.worklogSince = args[3] ? Date.now() : 0;
+          return;
+        }
+        if (args[3]) {
+          if (args[2] !== '') throw new Error('per-project consent is no longer supported');
+          entry.grants = entry.grants.filter((g) => g.capability !== op);
+          entry.grants.push({ project: '', identity: '', capability: op });
+        } else entry.grants = entry.grants.filter((g) => g.capability !== op);
         return;
       case 'PluginService.Draft':
-        if (args[3] && !entry.grants.some((g) => g.project === key.project && g.capability === 'chat:read'))
+        if (args[3] && !entry.grants.some((g) => g.project === '' && g.identity === '' && g.capability === 'chat:read'))
           throw new Error('missing consent');
         return '请完成以下任务，并说明结果和验证方式。\n\n' + args[2];
       case 'PluginService.Review': {
@@ -722,6 +731,436 @@ function menuPages(count = 2) {
   return options;
 }
 
+function dataMenus() {
+  const data = menuPages(5);
+  const { manifest } = data.packages[0];
+  manifest.capabilities.push('storage:own');
+  const views = [
+    { view: 'note', title: '项目笔记', field: 'note', placeholder: '写下想法' },
+    { view: 'list', title: '清单', field: 'todos' },
+    {
+      view: 'form',
+      title: '偏好设置',
+      field: 'prefs',
+      fields: [
+        { id: 'name', label: '称呼', type: 'text' },
+        { id: 'detail', label: '说明', type: 'textarea' },
+        { id: 'show', label: '显示', type: 'switch' },
+      ],
+    },
+    {
+      view: 'dashboard',
+      title: '概览',
+      field: 'stats',
+      fields: [
+        { id: 'count', label: '待办总数' },
+        { id: 'text', label: '备注' },
+      ],
+    },
+    { view: 'note', title: '另一个入口', field: 'note' },
+  ];
+  for (const [index, view] of views.entries()) {
+    const id = 'page' + (index + 1);
+    Object.assign(
+      manifest.items.find((item) => item.id === id),
+      { leftSidebarFrame: 'declarative', leftSidebarEntry: id + '.json' },
+    );
+    data.assets[manifest.key + '/leftSidebar/' + id] = JSON.stringify(view);
+  }
+  return data;
+}
+async function setupData(page) {
+  await page.evaluate(() => {
+    const original = window.mygo.callWith;
+    window.pluginData = { note: '开始', stats: { count: 14, text: '<script>不作为 HTML</script>' } };
+    window.reads = [];
+    window.emitChange = (key, value) => {
+      window.pluginData[key] = value;
+      window.emitPlugin('plugin-signaled', {
+        key: 'local.build-center',
+        hash: 'sample-v1',
+        epoch: '1',
+        identity: 'alpha',
+        type: 'storage.changed',
+        data: JSON.stringify({ key }),
+      });
+    };
+    window.mygo.callWith = async (method, args, options) => {
+      if (method === 'PluginService.FrameCall') {
+        const [, scope, , action, raw] = args;
+        const { key, value } = JSON.parse(raw);
+        if (!['leftSidebar', 'panels'].includes(scope) || !['storage.get', 'storage.set'].includes(action))
+          throw Error('undeclared action ' + action);
+        if (action === 'storage.set') window.emitChange(key, value);
+        else window.reads.push(key);
+        return JSON.stringify({ value: window.pluginData[key] ?? null });
+      }
+      const result = await original(method, args, options);
+      return method === 'PluginService.Methods' ? ['storage.get', 'storage.set'] : result;
+    };
+  });
+}
+
+function notebookSource(frame, ready) {
+  const read = (file) => readFileSync(new URL('../../packages/plugin-sdk/src/' + file, import.meta.url), 'utf8');
+  if (frame === 'react') return read('notebook.react.mjs');
+  if (frame === 'declarative') return read('note.json');
+  return read('page.html')
+    .replace('<link rel="stylesheet" href="./page.css" />', () => '<style>' + read('page.css') + '</style>')
+    .replace(
+      '<script src="./page.js"></script>',
+      () =>
+        (ready ? '<script>(' + ready.toString() + ')();</script>' : '') +
+        '<script>' +
+        read('page.js').replace(/<\/script/gi, '<\\/script') +
+        '</script>',
+    );
+}
+
+for (const frame of ['iframe', 'react']) {
+  test('公共包 ' + frame + ' 菜单淘汰后恢复草稿和滚动位置，切换项目后清除', async (t) => {
+    const data = menuPages(4);
+    const { manifest } = data.packages[0];
+    manifest.capabilities.push('storage:own');
+    manifest.items[0].leftSidebarFrame = frame;
+    if (frame === 'react') {
+      const trusted = reactMenus().packages[0];
+      data.packages[0].source = trusted.source;
+      manifest.execution = trusted.manifest.execution;
+      manifest.items[0] = trusted.manifest.items[0];
+    }
+    data.assets[manifest.key + '/leftSidebar/build'] = notebookSource(frame);
+    const { page, byName } = await open(t, data);
+    await setupData(page);
+    await page.setViewportSize({ width: 1200, height: 545 });
+    const menu = (id) => page.locator('[data-app-rail-item="panel:local.build-center/' + id + '"]');
+    const note = (frame === 'iframe' ? page.frameLocator('#plugin-page iframe') : page).getByRole('textbox', {
+      name: '笔记正文',
+    });
+    const value = '保留 </script> & <测试> 草稿';
+    await menu('build').click();
+    if (frame === 'react') await approveReact(page, byName);
+    await note.fill(value);
+    const getScroll = () => note.evaluate((el) => el.getRootNode().host?.scrollTop ?? window.scrollY);
+    await note.evaluate((el) => {
+      const root = el.getRootNode().host ?? window;
+      root.scrollTo(0, 120);
+    });
+    assert.equal(await getScroll(), 120);
+    if (frame === 'iframe') {
+      assert.equal(
+        await note.evaluate(() => {
+          try {
+            window.work.pageState.set('a'.repeat(131072));
+          } catch (e) {
+            return e.message;
+          }
+        }),
+        '菜单临时状态过大',
+      );
+    }
+    const original = await note.elementHandle();
+    for (let n = 1; n <= 4; n++) {
+      const item = menu('page' + n);
+      if (await item.isVisible()) await item.click();
+      else {
+        // Short windows fold lower menu pages into the rail's overflow menu.
+        await page.locator('[data-app-rail-menu]').click();
+        await page.getByRole('menuitem', { name: '菜单 ' + n, exact: true }).click();
+      }
+      await page.frameLocator('#plugin-page iframe').getByRole('textbox', { name: '草稿' }).waitFor();
+    }
+    await page.waitForFunction(() => window.calls.some(([op]) => op === 'PluginService.DetachFrame'));
+    if (frame === 'react') assert.equal(await original.evaluate((el) => el.isConnected), false);
+    await page.evaluate(() => window.emitChange('note', '外部保存'));
+    const reads = await page.evaluate(() => window.reads);
+    assert.deepEqual(reads, ['note']);
+    await menu('build').click();
+    const view = frame === 'iframe' ? page.frameLocator('#plugin-page iframe') : page;
+    await view.getByText('尚未保存').waitFor();
+    assert.equal(await note.inputValue(), value);
+    await note.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    assert.equal(await getScroll(), 120);
+    assert.deepEqual(await page.evaluate(() => window.reads), ['note', 'note']);
+    await page.locator('[data-app-rail-item="workspaces"]').click();
+    await openWorkspace(page, 'beta');
+    await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
+    await menu('build').click();
+    await view.getByText('与右侧便签共享本机内容').waitFor();
+    assert.equal(await note.inputValue(), '外部保存');
+    assert.equal(await getScroll(), 0);
+  });
+}
+
+test('菜单预读失败后按需重新读取，在途预读可复用，切换项目后丢弃旧结果', async (t) => {
+  const { page } = await open(t, menuPages(3));
+  const menu = (n) => page.locator('[data-app-rail-item="panel:local.build-center/page' + n + '"]');
+  const note = page.frameLocator('#plugin-page iframe').getByRole('textbox', { name: '草稿' });
+  await page.evaluate(() => {
+    const original = window.mygo.callWith;
+    window.counts = {};
+    window.mygo.callWith = async (method, args, opts) => {
+      if (method === 'PluginService.Asset') {
+        const id = args[3];
+        const count = (window.counts[id] = (window.counts[id] ?? 0) + 1);
+        if (id === 'page1' && count === 1) throw Error('预读暂时失败');
+        if (id === 'page2' && count === 1) await new Promise((resolve) => (window.releaseAsset = resolve));
+        if (id === 'page3' && count === 1) {
+          await new Promise((resolve) => (window.releaseStaleAsset = resolve));
+          return '<p>过期页面</p>';
+        }
+      }
+      return original(method, args, opts);
+    };
+  });
+  await menu(1).hover();
+  await page.waitForFunction(() => window.counts.page1 === 1);
+  await menu(1).click();
+  assert.equal(await note.inputValue(), 'page1');
+  await menu(2).focus();
+  await page.waitForFunction(() => !!window.releaseAsset);
+  await menu(2).click();
+  await page.waitForFunction(() => window.calls.filter(([op]) => op === 'PluginService.Methods').length === 2);
+  await page.evaluate(() => window.releaseAsset());
+  assert.equal(await note.inputValue(), 'page2');
+  await menu(3).hover();
+  await page.waitForFunction(() => !!window.releaseStaleAsset);
+  await page.locator('[data-app-rail-item="workspaces"]').click();
+  await openWorkspace(page, 'beta');
+  await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
+  await page.evaluate(() => window.releaseStaleAsset());
+  await menu(3).click();
+  assert.equal(await note.inputValue(), 'page3');
+  assert.deepEqual(await page.evaluate(() => window.counts), { page1: 2, page2: 1, page3: 2 });
+});
+
+test('声明式笔记在格式冲突和保存失败后保留原数据及输入，重试只执行失败的操作', async (t) => {
+  const { page, byName } = await open(t, dataMenus());
+  await setupData(page);
+  const menu = page.locator('[data-app-rail-item="panel:local.build-center/page1"]');
+  const note = page.getByRole('textbox', { name: '笔记正文' });
+  await menu.click();
+  await note.fill('保留输入');
+  await page.evaluate(() => window.emitChange('note', { unknown: true }));
+  await page.getByText(/存储内容与此界面不匹配/).waitFor();
+  assert.ok(await byName('保存笔记').isDisabled());
+  await note.press('Control+s');
+  assert.deepEqual(await page.evaluate(() => window.pluginData.note), { unknown: true });
+  await page.evaluate(() => {
+    window.pluginData.note = '新数据';
+    const original = window.mygo.callWith;
+    window.writes = 0;
+    window.mygo.callWith = (method, args, opts) => {
+      if (method === 'PluginService.FrameCall' && args[3] === 'storage.set' && ++window.writes === 1)
+        throw Error('保存失败，请重试');
+      return original(method, args, opts);
+    };
+  });
+  await byName('重试').click();
+  await byName('重试').waitFor({ state: 'detached' });
+  assert.equal(await note.inputValue(), '保留输入');
+  await note.press('Control+s');
+  await page.getByText('保存失败，请重试').waitFor();
+  await note.fill('继续编辑');
+  await byName('重试').click();
+  await page.getByText('已与本机存储同步').waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => [
+      window.pluginData.note,
+      window.writes,
+      window.calls.filter(([op]) => op === 'PluginService.Methods').length,
+    ]),
+    ['继续编辑', 2, 1],
+  );
+});
+
+test('声明式预览跟随独立主题，深色工作台可以预览浅色', async (t) => {
+  const data = dataMenus();
+  data.theme = 'dark';
+  const { page, rail, byName } = await open(t, data);
+  await setupData(page);
+  await rail.click();
+  await page.locator('[data-plugin-key="local.build-center"] [data-plugin-row-name]').first().click();
+  await page.getByRole('tab', { name: '运行日志' }).click();
+  await byName('开发者调试').click();
+  await page.getByRole('combobox', { name: '独立预览' }).click();
+  await page.getByRole('option', { name: /菜单 1 · 菜单面板/ }).click();
+  const preview = page.locator('[data-plugin-debug] [data-plugin-renderer=declarative]');
+  await preview.getByRole('textbox').waitFor();
+  const colors = () =>
+    preview.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.colorScheme, style.backgroundColor, style.color];
+    });
+  const light = await colors();
+  assert.equal(light[0], 'light');
+  await page.getByRole('combobox', { name: '预览主题' }).click();
+  await page.getByRole('option', { name: '深色' }).click();
+  await preview.getByRole('textbox').waitFor();
+  const dark = await colors();
+  assert.equal(dark[0], 'dark');
+  assert.notEqual(light[1], dark[1]);
+  assert.notEqual(light[2], dark[2]);
+});
+
+test('声明式笔记、表单、清单和仪表盘共用本机组件，草稿淘汰后恢复且项目间隔离', async (t) => {
+  const { page, byName } = await open(t, dataMenus());
+  await setupData(page);
+  const menu = (n) => page.locator('[data-app-rail-item="panel:local.build-center/page' + n + '"]');
+  const area = page.locator('#plugin-page [data-plugin-renderer=declarative]');
+  const note = area.getByRole('textbox', { name: '笔记正文' });
+  await menu(1).hover();
+  await page.waitForFunction(() => window.calls.some(([op]) => op === 'PluginService.Asset'));
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.calls.filter(([op]) =>
+        ['PluginService.Methods', 'PluginService.ReactPanel', 'PluginService.TrustReact'].includes(op),
+      ),
+    ),
+    [],
+  );
+  await menu(1).click();
+  await note.waitFor();
+  assert.equal(await note.inputValue(), '开始');
+  assert.equal(await page.evaluate(() => window.calls.filter(([op]) => op === 'PluginService.Asset').length), 1);
+  await note.fill('清单里的草稿');
+  await area.getByText('尚未保存').waitFor();
+  await shot(page, 'decl-note');
+  await menu(2).click();
+  await area.getByRole('textbox', { name: '新事项' }).fill('处理任务');
+  await byName('添加').click();
+  await area.getByRole('checkbox', { name: '处理任务' }).click();
+  await byName('保存清单').click();
+  await area.getByText('已与本机存储同步').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pluginData.todos), [{ text: '处理任务', done: true }]);
+  await shot(page, 'decl-list');
+  await menu(3).click();
+  await area.getByRole('textbox', { name: '称呼' }).fill('测试');
+  await area.getByRole('textbox', { name: '说明' }).fill('内容');
+  await area.getByRole('switch', { name: '显示' }).click();
+  await byName('保存表单').click();
+  await area.getByText('已与本机存储同步').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pluginData.prefs), { name: '测试', detail: '内容', show: true });
+  await shot(page, 'decl-form');
+  await menu(4).click();
+  await area.getByText('14', { exact: true }).waitFor();
+  await area.getByText('<script>不作为 HTML</script>').waitFor();
+  assert.equal(await area.locator('iframe,script,button').count(), 0);
+  await shot(page, 'decl-dashboard');
+  await menu(5).click();
+  await note.fill('其他入口修改');
+  await byName('保存笔记').click();
+  await area.getByText('已与本机存储同步').waitFor();
+  assert.equal(await page.locator('[data-plugin-renderer=declarative]').count(), 4);
+  assert.equal(await page.getByText('项目笔记', { exact: true }).count(), 0);
+  await menu(1).click();
+  await area.getByText('尚未保存').waitFor();
+  assert.equal(await note.inputValue(), '清单里的草稿');
+  assert.equal(await page.evaluate(() => window.pluginData.note), '其他入口修改');
+  await page.locator('[data-app-rail-item="workspaces"]').click();
+  await openWorkspace(page, 'beta');
+  await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
+  await menu(1).click();
+  await note.waitFor();
+  assert.equal(await note.inputValue(), '其他入口修改');
+});
+
+test('菜单预读只准备资源，离开后没有后台读写，重新启用不保留旧草稿', async (t) => {
+  const { page } = await open(t, dataMenus());
+  await setupData(page);
+  const menu = page.locator('[data-app-rail-item="panel:local.build-center/page1"]');
+  const note = page.getByRole('textbox', { name: '笔记正文' });
+  const workspaces = page.locator('[data-app-rail-item=workspaces]');
+  const toggle = async (enabled) => {
+    await page.evaluate((enabled) => {
+      window.pluginState.installed[0].disabledFeatures = enabled ? {} : { 'leftSidebar/page1': true };
+      window.emitPlugin('plugins-changed', true);
+    }, enabled);
+    await menu.waitFor({ state: enabled ? 'visible' : 'detached' });
+  };
+  const assets = () => page.evaluate(() => window.calls.filter(([op]) => op === 'PluginService.Asset').length);
+  await menu.focus();
+  await page.waitForFunction(() => window.calls.some(([op]) => op === 'PluginService.Asset'));
+  assert.equal(await page.locator('[data-plugin-renderer]').count(), 0);
+  await toggle(false);
+  await toggle(true);
+  await menu.click();
+  await note.waitFor();
+  assert.equal(await assets(), 2);
+  await workspaces.click();
+  await page.evaluate(() => window.emitChange('note', '新数据'));
+  await menu.hover();
+  await page.waitForTimeout(160);
+  assert.equal(await assets(), 2);
+  assert.deepEqual(await page.evaluate(() => window.reads), ['note']);
+  await menu.click();
+  await page.waitForFunction(() => window.reads.length === 2);
+  assert.equal(await note.inputValue(), '新数据');
+  await note.fill('丢弃');
+  await workspaces.click();
+  await toggle(false);
+  await toggle(true);
+  await menu.click();
+  await note.waitFor();
+  assert.equal(await note.inputValue(), '新数据');
+});
+
+test('菜单临时状态保留最近 16 份，清单输入草稿不覆盖外部保存的列表', async (t) => {
+  const data = menuPages(17);
+  const { manifest } = data.packages[0];
+  manifest.capabilities.push('storage:own');
+  for (const item of manifest.items.slice(2)) {
+    item.leftSidebarFrame = 'declarative';
+    item.leftSidebarEntry = 'list.json';
+    data.assets[manifest.key + '/leftSidebar/' + item.id] = JSON.stringify({ view: 'list', field: 'todos', title: '清单' });
+  }
+  const { page } = await open(t, data);
+  await setupData(page);
+  await page.setViewportSize({ width: 1160, height: 1390 });
+  const menu = (n) => page.locator('[data-app-rail-item="panel:local.build-center/page' + n + '"]');
+  const field = page.locator('#plugin-page').getByRole('textbox', { name: '新事项' });
+  const first = page.frameLocator('#plugin-page iframe').getByRole('textbox', { name: '草稿' });
+  await menu(1).click();
+  await first.evaluate(() => window.work.pageState.set('草稿1'));
+  for (let n = 2; n <= 16; n++) {
+    await menu(n).click();
+    await field.fill('草稿' + n);
+  }
+  // A read-only visit to the first draft makes the second one the oldest.
+  await menu(1).click();
+  assert.equal(await first.evaluate(() => window.work.pageState.get()), '草稿1');
+  await menu(17).click();
+  await field.fill('草稿17');
+  await page.evaluate(() => window.emitChange('todos', [{ text: '已保存的新内容', done: true }]));
+  await menu(2).click();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), '');
+  await menu(3).click();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), '草稿3');
+  await page.locator('#plugin-page').getByRole('checkbox', { name: '已保存的新内容', checked: true }).waitFor();
+  await menu(4).click();
+  await field.waitFor();
+  assert.equal(await page.locator('[data-plugin-renderer=declarative]').count(), 4);
+  await menu(1).click();
+  assert.equal(await first.evaluate(() => window.work.pageState.get()), '草稿1');
+});
+
+test('声明式界面可以在新建插件中选择，右侧仍保留 iframe', async (t) => {
+  const { page, rail, byName } = await open(t, { withTask: false });
+  await rail.click();
+  await byName('添加插件').click();
+  await page.getByRole('menuitem', { name: '插件开发公共包…' }).click();
+  await page.getByRole('combobox', { name: '菜单渲染方式' }).click();
+  await page.getByRole('option', { name: /声明式/ }).click();
+  await byName('生成到当前项目').click();
+  await page.getByText('src/note.json').waitFor();
+  assert.equal(
+    await page.evaluate(() => window.calls.findLast(([m]) => m === 'PluginService.CreatePlugin')[1].menuFrame),
+    'declarative',
+  );
+});
+
 test('插件菜单在同一插件的页面、工作区、插件市场和历史记录之间往返时复用连接及草稿', async (t) => {
   const { page, rail, byName } = await open(t, menuPages());
   const menu = (n) => page.locator('[data-app-rail-item="panel:local.build-center/page' + n + '"]');
@@ -736,7 +1175,7 @@ test('插件菜单在同一插件的页面、工作区、插件市场和历史�
   assert.deepEqual(await calls(), []);
   await menu(1).click();
   await draft.fill('第一份草稿');
-  assert.deepEqual(await draft.evaluate(() => window.work.api), { major: 1, minor: 6 });
+  assert.deepEqual(await draft.evaluate(() => window.work.api), { major: 1, minor: 10 });
   await draft.evaluate(() => window.scrollTo(0, 250));
   await menu(2).click();
   await draft.fill('第二份草稿');
@@ -785,7 +1224,7 @@ test('插件菜单保留最近使用的四个页面，淘汰最久未使用的�
   await menu(2).click();
   assert.equal(await draft.inputValue(), 'page2');
   await page.locator('[data-app-rail-item="workspaces"]').click();
-  await page.locator('[data-sidebar-worktree-id="beta"]').click();
+  await openWorkspace(page, 'beta');
   await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
   assert.equal(await page.locator('[data-plugin-surface="leftSidebar"]').count(), 0);
   await menu(1).click();
@@ -865,6 +1304,9 @@ test('React 菜单必须单独信任，hooks、草稿、滚动和事件在切换
     window.pluginState.installed[0].trusted = true;
     window.emitPlugin('plugins-changed', true);
   });
+  await menu.hover();
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => window.reactExecutions ?? 0), 0);
   await menu.click();
   await byName('审查 React 界面').click();
   await page.locator('[data-plugin-review="react"]').getByRole('button', { name: '取消' }).click();
@@ -876,7 +1318,7 @@ test('React 菜单必须单独信任，hooks、草稿、滚动和事件在切换
   );
   await approveReact(page, byName);
   await page.getByText('ok · true · 0').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.reactPanelVersion), { major: 1, minor: 6 });
+  assert.deepEqual(await page.evaluate(() => window.reactPanelVersion), { major: 1, minor: 10 });
   assert.equal(await page.locator('#plugin-page iframe').count(), 0);
   assert.equal(await page.evaluate(() => 'work' in window), false);
   await byName('page 0').click();
@@ -1000,17 +1442,17 @@ test('iframe 加载失败可重试，留在后台时不调用宿主，返回时�
   const frame = page.frameLocator('[data-plugin-surface="leftSidebar"] iframe');
   await page.evaluate(() => {
     const call = window.mygo.callWith;
-    let first = true;
+    window.assetUnavailable = true;
     window.mygo.callWith = (method, args, opts) => {
-      if (method === 'PluginService.Asset' && first) {
-        first = false;
-        throw Error('页面暂时不可用');
-      }
+      if (method === 'PluginService.Asset' && window.assetUnavailable) throw Error('页面暂时不可用');
       return call(method, args, opts);
     };
   });
   await menu.click();
   await page.getByText('页面暂时不可用').waitFor();
+  await page.evaluate(() => {
+    window.assetUnavailable = false;
+  });
   await byName('重试').click();
   await frame.getByText('准备').waitFor();
   await byName('关闭 构建中心').click();
@@ -1153,7 +1595,7 @@ test('插件菜单切换项目后独立启动，旧项目启动失败不干扰�
   await first.click();
   await paused();
   await byName('关闭 看板').click();
-  await page.locator('[data-sidebar-worktree-id="beta"]').click();
+  await openWorkspace(page, 'beta');
   await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
   await first.click();
   await frame.getByText('看板整页').waitFor();
@@ -1293,7 +1735,7 @@ for (const scenario of ['restore', 'disabled', 'uninstalled', 'new-project', 'an
       }, scenario === 'uninstalled');
       await panel.waitFor({ state: 'detached' });
     } else if (scenario === 'new-project') {
-      await page.locator('[data-sidebar-worktree-id="beta"]').click();
+      await openWorkspace(page, 'beta');
       await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
     } else if (scenario === 'another-tool') {
       await page.locator('[data-activity-item-id="search"]').click();
@@ -2121,11 +2563,11 @@ test('本机插件服务中断时保留列表与详情，恢复前不允许操�
   assert.equal(await details.getByText('插件设置').count(), 0);
   assert.equal(await details.getByRole('tab', { name: '运行日志' }).count(), 0);
   await details.getByRole('tab', { name: '权限' }).click();
-  assert.equal(await details.getByText('允许当前项目').count(), 0);
+  assert.equal(await details.getByText('允许全部 Work 项目').count(), 0);
   assert.equal(await main.locator('[data-plugin-logs]').count(), 0);
   await page.evaluate(() => (window.pluginListError = ''));
   await byName('重试').click();
-  await details.getByText('允许当前项目').waitFor();
+  await details.getByText('允许全部 Work 项目').waitFor();
   await details.getByRole('tab', { name: '详情' }).click();
   assert.equal(await byName('打开草稿').isEnabled(), true);
   await page.keyboard.press('Escape');
@@ -3083,6 +3525,8 @@ test('斜杠命令保留原草稿，逐次审阅后创建独立聊天和自动�
   await shot(page, 'draft');
   await byName('审阅任务').click();
   await page.locator('[data-plugin-review="agent"]').waitFor();
+  assert.equal(await page.locator('[data-plugin-task][data-plugin-review="agent"]').count(), 1);
+  assert.equal(await page.locator('[data-slot="dialog-overlay"]').count(), 1);
   assert.equal(await page.evaluate(() => window.requests.length), 0);
   await page.locator('[data-plugin-review] button').filter({ hasText: '取消' }).click();
   assert.equal(await prompt.inputValue(), '核对更新记录');
@@ -3150,12 +3594,12 @@ test('停用插件后仍可撤销项目权限，再启用时重新申请', async
   await rail.click();
   await page.locator('[data-plugin-key="local.test-task"] [data-plugin-row-name]').first().click();
   await page.getByRole('tab', { name: '权限', exact: true }).click();
-  await byName('允许当前项目').click();
+  await byName('允许全部 Work 项目').click();
   await byName('撤销授权').waitFor();
   await page.locator('[data-plugin-details]').getByRole('switch', { name: '禁用 测试任务' }).click();
   await page.locator('[data-plugin-details]').getByRole('switch', { name: '启用 测试任务' }).waitFor();
   await byName('撤销授权').click();
-  const allow = byName('允许当前项目');
+  const allow = byName('允许全部 Work 项目');
   await allow.waitFor();
   assert.equal(await allow.isDisabled(), true);
   await page.locator('[data-plugin-details]').getByRole('switch', { name: '启用 测试任务' }).click();
@@ -3182,9 +3626,9 @@ test('选区单独授权，只处理选中文字，切换项目后重新审阅',
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: box.left + 4, clientY: box.top + 3, button: 2 }));
   });
   await page.getByRole('menuitem').filter({ hasText: '测试任务' }).first().click();
-  await byName('允许当前项目').waitFor();
+  await byName('允许全部 Work 项目').waitFor();
   assert.equal(await page.evaluate(() => window.calls.some(([m]) => m === 'PluginService.Draft')), false);
-  await byName('允许当前项目').click();
+  await byName('允许全部 Work 项目').click();
   const prompt = page.getByRole('textbox', { name: '任务草稿' });
   assert.equal((await prompt.inputValue()).split('\n').at(-1), '仅选这一段');
   await page.getByRole('combobox', { name: '目标工作区' }).click();
@@ -3778,7 +4222,8 @@ test('普通浏览器不提供插件入口', async (t) => {
 });
 
 test('目录面板使用宿主内置图标，列表不被封面覆盖，详情保留原图', async (t) => {
-  const releases = ['tapd', 'calendar', 'jenkins', 'dingtalk', 'unknown-icon'].map((icon) => {
+  const brands = ['tapd', 'jenkins', 'dingtalk', 'work-calendar'];
+  const releases = [...brands, 'calendar', 'unknown-icon'].map((icon) => {
     const release = structuredClone(report.catalog[0]);
     Object.assign(release.manifest, {
       key: 'demo.' + icon,
@@ -3808,7 +4253,7 @@ test('目录面板使用宿主内置图标，列表不被封面覆盖，详情�
   await page.locator('[data-plugin-key="demo.installed"] svg[data-brand="dingtalk"]').waitFor();
   const list = page.locator('[data-plugin-group="browse"]');
   const row = (name) => list.locator('[data-plugin-key="demo.' + name + '"]');
-  for (const name of ['tapd', 'jenkins', 'dingtalk']) {
+  for (const name of brands) {
     await row(name)
       .locator('svg[data-brand="' + name + '"]')
       .waitFor();
@@ -3816,6 +4261,8 @@ test('目录面板使用宿主内置图标，列表不被封面覆盖，详情�
   }
   await row('calendar').locator('svg.lucide-calendar-days').waitFor();
   await row('unknown-icon').locator('img').waitFor();
+  await row('work-calendar').locator('[data-plugin-row-name]').click();
+  await page.locator('[data-plugin-details="demo.work-calendar"] header svg[data-brand="work-calendar"] image').waitFor();
   await row('tapd').locator('[data-plugin-row-name]').click();
   const details = page.locator('[data-plugin-details="demo.tapd"]');
   const logo = details.locator('header svg[data-brand="tapd"] image');
@@ -4149,6 +4596,98 @@ test('已安装 Work 主题保留目录信息，使用按钮匹配当前明暗�
   await use.waitFor();
   assert.deepEqual(await page.evaluate(() => window.pluginState.selected), {});
   await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+});
+
+test('外观设置选择已安装主题、独立终端配色并恢复内置主题', async (t) => {
+  const { page } = await open(t, installedSamples('dark-theme', 'light-theme', 'minimal-icons'));
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=appearance]').click();
+  const choose = async (label, name) => {
+    await page.getByRole('combobox', { name: label, exact: true }).click();
+    await page.getByRole('option', { name }).click();
+  };
+  await choose('外观模式', /^Dark Default/);
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--background') === '#0d1117');
+  assert.deepEqual(await page.evaluate(() => window.pluginState.selected), { themes: 'demo.dark-theme/dark' });
+  await choose('终端主题', /^Dark Dimmed/);
+  await page.waitForFunction(() => window.pluginState.selected.terminalThemes === 'demo.dark-theme/dimmed');
+  await choose('外观模式', /^Light Modern/);
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--background') === '#ffffff');
+  assert.equal(await page.evaluate(() => window.pluginState.selected.terminalThemes), 'demo.dark-theme/dimmed');
+  await choose('外观模式', /^跟随系统$/);
+  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('work-shell-preferences')).themeMode), 'system');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+  assert.equal(await page.evaluate(() => window.pluginState.selected.themes), undefined);
+  assert.equal(await page.evaluate(() => window.pluginState.selected.terminalThemes), 'demo.dark-theme/dimmed');
+  await choose('终端主题', /^内置终端配色$/);
+  await page.waitForFunction(() => !window.pluginState.selected.terminalThemes);
+  await page.getByRole('button', { name: /更多主题/ }).click();
+  await page.locator('[data-settings-section=plugins]').waitFor();
+});
+
+test('外观设置保存失败保留原主题，并允许重试', async (t) => {
+  const { page } = await open(t, installedSamples('dark-theme'));
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=appearance]').click();
+  const select = page.getByRole('combobox', { name: '外观模式', exact: true });
+  await select.click();
+  await page.getByRole('option', { name: /^Dark Default/ }).click();
+  await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--background') === '#0d1117');
+  await page.evaluate(() => {
+    window.rejectThemeSelection = true;
+    const call = window.mygo.callWith;
+    window.mygo.callWith = (method, args, opts) => {
+      if (method === 'PluginService.SelectAppearance' && window.rejectThemeSelection)
+        return Promise.reject(new Error('主题保存失败'));
+      return call(method, args, opts);
+    };
+  });
+  await select.click();
+  await page.getByRole('option', { name: '浅色', exact: true }).click();
+  await page.getByText('主题保存失败', { exact: true }).waitFor();
+  assert.match(await select.innerText(), /Dark Default/);
+  assert.equal(await page.evaluate(() => window.pluginState.selected.themes), 'demo.dark-theme/dark');
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--background')), '#0d1117');
+  await page.evaluate(() => (window.rejectThemeSelection = false));
+  await select.click();
+  await page.getByRole('option', { name: '浅色', exact: true }).click();
+  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  assert.match(await select.innerText(), /浅色/);
+});
+
+test('内置风格与插件主题互相切换，清除插件失败时保留原配色', async (t) => {
+  const { page } = await open(t, installedSamples('dark-theme'));
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=appearance]').click();
+  const rose = page.getByRole('radio', { name: '玫瑰色', exact: true });
+  const technology = page.getByRole('radio', { name: '科技风', exact: true });
+  const background = (value) =>
+    page.waitForFunction((value) => document.documentElement.style.getPropertyValue('--background') === value, value);
+  await rose.click();
+  await background('#fff7f8');
+  await page.getByRole('combobox', { name: '外观模式', exact: true }).click();
+  await page.getByRole('option', { name: /^Dark Default/ }).click();
+  await background('#0d1117');
+  assert.equal(await rose.getAttribute('aria-checked'), 'false');
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.rejectStyle = true;
+    window.mygo.callWith = (method, args, opts) => {
+      if (method === 'PluginService.SelectAppearance' && window.rejectStyle) return Promise.reject(new Error('无法更换风格主题'));
+      return call(method, args, opts);
+    };
+  });
+  await technology.click();
+  await page.getByText('无法更换风格主题', { exact: true }).waitFor();
+  await background('#0d1117');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('work-shell-preferences')).themeStyle), 'rose');
+  await page.evaluate(() => (window.rejectStyle = false));
+  await technology.click();
+  await background('#f2f8fc');
+  assert.equal(await technology.getAttribute('aria-checked'), 'true');
+  assert.equal(await page.evaluate(() => window.pluginState.selected.themes), undefined);
 });
 
 test('Work 主题切换、终端配色、文件图标及还原', async (t) => {
@@ -4515,12 +5054,11 @@ test('开发者调试按需开启并展示存储容量', async (t) => {
   assert.equal(await details.locator('[data-plugin-debug]').count(), 0);
 });
 
-// Same compiled notebook and simulated storage for both renderers. Timing is
+// SDK notebook entries and simulated storage for all three renderers. Timing is
 // diagnostic only. CI checks the deterministic lifetime and call counts above.
 if (process.env.WORK_PLUGIN_TIMINGS) {
-  for (const frame of ['iframe', 'react']) {
+  for (const frame of ['iframe', 'react', 'declarative']) {
     test('菜单性能 · ' + frame, async (t) => {
-      const read = (file) => readFileSync(new URL('../../packages/plugin-sdk/src/' + file, import.meta.url), 'utf8');
       const data = reactMenus();
       const manifest = data.packages[0].manifest;
       manifest.items[0].leftSidebarFrame = frame;
@@ -4532,18 +5070,7 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
         });
         observer.observe(document.body, { subtree: true, childList: true, attributes: true });
       }
-      const html = read('page.html')
-        .replace('<link rel="stylesheet" href="./page.css" />', () => '<style>' + read('page.css') + '</style>')
-        .replace(
-          '<script src="./page.js"></script>',
-          () =>
-            '<script>(' +
-            reportReady.toString() +
-            ')();</script><script>' +
-            read('page.js').replace(/<\/script/gi, '<\\/script') +
-            '</script>',
-        );
-      data.assets['local.build-center/leftSidebar/build'] = frame === 'iframe' ? html : read('notebook.react.mjs');
+      data.assets['local.build-center/leftSidebar/build'] = notebookSource(frame, reportReady);
       const { page, byName } = await open(t, data);
       const menu = page.locator('[data-app-rail-item="panel:local.build-center/build"]');
       const note = (frame === 'iframe' ? page.frameLocator('#plugin-page iframe') : page).getByRole('textbox', {
@@ -4591,7 +5118,8 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
               if (
                 child
                   ? window.readyFrame === child.contentWindow
-                  : view.querySelector('div')?.shadowRoot?.querySelector('textarea:enabled')
+                  : (view.querySelector('textarea:enabled') ??
+                    view.querySelector('div')?.shadowRoot?.querySelector('textarea:enabled'))
               )
                 return performance.now() - start;
             }
@@ -4612,3 +5140,319 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
     });
   }
 }
+
+async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']) {
+  const data = buildCenter();
+  data.packages[0].manifest.capabilities = capabilities;
+  data.assets['local.build-center/leftSidebar/build'] =
+    '<button>选择项目</button><button id="block">暂停切换</button><output></output><script>' +
+    'const guard=document.getElementById("block");guard.onclick=async()=>{const blocked=guard.textContent==="暂停切换";' +
+    'await work.host.call("work.setProjectSwitchBlocked",{blocked});guard.textContent=blocked?"恢复切换":"暂停切换"};' +
+    'async function current(){document.querySelector("output").textContent=JSON.stringify(await work.host.call("work.currentProject"))}' +
+    'work.on("host.methodsChanged",current);current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
+  const { page, byName } = await open(t, data);
+  await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
+  const frame = page.frameLocator('#plugin-page iframe');
+  const menu = page.locator('[data-plugin-project-picker]');
+  const current = (name) => frame.getByText(name ? JSON.stringify({ displayName: name }) : 'null', { exact: true }).waitFor();
+  const choose = (name) => menu.getByRole('option').filter({ hasText: name }).click();
+  return { page, byName, frame, menu, choose, current };
+}
+
+test('工作区项目选择器由 Work 展示，切换后继续打开同一插件，一次统一授权覆盖项目切换', async (t) => {
+  const { page, byName, frame, menu, choose, current } = await projectPicker(t);
+  await current();
+  await byName('允许全部 Work 项目').click();
+  await current('alpha');
+  await frame.getByRole('button', { name: '选择项目' }).click();
+  await menu.waitFor();
+  const trigger = await frame.getByRole('button', { name: '选择项目' }).boundingBox();
+  const bounds = await menu.boundingBox();
+  assert.ok(Math.abs(bounds.x - trigger.x) <= 1 && Math.abs(bounds.y - trigger.y - trigger.height - 4) <= 1);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(await byName('切换项目').count(), 0);
+  const rows = menu.getByRole('option');
+  assert.deepEqual(await rows.evaluateAll((items) => items.map((item) => item.title)), ['/alpha', '/beta', '/gamma']);
+  await menu.getByLabel('搜索工作区项目').fill('bet');
+  assert.equal(await menu.getByRole('option').count(), 1);
+  await menu.getByLabel('搜索工作区项目').press('Enter');
+  await menu.waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await byName('切换工作区项目 · beta').waitFor();
+  assert.equal(await byName('允许全部 Work 项目').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['']);
+  await current('beta');
+  await frame.getByRole('button', { name: '选择项目' }).click();
+  await choose('alpha');
+  await byName('切换工作区项目 · alpha').waitFor();
+  await current('alpha');
+  assert.equal(await byName('允许全部 Work 项目').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta', '/alpha']);
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['']);
+});
+
+test('工作区项目选择器同步别名、隐藏和排序，取消、草稿阻止和离线均保留原项目', async (t) => {
+  const { page, byName, frame, menu, choose, current } = await projectPicker(t);
+  await current();
+  await byName('允许全部 Work 项目').click();
+  await current('alpha');
+  await page.evaluate(() => {
+    function preference(key, value) {
+      localStorage.setItem(key, JSON.stringify(value));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    }
+    preference('work-sidebar-project-meta', {
+      '/alpha': { displayName: '聊天项目' },
+      '/beta': { displayName: '测试项目' },
+      '/gamma': { hidden: true },
+    });
+    preference('work:sidebar-layout:v1', { order: ['/beta', '/alpha'] });
+    window.unavailablePath = '/beta';
+  });
+  await current('聊天项目');
+  const trigger = byName('切换工作区项目 · 聊天项目');
+  await frame.getByRole('button', { name: '暂停切换' }).click();
+  await frame.getByRole('button', { name: '恢复切换' }).waitFor();
+  await trigger.click();
+  const list = menu.getByRole('option');
+  assert.deepEqual(await list.evaluateAll((rows) => rows.map((row) => row.title)), ['/beta', '/alpha']);
+  assert.equal(await list.first().getAttribute('aria-disabled'), 'true');
+  await menu.getByRole('status').waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.selections), []);
+  await frame.getByRole('button', { name: '恢复切换' }).click();
+  await frame.getByRole('button', { name: '暂停切换' }).waitFor();
+  await trigger.press('ArrowDown');
+  await menu.getByLabel('搜索工作区项目').fill('gamma');
+  await menu.getByText('没有匹配的项目').waitFor();
+  await menu.getByLabel('搜索工作区项目').fill('/beta');
+  await choose('测试项目');
+  await menu
+    .getByRole('alert')
+    .filter({ hasText: /无法切换项目/ })
+    .waitFor();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await page.locator('[aria-label="切换工作区项目 · 聊天项目"]:focus').waitFor();
+  await current('聊天项目');
+  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta']);
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.project)), ['']);
+});
+
+test('工作区项目选择器不会在切换期间打开已被替换的插件版本', async (t) => {
+  const { page, byName, choose, current } = await projectPicker(t);
+  await current();
+  await page.evaluate(() => {
+    window.delaySelection = true;
+  });
+  await byName('切换工作区项目 · alpha').click();
+  await choose('beta');
+  await page.waitForFunction(() => !!window.selectNow);
+  await page.evaluate(() => {
+    window.pluginState.installed[0].current.manifest.hash = 'v2';
+    window.selectNow();
+  });
+  await page.getByText(/原插件已更新或停用/).waitFor();
+  assert.equal(await page.locator('#plugin-page iframe').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
+});
+
+test('工作区项目选择器可用于无读取权限的插件，不向插件公开项目也不产生授权', async (t) => {
+  const data = buildCenter();
+  data.assets['local.build-center/leftSidebar/build'] =
+    '<output></output><script>document.querySelector("output").textContent=String(work.host.has("work.currentProject"))</script>';
+  const { page, byName } = await open(t, { ...data, theme: 'dark' });
+  await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
+  const frame = page.frameLocator('#plugin-page iframe');
+  await frame.getByText('false').waitFor();
+  await page.setViewportSize({ width: 490, height: 570 });
+  await byName('切换工作区项目 · alpha').click();
+  const menu = page.locator('[data-plugin-project-picker]');
+  const box = await menu.boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 490);
+  await menu.getByRole('option').filter({ hasText: 'beta' }).click();
+  await byName('切换工作区项目 · beta').waitFor();
+  await frame.getByText('false').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.selections), ['/beta']);
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
+});
+
+test('插件授权一次开通工作区读取与试跑，保留单独的消息权限，不重复申请', async (t) => {
+  const { page, byName, current } = await projectPicker(t, ['workspace:read', 'testing:trial', 'chat:read', 'agent:launch']);
+  await current();
+  await byName('允许全部 Work 项目').click();
+  await current('alpha');
+  await page.getByRole('region', { name: '插件统一授权' }).waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), [
+    'workspace:read',
+    'testing:trial',
+  ]);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await byName('切换工作区项目 · alpha').click();
+  await page.locator('[data-plugin-project-picker]').getByRole('option').filter({ hasText: 'alpha' }).click();
+  assert.deepEqual(await page.evaluate(() => window.selections), []);
+  assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'PluginService.Grant').length), 2);
+});
+
+test('插件授权 · 部分成功后重试只申请余下的权限', async (t) => {
+  const { page, byName, current } = await projectPicker(t, ['workspace:read', 'testing:trial']);
+  await current();
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.grantAttempts = [];
+    window.mygo.callWith = async (method, args, opts) => {
+      if (method === 'PluginService.Grant') {
+        window.grantAttempts.push(args[1]);
+        if (window.grantAttempts.length === 2) throw new Error('试跑授权暂时不可用');
+      }
+      return call(method, args, opts);
+    };
+  });
+  await byName('允许全部 Work 项目').click();
+  await current('alpha');
+  const access = page.getByRole('region', { name: '插件统一授权' });
+  await access.getByRole('alert').filter({ hasText: '试跑授权暂时不可用' }).waitFor();
+  await byName('允许网页试跑').click();
+  await access.waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.grantAttempts), ['workspace:read', 'testing:trial', 'testing:trial']);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+});
+
+test('工作区项目选择器切换后自动恢复同版本受信任的 Worker，无需再次审阅', async (t) => {
+  const { page, byName, second, frame } = await workerMenus(t);
+  await second.click();
+  await frame.getByText('日志整页').waitFor();
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (method, args, opts) => {
+      const result = await call(method, args, opts);
+      if (method === 'AppService.SelectWorkspace' || method === 'AppService.SelectWorkspaceAtRef') {
+        window.pluginState.installed[1].running = false;
+      }
+      return result;
+    };
+  });
+  await byName('切换工作区项目 · alpha').click();
+  await page.locator('[data-plugin-project-picker]').getByRole('option').filter({ hasText: 'beta' }).click();
+  await byName('切换工作区项目 · beta').waitFor();
+  await frame.getByText('日志整页').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.starts), ['local.second', 'local.second']);
+  assert.equal(await page.evaluate(() => window.calls.some(([m]) => m === 'PluginService.Review')), false);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+});
+
+test('插件详情批量授权仅包含本版本尚未开启的统一权限，可以单独撤销', async (t) => {
+  const data = buildCenter();
+  data.packages[0].manifest.capabilities = ['workspace:read', 'agent:read', 'chat:read', 'storage:own', 'agent:launch'];
+  const { page, rail, byName } = await open(t, data);
+  await rail.click();
+  await page.locator('[data-plugin-key="local.build-center"] [data-plugin-row-name]').first().click();
+  await page.getByRole('tab', { name: '权限', exact: true }).click();
+  await byName('允许全部 Work 项目').first().click();
+  await byName('撤销授权').waitFor();
+  await byName('一键统一授权').click();
+  await byName('撤销授权').nth(2).waitFor();
+  assert.equal(await byName('一键统一授权').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)), [
+    'workspace:read',
+    'agent:read',
+    'chat:read',
+  ]);
+  await byName('撤销授权').last().click();
+  await byName('允许全部 Work 项目').waitFor();
+  assert.equal(await byName('撤销授权').count(), 2);
+});
+
+test('插件授权 · 工作日志需要明确选择本机范围，安装后可以撤销', async (t) => {
+  const { page, rail, byName } = await open(t, { withTask: false });
+  await page.evaluate((pkg) => {
+    pkg.manifest.capabilities = ['worklog:manage', 'storage:own'];
+    window.manualPackage = pkg;
+  }, sample);
+  await rail.click();
+  await byName('添加插件').click();
+  await page.getByRole('menuitem', { name: '从文件夹…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: '插件文件夹路径' }).fill('/tmp/example');
+  await dialog.getByRole('button', { name: '安装', exact: true }).click();
+  await dialog.getByText(/从现在起记录本机所有现有和新增项目/).waitFor();
+  assert.equal(await byName('安装并授权').count(), 0);
+  await byName('安装并授权工作日志').click();
+  await page.locator('[data-plugin-details="local.sample"]').waitFor();
+  await page.getByRole('tab', { name: '权限', exact: true }).click();
+  await byName('撤销工作日志授权').click();
+  await byName('允许本机所有项目').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].grants), []);
+});
+
+for (const combined of [true, false]) {
+  test('插件授权 · ' + (combined ? '安装时一并授权全部 Work 项目' : '仅安装不触发任何授权'), async (t) => {
+    const { page, rail, byName } = await open(t, { withTask: false });
+    await page.evaluate((pkg) => {
+      pkg.manifest.capabilities = ['workspace:read', 'chat:read', 'storage:own', 'agent:launch', 'automation:write'];
+      window.manualPackage = pkg;
+    }, sample);
+    await rail.click();
+    await byName('添加插件').click();
+    await page.getByRole('menuitem', { name: '从文件夹…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: '插件文件夹路径' }).fill('/tmp/example');
+    await dialog.getByRole('button', { name: '安装', exact: true }).click();
+    await dialog.getByText(/Work 已加入及以后加入的全部项目/).waitFor();
+    await byName(combined ? '安装并授权' : '确认安装').click();
+    await page.locator('[data-plugin-details="local.sample"]').waitFor();
+    assert.equal(await dialog.count(), 0);
+    assert.deepEqual(
+      await page.evaluate(() => window.pluginState.installed[0].grants.map((g) => g.capability)),
+      combined ? ['workspace:read', 'chat:read'] : [],
+    );
+  });
+}
+
+test('插件新文件路径与加载失败使用 Popover，关闭丢弃草稿，后续创建审批仍需弹框确认', async (t) => {
+  const extension = structuredClone(sample);
+  extension.manifest.kinds.push('newFiles');
+  extension.manifest.items.push({ kind: 'newFiles', id: 'new-test', title: '字节文件', extension: '.test', extensions: [] });
+  const { page } = await open(t, { packages: [extension], assets: sampleAssets, files: ['demo.test'] });
+  const asset = '**/' + json('../../dist/.vite/manifest.json')['src/chat/plugins/document.tsx'].file;
+  await page.route(asset, (route) => route.abort());
+  const show = async () => {
+    await (await explorer(page, 'demo.test')).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '新建 字节文件', exact: true }).click();
+  };
+  await show();
+  const failure = page.locator('[data-action-popover]').getByRole('alert').filter({ hasText: '插件文档加载失败' });
+  await failure.waitFor();
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+  await page.keyboard.press('Escape');
+  await failure.waitFor({ state: 'detached' });
+  await show();
+  await failure.waitFor();
+  await page.unroute(asset);
+  await failure.getByRole('button', { name: '重试', exact: true }).click();
+  const surface = page.locator('[data-action-popover][aria-label="新建 字节文件"]');
+  await surface.waitFor();
+  await page.waitForFunction(() => {
+    const row = document.querySelector('[data-tree-file="demo.test"]').getBoundingClientRect();
+    const popup = document.querySelector('[data-action-popover]').getBoundingClientRect();
+    return Math.abs(popup.y - row.bottom - 8) < 2 || Math.abs(popup.bottom - row.y + 8) < 2;
+  });
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 0);
+  await surface.getByLabel('文件相对路径').fill('draft.test');
+  await page.keyboard.press('Escape');
+  await surface.waitFor({ state: 'detached' });
+  await page.locator('[data-tree-file="demo.test"]:focus').waitFor();
+  await show();
+  assert.equal(await surface.getByLabel('文件相对路径').inputValue(), '未命名.test');
+  await surface.getByLabel('文件相对路径').fill('review.test');
+  await surface.getByRole('button', { name: '审阅新文件', exact: true }).click();
+  const review = page.locator('[data-plugin-review=create]');
+  await review.waitFor();
+  assert.equal(await page.locator('[data-slot=dialog-overlay]').count(), 1);
+  assert.equal(await page.evaluate(() => window.calls.some(([name]) => name === 'PluginService.Document')), false);
+  await review.getByRole('button', { name: '取消', exact: true }).click();
+  assert.equal(await surface.getByLabel('文件相对路径').inputValue(), 'review.test');
+  await page.keyboard.press('Escape');
+  await surface.waitFor({ state: 'detached' });
+});

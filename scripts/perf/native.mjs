@@ -25,6 +25,16 @@ const count = samples(20);
 const idle = Number(option('idle', '0'));
 const preview = process.argv.includes('--preview');
 const name = option('name', 'native');
+const variants = option('variants', 'default').split(',');
+const configurations = {
+  default: {},
+  baseline: { WORK_SDK_ARCHIVE: '0', WORK_FRONTEND_COMPRESS_ENTRY: '0' },
+  sdk: { WORK_SDK_ARCHIVE: '1', WORK_FRONTEND_COMPRESS_ENTRY: '0' },
+  entry: { WORK_SDK_ARCHIVE: '0', WORK_FRONTEND_COMPRESS_ENTRY: '1' },
+  both: { WORK_SDK_ARCHIVE: '1', WORK_FRONTEND_COMPRESS_ENTRY: '1' },
+};
+if (new Set(variants).size !== variants.length || variants.some((v) => !Object.hasOwn(configurations, v)))
+  throw Error('Invalid native comparison variants');
 if (process.platform !== 'darwin')
   throw Error('The native macOS runner requires macOS. Other platforms can use perf:desktop --pids=...');
 if (
@@ -104,7 +114,13 @@ function prepare() {
     'function applyWorkspaceSelection(workspace: Workspace) {',
     "function applyWorkspaceSelection(workspace: Workspace) {performance.mark('work-selection');",
   );
-  execFileSync('pnpm', ['build', '-skip-dmg', '-skip-installer'], { cwd: copy, stdio: 'inherit' });
+  for (const variant of variants) {
+    execFileSync('pnpm', ['build', '-sign', '-', '-skip-dmg', '-skip-installer', '-o', 'build/perf-' + variant], {
+      cwd: copy,
+      stdio: 'inherit',
+      env: { ...process.env, WORK_MACOS_SIGN: '', ...configurations[variant] },
+    });
+  }
 }
 function project(files) {
   const dir = join(root, 'workspace-' + files);
@@ -147,8 +163,8 @@ function sample(pids) {
     cpu: rows.reduce((sum, [, , cpu]) => sum + cpu.split(':').reduce((s, v) => s * 60 + Number(v), 0), 0),
   };
 }
-async function run(dir, index) {
-  const home = join(root, 'profile-' + basename(dir) + '-' + index);
+async function run(dir, index, variant) {
+  const home = join(root, 'profile-' + basename(dir) + '-' + variant + '-' + index);
   const cfg = join(home, 'Library/Application Support/com.ttjl.work');
   mkdirSync(cfg, { recursive: true });
   writeFileSync(join(cfg, 'projects.json'), JSON.stringify({ paths: [dir], current: dir }));
@@ -168,7 +184,7 @@ async function run(dir, index) {
     WORK_PROBE_IDLE: idle + 's',
   };
   const arch = process.arch === 'x64' ? 'amd64' : process.arch;
-  const exe = join(copy, 'build', 'darwin-' + arch, 'Work.app/Contents/MacOS/Work');
+  const exe = join(copy, 'build/perf-' + variant, 'darwin-' + arch, 'Work.app/Contents/MacOS/Work');
   const start = Date.now();
   const child = spawn(exe, [], {
     cwd: dir,
@@ -227,58 +243,71 @@ async function run(dir, index) {
 try {
   prepare();
   for (const files of scenarios) {
-    const dir = project(files),
-      raw = [],
-      failures = [];
+    const dir = project(files);
+    const measurements = new Map(variants.map((variant) => [variant, { raw: [], failures: [] }]));
     for (let i = 0; i < count; i++) {
-      if (i) await delay(1250);
-      let result;
-      try {
-        result = await run(dir, i + failures.length);
-      } catch (error) {
-        failures.push(error.message);
-        console.warn('Incomplete native sample', error.message);
-        if (failures.length > Math.ceil(count / 5)) {
-          results.push({ files, raw, failures });
-          throw error;
+      // Rotate order to distribute cache and temperature effects across variants.
+      const order = variants.map((_, offset) => variants[(i + offset) % variants.length]);
+      for (const variant of order) {
+        const { raw, failures } = measurements.get(variant);
+        if (i || variant !== order[0]) await delay(1250);
+        while (raw.length <= i) {
+          try {
+            const result = await run(dir, i + failures.length, variant);
+            raw.push(result);
+            console.log('Native', variant, files, i + 1, 'fresh', result.freshMs, 'reload', result.reloadMs, 'ms');
+          } catch (error) {
+            failures.push(error.message);
+            console.warn('Incomplete native sample', variant, error.message);
+            if (failures.length > Math.ceil(count / 5)) {
+              results.push({ variant, files, raw, failures });
+              throw error;
+            }
+            await delay(2000);
+          }
         }
-        i--;
-        await delay(2000);
-        continue;
       }
-      raw.push(result);
-      console.log(
-        'Native',
+    }
+    for (const variant of variants) {
+      const { raw, failures } = measurements.get(variant);
+      const row = {
+        variant,
         files,
-        i + 1,
-        'fresh',
-        result.freshMs,
-        'reload',
-        result.reloadMs,
-        'ms',
-        result.rows[0].page.visibility,
-      );
+        failures,
+        freshProcess: stats(raw.map((r) => r.freshMs)),
+        reload: stats(raw.map((r) => r.reloadMs)),
+        idle: [],
+      };
+      for (const hidden of [false, true]) {
+        const metrics = raw.flatMap((r) => r.metrics.filter((m) => m.hidden === hidden));
+        if (metrics.length)
+          row.idle.push({
+            hidden,
+            rssMiB: stats(metrics.map((m) => m.rssMiB)),
+            cpuPercent: stats(metrics.map((m) => m.cpuPercent)),
+            meanCPU: metrics.reduce((sum, m) => sum + m.cpuPercent, 0) / metrics.length,
+          });
+      }
+      console.log(JSON.stringify(row));
+      results.push({ ...row, raw });
+      if (failures.length) process.exitCode = 1;
     }
-    const row = {
-      files,
-      failures,
-      freshProcess: stats(raw.map((r) => r.freshMs)),
-      reload: stats(raw.map((r) => r.reloadMs)),
-      idle: [],
-    };
-    for (const hidden of [false, true]) {
-      const metrics = raw.flatMap((r) => r.metrics.filter((m) => m.hidden === hidden));
-      if (metrics.length)
-        row.idle.push({
-          hidden,
-          rssMiB: stats(metrics.map((m) => m.rssMiB)),
-          cpuPercent: stats(metrics.map((m) => m.cpuPercent)),
-          meanCPU: metrics.reduce((sum, m) => sum + m.cpuPercent, 0) / metrics.length,
-        });
-    }
-    console.log(JSON.stringify(row));
-    results.push({ ...row, raw });
-    if (failures.length) process.exitCode = 1;
+    const baseline = results.find((r) => r.files === files && r.variant === 'baseline');
+    if (baseline)
+      for (const row of results.filter((r) => r.files === files && r.variant !== 'baseline')) {
+        row.comparison = Object.fromEntries(
+          ['p50', 'p95'].map((percentile) => {
+            const before = baseline.freshProcess[percentile];
+            const increaseMs = row.freshProcess[percentile] - before;
+            return [
+              percentile,
+              { increaseMs, allowedMs: Math.max(before * 0.05, 10), pass: increaseMs <= Math.max(before * 0.05, 10) },
+            ];
+          }),
+        );
+        console.log('Comparison', row.variant, files, JSON.stringify(row.comparison));
+        if (process.argv.includes('--enforce') && Object.values(row.comparison).some((r) => !r.pass)) process.exitCode = 1;
+      }
   }
 } finally {
   report(

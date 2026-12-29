@@ -28,7 +28,7 @@ for (const side of [false, true]) {
   test('Windows reserves native caption controls with the activity bar at the ' + (side ? 'side' : 'top'), async (t) => {
     const page = await windowsPage(t, side);
     const toggle = page.getByRole('button', { name: '切换右侧边栏', exact: true });
-    const strip = page.locator('.workbench-tab-strip[data-top-right]');
+    const strip = page.locator('.workbench-pane-header[data-top-right]');
     const activity = page.locator('[data-activity-bar="' + (side ? 'side' : 'top') + '"]');
     await activity.waitFor();
     const checkToggle = async (width) => {
@@ -44,11 +44,11 @@ for (const side of [false, true]) {
     await page.keyboard.press('Control+l');
     await activity.waitFor({ state: 'detached' });
     await checkToggle(138);
-    assert.equal(await strip.evaluate((el) => getComputedStyle(el).paddingRight), '138px');
+    assert.equal(await strip.evaluate((el) => getComputedStyle(el).paddingRight), '174px');
     // The native inset disappears on entry into fullscreen.
     await captionWidth(page, 0);
     await checkToggle(0);
-    assert.equal(await strip.evaluate((el) => getComputedStyle(el).paddingRight), '0px');
+    assert.equal(await strip.evaluate((el) => getComputedStyle(el).paddingRight), '36px');
     await toggle.click();
     await activity.waitFor();
     await checkToggle(0);

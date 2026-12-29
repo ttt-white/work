@@ -1,5 +1,7 @@
 export const VAULT_AGENTS = ['claude', 'codex', 'pi', 'antigravity'] as const;
 export const VAULT_DEPTHS = [250, 500, 750, 1000] as const;
+export const VAULT_SCOPES = { workspace: '当前工作区', project: '当前项目', all: '全部工作区' } as const;
+export type VaultScope = keyof typeof VAULT_SCOPES;
 export type VaultAgent = (typeof VAULT_AGENTS)[number];
 export type VaultDepth = (typeof VAULT_DEPTHS)[number];
 export type VaultGroup = 'project' | 'folder' | 'agent';

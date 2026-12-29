@@ -2,6 +2,7 @@ import { Copy, Download, LoaderCircle, X } from 'lucide-react';
 import { Close as PopoverClose } from 'radix-ui/popover';
 import { AGENT_NAMES, AGENT_ORDER } from '@/chat/data';
 import { hostName, isRemote } from '@/chat/lib/remote-window';
+import { installationBusy, useCLIInstallation } from '@/chat/lib/agent-install-run';
 import { useShell } from '@/chat/store';
 import type { AgentId } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
@@ -29,7 +30,8 @@ export function CopyCommand({ command, label }: { command: string; label: string
 
 export function CLIUpdateButton({ id, row }: { id: AgentId; row: AgentCLI }) {
   const { shell, actions } = useShell();
-  if (!row.updateAvailable) return null;
+  const { status } = useCLIInstallation();
+  if (!row.updateAvailable && !(row.path && row.manual && !row.latest && row.updateCommand)) return null;
   if (row.manual || isRemote)
     return row.updateCommand ? (
       <CopyCommand command={row.updateCommand} label="复制更新命令" />
@@ -43,7 +45,7 @@ export function CLIUpdateButton({ id, row }: { id: AgentId; row: AgentCLI }) {
       size="xs"
       variant="outline"
       aria-label={'更新 ' + AGENT_NAMES[id]}
-      disabled={!!shell.cliUpdating || shell.cliChecking}
+      disabled={!!shell.cliUpdating || shell.cliChecking || installationBusy(status)}
       title={row.version + ' → ' + row.latest + '\n' + row.updateCommand}
       onClick={() => void actions.updateCLI(id)}
     >

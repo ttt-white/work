@@ -84,6 +84,13 @@ func (s *AppService) AutomationMetrics(id string) ([]AutomationMetric, error) {
 		return nil, err
 	}
 	rows := mergeMetrics(m.metrics, m.state, time.Now().UnixMilli())
+	private := map[string]bool{}
+	for _, a := range m.state.Automations {
+		if a.Execution != nil {
+			private[a.ID] = true
+		}
+	}
+	rows = slices.DeleteFunc(rows, func(r AutomationMetric) bool { return private[r.AutomationID] })
 	if id != "" {
 		rows = slices.DeleteFunc(rows, func(r AutomationMetric) bool { return r.AutomationID != id })
 	}

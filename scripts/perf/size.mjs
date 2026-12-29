@@ -9,6 +9,9 @@ const root = option('out', 'build');
 const mobileRoot = option('mobile-out', 'build');
 const all = process.argv.includes('--release');
 const local = process.argv.includes('--resources-only');
+const baselineFile = option('baseline', '');
+const baseline = baselineFile ? JSON.parse(readFileSync(baselineFile, 'utf8')).results : [];
+if (!Array.isArray(baseline)) throw Error('Expected a size report in --baseline');
 if (all && local) throw Error('--release requires all artifacts');
 const source = sourceDigest();
 const rows = [];
@@ -20,7 +23,8 @@ function measure(path) {
 function budget(label, limit, paths, required = all) {
   const present = paths.length && paths.every(existsSync);
   const bytes = present ? paths.reduce((total, p) => total + measure(p), 0) : null;
-  const status = bytes === null ? (required ? 'missing' : 'skipped') : bytes <= limit * MiB && bytes > 0 ? 'pass' : 'over';
+  const status =
+    bytes === null ? (required ? 'missing' : 'skipped') : (limit === null || bytes <= limit * MiB) && bytes > 0 ? 'pass' : 'over';
   const row = { label, limit, MiB: bytes === null ? null : mib(bytes), status, bytes, paths };
   rows.push(row);
   return row;
@@ -62,6 +66,8 @@ for (const os of ['darwin', 'windows', 'linux'])
 function desktop() {
   const match = (pattern) => globSync(pattern, { cwd: root }).map((name) => join(root, name));
   check(budget('macOS ARM64', 35, match('darwin-arm64/Work.app')), 'darwin-arm64');
+  // Report the single-architecture download separately; existing budgets stay unchanged.
+  check(budget('macOS ARM64 DMG', null, match('darwin-arm64/*.dmg')), 'darwin-arm64', true);
   check(budget('macOS Universal', 60, match('darwin-universal/Work.app')), 'darwin-universal');
   check(budget('Universal DMG', 22, match('darwin-universal/*.dmg')), 'darwin-universal', true);
   check(budget('Windows x64 installer', 12, match('windows-amd64/*-setup-*.exe')), 'windows-amd64', true);
@@ -154,7 +160,24 @@ if (!local) {
   desktop();
   mobile();
 }
-console.table(rows.map(({ label, MiB, limit, status }) => ({ label, MiB, limit, status })));
+for (const row of rows) {
+  const previous = baseline.find((item) => item.label === row.label);
+  if (row.bytes !== null && typeof previous?.bytes === 'number' && previous.bytes > 0) {
+    row.baselineBytes = previous.bytes;
+    row.deltaBytes = row.bytes - previous.bytes;
+    row.deltaMiB = mib(row.deltaBytes);
+    row.deltaPercent = +((row.deltaBytes / previous.bytes) * 100).toFixed(2);
+  }
+}
+console.table(
+  rows.map(({ label, MiB, limit, status, deltaMiB, deltaPercent }) => ({
+    label,
+    MiB,
+    limit,
+    status,
+    ...(baselineFile ? { deltaMiB, deltaPercent } : {}),
+  })),
+);
 for (const row of rows) if (row.reason) console.warn(row.label, row.reason);
 report('size', 'production, logical bytes', rows);
 if (rows.some((x) => ['over', 'missing', 'stale'].includes(x.status))) process.exitCode = 1;

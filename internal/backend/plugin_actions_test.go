@@ -48,7 +48,7 @@ func TestPluginWorkerApprovals(t *testing.T) {
 	release := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: dir})
 	ref := pluginTestRef(s, 17, release.Manifest.Key)
 	for _, cap := range []string{"workspace:read", "agent:read"} {
-		if err := s.grantLocked(17, ref, cap, ref.Project, true); err != nil {
+		if err := s.grantLocked(17, ref, cap, "", true); err != nil {
 			t.Fatal(err)
 		}
 	}

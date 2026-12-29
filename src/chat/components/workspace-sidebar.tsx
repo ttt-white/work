@@ -1,3 +1,12 @@
+import { actionPopoverAnchor, menuPopoverAnchor } from '@/chat/lib/action-popover';
+import { isMyGo } from 'mygo-runtime';
+import { useGitHub } from '@/chat/lib/use-github';
+import { pullForBranch } from '@/chat/lib/github-pulls';
+import { vaultCodexResume } from '@/chat/lib/vault-view';
+import { useSidebarProjects } from '@/chat/lib/use-sidebar-projects';
+import { newestSession, sidebarSessions, type SidebarSession } from '@/chat/lib/sidebar-sessions';
+import { SidebarSessionList, type SessionListActions } from './sidebar-session-list';
+import { ChatActivityMark } from './chat-activity-mark';
 import { useRailPreferences } from '@/chat/lib/use-rail-preferences';
 import { localPlugins, requestPlugin } from '@/chat/plugins/client';
 import { PanelIcon, PluginsIcon } from '@/chat/plugins/icons';
@@ -5,14 +14,14 @@ import { useRailPanels } from '@/chat/plugins/rail';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/chat/ui/dropdown-menu';
 import { preloadMarket, preloadMarketCards } from '@/chat/plugins/market-loader';
 import { railTarget } from '@/chat/plugins/model';
-import { retryableDialog, retryableLazy } from './retryable-lazy';
+import { retryableAction, retryableDialog, retryableLazy } from './retryable-lazy';
 import { ExplorerSlot } from './explorer-dock';
 import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
 import { AddProjectMenu } from './add-project-menu';
 import { Button } from '@/chat/ui/button';
 import { Suspense } from 'react';
 import { useTerminalPorts } from '@/chat/lib/use-terminal-ports';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -20,10 +29,15 @@ import {
   ChevronsUpDown,
   Circle,
   Ellipsis,
+  EllipsisVertical,
+  Folder,
+  CircleX,
+  Moon,
   FolderGit2,
   FolderOpen,
   FolderPlus,
   List,
+  Kanban,
   Pin,
   Plus,
   RotateCw,
@@ -42,17 +56,20 @@ import { isMenuKey, menuPoint, SidebarWorkspaceCard, type MenuPoint } from './si
 import type { BoardDialogAction } from './workspace-board-dialog';
 import type { WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import { actionCards, emptySelection, selectCards, type BoardCard } from '@/chat/lib/workspace-board';
-import { listenForWorkbenchKeys, shortcutCovered, terminalOwnsShortcut, workbenchShortcutTargetAllows } from '@/chat/lib/workbench-shortcuts';
+import {
+  listenForWorkbenchKeys,
+  shortcutCovered,
+  terminalOwnsShortcut,
+  workbenchShortcutTargetAllows,
+} from '@/chat/lib/workbench-shortcuts';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/chat/ui/tooltip';
-import { shortcutAction, shortcutKey, shortcutParts, withShortcut } from '@/chat/lib/keyboard-bindings';
+import { shortcutAction, shortcutKey, withShortcut } from '@/chat/lib/keyboard-bindings';
 import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
 import { resolveProjectMarks } from '@/chat/lib/repo-mark';
 import {
   cycleWorkspace,
   orderBefore,
-  projectRows,
   setWorkspaceRead,
-  projectNameFor,
   formatCompactTime,
   sidebarLayoutKey,
   sidebarPreferences,
@@ -74,20 +91,25 @@ import { SidebarOptions } from './sidebar-options';
 import { columnVisual } from './workspace-column-appearance';
 
 const ActivityInbox = retryableLazy('活动列表', () => import('./activity-inbox'));
-const SidebarDialog = retryableDialog(
+const SidebarDialog = retryableAction(
   '工作区设置',
   async () => ({ default: (await import('./sidebar-dialogs')).SidebarDialog }),
-  ({ close }) => close(),
+  {
+    dismiss: ({ close }) => close(),
+    anchor: ({ dialog }) =>
+      'anchor' in dialog ? dialog.anchor : dialog.kind === 'parent' ? menuPopoverAnchor(dialog.point) : undefined,
+    modal: ({ dialog }) => dialog.kind === 'remove' || dialog.kind === 'delete-group',
+  },
 );
 const WorktreeDialog = retryableDialog(
   '工作区操作',
   async () => ({ default: (await import('./workspace-board-dialog')).WorktreeDialog }),
   ({ onClose }) => onClose(),
 );
-const WorktreeMenu = retryableDialog(
+const WorktreeMenu = retryableAction(
   '工作区菜单',
   async () => ({ default: (await import('./sidebar-worktree-menu')).WorktreeMenu }),
-  ({ close }) => close(),
+  { dismiss: ({ close }) => close(), anchor: ({ target }) => menuPopoverAnchor(target.point) },
 );
 const WorkspaceJump = retryableDialog(
   '工作区搜索',
@@ -95,34 +117,37 @@ const WorkspaceJump = retryableDialog(
   ({ close }) => close(),
 );
 function SidebarSearch({ open }: { open: () => void }) {
-  const { aria } = useKeyboardBindings();
-  const key = aria.palette?.split(' ')[0];
+  const { aria, labels } = useKeyboardBindings();
   return (
     <div className="app-sidebar-nav" data-contextual-tour-target="sidebar-navigation">
       <Button
         variant="plain"
         type="button"
         className="app-sidebar-search group min-w-0 text-left"
-        aria-label="搜索工作树和标签页" aria-keyshortcuts={aria.palette}
-        aria-description="搜索工作区、项目、标签页和操作"
+        aria-label="搜索工作树和标签页"
+        aria-keyshortcuts={aria.palette}
+        aria-description="搜索会话、工作区、项目、标签页和操作"
         onClick={open}
       >
         <Search />
-        <span className="min-w-0 flex-1 truncate">搜索</span>
-        <span className="pointer-events-none hidden shrink-0 gap-0.5 group-hover:flex group-focus-visible:flex">
-          {key && shortcutParts(key).map((part, i) => <kbd key={i}>{part}</kbd>)}
-        </span>
+        <span className="min-w-0 flex-1 truncate">搜索会话和工作区</span>
+        {labels.palette && (
+          <span className="max-w-1/3 truncate text-xs" aria-hidden>
+            {labels.palette}
+          </span>
+        )}
       </Button>
     </div>
   );
 }
 
-export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatalog; children: ReactNode }) {
+export function WorkspaceSidebar({ catalog }: { catalog: WorktreeCatalog }) {
   const { shell, actions } = useShell();
   const { workspace } = shell;
+  const github = useGitHub();
   const { aria, hints } = useKeyboardBindings();
   const [layout, setLayout] = useSidebarPreferences(sidebarLayoutKey, sidebarPreferences);
-  const [{ showActivity, showPlugins }] = useRailPreferences();
+  const [{ showActivity, showPlugins, showBoard }] = useRailPreferences();
   const { visible } = useRailPanels();
   const single = visible.length === 1 ? visible[0] : undefined;
   useEffect(() => {
@@ -172,51 +197,14 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   const [removeAction, setRemoveAction] = useState<Extract<BoardDialogAction, { kind: 'remove' }> | null>(null);
   const [menu, setMenu] = useState<SidebarMenuTarget | null>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
-  const projectName = workspace.path
-    ? projectMeta[workspace.path]?.displayName || projectNameFor(workspace.path, workspace.recent)
-    : '';
-
-  const projects = useMemo(() => {
-    const rows = workspace.recent.map((project) => ({
-      path: project.path,
-      name: projectMeta[project.path]?.displayName || project.name,
-      branch: project.path === workspace.path ? workspace.branch : project.branch,
-    }));
-    if (workspace.path && !rows.some((row) => row.path === workspace.path)) {
-      rows.unshift({ path: workspace.path, name: projectName, branch: workspace.branch });
-    }
-    return rows;
-  }, [projectMeta, projectName, workspace.branch, workspace.path, workspace.recent]);
-
+  const { projects, rowsByProject, repositories, sortedProjects, latestByProject, archived, setArchived } = useSidebarProjects(
+    catalog,
+    layout,
+  );
+  const allRows = useMemo(() => [...rowsByProject.values()].flat(), [rowsByProject]);
   const setProjectMetadata = (path: string, patch: SidebarProjectMeta) => {
     setProjectMeta((current) => ({ ...current, [path]: { ...current[path], ...patch } }));
   };
-  const latestByProject = useMemo(() => {
-    const times = new Map<string, number>();
-    for (const session of shell.sessionHistory) {
-      const path = session.projectPath;
-      if (path) times.set(path, Math.max(times.get(path) ?? 0, session.updatedAt));
-    }
-    return times;
-  }, [shell.sessionHistory]);
-
-  const rowsByProject = useMemo(() => {
-    const cardsByRepository = new Map<string, BoardCard[]>();
-    for (const card of catalog.cards) {
-      const members = cardsByRepository.get(card.repository.path) ?? [];
-      members.push(card);
-      cardsByRepository.set(card.repository.path, members);
-    }
-    const rows = new Map<string, SidebarRow[]>();
-    for (const project of projects) {
-      const root = catalog.byPath.get(project.path);
-      if (root && root.repository.path !== project.path) continue;
-      rows.set(project.path, projectRows(project, root, cardsByRepository.get(project.path) ?? [], '', {}));
-    }
-    return rows;
-  }, [catalog.byPath, catalog.cards, projects]);
-  const allRows = useMemo(() => [...rowsByProject.values()].flat(), [rowsByProject]);
-  const repositories = useMemo(() => projects.filter((p) => rowsByProject.has(p.path)), [projects, rowsByProject]);
   const hiddenProjects = repositories.filter((project) => projectMeta[project.path]?.hidden);
   const groups = useMemo(
     () => [...new Set(repositories.map((p) => projectMeta[p.path]?.group).filter((name): name is string => !!name))],
@@ -224,12 +212,21 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   );
   const commands: ProjectActions = {
     groups,
+    open: (project) => {
+      const row = rowsByProject.get(project.path)?.[0];
+      if (row) void activateRow(row);
+    },
+    workspaceMenu: (project, point) => {
+      const row = rowsByProject.get(project.path)?.[0];
+      if (row) openWorktreeMenu(point, row.id);
+    },
     patch: setProjectMetadata,
-    group: (project) => setDialog({ kind: 'group', project }),
+    group: (project) =>
+      setDialog({ kind: 'group', project, anchor: menu ? menuPopoverAnchor(menu.point) : actionPopoverAnchor() }),
     remove: (project) => setDialog({ kind: 'remove', project }),
-    visibility: (project) => setDialog({ kind: 'visibility', project }),
-    hide: (project) => {
-      const hiddenAt = Date.now();
+    visibility: (project) =>
+      setDialog({ kind: 'visibility', project, anchor: menu ? menuPopoverAnchor(menu.point) : actionPopoverAnchor() }),
+    hide: (project, hiddenAt) => {
       setProjectMetadata(project.path, { hidden: true, hiddenAt });
       actions.notifyToast('已隐藏 ' + project.name, () =>
         setProjectMeta((prev) => {
@@ -280,18 +277,6 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     }
     return result;
   }, [rowsByProject, projectMeta, shell.workspaceActivity, labelFor, latestByProject, unreadCards, pinned]);
-  const sortedProjects = useMemo(() => {
-    const ranks = new Map(projectOrder.map((id, index) => [id, index]));
-    const rank = (id: string) => ranks.get(id) ?? ranks.size;
-    const latest = new Map(
-      Array.from(entriesByProject, ([path, entries]) => [path, Math.max(0, ...entries.map((entry) => entry.activity))]),
-    );
-    return repositories
-      .filter((p) => entriesByProject.has(p.path))
-      .sort((a, b) =>
-        view.projectOrder === 'recent' ? (latest.get(b.path) ?? 0) - (latest.get(a.path) ?? 0) : rank(a.path) - rank(b.path),
-      );
-  }, [projectOrder, entriesByProject, repositories, view.projectOrder]);
   const entries = useMemo(
     () => sortedProjects.flatMap((p) => entriesByProject.get(p.path) ?? []),
     [entriesByProject, sortedProjects],
@@ -299,11 +284,11 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   const sections = useMemo(
     () =>
       nestedSections(
-        sidebarSections(entries, catalog.columns, view),
+        sidebarSections(entries, catalog.columns, view, catalog.preferences.pinned),
         catalog.details,
         new Set(collapsed.filter((key) => key.startsWith('children:')).map((key) => key.slice(9))),
       ),
-    [entries, catalog.columns, view, catalog.details, collapsed],
+    [entries, catalog.columns, catalog.preferences.pinned, view, catalog.details, collapsed],
   );
   const groupedSections = useMemo(() => {
     const groups = new Map<string | null, NestedSection[]>();
@@ -315,6 +300,30 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     }
     return [...groups];
   }, [projectMeta, sections]);
+  const byFolder = useMemo(
+    () => sidebarSessions(shell.sessionHistory, shell.workspaceActivity, archived),
+    [shell.sessionHistory, shell.workspaceActivity, archived],
+  );
+  const recent = useMemo(
+    () => sections.flatMap((section) => section.entries.flatMap(({ row }) => byFolder.get(row.path) ?? [])).sort(newestSession),
+    [sections, byFolder],
+  );
+  // Only merge a plain root into its folder. Keep the full card when it carries
+  // a user-selected detail, a linked checkout, a port or a pull request.
+  const compactRoot = (section: NestedSection) => {
+    const root = section.entries[0];
+    if (!section.project || !root || section.entries.length !== 1 || root.childCount || !view.hideBranch) return;
+    const { row } = root;
+    if (
+      row.path !== section.project.path ||
+      cardNames[row.id] ||
+      (!view.hideNotes && catalog.details[row.id]?.notes) ||
+      ports.get(row.path)?.length ||
+      pullForBranch(github.projects.get(row.path), row.branch, row.tree?.detached)
+    )
+      return;
+    return root;
+  };
   const reveal = useRef(0);
   const activeSection = sections.find((section) => section.entries.some((entry) => entry.row.path === workspace.path));
   const activeRepository = catalog.byPath.get(workspace.path)?.repository.path ?? workspace.path;
@@ -371,8 +380,14 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   useEffect(() => {
     const jump = (event: KeyboardEvent) => {
       if (shortcutAction(event) !== 'palette' || shortcutCovered() || terminalOwnsShortcut(event, 'palette')) return;
-      if (!workbenchShortcutTargetAllows(event) && !(event.target instanceof Element &&
-        event.target.closest('[data-native-chat-prompt-editor], .xterm, .monaco-editor textarea.inputarea'))) return;
+      if (
+        !workbenchShortcutTargetAllows(event) &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('[data-native-chat-prompt-editor], .xterm, .monaco-editor textarea.inputarea')
+        )
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       setJumpOpen(true);
@@ -380,15 +395,39 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     window.addEventListener('keydown', jump, true);
     return () => window.removeEventListener('keydown', jump, true);
   }, []);
-  const allCollapsed = sections.length > 0 && sections.every((section) => collapsed.includes(section.id));
-  const toggleAllCollapsed = () => {
-    const ids = new Set(collapsed);
-    for (const section of sections) {
-      if (allCollapsed) ids.delete(section.id);
-      else ids.add(section.id);
-    }
-    patchLayout({ collapsed: [...ids] });
+  // The first visit can reveal a folder. Leaving it must not collapse it or
+  // shift the project the user just clicked underneath the pointer.
+  const [visitedFolders, setVisitedFolders] = useState(() => new Set<string>());
+  if (workspace.path && byFolder.has(workspace.path) && !visitedFolders.has(workspace.path)) {
+    setVisitedFolders(new Set(visitedFolders).add(workspace.path));
+  }
+  const foldedSection = (section: NestedSection) => {
+    if (collapsed.includes(section.id)) return true;
+    if (layout.expanded.includes(section.id)) return false;
+    return !!compactRoot(section) && !visitedFolders.has(section.id);
   };
+  const allCollapsed = sections.length > 0 && sections.every(foldedSection);
+  const setFolded = (ids: string[], fold: boolean) => {
+    setLayout((prev) => {
+      const closed = new Set(prev.collapsed);
+      const opened = new Set(prev.expanded);
+      for (const id of ids) {
+        if (fold) {
+          closed.add(id);
+          opened.delete(id);
+        } else {
+          closed.delete(id);
+          opened.add(id);
+        }
+      }
+      return { ...prev, collapsed: [...closed], expanded: [...opened] };
+    });
+  };
+  const toggleAllCollapsed = () =>
+    setFolded(
+      sections.map((section) => section.id),
+      !allCollapsed,
+    );
   function toggleProject(path: string) {
     patchLayout({ collapsed: collapsed.includes(path) ? collapsed.filter((id) => id !== path) : [...collapsed, path] });
   }
@@ -400,12 +439,14 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     workspaceButtons().map((button) => button.closest<HTMLElement>('[data-worktree-card-id]')?.dataset['worktreeCardId'] ?? '');
   const selectCard = (event: React.MouseEvent<HTMLButtonElement>, id: string, activate: () => void) => {
     if (event.altKey) return;
-    const intent = event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'toggle' : 'replace';
+    if (!event.shiftKey && !event.metaKey && !event.ctrlKey) {
+      setSelection({ ids: new Set(), anchor: id });
+      activate();
+      return;
+    }
+    const intent = event.shiftKey ? 'range' : 'toggle';
     const visible = visibleCardIds();
-    setSelection((current) =>
-      intent === 'replace' ? { ids: new Set(), anchor: id } : selectCards(current, visible, id, intent),
-    );
-    if (intent === 'replace') activate();
+    setSelection((current) => selectCards(current, visible, id, intent));
   };
   const selectedWorktrees = (card: BoardCard) => {
     const visible = new Set(visibleCardIds());
@@ -423,24 +464,52 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     const ids = new Set(descendants(catalog.details, card.id, new Set(catalog.cards.map((item) => item.id))));
     requestRemove(selected, selected.length === 1 ? catalog.cards.filter((item) => ids.has(item.id) && !item.primary) : []);
   };
-  const selectWorkspaceFor = (row: SidebarRow) => {
-    if (row.path === workspace.path) return Promise.resolve(true);
+  // Select the conversation before publishing its checkout, so the blank
+  // starter never flashes or takes the last available pane.
+  const selectWorkspaceFor = (row: SidebarRow, select: () => void) => {
+    if (row.path === workspace.path) {
+      select();
+      return Promise.resolve(true);
+    }
     if (catalog.locked) return Promise.resolve(false);
     return row.tree && !row.tree.registeredPath
-      ? actions.openWorktree(row.tree.repository.path, row.tree.id)
-      : actions.openProject(row.path);
+      ? actions.openWorktree(row.tree.repository.path, row.tree.id, undefined, select)
+      : actions.openProject(row.path, select);
   };
-
   const activateRow = async (row: SidebarRow, agent?: { groupId: string; tabId: string }) => {
-    if (!(await selectWorkspaceFor(row))) return;
-    // Opening a project shows only its selected tab. Preserve unread replies
-    // on sibling tabs until opened or explicitly marked read as a group.
-    if (!agent && layout.unread.includes(row.id)) {
-      setLayout((prev) => ({ ...prev, unread: prev.unread.filter((id) => id !== row.id) }));
-    }
+    await selectWorkspaceFor(row, () => {
+      if (!agent && layout.unread.includes(row.id)) {
+        setLayout((prev) => ({ ...prev, unread: prev.unread.filter((id) => id !== row.id) }));
+      }
+      if (catalog.open) catalog.close();
+      if (!agent || shell.workspaceActivity.get(row.path)?.sleeping) actions.enterWorkspace();
+      if (agent) actions.activateTab(agent.groupId, agent.tabId);
+    });
+  };
+  const openSession = async (item: SidebarSession) => {
+    const row = allRows.find((candidate) => candidate.path === item.path);
+    if (!row || catalog.locked) return;
+    if (item.agent) return activateRow(row, item.agent);
+    const { record } = item;
+    if (!record) return;
+    await selectWorkspaceFor(row, () => {
+      if (catalog.open) catalog.close();
+      if (shell.workspaceActivity.get(row.path)?.sleeping) actions.enterWorkspace();
+      const resume = isMyGo() && shell.available.includes('codex') && vaultCodexResume(record, row.path);
+      void actions.openSessionRecord(record, undefined, resume ? 'resume' : 'preview');
+    });
+  };
+  const sessionControls: SessionListActions = {
+    open: (item) => void openSession(item),
+    locked: catalog.locked,
+    showModels: view.showModels,
+    archive: (item) => setArchived(item.id, true),
+  };
+  const startChat = async (path: string) => {
+    const root = rowsByProject.get(path)?.[0];
+    if (!root || catalog.locked || !(await selectWorkspaceFor(root, actions.startWorkspaceChat))) return;
     if (catalog.open) catalog.close();
-    if (!agent || shell.workspaceActivity.get(row.path)?.sleeping) actions.enterWorkspace();
-    if (agent) actions.activateTab(agent.groupId, agent.tabId);
+    setFolded([path], false);
   };
   const handleWorkspaceKey = useEffectEvent((event: KeyboardEvent) => {
     const key = shortcutAction(event);
@@ -452,7 +521,9 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     if (key === 'focus-list') {
       event.preventDefault();
       actions.revealActiveWorkspace();
-      requestAnimationFrame(() => (activeRowRef.current ?? workspaceButtons()[0] ?? sidebarRef.current?.querySelector('button'))?.focus());
+      requestAnimationFrame(() =>
+        (activeRowRef.current ?? workspaceButtons()[0] ?? sidebarRef.current?.querySelector('button'))?.focus(),
+      );
       return;
     }
     if (key === 'workspace-board') {
@@ -477,11 +548,11 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     if (locked || catalog.locked) return;
     if (key === 'rename-workspace' || key === 'remove-workspace') {
       const focused = target?.closest<HTMLElement>('[data-worktree-card-id]')?.dataset['worktreeCardId'];
-      const row = allRows.find((r) => focused ? r.id === focused : r.path === workspace.path);
+      const row = allRows.find((r) => (focused ? r.id === focused : r.path === workspace.path));
       if (!row) return;
       if (key === 'rename-workspace') {
         event.preventDefault();
-        setDialog({kind:'details', row});
+        setDialog({ kind: 'details', row, anchor: menu ? menuPopoverAnchor(menu.point) : actionPopoverAnchor() });
       } else if (focused && !pane && row.tree && !row.tree.primary && !catalog.loading && !catalog.block(row.tree)) {
         // Use the same confirmation and child-workspace checks as the row menu.
         event.preventDefault();
@@ -492,14 +563,19 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     if (key !== 'workspace-index' && key !== 'previous' && key !== 'next') return;
     if (key !== 'workspace-index' && pane && !prompt && !target?.closest('.xterm')) return;
     const visible = workspaceButtons().filter((button) => button.getAttribute('aria-disabled') !== 'true');
-    const rows = visible.length && !sectionCollapsed ? visible.map((button) => ({path: button.dataset['sidebarRowPath'] ?? '', button})) :
-      entries.map(({row}) => ({ path: row.path, button: null, row }));
-    const next = key === 'workspace-index' ? rows[Number(shortcutKey(event)?.at(-1)) - 1] :
-      cycleWorkspace<(typeof rows)[number]>(rows, workspace.path, key === 'next' ? 1 : -1);
-    if (!next) return;
+    const rows =
+      visible.length && !sectionCollapsed
+        ? visible.map((button) => ({ path: button.dataset['sidebarRowPath'] ?? '' }))
+        : entries.map(({ row }) => row);
+    const next =
+      key === 'workspace-index'
+        ? rows[Number(shortcutKey(event)?.at(-1)) - 1]
+        : cycleWorkspace(rows, workspace.path, key === 'next' ? 1 : -1);
+    const row = next && allRows.find((item) => item.path === next.path);
+    if (!row) return;
     event.preventDefault();
-    if (next.button) next.button.click();
-    else if ('row' in next) void activateRow(next.row);
+    setSelection({ ids: new Set(), anchor: row.id });
+    void activateRow(row);
   });
   useEffect(() => {
     const clearOnOutside = (event: PointerEvent) => {
@@ -574,6 +650,7 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
     const { row, label, activity, unread, sleeping, pinned, childCount, depth } = entry;
     const { id, tree } = row;
     const active = row.path === workspace.path;
+    const rowSessions = byFolder.get(row.path) ?? [];
     return (
       <div
         key={id}
@@ -652,7 +729,8 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
           activeRef={active ? activeRowRef : undefined}
           draggable={view.sort === 'manual' && !catalog.locked}
           onSelect={(event) => selectCard(event, id, () => void activateRow(row))}
-          onAgent={(groupId, tabId) => void activateRow(row, { groupId, tabId })}
+          sessions={rowSessions}
+          sessionList={<SidebarSessionList rows={rowSessions} controls={sessionControls} />}
           onRemove={
             tree && deleteModifier && !catalog.loading && !catalog.locked && !catalog.block(tree)
               ? () => removeCards(tree)
@@ -667,7 +745,13 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   };
   const renderSection = (section: NestedSection, group: NestedSection[]) => {
     const { project, id, label, column } = section;
-    const isCollapsed = collapsed.includes(id);
+    const root = compactRoot(section);
+    const active = !!root && root.row.path === workspace.path;
+    const selected = root && selection.ids.has(root.row.id);
+    const folderRows = byFolder.get(id) ?? [];
+    const isCollapsed = foldedSection(section);
+    const FolderIcon = isCollapsed ? Folder : FolderOpen;
+    const waiting = root?.working && shell.workspaceActivity.get(id)?.agents.some((agent) => agent.waiting);
     const meta = projectMeta[id] ?? {};
     const mark = marks.get(id);
     const visual = column && columnVisual(column);
@@ -677,10 +761,9 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
       const moved = draggingProject.current;
       return canDrag && moved && moved !== id && group.some((item) => item.id === moved) ? moved : null;
     };
-    const expanded = () => {
-      toggleProject(id);
-    };
+    const toggleFolder = () => setFolded([id], !isCollapsed);
     const openMenu = (event: React.MouseEvent<HTMLButtonElement> | React.KeyboardEvent<HTMLButtonElement>) => {
+      if (root && selected) return openWorktreeMenu(menuPoint(event), root.row.id);
       if (project) setMenu({ kind: 'project', point: menuPoint(event), project });
     };
     return (
@@ -691,11 +774,20 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
         data-sidebar-group={section.kind}
         data-workspace-status={column?.id}
       >
-        <div className="app-project-header-wrap">
+        <div
+          className="app-project-header-wrap"
+          data-worktree-card-id={root?.row.id}
+          data-folder-selected={selected || (active && (isCollapsed || !folderRows.some((item) => item.current))) || undefined}
+        >
           <Button
             variant="plain"
             type="button"
             className="app-project-header"
+            ref={active ? activeRowRef : undefined}
+            data-sidebar-row-path={root?.row.path}
+            data-sidebar-worktree-id={root?.row.tree?.id}
+            data-sidebar-active-path={active ? id : undefined}
+            aria-current={active ? 'page' : undefined}
             draggable={canDrag}
             data-project-drop={projectDrop?.path === id ? (projectDrop.after ? 'after' : 'before') : undefined}
             onDragStart={(event) => {
@@ -727,67 +819,93 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
               if (isMenuKey(event)) openMenu(event);
               if ((event.key === 'ArrowRight' && isCollapsed) || (event.key === 'ArrowLeft' && !isCollapsed)) {
                 event.preventDefault();
-                toggleProject(id);
+                toggleFolder();
               }
             }}
-            onClick={expanded}
+            onClick={(event) => (root ? selectCard(event, root.row.id, toggleFolder) : toggleFolder())}
             onContextMenu={openMenu}
           >
             {project ? (
-              <ProjectBadge meta={meta} mark={mark} />
-            ) : (
               <span
-                className="text-muted-foreground inline-flex size-4 shrink-0 items-center justify-center"
-                style={{ color: visual?.color }}
+                aria-hidden
+                className="text-muted-foreground flex size-4 shrink-0 items-center justify-center"
+                data-repo-header-collapse-affordance=""
+                data-worktree-agent-mark-stack={root && folderRows.some((item) => item.agent) ? '' : undefined}
               >
-                <Icon className="size-3.5" />
+                {meta.image || meta.icon || meta.emoji || meta.monogram || meta.color ? (
+                  <ProjectBadge meta={meta} mark={mark} size={14} />
+                ) : (
+                  <FolderIcon className="size-3.5 stroke-[1.8]" />
+                )}
               </span>
+            ) : (
+              <Icon className="text-muted-foreground size-3.5 shrink-0" style={{ color: visual?.color }} />
             )}
             <span className="app-project-name">{label}</span>
-            {isCollapsed ? <ChevronRight className="text-muted-foreground size-3 shrink-0" /> : null}
+            {root?.unread && <span className="app-project-unread-dot" aria-label="未读" />}
+            {root?.working ? (
+              <ChatActivityMark waiting={!!waiting} />
+            ) : root?.failed ? (
+              <CircleX size={13} data-workspace-failure="" className="text-destructive shrink-0" aria-label="失败" />
+            ) : (
+              root?.sleeping && <Moon size={13} aria-label="休眠" />
+            )}
+            {!project && (isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />)}
           </Button>
           <div className="app-project-header-controls" data-repo-header-actions="">
-            <Button
-              variant="plain"
-              type="button"
-              className="app-sidebar-icon-btn"
-              data-repo-header-collapse-affordance=""
-              tooltip
-              aria-label={(isCollapsed ? '展开 ' : '折叠 ') + label}
-              onClick={expanded}
-            >
-              <ChevronDown className={isCollapsed ? '-rotate-90' : ''} />
-            </Button>
-            {project ? (
+            {project || column ? (
               <Button
                 variant="plain"
                 type="button"
                 className="app-sidebar-icon-btn"
-                tooltip aria-label={project.name + ' 项目操作'}
-                aria-haspopup="menu"
-                aria-expanded={menu?.kind === 'project' && menu.project.path === project.path}
-                onClick={openMenu}
-              >
-                <Ellipsis />
-              </Button>
-            ) : null}
-            {project?.branch || column ? (
-              <Button
-                variant="plain"
-                type="button"
-                className="app-sidebar-icon-btn"
-                tooltip aria-label={project ? '在 ' + project.name + ' 中创建工作树' : '在 ' + label + ' 中创建工作树'}
+                tooltip
+                aria-label={project ? '在 ' + label + ' 中新建会话' : '在 ' + label + ' 中创建工作树'}
                 disabled={catalog.locked}
-                onClick={() => catalog.requestCreation(project?.path, column?.id)}
+                onClick={(event) =>
+                  project
+                    ? void startChat(project.path)
+                    : catalog.requestCreation(undefined, column?.id, undefined, undefined, event.currentTarget)
+                }
               >
                 <Plus />
               </Button>
             ) : null}
+            {project && (
+              <Button
+                variant="plain"
+                type="button"
+                className="app-sidebar-icon-btn"
+                tooltip
+                aria-label={project.name + ' 项目操作'}
+                aria-haspopup="menu"
+                aria-expanded={
+                  menu?.kind === 'project' ? menu.project.path === id : menu?.kind === 'workspace' && menu.id === root?.row.id
+                }
+                onClick={openMenu}
+                onContextMenu={openMenu}
+              >
+                <EllipsisVertical />
+              </Button>
+            )}
           </div>
         </div>
-        {!isCollapsed ? (
-          <div className="app-project-worktrees">{section.entries.map((entry) => renderCard(entry, section))}</div>
-        ) : null}
+        {!isCollapsed &&
+          (root ? (
+            folderRows.length ? (
+              <SidebarSessionList rows={folderRows} controls={sessionControls} />
+            ) : (
+              <Button
+                variant="plain"
+                className="text-muted-foreground h-7 rounded-md pl-6 text-left text-xs hover:bg-(--work-hover)"
+                disabled={catalog.locked}
+                onClick={() => void startChat(id)}
+              >
+                新建会话
+              </Button>
+            )
+          ) : (
+            <div className="app-project-worktrees">{section.entries.map((entry) => renderCard(entry, section))}</div>
+          ))}
       </section>
     );
   };
@@ -800,6 +918,7 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
       ...prev,
       sectionCollapsed: false,
       collapsed: prev.collapsed.filter((id) => id !== path && id !== 'group:' + owner),
+      expanded: [...new Set([...prev.expanded, path])],
       view: { ...(entry ? revealSidebarEntry(prev.view, entry) : prev.view), group: 'repo' },
     }));
     window.requestAnimationFrame(() => {
@@ -813,14 +932,34 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
   };
   const filtered = hasSidebarFilters(view);
   const folded = sectionCollapsed;
+  const recentSection = () => {
+    const id = 'recent';
+    const open = layout.expanded.includes(id);
+    return (
+      <div data-sidebar-section={id} className="my-1">
+        <Button
+          variant="plain"
+          type="button"
+          className="text-muted-foreground flex h-7 w-full items-center gap-1 rounded-lg px-2 text-xs font-medium hover:bg-(--work-hover)"
+          aria-expanded={open}
+          onClick={() => setFolded([id], open)}
+        >
+          最近
+          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        </Button>
+        {open &&
+          (recent.length ? (
+            <SidebarSessionList rows={recent} controls={sessionControls} showProject />
+          ) : (
+            <div className="text-muted-foreground py-1 pl-6 text-xs">
+              {shell.sessionHistoryBusy ? '正在读取会话…' : '暂无最近会话'}
+            </div>
+          ))}
+      </div>
+    );
+  };
   return (
-    <div
-      ref={sidebarRef}
-      className="app-sidebar-shell"
-      data-sidebar-content-shell=""
-      hidden={!shell.sidebarOpen}
-      style={{ width: shell.sidebarWidth }}
-    >
+    <div ref={sidebarRef} className="app-sidebar-shell" data-sidebar-content-shell="" hidden={!shell.sidebarOpen}>
       <div className="app-sidebar-mobile-header">
         <span className="app-sidebar-mobile-title min-w-0 flex-1 truncate">{inbox ? '活动' : '工作区'}</span>
         {single ? (
@@ -895,9 +1034,16 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
                 工作区
               </ToggleGroupItem>
               <Tooltip>
-                <ToggleGroupItem asChild data-left-view="files" value="files" disabled={!workspace.path}
-                  className="work-segment disabled:pointer-events-auto disabled:cursor-default">
-                  <TooltipTrigger type="button" aria-keyshortcuts={workspace.path ? aria['show-files'] : undefined}>文件</TooltipTrigger>
+                <ToggleGroupItem
+                  asChild
+                  data-left-view="files"
+                  value="files"
+                  disabled={!workspace.path}
+                  className="work-segment disabled:pointer-events-auto disabled:cursor-default"
+                >
+                  <TooltipTrigger type="button" aria-keyshortcuts={workspace.path ? aria['show-files'] : undefined}>
+                    文件
+                  </TooltipTrigger>
                 </ToggleGroupItem>
                 <TooltipContent side="bottom" sideOffset={6}>
                   {workspace.path ? withShortcut('显示资源管理器', hints['show-files']) : '请先打开工作区'}
@@ -907,194 +1053,219 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
             {files && shell.sidebarOpen && <ExplorerSlot />}
             <div className="flex min-h-0 flex-1 flex-col" hidden={files}>
               <SidebarSearch open={() => setJumpOpen(true)} />
-              <div className="app-sidebar-header" data-sidebar-section-header="projects">
-                <div data-sidebar-section="projects" className="group/header relative flex h-full min-w-0 flex-1 items-center">
-                  <Button
-                    variant="plain"
-                    className="focus-visible:ring-sidebar-ring absolute inset-0 cursor-pointer rounded-md focus-visible:ring-2 disabled:cursor-default"
-                    type="button"
-                    data-sidebar-section-fold="projects"
-                    aria-expanded={!folded}
-                    aria-controls="sidebar-project-list"
-                    tooltip
-                    aria-label={folded ? '展开项目列表' : '折叠项目列表'}
-                    disabled={!projects.length}
-                    onClick={(event) => {
-                      patchLayout({ sectionCollapsed: !folded });
-                      if (event.detail > 0) event.currentTarget.blur();
-                    }}
-                  />
-                  <span className="app-sidebar-header-title pointer-events-none" data-sidebar-section-title="projects">
-                    项目
-                  </span>
-                  {projects.length ? (
-                    <ChevronDown
-                      aria-hidden
-                      data-sidebar-header-reveal=""
-                      className={cn(
-                        'text-muted-foreground pointer-events-none ml-1 size-3 transition-[opacity,transform] motion-reduce:transition-none',
-                        folded && '-rotate-90',
-                      )}
-                    />
-                  ) : null}
-                  {sections.length && !folded ? (
+              <div className="app-projects">
+                {recentSection()}
+                <div className="app-sidebar-header" data-sidebar-section-header="projects">
+                  <div data-sidebar-section="projects" className="group/header relative flex h-full min-w-0 flex-1 items-center">
                     <Button
                       variant="plain"
+                      className="focus-visible:ring-sidebar-ring absolute inset-0 cursor-pointer rounded-md focus-visible:ring-2 disabled:cursor-default"
                       type="button"
-                      className="app-sidebar-icon-btn app-sidebar-fold-all relative"
-                      data-sidebar-header-reveal=""
-                      shortcut="fold-projects" aria-label={allCollapsed ? '展开全部项目' : '折叠全部项目'}
-                      onClick={toggleAllCollapsed}
-                    >
-                      {allCollapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
-                    </Button>
-                  ) : null}
-                </div>
-                <div className="app-sidebar-header-actions">
-                  <SidebarOptions
-                    hasGroups={!!groups.length}
-                    view={view}
-                    change={patchView}
-                    projects={repositories.filter((p) => !projectMeta[p.path]?.hidden)}
-                  />
-                  <AddProjectMenu>
-                    <Button
-                      variant="ghost-muted"
-                      type="button"
-                      size="icon-xs"
-                      className="app-sidebar-icon-btn"
-                      aria-label="添加项目" tooltip
-                      data-sidebar-header-reveal=""
-                      disabled={locked}
-                    >
-                      <FolderPlus className="size-3.5" strokeWidth={2.25} />
-                    </Button>
-                  </AddProjectMenu>
-                  <Button
-                    variant="plain"
-                    type="button"
-                    className="app-sidebar-icon-btn"
-                    aria-label="新建工作区" shortcut="create"
-                    disabled={catalog.locked}
-                    onClick={() => catalog.requestCreation()}
-                  >
-                    <Plus />
-                  </Button>
-                </div>
-              </div>
-              <div
-                ref={projectListRef}
-                className="app-projects"
-                data-sidebar-projects-list=""
-                id="sidebar-project-list"
-                aria-label="项目列表"
-                hidden={folded}
-                onKeyDown={(event) => {
-                  if (
-                    event.defaultPrevented ||
-                    event.nativeEvent.isComposing ||
-                    event.keyCode === 229 ||
-                    event.altKey ||
-                    event.ctrlKey ||
-                    event.metaKey
-                  )
-                    return;
-                  const target = event.target;
-                  if (!(target instanceof HTMLButtonElement)) return;
-                  if (event.key === 'Escape' && selection.ids.size) {
-                    setSelection(emptySelection());
-                    event.preventDefault();
-                    return;
-                  }
-                  if (!target.hasAttribute('data-sidebar-row-path')) return;
-                  const rows = workspaceButtons().map((button) => ({ button, path: button.dataset['sidebarRowPath'] ?? '' }));
-                  const path = target.dataset['sidebarRowPath'] ?? '';
-                  const id = target.closest<HTMLElement>('[data-worktree-card-id]')?.dataset['worktreeCardId'];
-                  const next =
-                    event.key === 'Home'
-                      ? rows[0]
-                      : event.key === 'End'
-                        ? rows.at(-1)
-                        : event.key === 'ArrowDown' || event.key === 'ArrowUp'
-                          ? cycleWorkspace(rows, path, event.key === 'ArrowDown' ? 1 : -1)
-                          : undefined;
-                  if (!next) return;
-                  event.preventDefault();
-                  if (event.shiftKey && id) {
-                    const nextId = next.button.closest<HTMLElement>('[data-worktree-card-id]')?.dataset['worktreeCardId'];
-                    const visible = visibleCardIds();
-                    if (nextId)
-                      setSelection((prev) => selectCards({ ...prev, anchor: prev.anchor ?? id }, visible, nextId, 'range'));
-                  }
-                  next.button.focus();
-                }}
-              >
-                {!sections.length && !filtered && hiddenProjects.length > 0 ? (
-                  <div className="text-muted-foreground px-3 py-4 text-xs">
-                    所有项目都已隐藏，可从下方的“已隐藏的项目”中重新显示
+                      data-sidebar-section-fold="projects"
+                      aria-expanded={!folded}
+                      aria-controls="sidebar-project-list"
+                      tooltip
+                      aria-label={folded ? '展开项目列表' : '折叠项目列表'}
+                      disabled={!projects.length}
+                      onClick={(event) => {
+                        patchLayout({ sectionCollapsed: !folded });
+                        if (event.detail > 0) event.currentTarget.blur();
+                      }}
+                    />
+                    <span className="app-sidebar-header-title pointer-events-none" data-sidebar-section-title="projects">
+                      工作区
+                    </span>
+                    {projects.length ? (
+                      <ChevronDown
+                        aria-hidden
+                        data-sidebar-header-reveal=""
+                        className={cn(
+                          'text-muted-foreground pointer-events-none ml-1 size-3 transition-[opacity,transform] motion-reduce:transition-none',
+                          folded && '-rotate-90',
+                        )}
+                      />
+                    ) : null}
                   </div>
-                ) : !sections.length ? (
-                  <div className="app-sidebar-empty">
-                    <FolderGit2 />
-                    <span>{filtered ? '未找到匹配项目' : shell.workspaceBusy ? '正在读取项目…' : '还没有最近项目'}</span>
-                    {filtered ? (
+                  <div className="app-sidebar-header-actions">
+                    {showBoard && isMyGo() && workspace.recent.length > 0 ? (
+                      <Button
+                        variant={catalog.open ? 'secondary' : 'ghost-muted'}
+                        type="button"
+                        size="icon-xs"
+                        className="app-sidebar-icon-btn"
+                        data-workspace-board-trigger=""
+                        data-sidebar-header-reveal=""
+                        aria-label="工作区看板"
+                        aria-pressed={catalog.open}
+                        aria-haspopup="dialog"
+                        aria-controls="workspace-board"
+                        shortcut="workspace-board"
+                        tooltip="工作区看板"
+                        onClick={catalog.toggle}
+                      >
+                        <Kanban />
+                      </Button>
+                    ) : null}
+                    <SidebarOptions
+                      hasGroups={!!groups.length}
+                      view={view}
+                      change={patchView}
+                      projects={repositories.filter((p) => !projectMeta[p.path]?.hidden)}
+                    />
+                    <AddProjectMenu>
+                      <Button
+                        variant="ghost-muted"
+                        type="button"
+                        size="icon-xs"
+                        className="app-sidebar-icon-btn"
+                        aria-label="添加项目"
+                        tooltip
+                        data-sidebar-header-reveal=""
+                        disabled={locked}
+                      >
+                        <FolderPlus className="size-3.5" strokeWidth={2.25} />
+                      </Button>
+                    </AddProjectMenu>
+                    {sections.length && !folded ? (
                       <Button
                         variant="plain"
                         type="button"
-                        className="file-pane-retry"
-                        onClick={() => {
-                          patchView(noSidebarFilters);
-                        }}
+                        className="app-sidebar-icon-btn app-sidebar-fold-all relative"
+                        shortcut="fold-projects"
+                        aria-label={allCollapsed ? '展开全部项目' : '折叠全部项目'}
+                        onClick={toggleAllCollapsed}
                       >
-                        清除筛选条件
+                        {allCollapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
                       </Button>
-                    ) : (
-                      <AddProjectMenu>
-                        <Button variant="plain" type="button" className="file-pane-retry" disabled={locked}>
-                          <FolderOpen />
-                          添加项目…
-                        </Button>
-                      </AddProjectMenu>
-                    )}
-                  </div>
-                ) : (
-                  groupedSections.map(([group, members]) => (
-                    <div
-                      key={group === null ? 'pins' : 'group:' + group}
-                      data-project-group={group ?? undefined}
-                      className={group ? '[&_.app-project]:pl-2.5' : undefined}
-                    >
-                      {group ? (
-                        <ProjectGroupHeader
-                          name={group}
-                          expanded={!collapsed.includes('group:' + group)}
-                          menuOpen={menu?.kind === 'group' && menu.name === group}
-                          toggle={() => {
-                            toggleProject('group:' + group);
-                          }}
-                          onMenu={(point) => setMenu({ kind: 'group', name: group, point })}
-                        />
-                      ) : null}
-                      {(!group || !collapsed.includes('group:' + group)) &&
-                        members.map((section) => renderSection(section, members))}
-                    </div>
-                  ))
-                )}
-                {catalog.data?.failures.length ? (
-                  <div className="text-muted-foreground px-2 py-1 text-xs">
+                    ) : null}
                     <Button
                       variant="plain"
-                      className="hover:bg-foreground/5 flex w-full cursor-pointer items-center gap-1 rounded px-1 py-1 text-left"
                       type="button"
-                      disabled={catalog.loading}
-                      onClick={catalog.refresh}
-                      aria-description={catalog.data.failures.join(' · ')}
+                      className="app-sidebar-icon-btn"
+                      aria-label="新建工作区"
+                      shortcut="create"
+                      disabled={catalog.locked}
+                      onClick={(event) =>
+                        catalog.requestCreation(undefined, undefined, undefined, undefined, event.currentTarget)
+                      }
                     >
-                      <RotateCw className="size-3 shrink-0" />
-                      <span className="truncate">{catalog.data.failures[0]}</span>
+                      <Plus />
                     </Button>
                   </div>
-                ) : null}
+                </div>
+                <div
+                  ref={projectListRef}
+                  data-sidebar-projects-list=""
+                  id="sidebar-project-list"
+                  aria-label="项目列表"
+                  hidden={folded}
+                  onKeyDown={(event) => {
+                    if (
+                      event.defaultPrevented ||
+                      event.nativeEvent.isComposing ||
+                      event.keyCode === 229 ||
+                      event.altKey ||
+                      event.ctrlKey ||
+                      event.metaKey
+                    )
+                      return;
+                    const target = event.target;
+                    if (!(target instanceof HTMLButtonElement)) return;
+                    if (event.key === 'Escape' && selection.ids.size) {
+                      setSelection(emptySelection());
+                      event.preventDefault();
+                      return;
+                    }
+                    if (!target.hasAttribute('data-sidebar-row-path')) return;
+                    const rows = workspaceButtons().map((button) => ({ button, path: button.dataset['sidebarRowPath'] ?? '' }));
+                    const path = target.dataset['sidebarRowPath'] ?? '';
+                    const id = target.closest<HTMLElement>('[data-worktree-card-id]')?.dataset['worktreeCardId'];
+                    const next =
+                      event.key === 'Home'
+                        ? rows[0]
+                        : event.key === 'End'
+                          ? rows.at(-1)
+                          : event.key === 'ArrowDown' || event.key === 'ArrowUp'
+                            ? cycleWorkspace(rows, path, event.key === 'ArrowDown' ? 1 : -1)
+                            : undefined;
+                    if (!next) return;
+                    event.preventDefault();
+                    if (event.shiftKey && id) {
+                      const nextId = next.button.closest<HTMLElement>('[data-worktree-card-id]')?.dataset['worktreeCardId'];
+                      const visible = visibleCardIds();
+                      if (nextId)
+                        setSelection((prev) => selectCards({ ...prev, anchor: prev.anchor ?? id }, visible, nextId, 'range'));
+                    }
+                    next.button.focus();
+                  }}
+                >
+                  {!sections.length && !filtered && hiddenProjects.length > 0 ? (
+                    <div className="text-muted-foreground px-3 py-4 text-xs">
+                      所有项目都已隐藏，可从下方的“已隐藏的项目”中重新显示
+                    </div>
+                  ) : !sections.length ? (
+                    <div className="app-sidebar-empty">
+                      <FolderGit2 />
+                      <span>{filtered ? '未找到匹配项目' : shell.workspaceBusy ? '正在读取项目…' : '还没有最近项目'}</span>
+                      {filtered ? (
+                        <Button
+                          variant="plain"
+                          type="button"
+                          className="file-pane-retry"
+                          onClick={() => {
+                            patchView(noSidebarFilters);
+                          }}
+                        >
+                          清除筛选条件
+                        </Button>
+                      ) : (
+                        <AddProjectMenu>
+                          <Button variant="plain" type="button" className="file-pane-retry" disabled={locked}>
+                            <FolderOpen />
+                            添加项目…
+                          </Button>
+                        </AddProjectMenu>
+                      )}
+                    </div>
+                  ) : (
+                    groupedSections.map(([group, members]) => (
+                      <div
+                        key={group === null ? 'pins' : 'group:' + group}
+                        data-project-group={group ?? undefined}
+                        className={group ? '[&_.app-project]:pl-2.5' : undefined}
+                      >
+                        {group ? (
+                          <ProjectGroupHeader
+                            name={group}
+                            expanded={!collapsed.includes('group:' + group)}
+                            menuOpen={menu?.kind === 'group' && menu.name === group}
+                            toggle={() => {
+                              toggleProject('group:' + group);
+                            }}
+                            onMenu={(point) => setMenu({ kind: 'group', name: group, point })}
+                          />
+                        ) : null}
+                        {(!group || !collapsed.includes('group:' + group)) &&
+                          members.map((section) => renderSection(section, members))}
+                      </div>
+                    ))
+                  )}
+                  {catalog.data?.failures.length ? (
+                    <div className="text-muted-foreground px-2 py-1 text-xs">
+                      <Button
+                        variant="plain"
+                        className="hover:bg-foreground/5 flex w-full cursor-pointer items-center gap-1 rounded px-1 py-1 text-left"
+                        type="button"
+                        disabled={catalog.loading}
+                        onClick={catalog.refresh}
+                        aria-description={catalog.data.failures.join(' · ')}
+                      >
+                        <RotateCw className="size-3 shrink-0" />
+                        <span className="truncate">{catalog.data.failures[0]}</span>
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               </div>
               {!folded && hiddenProjects.length > 0 ? (
                 <HiddenProjects
@@ -1108,7 +1279,6 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
           </>
         )}
       </div>
-      {children}
       {jumpOpen ? (
         <WorkspaceJump
           entries={entries}
@@ -1117,6 +1287,9 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
           projects={sortedProjects}
           close={() => setJumpOpen(false)}
           activate={activateRow}
+          sessions={byFolder}
+          archived={archived}
+          openSession={openSession}
           reveal={revealProject}
           remove={removeCards}
         />
@@ -1127,7 +1300,7 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
           <ProjectGroupMenu
             target={menu}
             close={closeMenu}
-            rename={() => setDialog({ kind: 'rename', name: menu.name })}
+            rename={() => setDialog({ kind: 'rename', name: menu.name, anchor: menuPopoverAnchor(menu.point) })}
             remove={() =>
               setDialog({
                 kind: 'delete-group',
@@ -1147,7 +1320,9 @@ export function WorkspaceSidebar({ catalog, children }: { catalog: WorktreeCatal
             close={closeMenu}
             unread={unreadCards}
             markRead={markRead}
-            edit={(row) => setDialog({ kind: 'details', row })}
+            edit={(row) =>
+              setDialog({ kind: 'details', row, anchor: menu ? menuPopoverAnchor(menu.point) : actionPopoverAnchor() })
+            }
             open={(row, agent) => void activateRow(row, agent)}
             chooseParent={(row) => setDialog({ kind: 'parent', row, point: menu.point })}
             remove={requestRemove}

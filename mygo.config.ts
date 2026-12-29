@@ -33,6 +33,8 @@ export default defineConfig(({ command }) => ({
   // The native updater reads icon.png from the deployed resources.
   resourcesExclude: [
     ...(command === 'build' && !embed ? [] : ['*/frontend.zip']),
+    // Keep optional web testing runtimes separate from application packages.
+    '**/work-testing',
     // Older checkouts can still have generated CLI binaries under resources/.
     '*/bin/chat',
     '*/bin/chat.exe',

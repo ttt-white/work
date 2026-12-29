@@ -5,6 +5,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { recordArtifacts } from './perf/artifacts.mjs';
 import { hasMacIdentity } from './release/macos-sign.mjs';
+import { prepareSDKArchive } from './sdk-archive.mjs';
 
 const args = process.argv.slice(2);
 function flag(name) {
@@ -24,12 +25,16 @@ const enabled = (name) =>
 const includesWindows = targets.some((t) => t.startsWith('windows/'));
 const embed = process.env.WORK_EMBED_FRONTEND === '1' || targets.some((t) => /^(ios|android)(\/|$)/.test(t));
 const stored = includesWindows && !embed && process.env.WORK_WINDOWS_STORED !== '0' && !enabled('skip-installer');
-const env = {
+let env = {
   ...(targets.every((t) => /^(darwin|linux|windows)\//.test(t)) ? desktopGoEnv() : process.env),
   WORK_NATIVE_BUILD: explicit ? '' : '1',
   WORK_EMBED_FRONTEND: embed ? '1' : '',
   WORK_WINDOWS_STORED: stored ? '1' : '',
 };
+const archiveSDK = !embed && targets.every((t) => /^(darwin|linux|windows)\//.test(t)) && env.WORK_SDK_ARCHIVE === '1';
+if (archiveSDK) {
+  env = prepareSDKArchive(env);
+}
 if (process.platform === 'darwin' && targets.some((t) => t.startsWith('darwin/')) && flag('sign') === undefined) {
   if (hasMacIdentity(env.WORK_MACOS_KEYCHAIN)) env.WORK_MACOS_SIGN = '1';
   else if (env.WORK_MACOS_SIGN === '1') throw Error('缺少 Work 固定签名证书，已停止构建。');
@@ -58,5 +63,5 @@ if (result.status === 0 && stored) {
   }
 }
 if (result.status === 0 && !embed && targets.some((t) => /^(darwin|linux|windows)\//.test(t))) {
-  recordArtifacts(out, targets, enabled('skip-dmg'), enabled('skip-installer'));
+  recordArtifacts(out, targets, enabled('skip-dmg'), enabled('skip-installer'), archiveSDK);
 }

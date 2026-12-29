@@ -2,10 +2,10 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { AgentDefaultMenu } from '../agent-default-menu';
 import { isMyGo } from 'mygo-runtime';
 import { Textarea } from '@/chat/ui/textarea';
-import { useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { Check, ChevronDown, MessageSquare, RefreshCw, SquareTerminal, Terminal, X, Zap } from 'lucide-react';
-import { AGENT_NAMES, AGENT_ORDER, selectModel } from '@/chat/data';
-import { useShell } from '@/chat/store';
+import { AGENT_NAMES, AGENT_ORDER, perAgent, selectModel } from '@/chat/data';
+import { useShellFields } from '@/chat/store';
 import type { AgentId } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/chat/ui/command';
@@ -16,7 +16,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from '@/chat/ui/dropdown-menu';
-import { Popover, PopoverTrigger, PopoverContent } from '@/chat/ui/popover';
+import { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from '@/chat/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/chat/ui/tooltip';
 import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
 import { Switch } from '@/chat/ui/switch';
@@ -36,10 +36,17 @@ type Props = {
   chatOnly?: boolean;
   inlineSurface?: boolean;
   hidePermissions?: boolean;
+  hideFastMode?: boolean;
   allowedAgents?: readonly AgentId[];
   lockedAgent?: boolean;
   handoff?: boolean;
   disabled?: boolean;
+  /** Host-owned picker opened from an iframe. Uses the same menu and keyboard handling. */
+  external?: {
+    anchor: RefObject<{ getBoundingClientRect(): DOMRect }>;
+    close: () => void;
+  };
+  allowedModels?: readonly { agent: string; model: string }[];
 };
 const effortLabel = (value: string) => choiceLabel({ value, label: value }, 'effort');
 function labelOf(m: Model) {
@@ -62,33 +69,50 @@ export function AgentLaunchPicker({
   chatOnly = false,
   inlineSurface = false,
   hidePermissions = false,
+  hideFastMode = false,
   allowedAgents,
   lockedAgent = false,
   handoff = false,
   disabled = false,
+  external,
+  allowedModels,
 }: Props) {
-  const { shell, actions } = useShell();
+  const { shell, actions } = useShellFields('catalog', 'available', 'defaultAgent', 'workspace', 'catalogBusy');
+  const catalog = useMemo(
+    () =>
+      allowedModels
+        ? perAgent((id) =>
+            shell.catalog[id].filter((m) => allowedModels.some((item) => item.agent === id && item.model === m.value)),
+          )
+        : shell.catalog,
+    [allowedModels, shell.catalog],
+  );
   const terminalUnavailable = handoff && (!isMyGo() || !shell.workspace.path);
   const agent = AGENT_ORDER.find((a) => a === c.agent) ?? shell.defaultAgent;
-  const candidates = handoff
-    ? shell.available.filter((a) => shell.catalog[a].length > 0)
-    : lockedAgent
-      ? [agent]
-      : shell.available.includes(agent)
-        ? shell.available
-        : [agent, ...shell.available];
-  const agents = allowedAgents ? candidates.filter((id) => allowedAgents.includes(id)) : candidates;
-  const [open, setOpen] = useState(false),
+  const agents = useMemo(() => {
+    const candidates = handoff
+      ? shell.available.filter((a) => catalog[a].length > 0)
+      : lockedAgent
+        ? [agent]
+        : shell.available.includes(agent)
+          ? shell.available
+          : [agent, ...shell.available];
+    return (allowedAgents ? candidates.filter((id) => allowedAgents.includes(id)) : candidates).filter(
+      (id) => !allowedModels || catalog[id].length > 0,
+    );
+  }, [handoff, lockedAgent, agent, shell.available, catalog, allowedAgents, allowedModels]);
+  const [localOpen, setOpen] = useState(false),
     [pane, browse] = useState(agent),
     [query, search] = useState(''),
     [highlight, point] = useState('');
+  const open = !!external || localOpen;
   const input = useRef<HTMLInputElement>(null),
     keyboard = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [placement, place] = useState<{ side: 'top' | 'bottom'; height: number }>();
   const [drafts, setDrafts] = useState<Partial<Record<AgentId, LaunchOptions>>>({});
-  const models = shell.catalog[pane],
-    current = shell.catalog[agent].find((m) => m.value === c.model);
+  const models = catalog[pane],
+    current = catalog[agent].find((m) => m.value === c.model);
   const paneDraft = pane === agent ? c : drafts[pane];
   const model = paneDraft?.model ? models.find((m) => m.value === paneDraft.model) : defaults(models);
   const explicit = !!paneDraft?.model;
@@ -106,61 +130,90 @@ export function AgentLaunchPicker({
       : c.allowEdits
         ? '允许编辑文件'
         : '只读';
-  const show = (next: boolean, seed = '') => {
-    if (next && trigger.current) {
-      const r = trigger.current.getBoundingClientRect(),
-        above = Math.floor(r.top - 12),
-        below = Math.floor(window.innerHeight - r.bottom - 12);
-      place(
-        below >= 240 || below >= above
-          ? { side: 'bottom', height: Math.max(0, below) }
-          : { side: 'top', height: Math.max(0, above) },
-      );
-    }
-    setOpen(next);
-    browse(agent);
-    search(seed);
-    point('');
-    keyboard.current = false;
-  };
-  const switchPane = (id: AgentId) => {
+  const show = useCallback(
+    (next: boolean, seed = '') => {
+      if (!next && external) {
+        external.close();
+        return;
+      }
+      const anchor = external?.anchor.current ?? trigger.current;
+      if (next && anchor) {
+        const r = anchor.getBoundingClientRect(),
+          above = Math.floor(r.top - 12),
+          below = Math.floor(window.innerHeight - r.bottom - 12);
+        place(
+          below >= 240 || below >= above
+            ? { side: 'bottom', height: Math.max(0, below) }
+            : { side: 'top', height: Math.max(0, above) },
+        );
+      }
+      setOpen(next);
+      browse(agent);
+      search(seed);
+      point('');
+      keyboard.current = false;
+    },
+    [agent, external],
+  );
+  const switchPane = useCallback((id: AgentId) => {
     browse(id);
     search('');
     point('');
     input.current?.focus({ preventScroll: true });
-  };
-  const choose = (id: AgentId, picked: Model | undefined, patch: Partial<LaunchOptions> = {}, close = false) => {
-    const same = id === agent;
-    if (disabled || !agents.includes(id)) return;
-    const saved = same ? c : drafts[id];
-    if (!same) setDrafts((previous) => ({ ...previous, [agent]: c }));
-    const selection = selectModel(shell.catalog[id], {
-      model: picked?.value ?? '',
-      ...(saved?.model
-        ? { effort: saved.effort || 'default', ...(saved.model === picked?.value ? { fastMode: saved.fast } : {}) }
-        : {}),
-    });
-    update({
-      agent: id,
-      model: picked?.value ?? '',
-      effort: picked && selection.effort !== 'default' ? (selection.effort ?? '') : '',
-      fast: !!picked && !!selection.fastMode,
-      allowEdits: same && c.allowEdits && (patch.surface ?? c.surface) === 'chat',
-      extraAgentArgs: same ? c.extraAgentArgs : '',
-      ...patch,
-    });
-    if (close) show(false);
-    else switchPane(id);
-  };
-  const words = query.trim().toLowerCase().split(/\s+/);
+  }, []);
+  const choose = useCallback(
+    (id: AgentId, picked: Model | undefined, patch: Partial<LaunchOptions> = {}, close = false) => {
+      const same = id === agent;
+      if (disabled || !agents.includes(id)) return;
+      const saved = same ? c : drafts[id];
+      if (!same) setDrafts((previous) => ({ ...previous, [agent]: c }));
+      const selection = selectModel(catalog[id], {
+        model: picked?.value ?? '',
+        ...(saved?.model
+          ? { effort: saved.effort || 'default', ...(saved.model === picked?.value ? { fastMode: saved.fast } : {}) }
+          : {}),
+      });
+      update({
+        agent: id,
+        model: picked?.value ?? '',
+        effort: picked && selection.effort !== 'default' ? (selection.effort ?? '') : '',
+        fast: !!picked && !!selection.fastMode,
+        allowEdits: same && c.allowEdits && (patch.surface ?? c.surface) === 'chat',
+        extraAgentArgs: same ? c.extraAgentArgs : '',
+        ...patch,
+      });
+      if (close) show(false);
+      else switchPane(id);
+    },
+    [agent, agents, c, disabled, drafts, catalog, show, switchPane, update],
+  );
+  // Keep rows and resize observers intact while the pointer highlight moves.
+  const modelRows = useMemo(
+    () =>
+      models.map((m) => (
+        <AgentPickerModelRow
+          key={m.value}
+          value={modelKey(pane, m)}
+          label={labelOf(m)}
+          current={model === m}
+          onSelect={() => choose(pane, m, {}, keyboard.current)}
+        />
+      )),
+    [models, pane, model, choose],
+  );
   const searching = !!query.trim();
-  const match = (text: string) => words.every((w) => text.toLowerCase().includes(w));
-  const searchAgents = searching ? agents.filter((a) => match(AGENT_NAMES[a])) : [];
-  const results = searching
-    ? agents.flatMap((a) =>
-        shell.catalog[a].filter((m) => match([AGENT_NAMES[a], labelOf(m), m.value].join(' '))).map((m) => ({ a, m })),
-      )
-    : [];
+  const { searchAgents, results } = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/);
+    const match = (text: string) => words.every((word) => text.toLowerCase().includes(word));
+    return {
+      searchAgents: searching ? agents.filter((a) => match(AGENT_NAMES[a])) : [],
+      results: searching
+        ? agents.flatMap((a) =>
+            catalog[a].filter((m) => match([AGENT_NAMES[a], labelOf(m), m.value].join(' '))).map((m) => ({ a, m })),
+          )
+        : [],
+    };
+  }, [query, searching, agents, catalog]);
   const focused =
     highlight ||
     (searching
@@ -189,44 +242,48 @@ export function AgentLaunchPicker({
   ];
   return (
     <div className="min-w-0 space-y-2">
-      <Popover open={open} onOpenChange={show} modal>
-        <AgentDefaultMenu agent={agent} defaults={preferences}>
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              ref={trigger}
-              disabled={disabled}
-              variant="outline"
-              data-agent-launch-picker-trigger="true"
-              data-handoff-model-trigger={handoff ? '' : undefined}
-              aria-label={showAgent ? '选择智能体，' + AGENT_NAMES[agent] + (handoff ? '，' + surfaceLabel : '') : '选择智能体'}
-              className="w-full min-w-0 justify-start"
-              onKeyDown={(e) => {
-                if (open || e.nativeEvent.isComposing || e.keyCode === 229 || e.metaKey || e.altKey || e.ctrlKey) return;
-                if (e.key === 'ArrowDown' || (e.key.length === 1 && e.key !== ' ')) {
-                  e.preventDefault();
-                  show(true, e.key === 'ArrowDown' ? '' : e.key);
-                }
-              }}
-            >
-              {showAgent && <AgentIcon agent={agent} size={14} />}
-              <span className="min-w-0 flex-1 truncate text-left">
-                {
-                  <>
-                    {showAgent ? AGENT_NAMES[agent] : '选择智能体'}
-                    {detail && <span className="text-muted-foreground"> · {detail}</span>}
-                  </>
-                }
-              </span>
-              {handoff && showAgent && (
-                <span className="text-muted-foreground flex shrink-0 items-center" aria-hidden="true">
-                  {c.surface === 'terminal' ? <SquareTerminal className="size-3.5" /> : <MessageSquare className="size-3.5" />}
+      <Popover open={open} onOpenChange={show} modal={!!external}>
+        {external ? (
+          <PopoverAnchor virtualRef={external.anchor} />
+        ) : (
+          <AgentDefaultMenu agent={agent} defaults={preferences}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                ref={trigger}
+                disabled={disabled}
+                variant="outline"
+                data-agent-launch-picker-trigger="true"
+                data-handoff-model-trigger={handoff ? '' : undefined}
+                aria-label={showAgent ? '选择智能体，' + AGENT_NAMES[agent] + (handoff ? '，' + surfaceLabel : '') : '选择智能体'}
+                className="w-full min-w-0 justify-start"
+                onKeyDown={(e) => {
+                  if (open || e.nativeEvent.isComposing || e.keyCode === 229 || e.metaKey || e.altKey || e.ctrlKey) return;
+                  if (e.key === 'ArrowDown' || (e.key.length === 1 && e.key !== ' ')) {
+                    e.preventDefault();
+                    show(true, e.key === 'ArrowDown' ? '' : e.key);
+                  }
+                }}
+              >
+                {showAgent && <AgentIcon agent={agent} size={14} />}
+                <span className="min-w-0 flex-1 truncate text-left">
+                  {
+                    <>
+                      {showAgent ? AGENT_NAMES[agent] : '选择智能体'}
+                      {detail && <span className="text-muted-foreground"> · {detail}</span>}
+                    </>
+                  }
                 </span>
-              )}
-              <ChevronDown className="text-muted-foreground size-3.5" />
-            </Button>
-          </PopoverTrigger>
-        </AgentDefaultMenu>
+                {handoff && showAgent && (
+                  <span className="text-muted-foreground flex shrink-0 items-center" aria-hidden="true">
+                    {c.surface === 'terminal' ? <SquareTerminal className="size-3.5" /> : <MessageSquare className="size-3.5" />}
+                  </span>
+                )}
+                <ChevronDown className="text-muted-foreground size-3.5" />
+              </Button>
+            </PopoverTrigger>
+          </AgentDefaultMenu>
+        )}
         <PopoverContent
           tone="menu"
           align="start"
@@ -244,11 +301,15 @@ export function AgentLaunchPicker({
             event.preventDefault();
             input.current?.focus({ preventScroll: true });
           }}
+          onCloseAutoFocus={(event) => {
+            if (external) event.preventDefault();
+          }}
           onEscapeKeyDown={(e) => {
             if (e.isComposing || e.keyCode === 229) e.preventDefault();
           }}
         >
           <Command
+            label="搜索所有智能体和模型"
             data-agent-launch-setup=""
             surface="inline"
             density="model"
@@ -332,15 +393,7 @@ export function AgentLaunchPicker({
                   </CommandGroup>
                 ) : (
                   <CommandGroup key={pane}>
-                    {models.map((m) => (
-                      <AgentPickerModelRow
-                        key={m.value}
-                        value={modelKey(pane, m)}
-                        label={labelOf(m)}
-                        current={model === m}
-                        onSelect={() => choose(pane, m, {}, keyboard.current)}
-                      />
-                    ))}
+                    {modelRows}
                     {!models.length && (
                       <div className="text-muted-foreground p-3 text-xs">
                         {shell.catalogBusy ? '正在加载模型…' : '模型不可用，请检查 CLI 和登录状态。'}
@@ -358,7 +411,7 @@ export function AgentLaunchPicker({
                   </CommandGroup>
                 )}
               </CommandList>
-              {!searching && model && (levels.length > 0 || model.fast) && (
+              {!searching && model && (levels.length > 0 || (!hideFastMode && model.fast)) && (
                 <div
                   className="bg-muted/55 scrollbar-sleek ml-1.5 flex w-[min(11rem,32vw)] shrink-0 flex-col gap-px overflow-y-auto rounded-lg p-1"
                   role="group"
@@ -385,7 +438,7 @@ export function AgentLaunchPicker({
                       ))}
                     </>
                   )}
-                  {model.fast && (
+                  {!hideFastMode && model.fast && (
                     <label className="mt-1 flex h-7 items-center gap-1.5 px-2 text-xs">
                       <Zap className="size-3.5" />
                       <span className="min-w-0 flex-1 truncate">快速模式</span>
@@ -418,8 +471,12 @@ export function AgentLaunchPicker({
                   聊天
                 </ToggleGroupItem>
                 <Tooltip>
-                  <ToggleGroupItem value="terminal" asChild disabled={terminalUnavailable}
-                    className="disabled:pointer-events-auto disabled:cursor-not-allowed">
+                  <ToggleGroupItem
+                    value="terminal"
+                    asChild
+                    disabled={terminalUnavailable}
+                    className="disabled:pointer-events-auto disabled:cursor-not-allowed"
+                  >
                     <TooltipTrigger type="button" aria-description={terminalUnavailable ? '需要本地工作区和桌面终端' : undefined}>
                       <SquareTerminal className="size-3.5" />
                       终端
@@ -460,7 +517,7 @@ export function AgentLaunchPicker({
       )}
       {!handoff && (
         <>
-          {(!shell.catalog[agent].length || (c.model && !current)) && (
+          {(!catalog[agent].length || (c.model && !current)) && (
             <div className="text-muted-foreground text-xs">
               {shell.catalogBusy ? '正在加载模型…' : (c.model || AGENT_NAMES[agent]) + ' 不可用'}
               <Button size="xs" variant="ghost" disabled={shell.catalogBusy} onClick={() => void actions.refreshModels()}>

@@ -28,14 +28,21 @@ type acpPacket struct {
 
 type acpCapabilities struct {
 	LoadSession         bool
-	SessionCapabilities struct{ Delete *struct{} }
-	PromptCapabilities  struct{ Image bool }
-	Meta                struct {
+	SessionCapabilities struct {
+		Delete *struct{}
+		Resume *struct{}
+	}
+	PromptCapabilities struct{ Image bool }
+	Meta               struct {
 		Antigravity struct{ SystemPrompt struct{ Append bool } }
 	} `json:"_meta"`
 }
 
 type acpClient struct {
+	profile        string
+	resume         *AgentSessionRef
+	version        string
+	initialModels  acpModelState
 	agent          string
 	cmd            *exec.Cmd
 	input          io.WriteCloser
@@ -54,6 +61,12 @@ type acpClient struct {
 }
 
 func agentBinary(agent string) string {
+	if spec, ok := specFor(agent); ok {
+		if spec.ChatCommand != "" {
+			return spec.ChatCommand
+		}
+		return spec.CLI
+	}
 	switch agent {
 	case "antigravity":
 		return "agy"
@@ -92,22 +105,50 @@ func startACP(ctx context.Context, agent, cwd string, discovery bool, mode strin
 			args = append(args, "--gemini-dir", filepath.Join(temporary, "home"), "--app-data-dir", filepath.Join(temporary, "data"))
 		}
 	default:
-		return nil, errors.New("不支持的 ACP 智能体")
+		spec, ok := specFor(agent)
+		if !ok || spec.ChatCommand == "" || discovery && agent != "dsh" {
+			return nil, errors.New("不支持的 ACP 智能体或探测方式")
+		}
+		args = append([]string{}, spec.ChatArgs...)
+		extra = acpLaunchEnvironment(agent)
+
 	}
 	// Cancelling the menu or turn must still allow a final delete/cancel RPC.
 	// All reads/writes have their own caller deadline, and close bounds exit.
 	process, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	cmd := agentCommand(process, agentBinary(agent), cwd, args...)
-	cmd.Env = append(cmd.Env, extra...)
-	c := &acpClient{agent: agent, cmd: cmd, cancel: cancel, temporary: temporary, packets: make(chan acpPacket, 4)}
+	version := ""
+	if spec, ok := specFor(agent); ok && !discovery {
+		var err error
+		version, err = checkACPVersion(ctx, spec, cwd)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+	}
 	var err error
+	if agent == "dsh" {
+		args, temporary, err = prepareDshLaunch(args, mode, discovery)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+	}
+	cmd := agentCommand(process, chatBinary(process, agent, cwd), cwd, args...)
+	cmd.Env = append(cmd.Env, extra...)
+	profile := configureACPEnvironment(cmd, agent, mode)
+	c := &acpClient{profile: profile, agent: agent, cmd: cmd, cancel: cancel, temporary: temporary, packets: make(chan acpPacket, 4), version: version}
 	c.input, err = cmd.StdinPipe()
 	if err == nil {
 		c.output, err = cmd.StdoutPipe()
 	}
 	if err == nil {
 		turn, _ := ctx.Value(TurnProcessKey{}).(*ActiveTurn)
-		err = startAgentProcess(cmd, turn)
+		// Hermes' profile gateway serves other chats and must outlive this child/job.
+		if agent == "hermes" {
+			err = cmd.Start()
+		} else {
+			err = startAgentProcess(cmd, turn)
+		}
 	}
 	if err != nil {
 		c.close()
@@ -125,6 +166,8 @@ func startACP(ctx context.Context, agent, cwd string, discovery bool, mode strin
 	var init struct {
 		ProtocolVersion   int
 		AgentCapabilities acpCapabilities
+		AuthMethods       []struct{ ID string }
+		Meta              struct{ ModelState acpModelState } `json:"_meta"`
 	}
 	err = c.request(ctx, "initialize", Frame{"protocolVersion": 1, "clientInfo": Frame{"name": appSlug, "version": "1"}, "clientCapabilities": Frame{}}, &init)
 	if err != nil || init.ProtocolVersion != 1 {
@@ -132,6 +175,31 @@ func startACP(ctx context.Context, agent, cwd string, discovery bool, mode strin
 		return nil, errors.New("智能体未能初始化 ACP 会话，请检查 CLI 版本和登录状态")
 	}
 	c.caps = init.AgentCapabilities
+	if agent == "grokbuild" {
+		method := ""
+		for _, auth := range init.AuthMethods {
+			if auth.ID == "cached_token" {
+				method = auth.ID
+			}
+		}
+		if strings.TrimSpace(os.Getenv("XAI_API_KEY")) != "" {
+			for _, auth := range init.AuthMethods {
+				if auth.ID == "xai.api_key" {
+					method = auth.ID
+				}
+			}
+		}
+		if method != "" {
+			if err := c.request(ctx, "authenticate", Frame{"methodId": method}, nil); err != nil {
+				c.close()
+				return nil, err
+			}
+		}
+		c.initialModels = init.Meta.ModelState
+		if len(c.initialModels.AvailableModels) == 0 {
+			_ = c.request(ctx, "x.ai/models/list", Frame{}, &c.initialModels)
+		}
+	}
 	return c, nil
 }
 
@@ -203,7 +271,7 @@ func (c *acpClient) request(ctx context.Context, method string, params Frame, ou
 			continue
 		}
 		if len(p.Error) > 0 && !bytes.Equal(p.Error, []byte("null")) {
-			return errors.New("智能体拒绝了 ACP 请求")
+			return acpError(p.Error)
 		}
 		if len(p.Result) == 0 {
 			return errors.New("智能体未返回 ACP 结果")
@@ -240,7 +308,7 @@ func (c *acpClient) receive(ctx context.Context) (acpPacket, error) {
 			}
 			return packet, c.write(ctx, response)
 		}
-		if packet.Method == "session/update" {
+		if packet.Method == "session/update" || c.agent == "grokbuild" && (packet.Method == "_x.ai/session_notification" || packet.Method == "_x.ai/session/update" || packet.Method == "x.ai/session_notification" || packet.Method == "x.ai/session/update") {
 			return packet, c.update(packet.Params)
 		}
 		return packet, nil
@@ -306,7 +374,7 @@ func (c *acpClient) permissionOutcome(ctx context.Context, raw json.RawMessage) 
 	if tool.Title == "" {
 		tool.Title = toolDisplayLabel(tool.Kind)
 	}
-	if c.permissionMode == permissionFull || requestTurnApproval(ctx, tool.Title, strings.TrimSpace(detail.String())) {
+	if c.permissionMode == permissionFull && !c.isDecision(tool.ToolCallID) || requestTurnApproval(ctx, tool.Title, strings.TrimSpace(detail.String())) {
 		return Frame{"outcome": "selected", "optionId": allow}
 	}
 	if reject != "" && ctx.Err() == nil {
@@ -316,7 +384,12 @@ func (c *acpClient) permissionOutcome(ctx context.Context, raw json.RawMessage) 
 }
 
 func (c *acpClient) open(ctx context.Context, dir, instructions string) error {
-	params := Frame{"cwd": dir, "mcpServers": turnCLI(ctx).acpServers()}
+	servers := turnCLI(ctx).acpServers()
+	if c.agent == "omp" {
+		home, _ := os.UserHomeDir()
+		servers = append(servers, readOmpMCP(home, dir, c.version)...)
+	}
+	params := Frame{"cwd": dir, "mcpServers": servers}
 	if c.agent == "antigravity" && instructions != "" && c.caps.Meta.Antigravity.SystemPrompt.Append {
 		params["_meta"] = Frame{"antigravity": Frame{"systemPrompt": Frame{"append": instructions}}}
 	}
@@ -324,7 +397,25 @@ func (c *acpClient) open(ctx context.Context, dir, instructions string) error {
 	defer func() { c.pending = nil }()
 	var session acpSession
 	state := workerSessionOf(ctx)
-	if state != nil && c.caps.LoadSession && validACPID(state.id) {
+	if c.resume != nil {
+		if err := c.resume.validate(c.agent, dir); err != nil {
+			return err
+		}
+		params["sessionId"] = c.resume.ID
+		method := "session/load"
+		if c.agent == "dsh" || !c.caps.LoadSession && c.caps.SessionCapabilities.Resume != nil {
+			method = "session/resume"
+		} else if !c.caps.LoadSession {
+			return errors.New("智能体当前版本不支持恢复该会话，请新建聊天")
+		}
+		if err := c.request(ctx, method, params, &session); err != nil {
+			return errors.New("无法恢复智能体会话，请检查原会话或新建聊天")
+		}
+		if session.SessionID != "" && session.SessionID != c.resume.ID {
+			return errors.New("智能体返回的会话与请求不一致")
+		}
+		session.SessionID = c.resume.ID
+	} else if state != nil && c.caps.LoadSession && validACPID(state.id) {
 		params["sessionId"] = state.id
 		if err := c.request(ctx, "session/load", params, &session); err != nil {
 			return err
@@ -350,6 +441,9 @@ func (c *acpClient) open(ctx context.Context, dir, instructions string) error {
 	}
 	if state != nil {
 		state.id = session.SessionID
+	}
+	if len(session.Models.AvailableModels) == 0 {
+		session.Models = c.initialModels
 	}
 	c.session = session
 	return nil
@@ -398,6 +492,9 @@ func (c *acpClient) update(raw json.RawMessage) error {
 		}
 	case "config_option_update":
 		c.session.ConfigOptions = u.ConfigOptions
+		if c.emit != nil {
+			return c.emit(u)
+		}
 	default:
 		if c.emit != nil {
 			return c.emit(u)

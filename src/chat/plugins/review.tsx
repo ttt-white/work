@@ -47,7 +47,8 @@ export function useApproval(visible = true) {
   }, [snapshot, review, visible]);
   useEffect(() => {
     if (!review) return;
-    const timeout = window.setTimeout(() => review.finish(false), review.request.operation.worklog ? 120000 : 300000);
+    const { worklog, kind } = review.request.operation;
+    const timeout = window.setTimeout(() => review.finish(false), worklog || kind === 'model.generate' ? 120000 : 300000);
     return () => clearTimeout(timeout);
   }, [review]);
   function dismiss(id: string) {
@@ -95,6 +96,7 @@ export function useApproval(visible = true) {
   return {
     approve,
     dismiss,
+    review: visible ? review : null,
     dialog: visible && review ? <Confirm key={review.request.id} review={review} origin={origin} /> : null,
   };
 }

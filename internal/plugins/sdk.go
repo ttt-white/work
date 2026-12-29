@@ -26,10 +26,12 @@ func StarterFiles(id, name, menuFrame string) (map[string][]byte, error) {
 	fields := []string{`"quick-note"`, `"` + id + `"`, `"随手记"`, string(encoded)}
 	switch menuFrame {
 	case "", "iframe":
+	case "declarative":
+		fields = append(fields, `">=1.5.0"`, `">=1.7.0"`, `"page.html"`, `"note.json", "frame": "declarative"`)
 	case "react":
 		fields = append(fields, `"sandboxed-ui"`, `"trusted-ui"`, `">=1.5.0"`, `">=1.6.0"`, `"page.html"`, `"notebook.react.mjs", "frame": "react"`)
 	default:
-		return nil, errors.New("菜单仅支持 iframe 或 react")
+		return nil, errors.New("菜单仅支持 declarative、iframe 或 react")
 	}
 	replace := strings.NewReplacer(fields...)
 	const path = "src/work-plugin.json"
@@ -45,7 +47,10 @@ func StarterFiles(id, name, menuFrame string) (map[string][]byte, error) {
 		return nil, err
 	}
 	page, err := m.FindAsset("leftSidebar", "notes")
-	if err != nil || (page.Frame == "react") != (menuFrame == "react") || m.Key != "local."+id || m.Name != name || len(m.Problems) != 0 {
+	if menuFrame == "" {
+		menuFrame = "iframe"
+	}
+	if err != nil || page.Frame != menuFrame || m.Key != "local."+id || m.Name != name || len(m.Problems) != 0 {
 		return nil, errors.New("插件公共包清单与模板不符")
 	}
 	return kit.Files, nil

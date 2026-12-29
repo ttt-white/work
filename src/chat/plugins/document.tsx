@@ -1,3 +1,5 @@
+import { ActionPopover } from '../components/action-popover';
+import type { ActionPopoverAnchor } from '../lib/action-popover';
 import { protectPluginDocument } from './document-guard';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { FilePlus, Save, X } from 'lucide-react';
@@ -11,7 +13,14 @@ import { useApproval } from './review';
 import { fileEditors } from './model';
 import PluginFrame, { type FrameActions } from './frame';
 
-export type PluginFile = { intent: DocumentIntent; scope: PluginRef; branch: string; doc?: PluginDocument; detached?: boolean };
+export type PluginFile = {
+  intent: DocumentIntent;
+  scope: PluginRef;
+  branch: string;
+  anchor?: ActionPopoverAnchor;
+  doc?: PluginDocument;
+  detached?: boolean;
+};
 export default function DocumentSurface({ file, close: onClose }: { file: PluginFile; close: () => void }) {
   const { intent, scope, branch, doc, detached } = file;
   const { manifest, item } = intent;
@@ -146,52 +155,45 @@ export default function DocumentSurface({ file, close: onClose }: { file: Plugin
   const save = () => void perform('save');
   if (!doc)
     return (
-      <Dialog
-        open
-        onOpenChange={(v) => {
-          if (!v) leave();
-        }}
-      >
-        <DialogContent showClose={!busy}>
-          <DialogHeader>
-            <DialogTitle className="font-semibold">新建 {item.title}</DialogTitle>
-            <DialogDescription className="text-muted-foreground text-xs break-all">
-              {manifest.name} · {scope.project}
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            autoFocus
-            value={name}
-            aria-label="文件相对路径"
-            disabled={busy}
-            onFocus={(e) => e.target.setSelectionRange(intent.path.length, name.length - item.extension.length)}
-            onChange={(e) => rename(e.target.value)}
-          />
-          {detached && (
-            <p role="alert" className="text-destructive text-xs">
-              插件或工作区已更改，请重新发起操作。
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-destructive text-xs wrap-anywhere">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={leave}>
-              取消
-            </Button>
-            <Button
-              disabled={busy || detached || !name.toLowerCase().endsWith(item.extension.toLowerCase())}
-              onClick={() => void perform('create')}
-            >
-              <FilePlus />
-              审阅新文件
-            </Button>
-          </DialogFooter>
-          {dialog}
-        </DialogContent>
-      </Dialog>
+      <ActionPopover anchor={file.anchor} title={'新建 ' + item.title} busy={busy} onClose={leave}>
+        <header className="flex flex-col gap-2">
+          <h2 className="font-semibold">新建 {item.title}</h2>
+          <p className="text-muted-foreground text-xs break-all">
+            {manifest.name} · {scope.project}
+          </p>
+        </header>
+        <Input
+          autoFocus
+          value={name}
+          aria-label="文件相对路径"
+          disabled={busy}
+          onFocus={(e) => e.target.setSelectionRange(intent.path.length, name.length - item.extension.length)}
+          onChange={(e) => rename(e.target.value)}
+        />
+        {detached && (
+          <p role="alert" className="text-destructive text-xs">
+            插件或工作区已更改，请重新发起操作。
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive text-xs wrap-anywhere">
+            {error}
+          </p>
+        )}
+        <footer className="flex justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={leave}>
+            取消
+          </Button>
+          <Button
+            disabled={busy || detached || !name.toLowerCase().endsWith(item.extension.toLowerCase())}
+            onClick={() => void perform('create')}
+          >
+            <FilePlus />
+            审阅新文件
+          </Button>
+        </footer>
+        {dialog}
+      </ActionPopover>
     );
   return (
     <Dialog

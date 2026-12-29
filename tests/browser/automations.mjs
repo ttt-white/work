@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { previewPage } from './support/preview.mjs';
 
-function desktop({ theme, empty }) {
+function desktop({ theme, empty, pipeline }) {
+  if (window.top !== window) return;
   localStorage.setItem('work-shell-preferences', JSON.stringify({ theme }));
   const project = { path: '/example/chat', branch: 'main', name: 'chat' };
   const workspace = { ...project, recent: [project], files: [], branches: [], changes: [], detached: false };
@@ -65,10 +66,123 @@ function desktop({ theme, empty }) {
     ? []
     : [makeRun(tasks[0], 2, 'dispatch_failed', now - 3600000), makeRun(tasks[0], 1, 'completed', now - 86400000)];
   window.writes = [];
+  const manifest = {
+    key: 'local.build-center',
+    name: '构建中心',
+    hash: 'sample-build-1',
+    version: '0.3.0',
+    execution: 'trusted-worker',
+    main: 'worker.mjs',
+    capabilities: ['build:automation', 'storage:own'],
+    tasks: [],
+    problems: [],
+    images: [],
+    kinds: ['automationActions', 'panels', 'leftSidebar'],
+    items: [
+      { kind: 'automationActions', id: 'pipeline', title: '流水线构建', action: 'build.pipeline' },
+      {
+        kind: 'panels',
+        id: 'pipelines',
+        title: '构建中心',
+        icon: 'jenkins',
+        entry: 'panel.html',
+        frame: 'iframe',
+        leftSidebarTitle: '构建中心',
+      },
+    ],
+  };
+  const buildPlugin = {
+    enabled: true,
+    trusted: true,
+    running: true,
+    settings: {},
+    grants: [],
+    current: { manifest, source: { kind: 'folder', path: '/test/build-center' } },
+  };
+  const buildState = {
+    project: project.path,
+    identity: 'test-project',
+    epoch: '1',
+    installed: [buildPlugin],
+    bundles: [],
+    catalogs: [],
+    logs: [],
+    selected: {},
+    checked: 0,
+    checking: false,
+  };
+  if (pipeline === 'mixed') {
+    const notes = structuredClone(buildPlugin);
+    Object.assign(notes.current.manifest, {
+      key: 'local.memos',
+      name: '便笺',
+      hash: 'notes-v1',
+      capabilities: ['automation:run'],
+      items: [{ kind: 'automationActions', id: 'check', title: '检查便笺', action: 'worker.run' }],
+    });
+    buildState.installed.push(notes);
+  }
+  if (pipeline === 'generic') {
+    Object.assign(manifest, {
+      key: 'local.notes',
+      name: '笔记',
+      capabilities: ['automation:run'],
+      items: [
+        { kind: 'automationActions', id: 'check', title: '检查笔记', action: 'worker.run' },
+        { kind: 'automationActions', id: 'archive', title: '归档笔记', action: 'worker.run' },
+        manifest.items[1],
+      ],
+    });
+    manifest.items[2].title = manifest.items[2].leftSidebarTitle = '笔记';
+  }
+  window.previews = [];
   window.mygo = {
     on: () => () => {},
     channel: () => () => {},
     async callWith(method, args) {
+      if (pipeline) {
+        if (method === 'PluginService.List') return structuredClone(buildState);
+        if (method === 'PluginService.Methods') return ['storage.get'];
+        if (method === 'PluginService.PreviewPluginAutomation') {
+          const write = args[0].endsWith('/archive');
+          const params = { 目录: '默认目录', ...JSON.parse(args[2]) };
+          window.previews.push(params);
+          return {
+            token: 'action-' + window.previews.length,
+            plan: JSON.stringify({ title: write ? '归档' : '检查', impact: write ? '移动文件' : '统计条数', write, params }),
+          };
+        }
+        if (method === 'PluginService.Asset' && pipeline === 'generic')
+          return `<button onclick="work.host.call('work.openAutomation',{actionId:'check',draft:{目录:'来自面板'}})">打开自动化</button>`;
+        if (method === 'PluginService.Asset')
+          return `<main><button onclick="work.host.call('work.openBuildAutomation',{actionId:'pipeline',mode:'build',draft:{target:{kind:'product',key:'dt_cps_mono'},values:{BRANCH:'feature/from-panel',cps_frontend:true}}}).catch(e=>document.querySelector('span').textContent=e.message)">添加到自动化</button><span></span></main>`;
+        if (method === 'PluginService.ListBuildPresets') return [{ id: 'sample', name: '前端日常构建' }];
+        if (method === 'PluginService.PreviewAutomationBuild') {
+          const choice = JSON.parse(args[2]);
+          window.previews.push(choice);
+          const inspect = choice.mode === 'inspect';
+          const draft = choice.draft ?? {
+            target: { kind: 'project', key: 'demo' },
+            values: { branch: 'feature/review', deploy: true },
+          };
+          const product = draft.target.kind === 'product';
+          const plan = {
+            mode: choice.mode,
+            job: product ? 'dt_cps_mono' : 'project_demo_main',
+            title: product ? 'CPS 主线' : '示例制造',
+            draft,
+            branch: inspect ? '' : (draft.values.BRANCH ?? draft.values.branch),
+            tag: inspect ? '' : 'test-42',
+            components: inspect ? [] : ['前端 Web'],
+            images: [],
+            params: inspect ? {} : draft.values,
+            deploy: !inspect && !product,
+            source: 'Codex',
+            impact: inspect ? '只读查询最新构建' : product ? '仅推送镜像' : '构建后部署至该项目测试环境',
+          };
+          return { token: 'review-' + window.previews.length, plan: JSON.stringify(plan) };
+        }
+      }
       if (method === 'RemoteService.WindowHost') return { connected: true, via: 'lan', latency: 5, generation: 1 };
       if (method === 'RemoteService.Call') {
         const [name, params] = args;
@@ -79,7 +193,15 @@ function desktop({ theme, empty }) {
       const run = runs.find((r) => r.id === args?.[0]);
       const action = method.replace('AppService.', '');
       if (
-        ['SaveAutomation', 'DeleteAutomation', 'SetAutomationEnabled', 'RunAutomation', 'CancelAutomationRun'].includes(action)
+        [
+          'SaveAutomation',
+          'SavePluginAutomation',
+          'SaveBuildAutomation',
+          'DeleteAutomation',
+          'SetAutomationEnabled',
+          'RunAutomation',
+          'CancelAutomationRun',
+        ].includes(action)
       ) {
         window.writes.push([action, ...structuredClone(args)]);
         if (task && args[1] !== task.revision) throw new Error('过期的任务版本');
@@ -147,6 +269,8 @@ function desktop({ theme, empty }) {
         case 'PreviewAutomationSchedule':
           if (args[0] === 'bad') throw new Error('无效的时间表达式');
           return [now + 3600000];
+        case 'SavePluginAutomation':
+        case 'SaveBuildAutomation':
         case 'SaveAutomation': {
           const next = task || makeTask('new', args[2].name);
           next.config = args[2];
@@ -177,9 +301,9 @@ function desktop({ theme, empty }) {
   };
 }
 
-async function openPage(t, { theme = 'light', empty = false, remote = false } = {}) {
+async function openPage(t, { theme = 'light', empty = false, remote = false, pipeline = false } = {}) {
   const { page, url } = await previewPage(t);
-  await page.addInitScript(desktop, { theme, empty });
+  await page.addInitScript(desktop, { theme, empty, pipeline });
   await page.goto(remote ? url + '?remote=sample&hostName=Office&hostOS=linux' : url);
   await page.locator('[data-app-rail-item="automations"]').click();
   await page.locator('[data-rail-page-count]').waitFor();
@@ -420,4 +544,175 @@ test('运行分析跨越明细上限并导出 CSV', async (t) => {
   await panel.getByText('导出 CSV').click();
   await page.waitForFunction(() => !!window.csv);
   assert.equal(await page.evaluate(() => window.csv.split('\r\n').length), 169);
+});
+
+test('pipeline schedules require deployment consent, hide AI fields and preserve the reviewed snapshot', async (t) => {
+  const page = await openPage(t, { pipeline: true });
+  await button(page, '新建流水线自动化').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('自动化名称').fill('每日前端构建');
+  assert.equal(await dialog.locator('[data-slot=automation-prompt-editor]').count(), 0);
+  await dialog.getByRole('combobox', { name: '常用流水线' }).click();
+  await page.getByRole('option', { name: '前端日常构建' }).click();
+  await dialog.getByText('feature/review', { exact: true }).waitFor();
+  const save = button(dialog, '授权并保存');
+  const consent = dialog.getByRole('checkbox', { name: /按计划或手动/ });
+  await consent.click();
+  assert.ok(await save.isDisabled());
+  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
+  assert.ok(await save.isEnabled());
+  await button(dialog, '重新核对').click();
+  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
+  assert.ok(await save.isDisabled());
+  await consent.click();
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  const writes = await page.evaluate(() => window.writes);
+  assert.equal(writes.length, 1);
+  const [method, id, revision, config, token, approved, deploy] = writes[0];
+  assert.deepEqual([method, id, revision, token, approved, deploy], ['SaveBuildAutomation', '', 0, 'review-2', true, true]);
+  assert.equal(config.surface, 'build');
+  assert.equal(config.model, '');
+  assert.equal(config.prompt, '');
+  assert.equal(JSON.parse(config.buildPlan).params.branch, 'feature/review');
+  await row(page, 'new').click();
+  assert.ok(await button(page, '立即运行').isEnabled());
+  await page.getByText('project_demo_main', { exact: true }).waitFor();
+});
+
+test('pipeline read-only inspection resets the consent and can be saved in a narrow editor', async (t) => {
+  const page = await openPage(t, { theme: 'dark', pipeline: true });
+  await page.setViewportSize({ width: 490, height: 715 });
+  await button(page, '新建流水线自动化').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('自动化名称').fill('巡检');
+  await dialog.getByRole('combobox', { name: '常用流水线' }).click();
+  await page.getByRole('option', { name: '前端日常构建' }).click();
+  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
+  await dialog.getByText('只读巡检', { exact: true }).click();
+  await dialog.getByText('只读查询最新构建').waitFor();
+  assert.equal(await dialog.getByRole('checkbox', { name: /自动部署/ }).count(), 0);
+  assert.ok(await button(dialog, '授权并保存').isDisabled());
+  await dialog.getByRole('checkbox', { name: /后台只读巡检/ }).click();
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await button(dialog, '授权并保存').click();
+  await dialog.waitFor({ state: 'hidden' });
+  const [[method, , , cfg, , , deploy]] = await page.evaluate(() => window.writes);
+  assert.equal(method, 'SaveBuildAutomation');
+  assert.equal(JSON.parse(cfg.buildPlan).mode, 'inspect');
+  assert.equal(deploy, false);
+});
+
+test('pipeline action runs only after success and leaves the agent task intact', async (t) => {
+  const page = await openPage(t, { pipeline: true });
+  await row(page, 'alpha').click();
+  await button(page, '编辑').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: '任务成功后执行' }).click();
+  await page.getByRole('option', { name: /流水线构建/ }).click();
+  await dialog.getByRole('combobox', { name: '常用流水线' }).click();
+  await page.getByRole('option', { name: '前端日常构建' }).click();
+  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
+  await dialog.getByRole('checkbox', { name: /每次任务成功后/ }).click();
+  await button(dialog, '授权并保存').click();
+  await dialog.waitFor({ state: 'hidden' });
+  const [[method, id, , cfg]] = await page.evaluate(() => window.writes);
+  assert.deepEqual(
+    [method, id, cfg.pluginAction, cfg.agent, cfg.surface, cfg.prompt, cfg.retries],
+    ['SaveBuildAutomation', 'alpha', 'local.build-center/pipeline', 'pi', 'chat', '核对最近的更改', 0],
+  );
+});
+
+test('pipeline panel opens only an editable draft with the selected branch', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop, { theme: 'light', empty: true, pipeline: true });
+  await page.goto(url);
+  await page.getByRole('button', { name: '构建中心', exact: true }).first().click();
+  await page.frameLocator('iframe').first().getByText('添加到自动化').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('feature/from-panel', { exact: true }).waitFor();
+  assert.ok(await button(dialog, '授权并保存').isDisabled());
+  assert.equal((await page.evaluate(() => window.writes)).length, 0);
+});
+
+test('generic plugin schedule edits parameters and resets consent before saving', async (t) => {
+  const page = await openPage(t, { pipeline: 'generic' });
+  await button(page, '新建插件自动化').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('自动化名称').fill('巡检');
+  const consent = dialog.getByRole('checkbox', { name: /按计划或手动/ });
+  await consent.click();
+  const save = button(dialog, '授权并保存');
+  assert.ok(await save.isEnabled());
+  await dialog.getByLabel('目录', { exact: true }).fill('客户资料');
+  assert.ok(await save.isDisabled());
+  await button(dialog, '重新核对').click();
+  await consent.click();
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  const [[method, , , cfg, token, approved, write]] = await page.evaluate(() => window.writes);
+  assert.deepEqual(
+    [method, cfg.pluginAction, cfg.surface, cfg.agent, cfg.prompt, token, approved, write],
+    ['SavePluginAutomation', 'local.notes/check', 'plugin', 'plugin', '', 'action-2', true, false],
+  );
+  assert.equal(JSON.parse(cfg.pluginPlan).params.目录, '客户资料');
+});
+test('generic plugin after success requires additional write consent', async (t) => {
+  const page = await openPage(t, { pipeline: 'generic' });
+  await row(page, 'alpha').click();
+  await button(page, '编辑').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: '任务成功后执行' }).click();
+  await page.getByRole('option', { name: /归档笔记/ }).click();
+  const consent = dialog.getByRole('checkbox', { name: /允许每次任务成功后/ });
+  await consent.waitFor();
+  assert.ok(await consent.isDisabled());
+  await dialog.getByRole('checkbox', { name: /我确认以上写入/ }).click();
+  await consent.click();
+  await button(dialog, '授权并保存').click();
+  await dialog.waitFor({ state: 'hidden' });
+  const [[method, id, , cfg, , , write]] = await page.evaluate(() => window.writes);
+  assert.deepEqual(
+    [method, id, cfg.pluginAction, cfg.surface, write],
+    ['SavePluginAutomation', 'alpha', 'local.notes/archive', 'chat', true],
+  );
+});
+test('generic plugin panel opens an editable draft without saving', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop, { theme: 'light', empty: true, pipeline: 'generic' });
+  await page.goto(url);
+  await button(page, '笔记').first().click();
+  await page.frameLocator('iframe').first().getByText('打开自动化').click();
+  await page.getByRole('dialog').getByText('目录 = 来自面板').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+});
+
+test('mixed plugins switch between pipeline and generic actions without carrying consent or parameters', async (t) => {
+  const page = await openPage(t, { pipeline: 'mixed' });
+  await button(page, '新建插件自动化').click();
+  const dialog = page.getByRole('dialog');
+  const select = dialog.getByRole('combobox', { name: '插件动作' });
+  const save = button(dialog, '授权并保存');
+  await dialog.getByLabel('自动化名称').fill('切换测试');
+  await dialog.getByRole('checkbox', { name: /按计划或手动/ }).click();
+  assert.ok(await save.isEnabled());
+  await select.click();
+  await page.getByRole('option', { name: /流水线构建/ }).click();
+  assert.ok(await save.isDisabled());
+  await dialog.getByRole('combobox', { name: '常用流水线' }).click();
+  await page.getByRole('option', { name: '前端日常构建' }).click();
+  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
+  await dialog.getByRole('checkbox', { name: /按计划或手动/ }).click();
+  await select.click();
+  await page.getByRole('option', { name: /检查便笺/ }).click();
+  await dialog.getByLabel('目录', { exact: true }).waitFor();
+  assert.ok(await save.isDisabled());
+  await dialog.getByRole('checkbox', { name: /按计划或手动/ }).click();
+  await save.click();
+  await dialog.waitFor({ state: 'hidden' });
+  const [[method, , , cfg]] = await page.evaluate(() => window.writes);
+  assert.deepEqual(
+    [method, cfg.pluginAction, cfg.agent, cfg.surface, cfg.buildPlan],
+    ['SavePluginAutomation', 'local.memos/check', 'plugin', 'plugin', ''],
+  );
 });

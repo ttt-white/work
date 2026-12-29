@@ -1,3 +1,4 @@
+import { newTab, paneMenu } from './support/panes.mjs';
 // WebKit exercises the production bundle against an in-memory desktop bridge.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -288,20 +289,22 @@ test('keyboard focus keeps the disabled explanation accessible and the enabled a
 
 test('chat header tooltips explain actions and keep the settings menu and send states accessible', async (t) => {
   const { page } = await openWorkspace(t);
-  const header = page.locator('[data-native-chat-pane-header]');
+  const trigger = page.getByRole('button', { name: '窗格操作', exact: true });
+  await expectTooltip(trigger, '更多');
   const mac = await page.evaluate(() => /Mac|iPhone|iPad/i.test(navigator.platform));
-  const newChat = header.getByRole('button', { name: '新建聊天' });
-  await expectTooltip(newChat, mac ? '新建聊天 (⌘⌥T)' : '新建聊天');
-  assert.equal(await newChat.getAttribute('aria-keyshortcuts'), mac ? 'Meta+Alt+T' : null);
-  await expectTooltip(header.getByRole('button', { name: '在终端中继续' }), '在终端中启动当前智能体');
-  const settings = header.getByRole('button', { name: '聊天设置' });
-  await expectTooltip(settings, /聊天设置.*文字大小.*宽度/);
-  await settings.click();
+  const menu = await paneMenu(page);
+  const newChat = menu.getByRole('menuitem', { name: /新建聊天/ });
+  if (mac) assert.match(await newChat.innerText(), /⌘⌥T/);
+  await menu.getByRole('menuitem', { name: '在终端中继续' }).waitFor();
+  await menu.getByRole('menuitem', { name: '聊天设置' }).hover();
   await page.locator('[data-native-chat-settings-menu]').waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await menu.getByRole('menuitem', { name: '分屏' }).press('ArrowRight');
+  const split = page.getByRole('menuitem', { name: /向右拆分/ });
+  assert.ok((await split.innerText()).includes(mac ? '⌘D' : 'Ctrl+Shift+D'));
   await page.keyboard.press('Escape');
-  const split = header.getByRole('button', { name: '向右拆分' });
-  await expectTooltip(split, mac ? '向右拆分 (⌘D)' : '向右拆分 (Ctrl+Shift+D)');
-  assert.equal(await split.getAttribute('aria-keyshortcuts'), mac ? 'Meta+D' : 'Control+Shift+D');
+  await menu.waitFor({ state: 'detached' });
+  await page.locator('[data-native-chat-prompt-editor]').first().focus();
   const send = page.getByRole('button', { name: '发送', exact: true });
   assert.equal(await send.isDisabled(), true);
   await expectTooltip(send, /未发现可用模型/);
@@ -322,21 +325,24 @@ test('chat header distinguishes handoff and new chat, including keyboard hints',
     );
   });
   await page.goto(url);
-  const header = page.locator('[data-native-chat-pane-header]');
-  const handoff = header.getByRole('button', { name: '交接给智能体' });
-  await expectTooltip(handoff, '将当前对话交接给智能体');
-  await expectTooltip(header.getByRole('button', { name: '在终端中继续' }), '在终端中继续当前对话');
-  const newChat = header.getByRole('button', { name: '新建聊天' });
+  const menu = await paneMenu(page);
+  const handoff = menu.getByRole('menuitem', { name: '交接给智能体' });
+  await handoff.waitFor();
+  await menu.getByRole('menuitem', { name: '在终端中继续' }).waitFor();
+  const newChat = menu.getByRole('menuitem', { name: /新建聊天/ });
   assert.notEqual(await handoff.locator('svg').innerHTML(), await newChat.locator('svg').innerHTML());
   await page.mouse.move(0, 0);
-  // WebKit on macOS uses Option+Tab to include buttons in keyboard navigation.
-  const next = (await page.evaluate(() => navigator.platform.includes('Mac'))) ? 'Alt+Tab' : 'Tab';
   await handoff.focus();
-  await page.keyboard.press(next);
-  await page.keyboard.press(next);
+  const items = await menu.locator('[role^=menuitem]').count();
+  for (let n = 0; n < items && !(await newChat.evaluate((el) => el === document.activeElement)); n++) {
+    const previous = await page.evaluateHandle(() => document.activeElement);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForFunction((el) => document.activeElement !== el, previous);
+    await previous.dispose();
+  }
   assert.equal(await newChat.evaluate((el) => el === document.activeElement), true);
-  await page.getByRole('tooltip').waitFor({ state: 'attached' });
-  assert.match(await page.getByRole('tooltip').textContent(), /新建聊天/);
+  await page.keyboard.press('Escape');
+  await page.locator('[aria-label="窗格操作"]:focus').waitFor();
 });
 
 test('context usage hides the hover hint when opening details and recovers on the next hover', async (t) => {
@@ -372,7 +378,7 @@ test('inline and status bar blame show plain text for the active line', async (t
 
 test('terminal titles follow file links and explicit links and clear on leave', async (t) => {
   const { page } = await openWorkspace(t);
-  await page.getByRole('button', { name: '新标签页', exact: true }).click();
+  await newTab(page);
   await page.getByRole('button', { name: '新建终端', exact: true }).click();
   const terminal = page.locator('.xterm');
   // xterm handles the mouse on its screen, above the rendered text spans.

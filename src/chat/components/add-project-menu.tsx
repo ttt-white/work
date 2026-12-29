@@ -1,10 +1,12 @@
-import { retryableDialog } from './retryable-lazy';
+import { retryableAction } from './retryable-lazy';
+import { ActionPopover } from './action-popover';
+import { actionPopoverAnchor, type ActionPopoverAnchor } from '@/chat/lib/action-popover';
 import { hostName, isRemote, windowsHost } from '../lib/remote-window';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { createContext, useContext, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { FolderOpen, Globe, Plus } from 'lucide-react';
+import * as Slot from 'radix-ui/slot';
 import type { WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import {
   DropdownMenu,
@@ -19,19 +21,27 @@ import { reviewProjects } from '@/chat/lib/project-admission';
 
 export type ProjectEntry = { kind: 'create' | 'clone' } | ({ kind: 'browse' } & ReturnType<typeof reviewProjects>);
 type EntryAction = ProjectEntry['kind'];
-type Launch = (action: EntryAction, selected?: (path: string) => void) => void;
+type Launch = (action: EntryAction, selected?: (path: string) => void, anchor?: ActionPopoverAnchor) => void;
 const AdmissionContext = createContext<Launch | null>(null);
-const AdmissionDialog = retryableDialog('添加项目', () => import('./project-admission-dialog'), ({ close }) => close());
+const AdmissionDialog = retryableAction('添加项目', () => import('./project-admission-dialog'), {
+  dismiss: ({ close }) => close(),
+  anchor: ({ anchor }) => anchor,
+  modal: ({ entry }) => entry.kind === 'clone' || (entry.kind === 'browse' && !!entry.folder && entry.paths.length > 0),
+});
 
 export function ProjectAdmissionProvider({ catalog, children }: { catalog: WorktreeCatalog; children: ReactNode }) {
   const { actions, shell } = useShell();
-  const [pending, setPending] = useState<{ entry: ProjectEntry; selected: ((path: string) => void) | undefined } | null>(null);
+  const [pending, setPending] = useState<{
+    entry: ProjectEntry;
+    anchor: ActionPopoverAnchor;
+    selected: ((path: string) => void) | undefined;
+  } | null>(null);
   const picking = useRef(false);
-  const launch: Launch = async (action, selected) => {
+  const launch: Launch = async (action, selected, anchor = actionPopoverAnchor()) => {
     if (pending || picking.current || shell.workspaceBusy || shell.gitBusy) return;
     try {
       if (action !== 'browse') {
-        setPending({ entry: { kind: action }, selected });
+        setPending({ entry: { kind: action }, selected, anchor });
         return;
       }
       picking.current = true;
@@ -42,7 +52,7 @@ export function ProjectAdmissionProvider({ catalog, children }: { catalog: Workt
         actions.notifyToast('所选文件夹中没有 Git 仓库。请单独选择普通文件夹。');
         return;
       }
-      setPending({ entry: { kind: 'browse', ...review }, selected });
+      setPending({ entry: { kind: 'browse', ...review }, selected, anchor });
     } catch (e) {
       actions.notifyToast(String(e));
     } finally {
@@ -54,6 +64,7 @@ export function ProjectAdmissionProvider({ catalog, children }: { catalog: Workt
       {children}
       {pending && (
         <AdmissionDialog
+          anchor={pending.anchor}
           entry={pending.entry}
           close={() => setPending(null)}
           done={(workspace, paths, group) => {
@@ -79,6 +90,7 @@ export function ProjectAdmissionProvider({ catalog, children }: { catalog: Workt
 function RemoteProject({ children, selected }: { children: ReactElement; selected: ((path: string) => void) | undefined }) {
   const { shell, actions } = useShell();
   const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<ActionPopoverAnchor>();
   const [path, setPath] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,69 +120,85 @@ function RemoteProject({ children, selected }: { children: ReactElement; selecte
     }
   };
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!busy) {
-          setOpen(value);
-          setError('');
+    <>
+      <Slot.Root
+        onClick={(event) => {
+          if (event.defaultPrevented) return;
+          setAnchor(actionPopoverAnchor(event.currentTarget));
           setPath('');
-        }
-      }}
-    >
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>打开远程项目</DialogTitle>
-          <DialogDescription className="text-muted-foreground text-sm">
-            选择「{hostName}」上的项目，或输入该主机上的文件夹绝对路径。添加后会记入主机的最近项目。
-          </DialogDescription>
-        </DialogHeader>
-        {shell.workspace.recent.length > 0 && (
-          <div className="max-h-52 overflow-auto">
-            {shell.workspace.recent.map((p) => (
-              <Button
-                className="w-full justify-start"
-                variant="ghost"
-                disabled={busy}
-                key={p.path}
-                onClick={() => void choose(p.path)}
-              >
-                <FolderOpen />
-                <span className="truncate">{p.name}</span>
-                <span className="text-muted-foreground truncate text-xs">{p.path}</span>
-              </Button>
-            ))}
-          </div>
-        )}
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (path.trim()) void choose();
+          setError('');
+          setOpen(true);
+        }}
+      >
+        {children}
+      </Slot.Root>
+      {open && (
+        <ActionPopover
+          anchor={anchor}
+          title="打开远程项目"
+          busy={busy}
+          wide
+          onClose={() => {
+            setOpen(false);
+            setPath('');
+            setError('');
           }}
         >
-          <Input
-            aria-label="主机文件夹路径"
-            autoComplete="off"
-            placeholder={windowsHost ? 'D:\\项目\\应用' : '/home/me/project'}
-            value={path}
-            disabled={busy}
-            onChange={(e) => setPath(e.target.value)}
-          />
-          {error && (
-            <p role="alert" className="text-destructive text-xs">
-              {error}
+          <header className="flex flex-col gap-2">
+            <h2 className="text-sm font-semibold">打开远程项目</h2>
+            <p className="text-muted-foreground text-sm">
+              选择「{hostName}」上的项目，或输入该主机上的文件夹绝对路径。添加后会记入主机的最近项目。
             </p>
+          </header>
+          {shell.workspace.recent.length > 0 && (
+            <div className="max-h-52 overflow-auto">
+              {shell.workspace.recent.map((p) => (
+                <Button
+                  className="w-full justify-start"
+                  variant="ghost"
+                  disabled={busy}
+                  key={p.path}
+                  onClick={() => void choose(p.path)}
+                >
+                  <FolderOpen />
+                  <span className="truncate">{p.name}</span>
+                  <span className="text-muted-foreground truncate text-xs">{p.path}</span>
+                </Button>
+              ))}
+            </div>
           )}
-          <DialogFooter>
-            <Button type="submit" disabled={busy || !path.trim()}>
-              添加并打开
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          <form
+            className="flex flex-col gap-3"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (path.trim()) void choose();
+            }}
+          >
+            <Input
+              aria-label="主机文件夹路径"
+              autoComplete="off"
+              placeholder={windowsHost ? 'D:\\项目\\应用' : '/home/me/project'}
+              value={path}
+              disabled={busy}
+              onChange={(e) => setPath(e.target.value)}
+            />
+            {error && (
+              <p role="alert" className="text-destructive text-xs">
+                {error}
+              </p>
+            )}
+            <footer className="flex justify-end">
+              <Button type="submit" disabled={busy || !path.trim()}>
+                添加并打开
+              </Button>
+            </footer>
+          </form>
+        </ActionPopover>
+      )}
+    </>
   );
 }
 export function AddProjectMenu({
@@ -183,6 +211,7 @@ export function AddProjectMenu({
   align?: 'start' | 'end';
 }) {
   const launch = useContext(AdmissionContext);
+  const trigger = useRef<HTMLButtonElement>(null);
   const choosing = useRef(false);
   if (isRemote) return <RemoteProject selected={selected}>{children}</RemoteProject>;
   return (
@@ -191,7 +220,9 @@ export function AddProjectMenu({
         if (open) choosing.current = false;
       }}
     >
-      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild ref={trigger}>
+        {children}
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}
         side="bottom"
@@ -218,7 +249,7 @@ export function AddProjectMenu({
             key={action}
             onSelect={() => {
               choosing.current = action !== 'browse';
-              launch?.(action, selected);
+              launch?.(action, selected, actionPopoverAnchor(trigger.current));
             }}
           >
             <Icon className="size-3.5" />

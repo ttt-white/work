@@ -49,7 +49,7 @@ func TestCLIReleaseChannel(t *testing.T) {
 		{"pi", "Cellar/pi-coding-agent/1.1.0/bin/pi", "1.1.0", "pi-coding-agent", "brew upgrade --formula pi-coding-agent", false},
 		{"pi", "node_modules/@earendil-works/pi-coding-agent/cli.js", "1.1.0", "/@earendil-works%2fpi-coding-agent/latest", "npm install -g @earendil-works/pi-coding-agent@latest", true},
 		{"claude", "bin/claude", "2.1.0", "/claude-code-releases/stable", "claude update", false},
-		{"claude", "node_modules/@anthropic-ai/claude-code/cli.js", "2.1.0", "/@anthropic-ai%2fclaude-code/stable", "claude update", false},
+		{"claude", "node_modules/@anthropic-ai/claude-code/cli.js", "2.1.0", "/@anthropic-ai%2fclaude-code/stable", "npm install -g @anthropic-ai/claude-code@stable", true},
 		{"claude", "Caskroom/claude-code@latest/2.1.0/claude", "2.1.0", "/cask/claude-code@latest.json", "brew upgrade --cask claude-code@latest", false},
 		{"codex", "Caskroom/codex/0.180.0/codex", "0.180.0", "/cask/codex.json", "brew upgrade --cask codex", false},
 		{"codex", "Codex.app/Contents/Resources/codex", "0.180.0", "/openai/codex/releases/latest", "", true},
@@ -112,6 +112,10 @@ func TestCLIInventoryAndUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// GUI lookup also searches Homebrew. Mask installed CLIs outside this fixture.
+	for _, spec := range agentSpecs {
+		write(spec.CLI, "exit 1")
+	}
 	write("pi", "echo 1.9.0")
 	write("codex", "echo 'Warning from node 24.1.0' >&2; echo codex-cli 0.180.0")
 	write("agy", "echo unknown")
@@ -131,7 +135,7 @@ esac`)
 	s := &AppService{}
 	ctx := t.Context()
 	local, err := s.CheckAgentCLIs(ctx, false)
-	if err != nil || len(local) != 4 || local[2].Version != "0.180.0" || calls.Load() != 0 {
+	if err != nil || len(local) != len(agentSpecs) || local[2].Version != "0.180.0" || calls.Load() != 0 {
 		t.Fatal(local, err, calls.Load())
 	}
 	for i, name := range []string{"pi", "claude", "codex", "antigravity"} {

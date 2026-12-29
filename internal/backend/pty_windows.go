@@ -212,7 +212,7 @@ func openTerminal(cmd *exec.Cmd, workspace string, cols, rows uint16) (*terminal
 	}
 	started = true
 	go func() {
-		_, _ = cmd.Process.Wait()
+		cmd.ProcessState, _ = cmd.Process.Wait()
 		d.job.close()
 		d.closeConsole()
 		close(d.done)

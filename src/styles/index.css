@@ -12,9 +12,12 @@
 /* Keep focus behavior and non-border states (e.g. revealing controls) intact.
    Exclude focus decorations at build time so the normal border, validation
    color and shadow of each control continue to come from its own utilities. */
-@source not inline("{focus,focus-visible,focus-within,group-focus-visible}:ring-{0,1,2,[3px],inset,ring,ring/30,ring/40,ring/50,sidebar-ring,chat-foreground-strong}");
-@source not inline("{focus,focus-visible,focus-within}:border-{0,ring,ring/70,border,foreground,primary,primary/50}");
-@source not inline("{focus-visible,has-focus-visible}:outline-{2,[1.5px],solid,offset-2,ring,foreground/45}");
+@source not
+  inline(
+    '{focus,focus-visible,focus-within,group-focus-visible}:ring-{0,1,2,[3px],inset,ring,ring/30,ring/40,ring/50,sidebar-ring,chat-foreground-strong}'
+  );
+@source not inline('{focus,focus-visible,focus-within}:border-{0,ring,ring/70,border,foreground,primary,primary/50}');
+@source not inline('{focus-visible,has-focus-visible}:outline-{2,[1.5px],solid,offset-2,ring,foreground/45}');
 
 @custom-variant dark (&:is(.dark *));
 
@@ -70,11 +73,20 @@
   --work-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
   --work-active: color-mix(in srgb, var(--foreground) 10%, transparent);
   --work-divider: color-mix(in srgb, var(--border) 68%, transparent);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --chart-1: #626bd4;
+  --chart-2: #df8537;
+  --chart-3: #269e8d;
+  --chart-4: #cb6393;
+  --chart-5: #9061bf;
+  --chart-6: #699e3b;
+  --chart-7: #cbad28;
+  --chart-8: #d95861;
+  --chart-9: #3f9cce;
+  --chart-10: #a47b48;
+  --chart-11: #a34baa;
+  --chart-12: #30a7b3;
+  --usage-chart-lightness-0: 0.59;
+  --usage-chart-lightness-1: 0.7;
   --radius: 0.5rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
@@ -91,11 +103,20 @@
   --work-field: color-mix(in srgb, var(--foreground) 8%, transparent);
   --work-hover: color-mix(in srgb, var(--foreground) 7%, transparent);
   --work-active: color-mix(in srgb, var(--foreground) 13%, transparent);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --chart-1: #94a1ff;
+  --chart-2: #f3a25d;
+  --chart-3: #50c9b3;
+  --chart-4: #f18cba;
+  --chart-5: #bd94ee;
+  --chart-6: #98cc6b;
+  --chart-7: #e8cf56;
+  --chart-8: #ff8791;
+  --chart-9: #73c4ed;
+  --chart-10: #d3a76b;
+  --chart-11: #d584dd;
+  --chart-12: #65d1da;
+  --usage-chart-lightness-0: 0.73;
+  --usage-chart-lightness-1: 0.63;
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -135,7 +156,7 @@
 @layer components {
   .work-menu,
   .tab-context-menu {
-    @apply bg-popover text-popover-foreground border-menu-border rounded-lg border p-1 shadow-floating;
+    @apply bg-popover text-popover-foreground border-menu-border shadow-floating rounded-lg border p-1;
   }
 
   .work-menu-separator,
@@ -144,7 +165,7 @@
   }
 
   .work-dialog {
-    @apply border-floating-border bg-popover text-popover-foreground rounded-lg border shadow-floating;
+    @apply border-floating-border bg-popover text-popover-foreground shadow-floating rounded-lg border;
   }
 
   .work-search {
@@ -193,11 +214,19 @@
 }
 
 @keyframes reveal-content {
-  from { height: 0; }
-  to { height: var(--radix-collapsible-content-height); }
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+  }
 }
 
 @keyframes conceal-content {
-  from { height: var(--radix-collapsible-content-height); }
-  to { height: 0; }
+  from {
+    height: var(--radix-collapsible-content-height);
+  }
+  to {
+    height: 0;
+  }
 }

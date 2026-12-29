@@ -54,7 +54,7 @@ export function ConfirmCommitAction({
             aria-invalid={!!name && !valid}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="border-input focus-visible:ring-ring/50 focus-visible:border-ring h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+            className="border-input focus-visible:ring-ring/50 focus-visible:border-ring text-form h-8 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 shadow-xs outline-none focus-visible:ring-[3px]"
           />
           {name && !valid && (
             <p role="status" className="text-muted-foreground">

@@ -131,6 +131,8 @@ func (r *OrchestrationRun) readyTasks() (ready []int, changed bool) {
 	return
 }
 func (s *AppService) scheduleLocked(r *OrchestrationRun) {
+ if r.Execution!=nil && r.Execution.PluginKey=="legacy.messages" {return}
+
 	o := &s.orchestration
 	if r.Legacy || r.CompletedAt != 0 {
 		return
@@ -146,6 +148,9 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 			}
 		}
 	}
+	if o.stopped && r.Execution != nil && !r.Execution.Scheduled {
+		return
+	}
 	if live.cancelled || o.stopped {
 		for i, w := range r.Workers {
 			if w.CompletedAt == 0 && live.workers[i] == nil {
@@ -160,6 +165,17 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 		return
 	}
 	ready, changed := r.readyTasks()
+	// Reserve all newly ready manual dispatches in the same durable commit.
+	// Only ConfirmPaneReady may turn them into running workers.
+	if r.Execution != nil && !r.Execution.Scheduled {
+		for _, i := range ready {
+			if r.Tasks[i].DispatchID == "" {
+				r.reserveDispatch(i)
+				changed = true
+			}
+		}
+		ready = nil
+	}
 	if changed {
 		if err := o.save(r); err != nil {
 			r.Status = "paused"
@@ -198,7 +214,7 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 		if live.coordinating && r.Tasks[i].DispatchID == "" && (live.cli != nil || len(r.Config.Tasks[i].DependsOn) > 0) || o.workspaceBusy(r, i) {
 			continue
 		}
-		if live.busyCount() >= r.Config.Concurrency {
+		if live.busyCount() >= r.Config.Concurrency || r.Execution != nil && o.executionBusy() >= executionLimit {
 			break
 		}
 		if err := s.launchWorker(r, i, live); err != nil {
@@ -253,7 +269,14 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 	o.endRun(r, status)
 }
 func (o *orchestrationStore) endRun(r *OrchestrationRun, status string) {
+	delete(o.executionRetryWindows, r.ID)
 	if live := o.live[r.ID]; live != nil {
+		if r.Execution != nil && !r.Execution.Scheduled && r.Execution.OriginSeq == 0 && live.executionWindow != nil && !live.cancelled && status == "failed" {
+			if o.executionRetryWindows == nil {
+				o.executionRetryWindows = map[string]int{}
+			}
+			o.executionRetryWindows[r.ID] = *live.executionWindow
+		}
 		live.cancel()
 		delete(o.live, r.ID)
 	}
@@ -374,6 +397,9 @@ func (r *OrchestrationRun) reserveDispatch(i int) {
 }
 func (s *AppService) launchWorker(r *OrchestrationRun, i int, l *orchestrationExecution) error {
 	o := &s.orchestration
+	if r.Execution != nil && o.executionBusy() >= executionLimit {
+		return errors.New("正在等待 Execution 执行额度")
+	}
 	w, t, spec := &r.Workers[i], &r.Tasks[i], r.Config.Tasks[i]
 	if !r.approved(spec, *t) {
 		return errors.New("任务尚未获得当前项目、智能体和权限授权")
@@ -429,6 +455,14 @@ func (s *AppService) launchWorker(r *OrchestrationRun, i int, l *orchestrationEx
 			return
 		}
 		delete(l.workers, i)
+		// A process interrupted by application shutdown is not a user stop.
+		// Persist the last activity, leaving the durable dispatch for recover:
+		// accepted reports win, unknown outcomes need explicit verification,
+		// and unstarted manual reservations stay available to another window.
+		if o.stopped && r.Execution != nil && !a.cancelled {
+			_ = o.save(r)
+			return
+		}
 		s.settleLocked(r, i, a, out, err)
 		s.scheduleLocked(r)
 		s.scheduleWorkspaceWaiters(r)
@@ -439,6 +473,7 @@ func (s *AppService) launchWorker(r *OrchestrationRun, i int, l *orchestrationEx
 // Reconsider both queued starts and resumes that were waiting for the same checkout.
 func (s *AppService) scheduleWorkspaceWaiters(except *OrchestrationRun) {
 	o := &s.orchestration
+	var waiting []*OrchestrationRun
 	for id, live := range o.live {
 		other := o.runs[id]
 		if other == nil || other == except || other.CompletedAt != 0 || live.cancelled {
@@ -447,10 +482,14 @@ func (s *AppService) scheduleWorkspaceWaiters(except *OrchestrationRun) {
 		for i, task := range other.Tasks {
 			a := live.workers[i]
 			if !task.Manual && task.Status == "ready" || a != nil && a.parked && !task.Held {
-				s.scheduleLocked(other)
+				waiting = append(waiting, other)
 				break
 			}
 		}
+	}
+	slices.SortFunc(waiting, executionOrder)
+	for _, other := range waiting {
+		s.scheduleLocked(other)
 	}
 }
 
@@ -483,6 +522,7 @@ func (s *AppService) settleLocked(r *OrchestrationRun, i int, a *workerAttempt, 
 			out, err = committed, nil
 		}
 	}
+	out = r.executionReport(i, out)
 	switch {
 	case !a.reported && (a.abandoned || w.TakenOver):
 		w.Status = "cancelled"
@@ -491,7 +531,24 @@ func (s *AppService) settleLocked(r *OrchestrationRun, i int, a *workerAttempt, 
 	case !a.reported && (a.cancelled || o.live[r.ID].cancelled || errors.Is(err, context.Canceled) || errors.Is(err, errResourceInterrupt)):
 		w.Status = "cancelled"
 		w.Error = "工作者已取消"
+		if r.Execution != nil {
+			switch {
+			case a.cancelled:
+				w.Error = "已收到停止该任务的请求"
+			case o.stopped:
+				w.Error = "工作台退出，任务已中断"
+			case o.live[r.ID].cancelled:
+				w.Error = "整组任务已停止"
+			case errors.Is(err, errResourceInterrupt):
+				w.Error = "执行资源被中断"
+			default:
+				w.Error = "执行上下文已取消，未记录具体来源"
+			}
+		}
 		w.StopReason = "cancelled"
+	case r.Execution != nil && (errors.Is(err, errExecutionScope) || errors.Is(err, errAutomationTarget)):
+		w.Error = errExecutionScope.Error()
+		w.StopReason = "workspace_changed"
 	case errors.Is(err, errLaunch):
 		w.Error = err.Error()
 		w.Failures++
@@ -511,6 +568,9 @@ func (s *AppService) settleLocked(r *OrchestrationRun, i int, a *workerAttempt, 
 	case out.Outcome == "succeeded" || out.Outcome == "failed":
 		w.Outcome = out.Outcome
 		w.Output = out.Body
+		if r.Execution != nil && out.Outcome == "succeeded" && !r.Execution.Scheduled {
+			w.ExecutionWants = out.ExecutionWants
+		}
 		w.Failures = 0
 		w.StopReason = "worker_done"
 		if out.Outcome == "succeeded" {
@@ -582,7 +642,7 @@ func (s *AppService) RetryOrchestrationTask(ctx context.Context, runID, taskID, 
 		return empty, err
 	}
 	r := o.runs[runID]
-	if r == nil {
+	if r == nil || r.Execution != nil {
 		return empty, errRunGone
 	}
 	next := r.snapshot()

@@ -1,15 +1,34 @@
+import { useWebReview } from './web-review';
 import { tracePlugin } from './debug-events';
-import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import { PluginService, type PluginDocument, type PluginRef, type PluginRequest } from '../../mygo';
 import { useShellFields } from '../store';
 import { Button } from '../ui/button';
 import { usePageRetention, type PageLifecycle } from './page-lifecycle';
 import { usePluginAppearance } from './appearance';
+import { maxPageState } from './page-memory';
+import { pageKey, panelAsset } from './page-assets';
+import { projectAnchor, projectMethods, ProjectPickerContext } from './use-plugin-projects';
 import { frameHTML } from './frame-shell';
-import { pluginError } from './client';
-import type { Extension } from './model';
+import { getPlugins, pluginError } from './client';
+import { projectCapability, resolvePluginPage, type Extension } from './model';
 import { designTokens, usePanelEvents, usePanelMethods, subscribePanel, callPanel, panelAction } from './panel-host';
 import { useApproval } from './review';
+import { useProjectLinks } from './project-links';
+import { Channel } from 'mygo-runtime';
+import { useDesktopGrant, useDesktopReview } from './desktop-review';
+import { desktopDraft } from './desktop-draft';
+import { usePluginModelPicker } from './model-picker';
 
 export type FrameActions = { flush: () => Promise<void> };
 type Handlers = { edit?: (data: string) => void; save?: () => void };
@@ -69,7 +88,50 @@ export default function PluginFrame({
   const [ready, mark] = useState(false);
   const visible = usePageRetention(lifecycle, ready && !error);
   const isVisible = useEffectEvent(() => visible);
-  const { approve, dialog } = useApproval(visible);
+  const pageState = useEffectEvent(() => lifecycle?.state);
+  const { approve, dismiss, dialog } = useApproval(visible);
+  const { chooseProjects, projectDialog } = useProjectLinks(visible);
+  const { chooseModel, modelPicker } = usePluginModelPicker(visible);
+  const pickerCall = useRef<{ id: number; ctrl: AbortController } | null>(null);
+  const modelCall = useRef<{ id: number; ctrl: AbortController } | null>(null);
+  useLayoutEffect(() => {
+    const hide = () => {
+      if (!visible || document.hidden) modelCall.current?.ctrl.abort();
+    };
+    hide();
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, [visible]);
+  const reviewModel = useEffectEvent(async (request: PluginRequest, signal: AbortSignal, live: () => boolean) => {
+    if (!request.id || request.operation.kind !== 'model.generate' || !request.operation.prompt)
+      throw new Error('模型确认已失效，请重试');
+    const cancel = () => dismiss(request.id);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      return await approve(manifest, scope, request.operation, request, live);
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  });
+  const { review: reviewDesktop, dismiss: dismissDesktop, dialog: desktopDialog } = useDesktopReview(visible, scope, manifest);
+  const desktopInstance = useRef('');
+  const {
+    access: trialAccess,
+    review: reviewWeb,
+    dismiss: dismissWeb,
+    dialog: webDialog,
+  } = useWebReview(visible, scope, manifest);
+  useLayoutEffect(() => {
+    const hide = () => {
+      if (desktopInstance.current && (!visible || document.hidden)) {
+        dismissDesktop();
+        void PluginService.hideDesktopFrame(desktopInstance.current).catch(() => {});
+      }
+    };
+    hide();
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, [visible, dismissDesktop]);
   const reviewWorklog = useEffectEvent((request: PluginRequest) => {
     if (!request.id || request.operation.kind !== 'worklog.generate' || !request.operation.worklog)
       throw new Error('工作日志确认已失效，请重新打开插件');
@@ -115,9 +177,52 @@ export default function PluginFrame({
   const { kind, id } = item;
   const surface = page ? 'leftSidebar' : kind;
   const extensions = JSON.stringify(item.extensions);
-  const extraMethods = usePanelMethods({ manifest, item }, page);
+  const baseMethods = usePanelMethods({ manifest, item }, page);
+  const projects = useContext(ProjectPickerContext);
+  const projectPage = !!(page && lifecycle && !previewTheme);
+  const projectReader = projectPage && !!projectCapability({ manifest, item });
+  const extraMethods = useMemo(
+    () => (projectPage ? [...baseMethods, ...(projectReader ? projectMethods : ['work.setProjectSwitchBlocked'])] : baseMethods),
+    [baseMethods, projectPage, projectReader],
+  );
+  const projectAction = useEffectEvent((node: HTMLIFrameElement, method: string, params: unknown) => {
+    const target = { scope, panel: id };
+    if (!projectPage || projects?.key !== pageKey(target) || !resolvePluginPage(getPlugins(), target))
+      throw new Error('当前项目已变化，请重新打开插件');
+    if (method === 'work.currentProject') return projects.displayName ? { displayName: projects.displayName } : null;
+    if (method === 'work.setProjectSwitchBlocked') {
+      const blocked = (params as { blocked?: unknown } | null)?.blocked;
+      if (typeof blocked !== 'boolean') throw new Error('无效的项目切换状态');
+      projects.setBlocked(blocked);
+      return;
+    }
+    const activated = 'userActivation' in navigator && navigator.userActivation.isActive;
+    if (document.hidden || document.activeElement !== node || !node.getClientRects().length || !activated)
+      throw new Error('请在可见的插件页中点击切换项目');
+    projects.open(projectAnchor(node, params));
+    return { opened: true };
+  });
   const panelMethods = useEffectEvent(() => extraMethods);
   const emit = usePanelEvents(visible, (event, payload) => channel.current?.postMessage({ kind: 'evt', event, payload }));
+  const lastProjectName = useRef(projects?.displayName);
+  useLayoutEffect(() => {
+    if (!visible || !projects || projects.displayName === lastProjectName.current) return;
+    lastProjectName.current = projects.displayName;
+    if (ready && projectReader) emit('host.methodsChanged', {});
+  }, [ready, visible, projectReader, projects, emit]);
+  const desktopGranted = useDesktopGrant(scope);
+  const previousAccess = useRef(trialAccess);
+  useLayoutEffect(() => {
+    if (previousAccess.current === trialAccess) return;
+    previousAccess.current = trialAccess;
+    if (ready && manifest.capabilities.includes('testing:trial')) emit('host.methodsChanged', {});
+  }, [trialAccess, ready, manifest, emit]);
+  const previousDesktopGrant = useRef(desktopGranted);
+  useLayoutEffect(() => {
+    if (previousDesktopGrant.current === desktopGranted) return;
+    previousDesktopGrant.current = desktopGranted;
+    if (ready && manifest.capabilities.includes('testing:desktop')) emit('host.methodsChanged', {});
+  }, [desktopGranted, ready, manifest, emit]);
   useEffect(() => {
     if (ready && kind === 'panels') channel.current?.postMessage({ kind: 'panelMethods', methods: extraMethods });
   }, [extraMethods, ready, kind]);
@@ -137,8 +242,17 @@ export default function PluginFrame({
     const watchdog = window.setTimeout(() => stop('插件页面未在规定时间内连接'), 15000);
     function stop(message?: string) {
       if (ctrl.signal.aborted) return;
+      dismissWeb();
       clearTimeout(watchdog);
+      modelCall.current?.ctrl.abort();
+      modelCall.current = null;
+      pickerCall.current?.ctrl.abort();
+      pickerCall.current = null;
       ctrl.abort();
+      if (desktopInstance.current === nonce) {
+        desktopInstance.current = '';
+        dismissDesktop();
+      }
       channel.current?.close();
       channel.current = null;
       flushing.current?.finish('插件页面已关闭');
@@ -161,6 +275,28 @@ export default function PluginFrame({
         return;
       }
       if (data.kind === 'evt') {
+        if (data.event === 'model.cancel' && pickerCall.current && pickerCall.current.id === data.id) {
+          pickerCall.current.ctrl.abort();
+          return;
+        }
+        if (data.event === 'model.cancel' && modelCall.current && modelCall.current.id === data.id) {
+          modelCall.current.ctrl.abort();
+          return;
+        }
+        if (data.event === 'page.state') {
+          const memory = pageState();
+          if (!memory) return;
+          if (typeof data.data === 'string' && data.data.length <= maxPageState) {
+            try {
+              JSON.parse(data.data);
+              memory.setSerialized(data.data);
+            } catch {
+              // Discard invalid JSON from the iframe.
+            }
+          }
+          memory.setScroll(data.scroll);
+          return;
+        }
         tracePlugin(debug, '事件', data.event);
         if (data.event === 'page.closed') stop('插件页面已离开，连接已关闭');
         else if (doc && data.event === 'editor.save') callbacks.current.save?.();
@@ -178,19 +314,151 @@ export default function PluginFrame({
         if (!isVisible()) throw new Error('请在可见的插件页面中操作');
         let result: unknown;
         if (node && panelMethods().includes(method)) {
-          result = panelAction(node, current, id, method, params);
+          result = projectMethods.includes(method)
+            ? projectAction(node, method, params)
+            : panelAction(node, current, id, method, params);
         } else if (doc && method === 'editor.applyEdit') {
           const value = serializeEdit(doc.bytes, params);
           callbacks.current.edit?.(value);
           result = { ok: true };
         } else {
           if (!methods.includes(method)) throw new Error('此插件接口不可用');
+          if (method === 'model.pick' && (!navigator.userActivation?.isActive || document.activeElement !== node))
+            throw new Error('请在可见的插件面板中点击选择模型');
           if (
             ['worklog.openSource', 'worklog.generate', 'worklog.export'].includes(method) &&
             (!node || document.hidden || document.activeElement !== node || !node.getClientRects().length)
           )
             throw new Error('请在可见的工作日志面板中操作');
-          result = await callPanel(current, surface, nonce, method, params, ctrl.signal);
+          const desktop = desktopInstance.current === nonce;
+          const web = methods.includes('testing.trial.status') && method.startsWith('testing.');
+          if (web && (!node || previewTheme || document.hidden || !node.getClientRects().length))
+            throw Error('请在可见的网页试跑页面操作');
+          if (
+            web &&
+            [
+              'testing.drafts.importSelection',
+              'testing.runs.preview',
+              'testing.runs.start',
+              'testing.models.select',
+              'testing.runtime.ensure',
+              'testing.assets.save',
+              'testing.replay.openVideo',
+            ].includes(method) &&
+            (!navigator.userActivation?.isActive || document.activeElement !== node)
+          )
+            throw Error('请在可见的网页试跑页面中点击操作');
+          if (
+            !web &&
+            [
+              'testing.drafts.importSelection',
+              'testing.desktop.select',
+              'testing.desktop.read',
+              'testing.runs.preview',
+              'testing.runs.start',
+            ].includes(method)
+          ) {
+            if (!desktop) throw new Error('请从本机测试整页操作');
+            if (
+              !node ||
+              document.hidden ||
+              document.activeElement !== node ||
+              !node.getClientRects().length ||
+              previewTheme ||
+              ((method !== 'testing.desktop.read' || !(params as { cursor?: number })?.cursor) &&
+                !navigator.userActivation?.isActive)
+            )
+              throw new Error('请在可见的本机测试整页中点击操作');
+          }
+          const refresh = method === 'model.list' && (params as { refresh?: boolean } | null)?.refresh === true;
+          if (
+            refresh ||
+            method === 'model.begin' ||
+            method === 'model.generate' ||
+            method === 'model.pick' ||
+            method === 'project.select'
+          ) {
+            if (!node || previewTheme || document.hidden || document.activeElement !== node || !node.getClientRects().length)
+              throw new Error('请在可见的插件面板中操作');
+          }
+          if (method === 'model.begin' && !navigator.userActivation?.isActive) throw new Error('请在插件面板中主动提交请求');
+          if (refresh) {
+            if (!navigator.userActivation?.isActive) throw new Error('请点击面板中的刷新按钮');
+            await actions.refreshModels();
+            if (channel.current !== port || !isVisible() || document.hidden) throw new Error('插件面板已关闭');
+          }
+          if (method === 'model.pick') {
+            const listMethod = methods.includes('model.list') ? 'model.list' : 'worklog.models';
+            const choices = (await callPanel(current, surface, nonce, listMethod, {}, ctrl.signal)) as {
+              agent: string;
+              model: string;
+            }[];
+            if (!Array.isArray(choices) || channel.current !== port || !isVisible() || document.hidden)
+              throw new Error('模型列表已失效，请重新打开插件');
+            if (pickerCall.current) throw new Error('请先关闭已打开的模型选择器');
+            const op = { id: data.id as number, ctrl: new AbortController() };
+            pickerCall.current = op;
+            try {
+              result = await chooseModel(node!, params, choices, op.ctrl.signal);
+            } finally {
+              if (pickerCall.current === op) pickerCall.current = null;
+            }
+          } else if (method === 'project.select') {
+            if (!navigator.userActivation?.isActive) throw new Error('请在插件面板中点击关联项目');
+            // Never forward picker arguments or the project catalog across the iframe port.
+            result = await chooseProjects(manifest.name, current, surface, nonce, ctrl.signal);
+          } else if (method === 'model.generate') {
+            if (modelCall.current) throw new Error('上一次模型调用尚未结束');
+            const op = { id: data.id as number, ctrl: new AbortController() };
+            modelCall.current = op;
+            const { signal } = op.ctrl;
+            const live = () => !signal.aborted && channel.current === port && isVisible() && !document.hidden;
+            try {
+              // Only the host can mark a verified, single-use model selection as linked.
+              const pending = (await callPanel(current, surface, nonce, method, params, ctrl.signal)) as
+                PluginRequest | { linked: true; id: string };
+              const request = 'linked' in pending ? pending : await reviewModel(pending, signal, live);
+              if (!request || !live()) {
+                if (request) await PluginService.cancel(request.id);
+                result = { cancelled: true };
+              } else {
+                const out = new Channel<string>((text) => {
+                  if (live()) port.postMessage({ kind: 'delta', id: op.id, text });
+                });
+                const text = await PluginService.generateModel.with({ signal })(request.id, out);
+                result = live() ? { text } : { cancelled: true };
+              }
+            } finally {
+              if (modelCall.current === op) modelCall.current = null;
+            }
+          } else {
+            result = await callPanel(current, surface, nonce, method, params, ctrl.signal);
+          }
+          if (web && page) {
+            result = await reviewWeb(
+              current,
+              nonce,
+              method,
+              result,
+              () => channel.current === port && isVisible() && !document.hidden && !ctrl.signal.aborted,
+            );
+          }
+          if (method === 'testing.drafts.importSelection') {
+            if (result !== true || channel.current !== port || !isVisible() || document.hidden || ctrl.signal.aborted)
+              throw new Error('测试页面已失效');
+            result = desktopDraft.take(getPlugins(), { scope: current, panel: id });
+          }
+          if (desktop && (method === 'testing.desktop.select' || method === 'testing.runs.start')) {
+            // A duplicate start may return only the already-issued batch ID.
+            const prior = (result as { runId?: unknown })?.runId;
+            if (method === 'testing.runs.start' && typeof prior === 'string') result = { runId: prior };
+            else
+              result = await reviewDesktop(
+                nonce,
+                result,
+                () => channel.current === port && isVisible() && !document.hidden && !ctrl.signal.aborted,
+              );
+          }
           if (method === 'worklog.generate') {
             // Never pass the one-use review to the iframe. Only the trusted
             // Work dialog can confirm the model, date and task count.
@@ -249,7 +517,7 @@ export default function PluginFrame({
       if (!ctrl.signal.aborted && channel.current) emit(event, payload);
     });
     void Promise.all([
-      PluginService.asset.with(opts)(key, hash, surface, id),
+      panelAsset(current, surface, id, ctrl.signal),
       PluginService.methods.with(opts)(current, surface, id, nonce),
     ])
       .then(([html, list]) => {
@@ -257,18 +525,45 @@ export default function PluginFrame({
           void PluginService.detachFrame(nonce).catch(() => {});
           return;
         }
-        methods = list;
-        node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods());
+        methods = list.some((m) => m === 'model.list' || m === 'worklog.models') ? [...list, 'model.pick'] : list;
+        if (page && list.includes('testing.desktop.select')) desktopInstance.current = nonce;
+        node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods(), pageState());
       })
       .catch((e) => stop(pluginError(e)));
     return () => {
       off();
       stop();
     };
-  }, [key, hash, project, epoch, identity, surface, id, extensions, doc, page, actions, previewTheme, emit, attempt]);
+  }, [
+    key,
+    hash,
+    project,
+    epoch,
+    identity,
+    surface,
+    id,
+    extensions,
+    doc,
+    page,
+    actions,
+    previewTheme,
+    emit,
+    manifest.name,
+    chooseProjects,
+    chooseModel,
+    attempt,
+    reviewWeb,
+    dismissWeb,
+    reviewDesktop,
+    dismissDesktop,
+  ]);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-plugin-surface={surface} data-plugin-renderer="iframe">
       {dialog}
+      {projectDialog}
+      {modelPicker}
+      {desktopDialog}
+      {webDialog}
       {!ready && !error && (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center p-4 text-xs" role="status">
           正在连接插件…

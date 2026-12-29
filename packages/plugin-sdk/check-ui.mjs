@@ -66,12 +66,21 @@ export function uiEntries() {
     .sort();
 }
 
+function readManifest() {
+  const file = join(root, 'src/work-plugin.json');
+  if (!lstatSync(file).isFile()) throw new Error('清单必须是普通文件');
+  return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+export function hasDeclarativeView() {
+  const manifest = readManifest();
+  return [...(manifest.contributes?.panels ?? []), ...(manifest.leftSidebar ?? [])].some((item) => item.frame === 'declarative');
+}
+
 // Select local TSX entries matching a React declaration or *.react.tsx. Never
 // pass a manifest path directly to the compiler or the output writer.
 export function reactEntries() {
-  const file = join(root, 'src/work-plugin.json');
-  if (!lstatSync(file).isFile()) throw new Error('清单必须是普通文件');
-  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  const manifest = readManifest();
   const panels = manifest.contributes?.panels ?? [];
   const entries = new Set(panels.filter((item) => item.frame === 'react').map((item) => item.entry));
   for (const link of manifest.leftSidebar ?? []) {

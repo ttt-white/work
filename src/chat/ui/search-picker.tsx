@@ -41,7 +41,7 @@ export function SearchPicker({
   const text = item?.label || missing || label;
   const detail = item?.detail !== text ? item?.detail : undefined;
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -50,7 +50,7 @@ export function SearchPicker({
           aria-label={label}
           aria-expanded={open}
           aria-invalid={invalid}
-          className="border-input bg-input/30 hover:bg-input/50 h-9 w-full min-w-0 justify-between px-3 text-xs font-normal"
+          className="border-input bg-input/30 hover:bg-input/50 w-full min-w-0 justify-between font-normal"
           title={detail}
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -92,7 +92,7 @@ export function SearchPicker({
                     setOpen(false);
                     change(opt.id);
                   }}
-                  className="h-9 gap-1.5 rounded-md px-2.5 text-[13px]"
+                  className="text-form h-8 gap-1.5 rounded-md px-2.5"
                 >
                   <span className="flex size-3.5 shrink-0 items-center justify-center">
                     {opt.id === value && <Check className="size-3.5" />}
@@ -118,7 +118,7 @@ export function SearchPicker({
                   key={opt.id}
                   value={opt.id}
                   disabled={!!opt.disabled}
-                  className="h-9 rounded-md px-2.5 text-[13px]"
+                  className="text-form h-8 rounded-md px-2.5"
                   onSelect={() => {
                     setOpen(false);
                     opt.action();

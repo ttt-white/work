@@ -181,12 +181,16 @@ func TrackTurn(s *AppService, ctx context.Context, req TurnRequest, cancel conte
 	a.turns[t.ID] = t
 	a.mu.Unlock()
 	s.agentRunning(1)
-	s.pluginAgentChanged(t, "working")
+	if !isExecutionTurn(ctx) {
+		s.pluginAgentChanged(t, "working")
+	}
 	return context.WithValue(ctx, TurnProcessKey{}, t), func() {
 		a.mu.Lock()
 		delete(a.turns, t.ID)
 		a.mu.Unlock()
 		s.agentRunning(-1)
-		s.pluginAgentChanged(t, "done")
+		if !isExecutionTurn(ctx) {
+			s.pluginAgentChanged(t, "done")
+		}
 	}
 }

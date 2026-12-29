@@ -1,3 +1,4 @@
+import type { AgentSessionRef, AgentSessionModels } from '@/mygo';
 import { PluginService } from '../mygo';
 import { isRemote } from './lib/remote-window';
 import { resumeRemoteTurn } from './service';
@@ -128,6 +129,9 @@ export function requestReply(
   onApproval?: (approval: TurnApproval | null) => void,
   discussion?: OrchestrationDiscussion,
   messageId?: string,
+  agentSession?: AgentSessionRef | null,
+  onSession?: (ref: AgentSessionRef) => void,
+  onModels?: (catalog: AgentSessionModels) => void,
 ) {
   const codex = item.targetAgent === 'codex';
   const skills = codex ? turnSkills(item.markdown, item.pickedSkills ?? []) : [];
@@ -138,6 +142,8 @@ export function requestReply(
   // Stream each fragment straight into the transcript; the row's paced-text hook
   // schedules how much of it reaches the markdown tree on the display's frames.
   const output = new Channel<TurnUpdate>((update) => {
+    if (update.session?.agent === item.targetAgent) onSession?.(update.session);
+    if (update.models?.agent === item.targetAgent) onModels?.(update.models);
     if (update.approval) {
       pendingApprovalId = update.approval.id;
       onApproval?.(update.approval);
@@ -177,13 +183,14 @@ export function requestReply(
       ...(messageId && !isRemote ? { messageId } : {}),
       ...(previousMessageId ? { previousMessageId } : {}),
       tabId,
+      ...(agentSession ? { agentSession } : {}),
       ...(codex && resume ? { resume } : {}),
       ...(seed.length ? (codex && !resume ? { history: seed } : { displayHistory: seed }) : {}),
       ...(skills.length ? { skills } : {}),
       agent: item.targetAgent,
       path: workspace.path,
       branch: workspace.branch,
-      ...turnContent(item, history),
+      ...turnContent(item, agentSession ? [] : history),
     },
     output,
   );

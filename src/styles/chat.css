@@ -10,6 +10,8 @@
   --text-2xs--line-height: calc(1 / 0.6875);
   --text-3xs: 0.625rem;
   --text-3xs--line-height: calc(0.875 / 0.625);
+  --text-form: var(--form-font-size, 0.8125rem);
+  --text-form--line-height: calc(18 / 13);
   --text-chat-code: 0.75rem;
   --text-chat-code--line-height: calc(1 / 0.75);
   --color-chat-canvas: var(--chat-canvas);
@@ -59,8 +61,9 @@
   color: inherit;
 }
 
-/* Orca's built-in app palette (light). */
-:root {
+/* Keep the light plugin preview independent of a dark workbench. */
+:root,
+[data-plugin-renderer='declarative'].light {
   --app-font-family: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-sans: var(--app-font-family);
   --background: #fff;
@@ -175,6 +178,7 @@
   --text-sm: var(--chat-font-size, 0.875rem);
   --text-sm--line-height: var(--chat-line-height, calc(1.25 / 0.875));
   --chat-ui-size: var(--chat-ui-font-size, var(--text-sm));
+  --form-font-size: calc(var(--chat-ui-size) * 13 / 14);
   --text-xs: min(var(--text-sm), calc(var(--chat-ui-size) * 12 / 14));
   --text-2xs: min(var(--text-sm), calc(var(--chat-ui-size) * 11 / 14));
   --text-3xs: max(9px, calc(var(--chat-ui-size) * 10 / 14));
@@ -213,19 +217,15 @@
   --chat-composer-border: color-mix(in srgb, var(--chat-source-foreground) var(--chat-composer-border-mix), transparent);
   --chat-focus-ring: color-mix(in srgb, var(--chat-source-foreground) 50%, var(--chat-canvas));
   --chat-warning: color-mix(in srgb, var(--status-warning) 70%, var(--chat-source-foreground));
-  --chat-unread: color-mix(in srgb, var(--color-blue-500) 70%, var(--chat-source-foreground));
+  --chat-unread: var(--chat-foreground-strong);
   --chat-diff-added: color-mix(in srgb, var(--color-green-600) 70%, var(--chat-source-foreground));
   --chat-diff-removed: color-mix(in srgb, var(--color-red-600) 70%, var(--chat-source-foreground));
-  --chat-link: color-mix(in srgb, var(--color-blue-600) 70%, var(--chat-source-foreground));
-  --chat-selection-surface: color-mix(in srgb, var(--color-blue-500) var(--chat-selection-mix), var(--chat-canvas));
+  --chat-link: var(--chat-foreground-strong);
+  --chat-selection-surface: color-mix(in srgb, var(--chat-source-foreground) var(--chat-selection-mix), var(--chat-canvas));
   --ring: var(--chat-focus-ring);
   --spacing: calc(var(--chat-ui-size) / 3.5);
   font-family: var(--chat-font-family, var(--font-sans));
   letter-spacing: 0;
-}
-
-.dark .native-chat-appearance {
-  --chat-link: color-mix(in srgb, var(--color-blue-400) 70%, var(--chat-source-foreground));
 }
 
 .native-chat-appearance::selection {
@@ -282,14 +282,11 @@
   padding-right: max(0px, var(--chat-lane-gutter), var(--chat-lane-half));
 }
 
-@container native-chat-scroll (width >= 512px) {
-  .native-chat-transcript-inset {
-    padding-right: max(calc(var(--spacing) * 9), var(--chat-lane-half));
-  }
+[data-native-chat-wide-scroll] .native-chat-transcript-inset {
+  padding-right: max(calc(var(--spacing) * 9), var(--chat-lane-half));
 }
 
 [data-native-chat-scroll] {
-  container: native-chat-scroll / inline-size;
   mask-image: linear-gradient(to top, transparent, #000 calc(var(--spacing) * 8));
 }
 
@@ -324,6 +321,18 @@
   --composer-atomic-width: calc(var(--spacing) * 10);
 }
 
+.native-chat-editor-height {
+  --chat-editor-reserved-space: calc(var(--spacing) * 25);
+  max-height: min(
+    clamp(calc(8lh + 0.5rem), calc(var(--chat-pane-height, 100vh) * 0.5 - var(--spacing) * 25), calc(20lh + 0.5rem)),
+    max(3rem, calc(var(--chat-pane-height, 100vh) * 0.6 - var(--chat-editor-reserved-space)))
+  );
+}
+
+.native-chat-editor-with-attachments {
+  --chat-editor-reserved-space: calc(var(--spacing) * 42.5);
+}
+
 .native-chat-composer-gutter {
   padding-inline: clamp(
     0px,
@@ -342,6 +351,7 @@
 
 /* ---- Markdown (transcript) ---- */
 .native-chat-markdown {
+  @apply max-w-full min-w-0;
   line-height: var(--chat-prose-line-height, var(--chat-line-height, 1.5));
   overflow-wrap: anywhere;
   word-break: normal;
@@ -417,7 +427,7 @@
 }
 .native-chat-markdown :is(th, td) {
   min-width: calc(var(--spacing) * 18);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border);
   padding: 0.375em 0.625em;
   text-align: left;
@@ -747,28 +757,8 @@
   }
 }
 
-/* Overlay entrance/exit animations used by radix wrappers. */
-@keyframes chat-fade-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-slot='popover-content'][data-state='open'],
-  [data-slot='dropdown-menu-content'][data-state='open'] {
-    animation: chat-fade-in 100ms ease-out;
-  }
-
-  /* A closing menu must release its focus scope before the next trigger press. */
-  [data-slot='popover-content'][data-state='closed'] {
-    animation: chat-fade-in 100ms ease-in reverse;
-  }
-}
+/* Contextual popups mount and release focus immediately. Their shared wrappers
+   avoid entrance/exit animations so rapid menu switching never waits on them. */
 
 /* Code block wrap / html preview toolbar buttons */
 .chat-code-tool {
@@ -977,61 +967,6 @@
     animation: none !important;
   }
 }
-/* Chromeless chat pane header (Orca terminal.css .pane-title-bar[data-chromeless]). */
-.pane-title-bar[data-chromeless] .pane-title-trigger {
-  position: relative;
-  color: color-mix(in srgb, var(--chat-foreground, var(--foreground)) 46%, transparent);
-  background: transparent;
-  opacity: 0.72;
-  transition:
-    opacity 120ms ease,
-    color 120ms ease;
-}
-
-.pane-title-bar[data-chromeless][data-active-pane] .pane-title-trigger,
-.pane-title-bar[data-chromeless]:hover .pane-title-trigger,
-.pane-title-bar[data-chromeless]:focus-within .pane-title-trigger {
-  opacity: 1;
-}
-
-.pane-title-bar[data-chromeless] .pane-title-trigger::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 23px;
-  height: 23px;
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle,
-    var(--chat-canvas, var(--background)) 0 44%,
-    color-mix(in srgb, var(--chat-canvas, var(--background)) 74%, transparent) 62%,
-    transparent 100%
-  );
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
-.pane-title-bar[data-chromeless] .pane-title-trigger:hover,
-.pane-title-bar[data-chromeless] .pane-title-trigger:active,
-.pane-title-bar[data-chromeless] .pane-title-trigger[data-state='open'],
-.pane-title-bar[data-chromeless] .pane-title-trigger[data-state='delayed-open'],
-.pane-title-bar[data-chromeless] .pane-title-trigger[data-state='instant-open'] {
-  background: transparent;
-  color: var(--chat-foreground, var(--foreground));
-}
-
-.pane-title-bar[data-chromeless] .pane-title-trigger svg {
-  position: relative;
-  stroke-width: 2px;
-}
-
-/* Native title handles hover. Show the same hint during keyboard navigation. */
-[data-native-chat-pane-header] [data-chat-header-action][title]:focus-visible:not(:hover, [data-state='open'])::after {
-  content: attr(title);
-  @apply bg-popover text-popover-foreground border-border pointer-events-none absolute top-full right-0 z-10 mt-1 w-max rounded-md border px-2 py-1 text-xs font-normal shadow-sm;
-}
-
 /* Composer tray stack docked cleanly above composer (Orca NativeChatComposerTrayStack). */
 [data-composer-tray-stack] {
   border-top-left-radius: 0.75rem;
@@ -1093,8 +1028,12 @@
 
 /* Delay the catalog shimmer so fast reads never flash. */
 @keyframes plugin-skeleton-shimmer {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(100%); }
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
 }
 .plugin-skeleton-bar {
   position: relative;
@@ -1106,8 +1045,15 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(90deg,transparent,color-mix(in srgb,var(--foreground) 7%,transparent),transparent);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 7%, transparent), transparent);
     animation: plugin-skeleton-shimmer 1.45s ease-in-out 200ms infinite backwards;
   }
 }
 
+/* Narrow desktop windows keep form density; touch inputs retain their base text size. */
+@media (pointer: fine) and (width < 48rem) {
+  [data-slot='input'].text-base,
+  [data-slot='textarea'].text-base {
+    @apply text-form;
+  }
+}

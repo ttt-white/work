@@ -2,6 +2,8 @@ import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'r
 import { cachedModule } from '../lib/page-loader';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { ActionPopover } from './action-popover';
+import type { ActionPopoverAnchor } from '../lib/action-popover';
 
 type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
 type RecoveryProps = { onLoadErrorClose?: () => void; loadingFallback?: ReactNode };
@@ -81,5 +83,36 @@ export function retryableDialog<P extends object>(label: string, load: Loader<P>
         </DialogContent>
       </Dialog>
     ),
+  });
+}
+
+// A failed import keeps the same presentation as the operation it belongs to.
+export function retryableAction<P extends object>(
+  label: string,
+  load: Loader<P>,
+  options: {
+    dismiss: (props: P) => void;
+    anchor: (props: P) => ActionPopoverAnchor | undefined;
+    modal?: (props: P) => boolean;
+  },
+) {
+  return retryableLazy(label, load, {
+    wrapError: (alert, props) => {
+      const close = () => (props.onLoadErrorClose ? props.onLoadErrorClose() : options.dismiss(props));
+      if (options.modal?.(props))
+        return (
+          <Dialog open onOpenChange={(open) => !open && close()}>
+            <DialogContent aria-describedby={undefined} className="max-w-sm">
+              <DialogTitle className="sr-only">{label}加载失败</DialogTitle>
+              {alert}
+            </DialogContent>
+          </Dialog>
+        );
+      return (
+        <ActionPopover anchor={options.anchor(props)} title={label + '加载失败'} onClose={close}>
+          {alert}
+        </ActionPopover>
+      );
+    },
   });
 }

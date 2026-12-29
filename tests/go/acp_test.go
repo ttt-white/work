@@ -40,6 +40,10 @@ func TestACPFixture(t *testing.T) {
 		}
 		return
 	}
+	if slices.Contains(args, "--version") {
+		fmt.Println("99.0.0")
+		return
+	}
 	if agent == "opencode" && slices.Equal(args, []string{"models", "--verbose"}) {
 		fmt.Println(`demo/text
 {
@@ -102,6 +106,12 @@ demo/plain
 			options[3] = opt("mode", "mode", "plan", "plan", "default", "accept-edits", "auto")
 		}
 	}
+	if scenario == "agents" {
+		options[3] = opt("mode", "mode", "default", "ask", "default", "agent", "build", "plan", "workspace_session", "session", "acceptEdits", "auto", "fullAccess", "yolo")
+		if agent == "copilot" {
+			options = append(options, opt("allow_all", "permissions", "off", "off", "auto", "on"))
+		}
+	}
 	scanner := bufio.NewScanner(os.Stdin)
 	permission := func(session string) {
 		t.Helper()
@@ -143,15 +153,24 @@ demo/plain
 			if agent != "antigravity" && scenario != "keeps" {
 				caps["sessionCapabilities"] = F{"delete": F{}}
 			}
+			if scenario == "agents" {
+				caps["loadSession"] = true
+				if agent == "dsh" {
+					caps["loadSession"] = false
+					caps["sessionCapabilities"] = F{"resume": F{}}
+				}
+			}
 			version := 1
 			if scenario == "wrong-version" {
 				version = 2
 			}
 			respond(999, F{"protocolVersion": 2})
 			respond(req.ID, F{"protocolVersion": version, "agentCapabilities": caps})
+		case "x.ai/models/list":
+			respond(req.ID, F{"currentModelId": "demo/a", "availableModels": []F{{"modelId": "demo/a", "name": "A"}}})
 		case "cursor/list_available_models":
 			respond(req.ID, F{"models": []F{{"value": "demo/a", "name": "Cursor A", "configOptions": options}, {"value": "demo/b", "name": "Cursor B"}}})
-		case "session/new":
+		case "session/new", "session/load", "session/resume":
 			if scenario == "permissions" {
 				permission("A") // never grant while setting up a session
 			}
@@ -211,6 +230,11 @@ demo/plain
 				update("B", F{"sessionUpdate": "available_commands_update", "availableCommands": []F{{"name": "foreign"}}})
 				update("A", F{"sessionUpdate": "available_commands_update", "availableCommands": []F{}})
 			}
+			if scenario == "agents" {
+				options[2] = opt("effort", "thought_level", "high", "high", "max")
+				update("A", F{"sessionUpdate": "config_option_update", "configOptions": options})
+				permission("A")
+			}
 			if scenario == "permissions" {
 				permission("B")
 				permission("A")
@@ -250,7 +274,7 @@ func acpFixture(t *testing.T) (*backend.AppService, string, string) {
 	t.Setenv("WORK_FIXTURE_GO_TEST", exe)
 	t.Setenv("WORK_FIXTURE_ACP_MODE", "")
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
-	for _, name := range []string{"codex", "claude", "pi"} {
+	for _, name := range []string{"codex", "claude", "pi", "dsh"} {
 		writePickerFixture(t, filepath.Join(bin, name), "#!/bin/sh\nexit 1\n")
 	}
 	for name, id := range map[string]string{"cursor-agent": "cursor", "opencode": "opencode", "agy": "antigravity"} {
@@ -440,6 +464,9 @@ func TestACPModeAndUpdates(t *testing.T) {
 			t.Setenv("WORK_FIXTURE_ACP_MODE", tc.scenario)
 			req := acpRequest(dir, tc.agent)
 			req.Plan = false
+			if tc.scenario != "unsafe" {
+				req.PermissionMode = "ask"
+			}
 			_, err := backend.RunTurn(svc, t.Context(), req, func(string) error { return nil }, nil)
 			data := readACPLog(t, log, tc.agent)
 			if tc.scenario == "unsafe" {
@@ -488,5 +515,59 @@ func TestACPCancelledProbeDeletesItsSession(t *testing.T) {
 	}
 	if data := readACPLog(t, log, "opencode"); !strings.Contains(data, "session/delete") || strings.Contains(data, "session/prompt") {
 		t.Fatal(data)
+	}
+}
+
+// Exercise real stdio, native restore, permissions and typed live model updates for every new ACP peer.
+func TestACPRegisteredAgents(t *testing.T) {
+	for _, agent := range []string{"dsh", "hermes", "gemini", "kimi", "copilot", "omp", "grokbuild", "codebuddy", "qoder-cn"} {
+		t.Run(agent, func(t *testing.T) {
+			svc, dir, log := acpFixture(t)
+			binary := agent
+			if agent == "grokbuild" {
+				binary = "grok"
+			}
+			if agent == "qoder-cn" {
+				binary = "qoderclicn"
+			}
+			bin := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]
+			writePickerFixture(t, filepath.Join(bin, binary), "#!/bin/sh\nexport WORK_FIXTURE_ACP_CHILD=1 WORK_FIXTURE_ACP_AGENT="+agent+"\nexec \"$WORK_FIXTURE_GO_TEST\" -test.run=^TestACPFixture$ -- \"$@\"\n")
+			t.Setenv("WORK_FIXTURE_ACP_MODE", "agents")
+			req := acpRequest(dir, agent)
+			req.Plan, req.PermissionMode, req.Model, req.Effort, req.Fast = false, "ask", "", "", false
+			var ref *backend.AgentSessionRef
+			for _, mode := range []string{"ask", "full-access"} {
+				req.PermissionMode, req.AgentSession = mode, ref
+				asked, updates := 0, 0
+				_, err := backend.StreamTurn(svc, t.Context(), req, func(u backend.TurnUpdate) error {
+					if u.Session != nil {
+						ref = u.Session
+					}
+					if u.Models != nil && len(u.Models.Models) > 0 && slices.Contains(u.Models.Models[0].Efforts, "max") {
+						updates++
+					}
+					if u.Approval != nil {
+						asked++
+						return svc.ResolveTurnApproval(t.Context(), u.Approval.ID, true)
+					}
+					return nil
+				})
+				if err != nil || ref == nil || ref.Agent != agent || ref.Workspace != dir || updates == 0 || mode == "ask" && asked != 1 || mode == "full-access" && asked != 0 {
+					t.Fatal(mode, err, ref, updates, asked)
+				}
+			}
+			record := readACPLog(t, log, agent)
+			method := "session/load"
+			if agent == "dsh" {
+				method = "session/resume"
+			}
+			if strings.Count(record, "\"method\":\"session/new\"") != 1 || !strings.Contains(record, method) {
+				t.Fatal(record)
+			}
+			req.AgentSession = &backend.AgentSessionRef{Agent: agent, ID: ref.ID, Workspace: dir + "/other", Profile: ref.Profile}
+			if _, err := backend.RunTurn(svc, t.Context(), req, func(string) error { return nil }, nil); err == nil {
+				t.Fatal("cross-workspace session accepted")
+			}
+		})
 	}
 }

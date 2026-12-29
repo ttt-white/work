@@ -5,9 +5,11 @@ import { AGENT_NAMES } from '@/chat/data';
 import {
   VAULT_AGENTS,
   VAULT_DEPTHS,
+  VAULT_SCOPES,
   type VaultAgent,
   type VaultDepth,
   type VaultGroup,
+  type VaultScope,
   type VaultView,
 } from '@/chat/lib/vault-view';
 import {
@@ -27,6 +29,9 @@ import {
 
 export function VaultViewMenu({
   view,
+  sourceCounts,
+  scope,
+  onScopeChange,
   searching,
   adjustmentCount,
   onAgentChange,
@@ -37,6 +42,9 @@ export function VaultViewMenu({
   onReset,
 }: {
   view: VaultView;
+  sourceCounts: Record<VaultAgent, number>;
+  scope: VaultScope | undefined;
+  onScopeChange: (scope: VaultScope) => void;
   searching: boolean;
   adjustmentCount: number;
   onAgentChange: (agent: VaultAgent, enabled: boolean) => void;
@@ -63,6 +71,28 @@ export function VaultViewMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={6} className="z-[90] w-56" aria-label="会话视图选项">
+        {scope && (
+          <>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>范围 · {VAULT_SCOPES[scope]}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="z-[91]" aria-label="工作区范围">
+                <DropdownMenuRadioGroup
+                  value={scope}
+                  onValueChange={(value) => {
+                    if (Object.hasOwn(VAULT_SCOPES, value)) onScopeChange(value as VaultScope);
+                  }}
+                >
+                  {Object.entries(VAULT_SCOPES).map(([value, label]) => (
+                    <DropdownMenuRadioItem key={value} value={value}>
+                      {label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <div className="flex items-center justify-between">
           <DropdownMenuLabel>智能体</DropdownMenuLabel>
           <div className="text-muted-foreground flex items-center gap-1">
@@ -91,11 +121,14 @@ export function VaultViewMenu({
         {VAULT_AGENTS.map((agent) => (
           <DropdownMenuCheckboxItem
             key={agent}
+            aria-label={AGENT_NAMES[agent]}
+            aria-description={sourceCounts[agent] + ' 个会话'}
             checked={view.agents.includes(agent)}
             onSelect={(event) => event.preventDefault()}
             onCheckedChange={(checked) => onAgentChange(agent, checked === true)}
           >
             <AgentIcon agent={agent} size={14} /> {AGENT_NAMES[agent]}
+            <span className="text-muted-foreground ml-auto text-xs tabular-nums">{sourceCounts[agent]}</span>
           </DropdownMenuCheckboxItem>
         ))}
         {!searching ? (

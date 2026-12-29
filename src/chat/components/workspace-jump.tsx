@@ -1,3 +1,4 @@
+import { splitOptions } from '@/chat/lib/pane-grid';
 import { Input } from '@/chat/ui/input';
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import * as Dialog from 'radix-ui/dialog';
@@ -10,6 +11,7 @@ import {
   Folders,
   GitBranchPlus,
   ListFilter,
+  MessageSquare,
   Plus,
   Rows2,
   Search,
@@ -28,6 +30,7 @@ import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
 import { NAV_GROUPS, TOP_ITEMS } from '@/chat/lib/settings-navigation';
 import { resolveProjectMarks } from '@/chat/lib/repo-mark';
 import { formatCompactTime, type SidebarRow } from '@/chat/lib/sidebar-projects';
+import type { SidebarSession } from '@/chat/lib/sidebar-sessions';
 import { sidebarSections, type SidebarEntry, type SidebarView } from '@/chat/lib/sidebar-sections';
 import { useTerminalPorts } from '@/chat/lib/use-terminal-ports';
 import type { BoardProject, BoardCard } from '@/chat/lib/workspace-board';
@@ -46,6 +49,9 @@ const actionIcon: Record<string, LucideIcon> = {
   down: Rows2,
 };
 type Props = {
+  sessions: ReadonlyMap<string, readonly SidebarSession[]>;
+  archived: ReadonlySet<string>;
+  openSession: (item: SidebarSession) => Promise<void>;
   entries: SidebarEntry[];
   projects: BoardProject[];
   catalog: WorktreeCatalog;
@@ -145,7 +151,7 @@ function Filter({
           align="end"
           sideOffset={6}
           collisionPadding={8}
-          className="bg-popover text-popover-foreground border-floating-border z-[85] w-[290px] max-w-[90vw] rounded-lg border shadow-floating outline-none"
+          className="bg-popover text-popover-foreground border-floating-border shadow-floating z-[85] w-[290px] max-w-[90vw] rounded-lg border outline-none"
           onKeyDown={(e) => e.stopPropagation()}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -155,7 +161,8 @@ function Filter({
           {/* A second cmdk input would let a results update return focus to the outer search. */}
           <div className="border-border/55 bg-muted/30 flex items-center border-b px-3">
             <Search className="text-muted-foreground mr-2 size-3.5 shrink-0 opacity-60" />
-            <Input surface="plain"
+            <Input
+              surface="plain"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -168,7 +175,7 @@ function Filter({
               aria-activedescendant={rows.length ? listId + '-' + active : undefined}
               aria-label="筛选项目..."
               placeholder="筛选项目..."
-              className="placeholder:text-muted-foreground h-9 w-full bg-transparent text-[13px] outline-none"
+              className="placeholder:text-muted-foreground h-8 w-full bg-transparent text-[13px] outline-none"
             />
           </div>
           {collapsed && (
@@ -190,7 +197,8 @@ function Filter({
               rows.map((p, index) => {
                 const checked = selected.includes(p.path);
                 return (
-                  <Button variant="plain"
+                  <Button
+                    variant="plain"
                     type="button"
                     key={p.path}
                     role="option"
@@ -226,7 +234,8 @@ function Filter({
           {matches.length || pinned.length ? (
             <div className="border-border/55 text-muted-foreground flex items-center justify-between gap-2 border-t px-2 py-1.5 text-[11px]">
               {matches.length ? (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   onClick={() => change([...selected, ...matches.map((p) => p.path)])}
                   className="hover:bg-accent hover:text-foreground rounded-md px-1.5 py-0.5"
@@ -237,7 +246,8 @@ function Filter({
                 <span />
               )}
               {pinned.length ? (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   onClick={() => change([])}
                   className="hover:bg-accent hover:text-foreground rounded-md px-1.5 py-0.5"
@@ -250,7 +260,8 @@ function Filter({
           {pinned.length ? (
             <div className="border-border/55 text-muted-foreground flex items-center justify-between border-t px-3 py-2 text-[11px]">
               <span>{pinned.length} 个活跃</span>
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 className="hover:bg-accent hover:text-foreground flex items-center gap-1 rounded-md px-1.5 py-0.5"
                 onClick={() => change([])}
@@ -272,12 +283,13 @@ function Highlight({ text, query }: { text: string; query: string }) {
   return (
     <>
       {text.slice(0, index)}
-      <mark className="bg-(--work-active) rounded-sm text-inherit">{text.slice(index, index + query.length)}</mark>
+      <mark className="rounded-sm bg-(--work-active) text-inherit">{text.slice(index, index + query.length)}</mark>
       {text.slice(index + query.length)}
     </>
   );
 }
 function JumpIcon({ item }: { item: JumpResult }) {
+  if (item.kind === 'session') return <MessageSquare className="size-4" />;
   if (item.kind === 'workspace')
     return (
       <span
@@ -288,7 +300,7 @@ function JumpIcon({ item }: { item: JumpResult }) {
             : item.entry.working
               ? 'bg-amber-500'
               : item.entry.unread
-                ? 'bg-blue-500'
+                ? 'bg-foreground'
                 : 'bg-muted-foreground/35',
         )}
       />
@@ -308,10 +320,29 @@ function JumpIcon({ item }: { item: JumpResult }) {
 }
 const badge =
   'shrink-0 rounded-[6px] border border-border/60 bg-background/45 px-1.5 py-px text-[9px] leading-normal font-medium text-muted-foreground/88';
-export default function WorkspaceJump({ entries, projects, view, catalog, close, activate, reveal, remove }: Props) {
+export default function WorkspaceJump({
+  entries,
+  sessions,
+  archived,
+  openSession,
+  projects,
+  view,
+  catalog,
+  close,
+  activate,
+  reveal,
+  remove,
+}: Props) {
   const { shell, actions } = useShell();
-  const {labels} = useKeyboardBindings();
-  const shortcuts: Record<string, string> = {terminal: labels['new-tab'], create: labels.create, remove: labels['remove-workspace'], right: labels['split-right'], down: labels['split-down'], markdown: labels['new-markdown']};
+  const { labels } = useKeyboardBindings();
+  const shortcuts: Record<string, string> = {
+    terminal: labels['new-tab'],
+    create: labels.create,
+    remove: labels['remove-workspace'],
+    right: labels['split-right'],
+    down: labels['split-down'],
+    markdown: labels['new-markdown'],
+  };
   const ports = useTerminalPorts(true);
   const input = useRef<HTMLInputElement>(null);
   const [previous] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
@@ -360,8 +391,11 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
     add('terminal', '新终端选项卡', '新建终端标签页 new terminal tab shell', () => actions.openTerminalTab());
     add('markdown', '新的 Markdown 文件', 'new markdown file 新建文档', () => requestMarkdown('new', shell.activeGroupId));
     if (currentTab?.kind === 'chat') {
-      add('right', '向右拆分', 'split chat right 向右拆分对话', () => actions.splitGroup(shell.activeGroupId, 'row'));
-      add('down', '向下拆分', 'split chat down 向下拆分对话', () => actions.splitGroup(shell.activeGroupId, 'column'));
+      const allowed = splitOptions(shell.grid, shell.activeGroupId);
+      if (allowed.row)
+        add('right', '向右拆分', 'split chat right 向右拆分对话', () => actions.splitGroup(shell.activeGroupId, 'row'));
+      if (allowed.column)
+        add('down', '向下拆分', 'split chat down 向下拆分对话', () => actions.splitGroup(shell.activeGroupId, 'column'));
     }
   }
   add('command', '添加快捷命令', 'add quick command', () => actions.openSettings('workspace', null, 'add-quick-command'));
@@ -370,6 +404,8 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
     entries,
     visible,
     activity: shell.workspaceActivity,
+    sessions,
+    archived,
     current: workspace.path,
     filter: selected,
     commands,
@@ -388,6 +424,9 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
   };
   const run = (item: JumpResult) => {
     switch (item.kind) {
+      case 'session':
+        void openSession(item.session);
+        break;
       case 'workspace':
       case 'tab':
         void activate(item.entry.row, item.kind === 'tab' ? item.tab : undefined);
@@ -403,9 +442,9 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
   };
   const render = (item: JumpResult) => {
     const project = item.project;
-    const entry = item.kind === 'workspace' || item.kind === 'tab' ? item.entry : undefined;
-    const time = entry ? formatCompactTime(entry.activity) : '';
-    const disabled = !!entry && catalog.locked && entry.row.path !== workspace.path;
+    const entry = 'entry' in item ? item.entry : undefined;
+    const time = entry ? formatCompactTime(item.kind === 'session' ? item.session.time : entry.activity) : '';
+    const disabled = !!entry && catalog.locked && (item.kind === 'session' || entry.row.path !== workspace.path);
     const tag =
       item.kind === 'tab'
         ? item.tab.current
@@ -421,9 +460,11 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
             ? '仓库组'
             : item.kind === 'project'
               ? '项目'
-              : item.action.kind === 'settings'
-                ? '设置'
-                : '操作';
+              : item.kind === 'session'
+                ? '会话'
+                : item.action.kind === 'settings'
+                  ? '设置'
+                  : '操作';
     const key = item.kind === 'command' && item.action.kind === 'action' ? shortcuts[item.action.id] : undefined;
     return (
       <CommandItem
@@ -525,7 +566,7 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
               aria-label="跳转到..."
               wrapperClassName="work-search mx-2 mt-2 h-8"
               iconClassName="mr-3 text-muted-foreground opacity-60"
-              className="h-12 flex-1"
+              className="h-full flex-1"
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) {
                   event.stopPropagation();
@@ -568,7 +609,8 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
                 {projects
                   .filter((p) => selected.includes(p.path))
                   .map((p) => (
-                    <Button variant="plain"
+                    <Button
+                      variant="plain"
                       type="button"
                       className="bg-muted inline-flex max-w-48 items-center gap-1 rounded-md border px-1.5 py-0.5"
                       key={p.path}
@@ -582,7 +624,8 @@ export default function WorkspaceJump({ entries, projects, view, catalog, close,
                       <X className="size-3" />
                     </Button>
                   ))}
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   className="hover:text-foreground ml-auto"
                   onClick={() => {

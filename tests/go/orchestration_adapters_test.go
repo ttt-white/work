@@ -60,6 +60,7 @@ func TestOrchestrationAdapterProcess(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(nil, 2<<20)
 	approval := os.Getenv("WORK_TEST_ORCH_APPROVAL")
+	private := os.Getenv("WORK_TEST_BOT_PRIVATE") == "1"
 	ask := func(request F) {
 		send(request)
 		if !scanner.Scan() {
@@ -99,10 +100,16 @@ func TestOrchestrationAdapterProcess(t *testing.T) {
 			if id == "" {
 				id = arg("--resume")
 			}
-			if id == "" || slices.Contains(args, "--no-session-persistence") {
-				t.Fatal("no session")
+			if private {
+				if id != "" || !slices.Contains(args, "--no-session-persistence") {
+					t.Fatal("Bot session should be ephemeral")
+				}
+			} else {
+				if id == "" || slices.Contains(args, "--no-session-persistence") {
+					t.Fatal("no session")
+				}
+				journal("sample/"+id+".jsonl", F{"type": "user", "sessionId": id, "cwd": cwd, "message": F{"role": "user", "content": "测试"}})
 			}
-			journal("sample/"+id+".jsonl", F{"type": "user", "sessionId": id, "cwd": cwd, "message": F{"role": "user", "content": "测试"}})
 			if approval != "" {
 				ask(F{"type": "control_request", "request_id": "one", "request": F{"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "one", "input": F{"command": "echo fixture"}}})
 			}
@@ -113,8 +120,16 @@ func TestOrchestrationAdapterProcess(t *testing.T) {
 			case "initialize":
 				rpc(F{})
 			case "thread/start", "thread/resume":
-				file := journal("rollout-"+testCodexThread+".jsonl", F{"type": "session_meta", "payload": F{"id": testCodexThread, "cwd": cwd}})
-				opened := F{"thread": F{"id": testCodexThread, "cwd": cwd, "path": file}}
+				thread := F{"id": testCodexThread, "cwd": cwd}
+				if private {
+					if frame.Method != "thread/start" || !strings.Contains(text, `"ephemeral":true`) {
+						t.Fatal("missing ephemeral thread")
+					}
+					thread["ephemeral"] = true
+				} else {
+					thread["path"] = journal("rollout-"+testCodexThread+".jsonl", F{"type": "session_meta", "payload": F{"id": testCodexThread, "cwd": cwd}})
+				}
+				opened := F{"thread": thread}
 				if approval != "" {
 					opened["sandbox"], opened["approvalPolicy"], opened["approvalsReviewer"] = approval, "on-request", "user"
 				}

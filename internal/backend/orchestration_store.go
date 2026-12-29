@@ -83,7 +83,9 @@ func (o *orchestrationStore) commit(change orchestration.Change, kind string, ru
 	for _, r := range runs {
 		r.Revision++
 		delete(o.dirty, r.ID)
-		if o.journal != nil && kind != "imported" && kind != "recovered" {
+		if r.Execution != nil {
+			o.touchExecutionRun(r)
+		} else if o.journal != nil && kind != "imported" && kind != "recovered" {
 			o.journal.recordOrchestration(r)
 		}
 	}
@@ -139,6 +141,7 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 		}
 	}
 	changed := legacy
+	queuedExecution := false
 	for i := range r.Workers {
 		w := &r.Workers[i]
 		if w.TerminalID != "" && w.ClosedAt == 0 {
@@ -150,8 +153,15 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 		if w.CompletedAt != 0 || r.Manual && w.DispatchID == "" {
 			continue
 		}
+		// A persisted reservation has never launched a process. After restart it
+		// can be claimed by a new window, but still requires a fresh visible pane.
+		if !legacy && r.Execution != nil && !r.Execution.Scheduled && r.CompletedAt == 0 && w.StartedAt == 0 && w.Status == "queued" {
+			queuedExecution = true
+			continue
+		}
 		if d := r.dispatch(w.DispatchID); d != nil {
 			if m, ok := r.reportFor(w.DispatchID); ok {
+				m = r.executionReport(i, m)
 				// Accepted CLI reports were committed before sending a wake to the
 				// scheduler. A crash between those two steps must not lose the answer.
 				w.Status, r.Tasks[i].Status, d.Status = "completed", "completed", "succeeded"
@@ -171,9 +181,15 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 			}
 		}
 		w.Status = "cancelled"
+		if r.Execution != nil && w.StartedAt != 0 {
+			w.Status = "unconfirmed"
+		}
 		w.CompletedAt = now
 		w.StopReason = "lost"
 		w.Error = "上次退出时未确认工作者结果，未自动重发。请核对后再重试。"
+		if r.Execution != nil && w.StartedAt == 0 {
+			w.Error = "上次退出时尚未启动，可重新派发。"
+		}
 		if w.TerminalID == "" {
 			w.ClosedAt = now
 		}
@@ -196,7 +212,7 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 			changed = true
 		}
 	}
-	if r.CompletedAt == 0 && !r.Manual {
+	if r.CompletedAt == 0 && !r.Manual && !queuedExecution {
 		r.CompletedAt = now
 		r.Status = "failed"
 		r.Error = "应用在执行期间退出，未自动重发。请核对结果后重新运行。"
@@ -221,6 +237,7 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 }
 func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 	o := &s.orchestration
+
 	if o.journal == nil && s.plugins != nil {
 		o.journal = &s.plugins.journal
 	}
@@ -253,7 +270,7 @@ func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 	}
 	for _, row := range rows {
 		var r OrchestrationRun
-		if json.Unmarshal(row.Snapshot, &r) != nil || !validWorkerRun(&r, row.ID) || len(r.Tasks) != len(r.Workers) || r.Config.RequestID != row.Request {
+		if decodeExecutionRecord(row.Snapshot, &r) != nil || !validWorkerRun(&r, row.ID) || len(r.Tasks) != len(r.Workers) || r.Config.RequestID != row.Request {
 			o.warnings = append(o.warnings, fmt.Sprintf("编排 %s 损坏，未载入", row.ID))
 			continue
 		}
@@ -261,6 +278,9 @@ func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 			return nil, err
 		}
 		o.runs[r.ID] = &r
+		if r.Execution != nil {
+			o.touchExecutionRun(&r)
+		}
 	}
 	dir := o.orchestrationFile("runs")
 	entries, err := os.ReadDir(dir)
@@ -278,7 +298,7 @@ func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 		if err == nil && info.Mode().IsRegular() && info.Size() <= 32<<20 {
 			data, err = os.ReadFile(filepath.Join(dir, e.Name()))
 		}
-		if err != nil || !utf8.Valid(data) || json.Unmarshal(data, &run) != nil || !validWorkerRun(&run, id) {
+		if err != nil || !utf8.Valid(data) || decodeExecutionRecord(data, &run) != nil || !validWorkerRun(&run, id) {
 			o.warnings = append(o.warnings, fmt.Sprintf("旧编排 %s 无效，已保留原文件", id))
 			continue
 		}
@@ -290,6 +310,11 @@ func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 	}
 	o.lifetime, o.shutdown = context.WithCancel(context.Background())
 	o.ready = true
+	for _, run := range o.runs {
+		if run.Execution != nil && !run.Execution.Scheduled && run.CompletedAt == 0 {
+			s.scheduleLocked(run)
+		}
+	}
 	o.releaseDue(time.Now().UnixMilli())
 	return o, nil
 }
@@ -300,7 +325,18 @@ func (s *AppService) OrchestrationEvents(after int64) ([]orchestration.Event, er
 	if err != nil {
 		return nil, err
 	}
-	return o.db.Events(after)
+	// A page containing only private events must not hide later public ones.
+	for {
+		rows, err := o.db.Events(after)
+		if err != nil || len(rows) == 0 {
+			return rows, err
+		}
+		after = rows[len(rows)-1].Sequence
+		rows = slices.DeleteFunc(rows, func(event orchestration.Event) bool { r := o.runs[event.RunID]; return r != nil && r.Execution != nil })
+		if len(rows) != 0 {
+			return rows, nil
+		}
+	}
 }
 func (o *orchestrationStore) releaseDue(now int64) {
 	for _, r := range o.runs {
@@ -361,6 +397,9 @@ func (s *AppService) ListOrchestrations() ([]OrchestrationSummary, error) {
 	o.releaseDue(time.Now().UnixMilli())
 	list := make([]OrchestrationSummary, 0, len(o.runs))
 	for _, r := range o.runs {
+		if r.Execution != nil {
+			continue
+		}
 		list = append(list, r.summary())
 	}
 	slices.SortFunc(list, func(a, b OrchestrationSummary) int {
@@ -369,6 +408,10 @@ func (s *AppService) ListOrchestrations() ([]OrchestrationSummary, error) {
 	return list, nil
 }
 func (s *AppService) ReadOrchestration(id string) (OrchestrationRun, error) {
+	return s.readRun(id, false)
+}
+
+func (s *AppService) readRun(id string, includeExecutions bool) (OrchestrationRun, error) {
 	m := &s.orchestration
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -377,7 +420,7 @@ func (s *AppService) ReadOrchestration(id string) (OrchestrationRun, error) {
 		return OrchestrationRun{}, err
 	}
 	r := o.runs[id]
-	if r == nil {
+	if r == nil || r.Execution != nil && !includeExecutions {
 		return OrchestrationRun{}, errRunGone
 	}
 	o.releaseDue(time.Now().UnixMilli())
@@ -391,7 +434,7 @@ func (s *AppService) DeleteOrchestration(id string) error {
 	if err != nil {
 		return err
 	}
-	if o.runs[id] == nil {
+	if o.runs[id] == nil || o.runs[id].Execution != nil {
 		return errRunGone
 	}
 	if o.acceptance.busy(id) {
@@ -422,7 +465,7 @@ func (s *AppService) SetWorkerDisposition(id, workerID, action string) error {
 		return err
 	}
 	r := o.runs[id]
-	if r == nil {
+	if r == nil || r.Execution != nil {
 		return errRunGone
 	}
 	i := r.workerIndex(workerID)
@@ -480,6 +523,9 @@ func (s *AppService) SetWorkerDisposition(id, workerID, action string) error {
 	return nil
 }
 func (s *AppService) CancelOrchestration(id, workerID string) error {
+	return s.cancelOrchestration(id, workerID, nil)
+}
+func (s *AppService) cancelOrchestration(id, workerID string, source *ExecutionRunSource) error {
 	m := &s.orchestration
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -488,7 +534,7 @@ func (s *AppService) CancelOrchestration(id, workerID string) error {
 		return err
 	}
 	r := o.runs[id]
-	if r == nil {
+	if r == nil || !sameExecutionSource(r.Execution, source) {
 		return errRunGone
 	}
 	return s.cancelRunLocked(r, workerID)
@@ -517,7 +563,14 @@ func (s *AppService) cancelRunLocked(r *OrchestrationRun, workerID string) error
 			a.cancelled = true
 			a.cancel()
 		} else {
-			r.markStopped(i, "cancelled", "工作者已取消")
+			reason := "工作者已取消"
+			if r.Execution != nil {
+				reason = "已收到停止该任务的请求"
+				if r.Workers[i].StartedAt == 0 {
+					reason += "，任务尚未启动"
+				}
+			}
+			r.markStopped(i, "cancelled", reason)
 			_ = o.save(r)
 		}
 	}
@@ -591,6 +644,9 @@ func startOrchestrationService(s *AppService) func() {
 				return
 			case <-changed:
 				_ = OrchestrationChanged.Broadcast(true)
+				if s.plugins != nil {
+					s.plugins.signalApplicationExecutions()
+				}
 			case now := <-tick.C:
 				ReleaseFinishedWorkers(s, now)
 			}
@@ -632,7 +688,10 @@ func (s *AppService) OrchestrationUpdates(after int64) (OrchestrationUpdates, er
 	// Tool changes do not advance the persistent cursor. A fresh snapshot
 	// also invalidates previous attempts on completion, cancellation or retry.
 	out.Activity = []WorkerActivity{}
-	for _, live := range o.live {
+	for id, live := range o.live {
+		if r := o.runs[id]; r != nil && r.Execution != nil {
+			continue
+		}
 		for _, attempt := range live.workers {
 			if attempt.activity.DispatchID != "" && !attempt.cancelled && !attempt.abandoned {
 				out.Activity = append(out.Activity, attempt.activity)
@@ -642,6 +701,9 @@ func (s *AppService) OrchestrationUpdates(after int64) (OrchestrationUpdates, er
 	if after < 0 || after > tail {
 		out.Cursor, out.Initial = tail, true
 		for _, r := range o.runs {
+			if r.Execution != nil {
+				continue
+			}
 			out.Rows = append(out.Rows, r.summary())
 		}
 		return out, nil
@@ -662,6 +724,9 @@ func (s *AppService) OrchestrationUpdates(after int64) (OrchestrationUpdates, er
 		}
 		seen[event.RunID] = true
 		if r := o.runs[event.RunID]; r != nil {
+			if r.Execution != nil {
+				continue
+			}
 			out.Rows = append(out.Rows, r.summary())
 		} else {
 			out.Removed = append(out.Removed, event.RunID)
@@ -687,6 +752,9 @@ func (s *AppService) ResolveOrchestrationTask(taskID string) (OrchestrationTaskL
 		return out, err
 	}
 	for _, r := range o.runs {
+		if r.Execution != nil {
+			continue
+		}
 		i := r.taskIndex(taskID)
 		if i < 0 {
 			continue

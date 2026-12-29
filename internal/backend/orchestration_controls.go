@@ -72,6 +72,9 @@ func (s *AppService) prepareControl(ctx context.Context, r *OrchestrationRun, c 
 		}
 		return nil, nil
 	case "send":
+		if r.Execution != nil && r.Execution.Scheduled {
+			return nil, errors.New("定时任务只能执行已确认的只读计划")
+		}
 		if body == "" || a == nil || w.Status == "running" && t.DispatchID != "" && r.Config.Tasks[i].Surface == "chat" && a.interrupt == nil {
 			return nil, errors.New("请选择已派发的工作者并填写指令")
 		}
@@ -153,7 +156,11 @@ func (s *AppService) HoldOrchestrationTask(runID, taskID string, hold bool) erro
 	if _, err := s.orchestrationLocked(); err != nil {
 		return err
 	}
-	return s.holdLocked(o.runs[runID], taskID, hold)
+	r := o.runs[runID]
+	if r == nil || r.Execution != nil {
+		return errRunGone
+	}
+	return s.holdLocked(r, taskID, hold)
 }
 func (s *AppService) holdLocked(r *OrchestrationRun, taskID string, hold bool) error {
 	o := &s.orchestration
@@ -194,6 +201,9 @@ func (s *AppService) resumeReady(r *OrchestrationRun, live *orchestrationExecuti
 	o := &s.orchestration
 	for i := range r.Tasks {
 		a := live.workers[i]
+		if r.Execution != nil && o.executionBusy() >= executionLimit {
+			return
+		}
 		if a == nil || !a.parked || r.Tasks[i].Held || a.cancelled || a.abandoned || o.workspaceBusy(r, i) || live.busyCount() >= r.Config.Concurrency {
 			continue
 		}

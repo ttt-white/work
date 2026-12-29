@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -243,12 +244,27 @@ func buildTerminalResumeParts(home string, req ContinueInTerminalRequest) (strin
 		}
 		return "codex", nil
 	case "opencode":
-		return "opencode", nil
+		args := []string{}
+		if sessionID != "" {
+			args = append(args, "--session", sessionID)
+		} else if model != "" {
+			args = append(args, "--model", model)
+		}
+		return "opencode", args
 	case "cursor":
 		return "cursor-agent", nil
 	case "antigravity":
 		return "agy", nil
 	default:
+		if spec, ok := specFor(agent); ok {
+			args := slices.Clone(spec.TerminalArgs)
+			if sessionID != "" && spec.ResumeFlag != "" {
+				args = append(args, spec.ResumeFlag, sessionID)
+			} else if model != "" && spec.ModelFlag != "" {
+				args = append(args, spec.ModelFlag, model)
+			}
+			return terminalBinary(context.Background(), agent, home), args
+		}
 		return "pi", nil
 	}
 }
@@ -517,6 +533,11 @@ func verifiedTerminalDirectory(workspace, cwd string) string {
 // TerminalStart spawns an interactive PTY session inside the app (for "在终端中继续",
 // "在新终端中恢复", or plain shell tabs).
 func (s *AppService) TerminalStart(ctx context.Context, req TerminalStartRequest) (TerminalStartResult, error) {
+	if req.Agent != "" && req.Agent != "cursor" {
+		if _, ok := specFor(req.Agent); !ok {
+			return TerminalStartResult{}, errors.New("不支持的智能体")
+		}
+	}
 	mgr := s.ensureTerminals()
 	dir := strings.TrimSpace(req.WorkspacePath)
 	if dir == "" && s.Projects != nil {

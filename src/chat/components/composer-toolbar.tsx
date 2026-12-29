@@ -14,6 +14,33 @@ export type ComposerControl = {
 
 type Layout = { compact: boolean; hidden: string[]; terminal: boolean };
 
+type ControlWidths = {
+  controls: Map<string, number>;
+  primary: number;
+  more: number;
+  leftGap: number;
+  rightGap: number;
+  groupGap: number;
+};
+type ToolbarMetrics = { compact?: ControlWidths; expanded?: ControlWidths; terminalPrimary?: number };
+
+function measureControls(bar: HTMLElement, primary: HTMLElement, more: HTMLElement): ControlWidths {
+  const gap = (element: Element | null) => (element ? Number.parseFloat(getComputedStyle(element).columnGap) || 0 : 0);
+  return {
+    controls: new Map(
+      Array.from(bar.querySelectorAll<HTMLElement>('[data-composer-control]'), (node) => [
+        node.dataset['composerControl']!,
+        node.getBoundingClientRect().width,
+      ]),
+    ),
+    primary: primary.getBoundingClientRect().width,
+    more: more.getBoundingClientRect().width,
+    leftGap: gap(bar.firstElementChild),
+    rightGap: gap(bar.lastElementChild),
+    groupGap: gap(bar),
+  };
+}
+
 export function ComposerToolbar({
   left,
   right,
@@ -30,120 +57,153 @@ export function ComposerToolbar({
   const [open, setOpen] = useState(false);
   const menuControls = useRef<string[]>([]);
   const controls = [...left, ...right];
-  const measureRef = useRef<() => void>(() => {});
+  const measureRef = useRef<(invalidate?: boolean) => void>(() => {});
+  const metrics = useRef<ToolbarMetrics>({});
+  const lastWidth = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    measureRef.current = () => {
+    measureRef.current = (invalidate) => {
+      if (invalidate) metrics.current = {};
       const bar = root.current;
-      if (!bar || bar.clientWidth === 0) {
-        return;
-      }
-      const nodes = Array.from(bar.querySelectorAll<HTMLElement>('[data-composer-control]'));
-      if (bar.dataset['terminal'] !== 'false') bar.dataset['terminal'] = 'false';
-      const widths = new Map<string, number>();
-      const gap = (element: Element | null): number =>
-        element ? Number.parseFloat(getComputedStyle(element).columnGap) || 0 : 0;
-      const leftGap = gap(bar.firstElementChild);
-      const rightGap = gap(bar.lastElementChild);
-      const groupGap = gap(bar);
-      const primaryWidth = primaryRef.current?.getBoundingClientRect().width ?? 0;
-      const moreWidth = moreRef.current?.getBoundingClientRect().width ?? 0;
-      const required = (hidden: string[]): number => {
-        const shown = (items: ComposerControl[]) => items.filter((item) => !hidden.includes(item.id));
-        const leading = shown(left);
-        const trailing = shown(right);
+      const primaryNode = primaryRef.current;
+      const moreNode = moreRef.current;
+      if (!bar || !primaryNode || !moreNode) return;
+      const width = bar.clientWidth;
+      lastWidth.current = width;
+      if (!width) return;
+
+      const mode = (compact: boolean, terminal: boolean) => {
+        if (bar.dataset['compact'] !== String(compact)) bar.dataset['compact'] = String(compact);
+        if (bar.dataset['terminal'] !== String(terminal)) bar.dataset['terminal'] = String(terminal);
+      };
+      const cache = metrics.current;
+      const measure = (compact: boolean) => {
+        const variant = compact ? 'compact' : 'expanded';
+        if (!cache[variant]) {
+          mode(compact, false);
+          cache[variant] = measureControls(bar, primaryNode, moreNode);
+        }
+        return cache[variant];
+      };
+      const required = (sizes: ControlWidths, hidden: readonly string[]): number => {
+        const widthOf = (items: ComposerControl[]) => {
+          let width = 0;
+          let count = 0;
+          for (const item of items) {
+            if (hidden.includes(item.id)) continue;
+            width += sizes.controls.get(item.id) ?? 0;
+            count++;
+          }
+          return { width, count };
+        };
+        const leading = widthOf(left);
+        const trailing = widthOf(right);
         const more = hidden.length > 0 || open;
         return (
-          [...leading, ...trailing].reduce((sum, item) => sum + (widths.get(item.id) ?? 0), 0) +
-          primaryWidth +
-          (more ? moreWidth : 0) +
-          Math.max(0, leading.length + Number(more) - 1) * leftGap +
-          trailing.length * rightGap +
-          (leading.length > 0 || more ? groupGap : 0)
+          leading.width +
+          trailing.width +
+          sizes.primary +
+          (more ? sizes.more : 0) +
+          Math.max(0, leading.count + Number(more) - 1) * sizes.leftGap +
+          trailing.count * sizes.rightGap +
+          (leading.count || more ? sizes.groupGap : 0)
         );
       };
-      let next: Layout = { compact: false, hidden: [], terminal: false };
-      for (const compact of open ? [true] : [false, true]) {
-        if (bar.dataset['compact'] !== String(compact)) bar.dataset['compact'] = String(compact);
-        for (const node of nodes) {
-          widths.set(node.dataset['composerControl']!, node.getBoundingClientRect().width);
-        }
-        next = { compact, hidden: open ? [...menuControls.current] : [], terminal: false };
-        if (required(next.hidden) <= bar.clientWidth) {
-          break;
-        }
-        if (compact) {
-          const active = nodes.find((node) => node.querySelector('[aria-expanded="true"]'))?.dataset['composerControl'];
+      const next: Layout = { compact: false, hidden: open ? [...menuControls.current] : [], terminal: false };
+      if (open || required(measure(false), []) > width) {
+        next.compact = true;
+        const sizes = measure(true);
+        if (required(sizes, next.hidden) > width) {
+          const active = bar
+            .querySelector('[data-composer-control] [aria-expanded="true"]')
+            ?.closest<HTMLElement>('[data-composer-control]')?.dataset['composerControl'];
           const candidates = controls
             .filter((item) => item.priority !== undefined && item.id !== active && !next.hidden.includes(item.id))
             .sort((a, b) => a.priority! - b.priority!);
           for (const item of candidates) {
-            if (required(next.hidden) <= bar.clientWidth) {
-              break;
-            }
+            if (required(sizes, next.hidden) <= width) break;
             next.hidden.push(item.id);
           }
-          next.terminal = required(next.hidden) > bar.clientWidth;
-          if (next.terminal) bar.dataset['terminal'] = 'true';
+          next.terminal = required(sizes, next.hidden) > width;
+          if (next.terminal && cache.terminalPrimary === undefined) {
+            mode(true, true);
+            cache.terminalPrimary = primaryNode.getBoundingClientRect().width;
+          }
           const atomicWidth = Math.max(
-            primaryRef.current?.getBoundingClientRect().width ?? 0,
-            moreWidth,
-            ...controls.filter((item) => !next.hidden.includes(item.id)).map((item) => widths.get(item.id) ?? 0),
+            next.terminal ? (cache.terminalPrimary ?? 0) : sizes.primary,
+            sizes.more,
+            ...controls.filter((item) => !next.hidden.includes(item.id)).map((item) => sizes.controls.get(item.id) ?? 0),
           );
           const host = bar.closest<HTMLElement>('[data-composer-field]');
-          const atomic = `${atomicWidth}px`;
+          const atomic = atomicWidth + 'px';
           if (host && host.style.getPropertyValue('--composer-atomic-width') !== atomic) {
             host.style.setProperty('--composer-atomic-width', atomic);
           }
         }
       }
-      if (open) {
-        menuControls.current = next.hidden;
+      // Keep measurements in sync with React until it applies the new layout.
+      mode(layout.compact, layout.terminal);
+      if (open) menuControls.current = next.hidden;
+      if (layout.compact !== next.compact || layout.terminal !== next.terminal || layout.hidden.join() !== next.hidden.join()) {
+        setLayout(next);
       }
-      setLayout((previous) =>
-        previous.compact === next.compact && previous.hidden.join() === next.hidden.join() && previous.terminal === next.terminal
-          ? previous
-          : next,
-      );
     };
   });
 
   useLayoutEffect(() => {
     const bar = root.current;
-    if (!bar) {
-      return;
-    }
-    // Compact mode changes the size of the observed controls. Defer writes
-    // until after WebKit has delivered the current batch of resize events.
+    const primaryNode = primaryRef.current;
+    const moreNode = moreRef.current;
+    if (!bar || !primaryNode || !moreNode) return;
     let frame: number | undefined;
-    const schedule = () => {
+    let invalidate = false;
+    const schedule = (dirty = false) => {
+      invalidate ||= dirty;
       if (frame !== undefined) return;
+      // Apply writes after WebKit has delivered its current observations.
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        measureRef.current();
+        const dirtyWidths = invalidate;
+        invalidate = false;
+        measureRef.current(dirtyWidths);
       });
     };
-    const resize = new ResizeObserver(schedule);
+    const resize = new ResizeObserver((entries) => {
+      const cache = metrics.current;
+      const sizes = bar.dataset['compact'] === 'true' ? cache.compact : cache.expanded;
+      let dirty = false;
+      let changedWidth = false;
+      for (const entry of entries) {
+        if (entry.target === bar) {
+          changedWidth = Math.round(entry.contentRect.width) !== lastWidth.current;
+          continue;
+        }
+        if (!sizes) continue;
+        const id = (entry.target as HTMLElement).dataset['composerControl'];
+        const expected = id
+          ? sizes.controls.get(id)
+          : entry.target === moreNode
+            ? sizes.more
+            : bar.dataset['terminal'] === 'true'
+              ? cache.terminalPrimary
+              : sizes.primary;
+        const width = entry.borderBoxSize[0]?.inlineSize ?? entry.target.getBoundingClientRect().width;
+        if (expected === undefined || Math.abs(width - expected) > 0.1) dirty = true;
+      }
+      if (dirty || changedWidth) schedule(dirty);
+    });
     const connect = () => {
       resize.disconnect();
       resize.observe(bar);
-      const host = bar.closest('[data-composer-field]');
-      if (host) {
-        resize.observe(host);
+      for (const node of bar.querySelectorAll('[data-composer-control]')) {
+        resize.observe(node, { box: 'border-box' });
       }
-      for (const node of bar.querySelectorAll<HTMLElement>('[data-composer-control]')) {
-        resize.observe(node);
-      }
-      if (primaryRef.current) {
-        resize.observe(primaryRef.current);
-      }
-      if (moreRef.current) {
-        resize.observe(moreRef.current);
-      }
+      resize.observe(primaryNode, { box: 'border-box' });
+      resize.observe(moreNode, { box: 'border-box' });
     };
     const mutations = new MutationObserver((records) => {
-      // Text and accessibility changes affect width but not the set of
-      // controls. Coalesce them with the browser's pending resize notification.
+      // Text can change the expanded widths while compact controls stay the
+      // same size. Also recalculate when a trigger opens before hiding it.
       if (
         records.some(
           (record) =>
@@ -151,7 +211,7 @@ export function ComposerToolbar({
         )
       )
         connect();
-      schedule();
+      schedule(records.some((record) => record.type !== 'attributes'));
     });
     mutations.observe(bar, {
       childList: true,
@@ -160,15 +220,19 @@ export function ComposerToolbar({
       attributes: true,
       attributeFilter: ['aria-expanded'],
     });
-    document.fonts?.addEventListener('loadingdone', schedule);
+    const onFontsLoaded = () => schedule(true);
+    document.fonts?.addEventListener('loadingdone', onFontsLoaded);
     connect();
-    measureRef.current();
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       resize.disconnect();
       mutations.disconnect();
-      document.fonts?.removeEventListener('loadingdone', schedule);
+      document.fonts?.removeEventListener('loadingdone', onFontsLoaded);
     };
+  }, []);
+
+  useLayoutEffect(() => {
+    measureRef.current();
   }, [open]);
 
   const renderControl = (item: ComposerControl): ReactNode => {

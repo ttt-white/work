@@ -32,8 +32,9 @@ type Model struct {
 }
 
 type Catalog struct {
-	Models      []Model  `json:"models"`
-	Unavailable []string `json:"unavailable"`
+	Agents      []AgentAvailability `json:"agents,omitempty"`
+	Models      []Model             `json:"models"`
+	Unavailable []string            `json:"unavailable"`
 }
 
 type ModelCatalog struct {
@@ -45,7 +46,7 @@ type ModelCatalog struct {
 func agentCommand(ctx context.Context, name, dir string, args ...string) *exec.Cmd {
 	home, _ := os.UserHomeDir()
 	path := os.Getenv("PATH")
-	bins := []string{filepath.Join(home, ".local", "bin"), filepath.Join(home, ".npm-global", "bin"), filepath.Join(home, ".volta", "bin")}
+	bins := []string{filepath.Join(home, ".local", "bin"), filepath.Join(home, ".npm-global", "bin"), filepath.Join(home, ".volta", "bin"), filepath.Join(home, ".bun", "bin")}
 	if runtime.GOOS == "windows" {
 		for _, dir := range []struct{ env, path string }{{"APPDATA", "npm"}, {"LOCALAPPDATA", "Volta/bin"}, {"ProgramFiles", "nodejs"}, {"ProgramFiles", "PowerShell/7"}} {
 			if base := os.Getenv(dir.env); filepath.IsAbs(base) {
@@ -57,6 +58,13 @@ func agentCommand(ctx context.Context, name, dir string, args ...string) *exec.C
 	}
 	if name == "opencode" {
 		bins = append(bins, filepath.Join(home, ".opencode", "bin"))
+	}
+	for _, folder := range []string{".stepcode", ".grok", ".qoder", ".qoder-cn", ".minimax", ".dsh"} {
+		bins = append(bins, filepath.Join(home, folder, "bin"))
+	}
+	bins = append(bins, filepath.Join(home, ".kimi-code", "bin"), filepath.Join(home, ".local", "share", "hermes", "bin"), filepath.Join(home, ".hermes", "bin"))
+	if base := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(base) {
+		bins = append(bins, filepath.Join(base, "hermes", "bin"), filepath.Join(base, "omp"))
 	}
 	binary, err := exec.LookPath(name)
 	if err != nil {
@@ -233,7 +241,9 @@ func (s *AppService) Catalog(ctx context.Context) (Catalog, error) {
 		{"pi", listPi}, {"claude", listClaude},
 		{"codex", func(ctx context.Context, home string) []Model { return ListCodexForDirectory(ctx, home, cwd) }},
 		{"antigravity", func(ctx context.Context, home string) []Model { return ListACPModels(ctx, "antigravity", home) }},
+		{"dsh", func(ctx context.Context, home string) []Model { return ListACPModels(ctx, "dsh", home) }},
 	}
+	statuses := make([]AgentAvailability, len(agentSpecs))
 	results := make([][]Model, len(probes))
 	var wg sync.WaitGroup
 	for i, probe := range probes {
@@ -242,8 +252,18 @@ func (s *AppService) Catalog(ctx context.Context) (Catalog, error) {
 		}
 		wg.Go(func() { results[i] = probe.list(ctx, home) })
 	}
+	for i, spec := range agentSpecs {
+		if spec.ModelDiscovery != "catalog" {
+			wg.Go(func() { statuses[i] = agentAvailability(ctx, spec, home) })
+		}
+	}
 	wg.Wait()
-	result := Catalog{Models: []Model{}, Unavailable: []string{}}
+	result := Catalog{Models: []Model{}, Unavailable: []string{}, Agents: statuses}
+	for i, spec := range agentSpecs {
+		if statuses[i].Agent == "" {
+			result.Agents[i] = AgentAvailability{Agent: spec.ID, State: "catalog"}
+		}
+	}
 	for i, models := range results {
 		if len(models) == 0 && agentCommand(ctx, agentBinary(probes[i].agent), home).Path != "" {
 			result.Unavailable = append(result.Unavailable, probes[i].agent)
@@ -282,6 +302,10 @@ func (c *ModelCatalog) Lookup(agent, value, effort string) (Model, error) {
 		if model.Agent == agent && model.Value == value && (effort == "" || effort == "default" || slices.Contains(model.Efforts, effort)) {
 			return model, nil
 		}
+	}
+	// Session-scoped choices are verified against the live ACP session before any prompt.
+	if sessionModelAgent(agent) && (value == "" || validACPID(value)) && (effort == "" || validACPID(effort)) {
+		return Model{Agent: agent, Value: value}, nil
 	}
 	return Model{}, errors.New("模型或推理强度已不可用，请刷新模型列表后重新选择")
 }

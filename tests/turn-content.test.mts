@@ -25,14 +25,31 @@ function card(targetAgent: AgentId, markdown: string): QueuedMessage {
 
 test('聊天权限按智能体而非模型区分，旧会话里的无效值回退到请求批准', () => {
   const expected = {
+    pi: ['full-access'],
     claude: ['ask', 'accept-edits', 'auto', 'full-access'],
     codex: ['ask', 'auto', 'full-access'],
-    opencode: ['ask', 'full-access'],
-    cursor: ['ask', 'full-access'],
     antigravity: ['ask', 'accept-edits', 'auto', 'full-access'],
-    pi: ['full-access'],
+    dsh: ['ask', 'full-access'],
+    hermes: ['ask', 'accept-edits', 'full-access'],
+    gemini: ['ask', 'full-access'],
+    opencode: ['ask', 'full-access'],
+    kimi: ['ask', 'auto', 'full-access'],
+    copilot: ['ask', 'auto', 'full-access'],
+    omp: ['ask', 'full-access'],
+    grokbuild: ['ask', 'full-access'],
+    codebuddy: ['ask', 'accept-edits', 'auto', 'full-access'],
+    qoder: [],
+    'qoder-cn': ['ask', 'full-access'],
+    mcode: [],
+    zcode: [],
+    stepcode: [],
+    openclaw: [],
+    cursor: ['ask', 'full-access'],
   };
-  assert.deepEqual(AGENT_ORDER, ['pi', 'claude', 'codex', 'antigravity']);
+  assert.deepEqual(
+    AGENT_ORDER,
+    Object.keys(expected).filter((id) => id !== 'cursor'),
+  );
   const permissions = perAgent((agent) => agentDefinition(agent, [], { model: 'gateway/model' }).permissionModes);
   assert.deepEqual(permissions, expected);
   for (const agent of Object.keys(expected) as AgentId[]) {
@@ -43,11 +60,13 @@ test('聊天权限按智能体而非模型区分，旧会话里的无效值回�
   }
 });
 
-test('未设置默认权限时，新聊天和终端使用各智能体的完全访问方式', () => {
+test('未设置默认权限时，支持权限设置的智能体使用完全访问，其余 CLI 回退到请求批准', () => {
+  const withoutPermissions: AgentId[] = ['qoder', 'mcode', 'zcode', 'stepcode', 'openclaw'];
   for (const value of [undefined, null, {}, { surface: 'terminal', overrides: { claude: { enabled: true } } }]) {
     const prefs = readAgentPreferences(value);
     assert.equal(prefs.permission, 'full-access');
-    for (const id of AGENT_ORDER) assert.equal(agentPermission(prefs, id), 'full-access', id);
+    for (const id of AGENT_ORDER)
+      assert.equal(agentPermission(prefs, id), withoutPermissions.includes(id) ? 'ask' : 'full-access', id);
     assert.equal(terminalAgentArgs(prefs, 'claude'), '--dangerously-skip-permissions');
     assert.equal(terminalAgentArgs(prefs, 'codex'), '--dangerously-bypass-approvals-and-sandbox');
     assert.equal(terminalAgentArgs(prefs, 'antigravity'), '--dangerously-skip-permissions');

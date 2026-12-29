@@ -22,7 +22,7 @@ function preloadMenus() {
 }
 
 function workspaceMenu(label: string, load: () => Promise<ComponentType<MenuProps>>) {
-  const panel = (children: ReactNode) => (
+  const panel = (children: ReactNode, groupId?: string) => (
     <PopoverContent
       aria-label={label + '菜单'}
       tone="panel"
@@ -31,8 +31,9 @@ function workspaceMenu(label: string, load: () => Promise<ComponentType<MenuProp
       collisionPadding={8}
       className={panelWidth}
       onCloseAutoFocus={(event) => {
-        // Focus may already belong to the other menu when Radix runs this callback.
-        if (document.activeElement !== document.body) event.preventDefault();
+        // Restoring focus in the old pane would select its project again.
+        const active = document.querySelector<HTMLElement>('[data-active-group]')?.dataset['tabGroupId'];
+        if (document.activeElement !== document.body || (groupId && groupId !== active)) event.preventDefault();
       }}
     >
       {children}
@@ -44,9 +45,14 @@ function workspaceMenu(label: string, load: () => Promise<ComponentType<MenuProp
     label + '菜单',
     async () => {
       const Contents = await load();
-      return { default: (props) => panel(<Contents {...props} />) };
+      return {
+        default: function LoadedMenu(props) {
+          const { state } = useChat();
+          return panel(<Contents {...props} />, state.groupId);
+        },
+      };
     },
-    { wrapError: panel },
+    { wrapError: (alert) => panel(alert) },
   );
 }
 

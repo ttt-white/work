@@ -357,7 +357,7 @@ func (s *AppService) AdoptOrchestrationTerminal(ctx context.Context, runID, work
 	defer o.mu.Unlock()
 	var empty TerminalStartResult
 	r := o.runs[runID]
-	if r == nil {
+	if r == nil || r.Execution != nil {
 		return empty, errRunGone
 	}
 	i := r.workerIndex(workerID)

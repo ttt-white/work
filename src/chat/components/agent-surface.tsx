@@ -4,9 +4,8 @@ import { useShell } from '@/chat/store';
 import type { PermissionMode } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
 import { cn } from '@/lib/class-names';
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eye, Plus, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Ellipsis, Eye, Folder, Plus, X } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
-import { AgentIcon } from './AgentIcon';
 import { PermissionModeIcon } from './options';
 import { pageCard } from './page-layout';
 
@@ -17,13 +16,11 @@ function MiniWindow({ title, children }: { title: string; children: ReactNode })
   return (
     <div aria-hidden className="bg-muted/70 h-[292px] rounded-lg p-3">
       <div className="bg-background flex h-full flex-col overflow-hidden rounded-lg border text-left text-[10px] leading-[15px] shadow-xs">
-        <div className="flex h-7 shrink-0 items-center gap-2 border-b px-1.5">
-          <div className="bg-foreground/12 flex h-[22px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-[10.5px]">
-            <AgentIcon agent="claude" size={12} />
-            <span className="truncate">{title}</span>
-            <X className="text-muted-foreground size-2.5" />
-          </div>
-          <Plus className="text-muted-foreground size-3" />
+        <div className="flex h-7 shrink-0 items-center gap-2 border-b bg-(--work-active) px-2">
+          <Folder className="text-muted-foreground size-3" />
+          <span className="flex-1 truncate font-medium">{title}</span>
+          <Ellipsis className="text-muted-foreground size-3" />
+          <X className="text-muted-foreground size-3" />
         </div>
         {children}
       </div>
@@ -45,11 +42,11 @@ function ChatPreview({ permission }: { permission: PermissionMode }) {
           {['浏览器', '/login', '会话', '应用'].map((step, i) => (
             <div key={step} className={cn('flex min-w-0 items-center justify-end gap-1', i > 0 && 'flex-1')}>
               {i > 0 && (
-                <div className="relative h-px min-w-1 flex-1 bg-blue-600">
-                  <ArrowRight className="absolute -top-[5.5px] -right-1 size-3 text-blue-600" />
+                <div className="bg-muted-foreground relative h-px min-w-1 flex-1">
+                  <ArrowRight className="text-muted-foreground absolute -top-[5.5px] -right-1 size-3" />
                 </div>
               )}
-              <span className="truncate rounded-md border border-blue-400 bg-blue-500/8 px-1.5 py-1.5">{step}</span>
+              <span className="border-border bg-muted truncate rounded-md border px-1.5 py-1.5">{step}</span>
             </div>
           ))}
         </div>

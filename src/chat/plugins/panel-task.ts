@@ -1,5 +1,5 @@
 import type { Manifest, PluginRef, PluginSnapshot } from '../../mygo.ts';
-import { activePlugins, enabledTasks } from './model.ts';
+import { activePlugins, enabledTasks, featureEnabled } from './model.ts';
 
 // Published v1 panels may still use the original method name.
 export const panelTaskMethods = ['work.openTask', 'chat.openTask'];
@@ -64,6 +64,74 @@ export function panelTask(snapshot: PluginSnapshot | null, scope: PluginRef, par
 }
 
 export const openDraftMethod = 'task.openDraft';
+
+export const openAutomationMethod = 'work.openAutomation';
+export function panelAutomation(snapshot: PluginSnapshot | null, scope: PluginRef, params: unknown) {
+  const manifest = panelTaskManifest(snapshot, scope);
+  const install = activePlugins(snapshot).find(
+    (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
+  );
+  const { actionId, draft = {} } = (params ?? {}) as Record<string, unknown>;
+  const item = manifest?.items.find((i) => i.kind === 'automationActions' && i.action === 'worker.run' && i.id === actionId);
+  if (
+    !manifest ||
+    !install?.trusted ||
+    !manifest.capabilities.includes('automation:run') ||
+    !item ||
+    !featureEnabled(install, item.kind, item.id)
+  )
+    throw Error('请检查本机项目和插件自动化权限');
+  if (
+    !draft ||
+    typeof draft !== 'object' ||
+    Array.isArray(draft) ||
+    Object.values(draft).some((v) => typeof v !== 'boolean' && typeof v !== 'string') ||
+    new TextEncoder().encode(JSON.stringify(draft)).length > 65536
+  )
+    throw Error('自动化参数无效或超过 64 KiB');
+  return {
+    kind: 'pluginAutomation',
+    manifest,
+    item,
+    scope,
+    source: { draft: draft as Record<string, string | boolean> },
+  } as const;
+}
+
+export const openBuildMethod = 'work.openBuildAutomation';
+
+// Only forward the visible panel's draft. The native editor obtains its own
+// preview from the verified Worker. No schedule or consent comes from the iframe.
+export function panelBuild(snapshot: PluginSnapshot | null, scope: PluginRef, params: unknown) {
+  const manifest = panelTaskManifest(snapshot, scope);
+  const install = activePlugins(snapshot).find(
+    (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
+  );
+  const { actionId, draft, mode } = (params ?? {}) as Record<string, unknown>;
+  const item = manifest?.items.find((i) => i.kind === 'automationActions' && i.action === 'build.pipeline' && i.id === actionId);
+  if (
+    !manifest ||
+    !install?.trusted ||
+    !manifest.capabilities.includes('build:automation') ||
+    !item ||
+    !featureEnabled(install, item.kind, item.id)
+  )
+    throw new Error('请检查当前本机项目和构建插件授权');
+  if (
+    !draft ||
+    typeof draft !== 'object' ||
+    Array.isArray(draft) ||
+    (mode !== 'build' && mode !== 'inspect') ||
+    new TextEncoder().encode(JSON.stringify(draft)).length > 65536
+  )
+    throw new Error('流水线配置无效或超过 64 KiB');
+  const { target, values } = draft as Record<string, unknown>;
+  if (!target || typeof target !== 'object' || !values || typeof values !== 'object') throw new Error('请先选择流水线');
+  const { kind, key } = target as Record<string, unknown>;
+  if ((kind !== 'product' && kind !== 'project') || typeof key !== 'string' || !key || key.length > 160)
+    throw new Error('流水线目标无效');
+  return { kind: 'build', manifest, item, scope, source: { mode, draft: { target: { kind, key }, values } } } as const;
+}
 
 // Open the standard review dialog with both available actions. Never accept a
 // workspace, model, approval, or execution destination from an isolated frame.

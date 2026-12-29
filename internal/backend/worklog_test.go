@@ -182,7 +182,7 @@ func TestWorklogGenerationReview(t *testing.T) {
 	s, ref := journalFixture(t, true)
 	const instance = "calendar-frame"
 	scope := s.scope(3)
-	s.app.Models.Models = []Model{{Agent: "pi", Value: "test/model"}}
+	s.app.Models.Models = []Model{{Agent: "pi", Value: "test/model", Efforts: []string{"high"}}}
 	f := pluginFrame{scope: scope, surface: "panels", key: ref.Key, hash: ref.Hash, entry: "calendar"}
 	s.frames[instance] = f
 	now := time.Now().UnixMilli()
@@ -202,7 +202,7 @@ func TestWorklogGenerationReview(t *testing.T) {
 	}
 	issue := func() string {
 		t.Helper()
-		params, _ := json.Marshal(map[string]string{"date": date, "agent": "pi", "model": "test/model"})
+		params, _ := json.Marshal(map[string]string{"date": date, "agent": "pi", "model": "test/model", "effort": "high"})
 		out, err := s.host(ctx, scope, ref.Key, ref.Hash, "panels", instance, worklogGenerate, params, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -216,8 +216,11 @@ func TestWorklogGenerationReview(t *testing.T) {
 		return r.ID
 	}
 	calls := 0
-	generate := func(_ context.Context, agent, model, prompt string) (string, error) {
+	generate := func(ctx context.Context, agent, model, prompt string) (string, error) {
 		calls++
+		if ctx.Value(worklogEffort{}) != "high" {
+			t.Fatal("missing selected effort")
+		}
 		if agent != "pi" || model != "test/model" || !strings.Contains(prompt, "复核") || strings.Contains(prompt, "private") {
 			t.Fatal("wrong model or data")
 		}

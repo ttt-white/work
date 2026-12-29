@@ -173,7 +173,7 @@ export function ProjectIconSettings({
             maxLength={4}
             aria-label="最多 2 个字母"
             placeholder="1–2 个字母"
-            className="border-input bg-background focus-visible:ring-ring h-8 min-w-0 flex-1 rounded-md border px-2 text-sm outline-none focus-visible:ring-1"
+            className="border-input bg-background focus-visible:ring-ring text-form h-8 min-w-0 flex-1 rounded-md border px-2 outline-none focus-visible:ring-1"
           />
           <div className="flex shrink-0 gap-1">
             {suggestions

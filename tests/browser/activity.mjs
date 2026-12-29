@@ -89,34 +89,65 @@ test('用量排行和项目预算提示', async (t) => {
   const init = () => {
     const old = window.mygo.callWith;
     window.mygo.callWith = async (method, ...args) =>
-      method === 'AppService.ReadUsage'
+      method === 'AppService.ReadUsageStats'
         ? {
-            version: 1,
-            revision: 0,
-            prices: {},
-            budgets: { '/alpha': 1 },
-            records: [
-              {
-                id: 'one',
-                project: '/alpha',
-                task: 'a',
-                agent: 'pi',
-                model: 'demo',
-                input: 2000000,
-                output: 0,
-                cache: 0,
-                total: 2000000,
-                at: Date.now(),
-                price: { input: 1, cache: 0, output: 0 },
-              },
-            ],
+            totals: {
+              total: 0,
+              input: 0,
+              output: 0,
+              uncached: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              requests: 0,
+              records: 0,
+              known: {},
+              cacheRecords: 0,
+              cacheHitRate: -1,
+            },
+            legacy: { records: 0 },
+            groups: [],
+            series: [],
+            sources: [],
+            agents: [],
+            models: [],
+            projects: [],
+            scan: { scanning: false, updatedAt: 0, error: '' },
+            start: '2026-12-23',
+            end: '2026-12-29',
+            grain: 'day',
+            timezone: 'UTC',
+            undated: 0,
+            warning: '',
           }
-        : old(method, ...args);
+        : method === 'AppService.ReadUsage'
+          ? {
+              version: 1,
+              revision: 0,
+              prices: {},
+              budgets: { '/alpha': 1 },
+              records: [
+                {
+                  id: 'one',
+                  project: '/alpha',
+                  task: 'a',
+                  agent: 'pi',
+                  model: 'demo',
+                  input: 2000000,
+                  output: 0,
+                  cache: 0,
+                  total: 2000000,
+                  at: Date.now(),
+                  price: { input: 1, cache: 0, output: 0 },
+                },
+              ],
+            }
+          : old(method, ...args);
   };
   await page.addInitScript({ content: '(' + desktop + ')({theme:"dark",agent:"codex"});(' + init + ')()' });
   await page.goto(url);
   await page.locator('[data-app-rail-item="activity"]').click();
   await page.getByRole('button', { name: '成本与用量' }).click();
+  await page.getByRole('button', { name: '单价与预算', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByText(/本月已达预算/).waitFor();
   await dialog.getByText('2.000000', { exact: true }).waitFor();

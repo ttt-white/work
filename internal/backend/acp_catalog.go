@@ -12,6 +12,9 @@ import (
 // Never create a disposable session in an agent's persistent history when
 // there is no deletion capability. A scan has no prompt or authentication.
 func probeACPSession(ctx context.Context, agent, cwd string, read func(*acpClient)) {
+	if sessionModelAgent(agent) && agent != "opencode" && agent != "dsh" {
+		return
+	}
 	c, err := startACP(ctx, agent, cwd, true, "")
 	if err != nil {
 		return
