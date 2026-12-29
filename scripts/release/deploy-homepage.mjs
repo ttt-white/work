@@ -6,16 +6,15 @@ import { extname, join } from 'node:path';
 import { repo, version } from './catalog.mjs';
 
 const api = (path, data, method) => {
-  const args = ['api', 'repos/' + repo + '/' + path];
+  const args = ['api', 'repos/' + repo + (path ? '/' + path : '')];
   if (method) args.push('--method', method);
   if (data !== undefined) args.push('--input', '-');
-  return JSON.parse(
-    execFileSync('gh', args, {
-      input: data === undefined ? undefined : JSON.stringify(data),
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }),
-  );
+  const output = execFileSync('gh', args, {
+    input: data === undefined ? undefined : JSON.stringify(data),
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  return output.trim() ? JSON.parse(output) : undefined;
 };
 const optional = (path) => {
   try {
@@ -84,6 +83,14 @@ if (previous) api('git/refs/heads/gh-pages', { sha: commit.sha, force: false }, 
 else api('git/refs', { ref: 'refs/heads/gh-pages', sha: commit.sha });
 const config = { build_type: 'legacy', source: { branch: 'gh-pages', path: '/' } };
 if (optional('pages')) api('pages', config, 'PUT');
-else api('pages', config, 'POST');
+else {
+  try {
+    api('pages', config, 'POST');
+  } catch (error) {
+    if (!String(error.stderr).includes('HTTP 409')) throw error;
+    // Pages may already exist when a preceding lookup returns 404.
+    api('pages', config, 'PUT');
+  }
+}
 console.log('Published ' + files.length + ' generated website files: ' + commit.sha);
 console.log('https://ttt-white.github.io/work/');
