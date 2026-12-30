@@ -62,7 +62,7 @@ export function VaultViewMenu({
           {adjustmentCount > 0 ? (
             <span
               data-vault-adjustment-count=""
-              className="bg-primary text-primary-foreground pointer-events-none absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-medium"
+              className="bg-primary text-primary-foreground pointer-events-none absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[0.625rem] font-medium"
               aria-label={`${adjustmentCount} 项视图调整`}
             >
               {adjustmentCount}

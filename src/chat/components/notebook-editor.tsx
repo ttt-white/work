@@ -164,7 +164,7 @@ export default function NotebookEditor({ tab, content, readOnly }: { tab: FileTa
                 }
               }}
             >
-              <div className="bg-background absolute -top-3 right-1 z-10 flex items-center gap-0.5 rounded-md border opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
+              <div className="can-hover:opacity-0 bg-background absolute -top-3 right-1 z-10 flex items-center gap-0.5 rounded-lg border group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
                 {cell.kind === 'code' && kernel.runButton(i)}
                 <Button
                   size="icon-xs"
@@ -232,7 +232,8 @@ export default function NotebookEditor({ tab, content, readOnly }: { tab: FileTa
                 {!cell.editable ? ' · 只读' : ''}
               </div>
               {editing === i && cell.editable ? (
-                <Textarea variant="plain"
+                <Textarea
+                  variant="plain"
                   aria-label="编辑单元格源码"
                   autoFocus
                   value={cell.source}

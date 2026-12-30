@@ -94,7 +94,7 @@ function highlighted(text: string, query: string): ReactNode {
     <>
       {start > 0 ? '…' : ''}
       {text.slice(start, match.index)}
-      <mark className="text-primary bg-transparent font-semibold">{match[0]}</mark>
+      <mark className="text-action-text bg-transparent font-semibold">{match[0]}</mark>
       {text.slice(match.index + match[0].length)}
     </>
   );
@@ -184,7 +184,7 @@ export const MessageTurnRail = memo(function MessageTurnRail({
   }, [positions, results, search, target?.id]);
   const selected = results[selectedIndex];
   const selectedId = selected?.id;
-  const live=useTranscriptMessages(!!selectedId,messages);
+  const live = useTranscriptMessages(!!selectedId, messages);
   const reply = useMemo(() => (selectedId ? replyExcerpt(live, selectedId) : ''), [live, selectedId]);
   const open = searching || Boolean(selected && target);
   const active = activeId && positions.has(activeId) ? activeId : prompts.at(-1)?.id;
@@ -426,7 +426,8 @@ export const MessageTurnRail = memo(function MessageTurnRail({
     const tabStop = prompt.id === tabId || (!tabId && slot === 0);
     const lit = (selected?.id ?? active) === prompt.id;
     return (
-      <Button variant="plain"
+      <Button
+        variant="plain"
         key={prompt.id}
         type="button"
         data-native-chat-rail-tick={slot === null ? undefined : prompt.id}
@@ -527,7 +528,8 @@ export const MessageTurnRail = memo(function MessageTurnRail({
           <>
             <div className="text-muted-foreground absolute inset-x-0 bottom-full flex flex-col items-center gap-1 pb-1 text-[10px] tabular-nums">
               {!search && (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   tabIndex={-1}
                   data-native-chat-rail-search=""
@@ -598,14 +600,15 @@ export const MessageTurnRail = memo(function MessageTurnRail({
         >
           <div
             className={cn(
-              'bg-popover text-popover-foreground flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-(--work-divider) shadow-floating',
+              'bg-popover text-popover-foreground shadow-floating flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-(--work-divider)',
               search && 'border',
             )}
           >
             {search && (
               <div className="text-muted-foreground flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-3">
                 <Search className="size-3.5 shrink-0" />
-                <Input surface="plain"
+                <Input
+                  surface="plain"
                   ref={filter}
                   data-native-chat-rail-filter=""
                   autoComplete="off"
@@ -642,7 +645,8 @@ export const MessageTurnRail = memo(function MessageTurnRail({
                     {results.length}
                   </span>
                 )}
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   tabIndex={-1}
                   tooltip
@@ -656,7 +660,8 @@ export const MessageTurnRail = memo(function MessageTurnRail({
                 >
                   <ChevronUp className="size-3.5" />
                 </Button>
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   tabIndex={-1}
                   tooltip
@@ -670,7 +675,15 @@ export const MessageTurnRail = memo(function MessageTurnRail({
                 >
                   <ChevronDown className="size-3.5" />
                 </Button>
-                <Button variant="plain" type="button" tabIndex={-1} tooltip aria-label="关闭筛选" className={RAIL_BUTTON} onClick={() => close(true)}>
+                <Button
+                  variant="plain"
+                  type="button"
+                  tabIndex={-1}
+                  tooltip
+                  aria-label="关闭筛选"
+                  className={RAIL_BUTTON}
+                  onClick={() => close(true)}
+                >
                   <X className="size-3.5" />
                 </Button>
               </div>
@@ -709,7 +722,8 @@ export const MessageTurnRail = memo(function MessageTurnRail({
                             const delta = neighborStart + slot - selectedIndex;
                             const shown = direction < 0 ? delta < 0 && delta >= -before : delta > 0 && delta <= after;
                             return (
-                              <Button variant="plain"
+                              <Button
+                                variant="plain"
                                 key={prompt.id}
                                 type="button"
                                 tabIndex={-1}
@@ -734,7 +748,8 @@ export const MessageTurnRail = memo(function MessageTurnRail({
                       </div>
                     );
                   })}
-                  <Button variant="plain"
+                  <Button
+                    variant="plain"
                     type="button"
                     tabIndex={-1}
                     id={search ? `${panelId}-active` : undefined}

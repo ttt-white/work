@@ -167,7 +167,7 @@ function ProjectFilter({ view, change, projects }: Pick<SidebarOptionsProps, 'vi
                 value={p.path}
                 keywords={[p.name, p.path]}
                 onSelect={() => choose(p.path)}
-                className="mx-1 my-0.5 rounded-[7px] px-2 py-1 text-xs leading-5 font-medium data-[selected=true]:bg-black/8 dark:data-[selected=true]:bg-white/14"
+                className="mx-1 my-0.5 rounded-lg px-2 py-1 text-xs leading-5 font-medium data-[selected=true]:bg-(--work-selection) data-[selected=true]:text-(--work-selection-foreground)"
               >
                 <span className="truncate" aria-description={p.path}>
                   {projectLabel(p, projects)}

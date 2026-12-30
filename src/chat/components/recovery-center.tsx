@@ -78,7 +78,7 @@ export default function RecoveryCenter({ close }: { close: () => void }) {
         if (!v && !busy) close();
       }}
     >
-      <DialogContent className="max-w-3xl text-sm">
+      <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto text-sm">
         <DialogTitle className="font-semibold">草稿与恢复</DialogTitle>
         <DialogDescription className="text-muted-foreground text-xs">
           本机存储约 {(state.size / 1048576).toFixed(2)} MiB。聊天最多保留 30 份。切换到原项目及分支后可恢复。
@@ -114,22 +114,24 @@ export default function RecoveryCenter({ close }: { close: () => void }) {
                 change={(v) => void run(() => recovery.configure({ ...policy, days: Number(v) }))}
               />
             </div>
-            <div className="max-h-[54dvh] overflow-y-auto">
+            <div className="scrollbar-sleek max-h-[54dvh] overflow-y-auto overscroll-contain">
               {rows.length === 0 && (
                 <p className="text-muted-foreground py-8 text-center">{query ? '未找到匹配草稿' : '暂无可恢复的草稿'}</p>
               )}
               {rows.map((r) => (
-                <button
+                <Button
+                  variant="plain"
+                  type="button"
                   key={r.revision}
                   onClick={() => select(r)}
-                  className="hover:bg-muted block w-full rounded-md border-b p-3 text-left"
+                  className="hover:bg-muted flex w-full flex-col items-stretch gap-1 rounded-lg border-b border-(--work-divider) p-3 text-left focus-visible:ring-inset"
                 >
                   <span className="block truncate font-medium">{label(r)}</span>
                   <span className="text-muted-foreground block truncate text-xs">
                     {r.path} · {r.branch || '无分支'} · {r.when ? new Date(r.when).toLocaleString() : '旧版草稿'}
                   </span>
                   <span className="block truncate">{r.text.slice(0, 160) || '空白内容'}</span>
-                </button>
+                </Button>
               ))}
             </div>
           </>
@@ -155,7 +157,7 @@ export default function RecoveryCenter({ close }: { close: () => void }) {
                   { value: row.text, added: false, removed: false },
                 ]
               ).map((p, i) => (
-                <span key={i} className={p.removed ? 'bg-red-500/15 line-through' : p.added ? 'bg-green-500/15' : ''}>
+                <span key={i} className={p.removed ? 'bg-destructive/15 line-through' : p.added ? 'bg-status-success/15' : ''}>
                   {p.value}
                 </span>
               ))}

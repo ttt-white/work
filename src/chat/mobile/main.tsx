@@ -238,7 +238,7 @@ function App({ incoming, connection }: { incoming: string; connection: Connect }
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-base font-medium">{h.device.name}</span>
-                      <span className="text-sub mt-0.5 block text-[13px] wrap-anywhere">
+                      <span className="text-sub mt-0.5 block text-[0.8125rem] wrap-anywhere">
                         {platformLabel(h.device.os)} · {up ? `在线 · 加密中继 · ${h.latency} ms` : h.error || '正在连接…'}
                       </span>
                     </span>

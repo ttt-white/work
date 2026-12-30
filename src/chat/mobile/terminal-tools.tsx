@@ -96,7 +96,7 @@ export function TerminalTools({ terminal, close, prefs, save, insert, disabled }
           <button className="icon bg-panel" aria-label="缩小终端字体" onClick={() => change(font - 1)} disabled={font <= 10}>
             A−
           </button>
-          <button className="icon bg-panel" aria-label="放大终端字体" disabled={font >= 22} onClick={() => change(font + 1)}>
+          <button className="icon bg-panel" aria-label="放大终端字体" disabled={font >= 30} onClick={() => change(font + 1)}>
             A+
           </button>
         </div>

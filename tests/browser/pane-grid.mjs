@@ -300,6 +300,7 @@ for (const theme of ['light', 'dark']) {
           width: css.width,
           height: css.height,
           selected: token('work-active'),
+          header: token('muted'),
           normal: token('border'),
           hover: token('muted-foreground'),
         };
@@ -307,7 +308,7 @@ for (const theme of ['light', 'dark']) {
         return result;
       }, pseudo);
     const highlight = await style(active(page).locator('header.workbench-pane-header'));
-    assert.equal(highlight.background, highlight.selected);
+    assert.equal(highlight.background, highlight.header);
     for (const direction of ['row', 'column']) {
       const handle = page.locator('[data-split-id][data-direction=' + direction + ']').first();
       const size = direction === 'row' ? 'width' : 'height';

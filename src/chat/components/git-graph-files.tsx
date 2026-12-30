@@ -466,7 +466,7 @@ export function GraphFiles({
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
-                      className="size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      className="can-hover:opacity-0 size-5 group-hover:opacity-100 focus-visible:opacity-100"
                       aria-label={'文件操作 ' + path}
                       onClick={(e) => context(e, entry)}
                     >

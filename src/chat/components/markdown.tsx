@@ -170,6 +170,9 @@ export function CodeBlock({ language, children }: { language?: string | undefine
       ) : null}
       <pre
         data-native-chat-code-content=""
+        tabIndex={wrapped ? undefined : 0}
+        role="region"
+        aria-label={language ? languageLabel(language) + ' 代码' : '代码'}
         className={cn(
           'scrollbar-sleek text-chat-code text-chat-code-foreground m-0 max-w-full font-mono',
           wrapped ? '[overflow-wrap:anywhere] whitespace-pre-wrap' : 'overflow-x-auto',
@@ -186,7 +189,7 @@ export function CodeBlock({ language, children }: { language?: string | undefine
         )}
       </pre>
       {code && !language ? (
-        <div className="can-hover:pointer-events-none can-hover:opacity-0 absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-100 transition-opacity group-hover/code:pointer-events-auto group-hover/code:opacity-100">
+        <div className="can-hover:pointer-events-none can-hover:opacity-0 absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-100 transition-opacity group-focus-within/code:pointer-events-auto group-focus-within/code:opacity-100 group-hover/code:pointer-events-auto group-hover/code:opacity-100">
           <Button
             variant="plain"
             type="button"

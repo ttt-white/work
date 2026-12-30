@@ -1698,3 +1698,113 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await host.act('revoke');
   });
 }
+
+for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
+  test('H5 ' + engineName + ' Apple 设计支持双外观、200% 文字、触控导航与可关闭的长表单', { timeout: 120000 }, async (t) => {
+    const { host, page, button, screenshot } = await openGit(t, engineName, engine, 'lightWorkspace');
+    await button('AI 对话').click();
+    const model = page.getByLabel('AI 模型', { exact: true });
+    await model.focus();
+    assert.equal(await model.evaluate((el) => getComputedStyle(el.parentElement).outlineStyle), 'solid');
+    const editor = page.getByLabel('消息', { exact: true });
+    await editor.fill('放大文字后也要保留我的草稿');
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.waitForFunction(
+        (dark) => getComputedStyle(document.body).backgroundColor === (dark ? 'rgb(28, 28, 30)' : 'rgb(255, 255, 255)'),
+        colorScheme === 'dark',
+      );
+      const contrast = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const sample = (color) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          return [...ctx.getImageData(0, 0, 1, 1).data]
+            .slice(0, 3)
+            .map((value) => {
+              const s = value / 255;
+              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+            })
+            .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+        };
+        const ratio = (fg, bg) => {
+          const a = sample(fg),
+            b = sample(bg);
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        };
+        const primary = getComputedStyle(document.querySelector('button[aria-label="发送消息"]'));
+        const action = document.createElement('button');
+        action.className = 'action destructive';
+        document.body.append(action);
+        const destructive = getComputedStyle(action);
+        const result = {
+          primary: ratio(primary.color, primary.backgroundColor),
+          destructive: ratio(destructive.color, destructive.backgroundColor),
+          body: parseFloat(getComputedStyle(document.body).fontSize),
+        };
+        action.remove();
+        return result;
+      });
+      assert.ok(contrast.primary >= 4.5 && contrast.destructive >= 4.5, JSON.stringify(contrast));
+      assert.ok(contrast.body >= 17, JSON.stringify(contrast));
+      const send = button('发送消息');
+      const sendBox = await send.boundingBox();
+      assert.ok(sendBox);
+      await page.mouse.move(sendBox.x + sendBox.width / 2, sendBox.y + sendBox.height / 2);
+      await page.mouse.down();
+      try {
+        assert.equal(await send.evaluate((el) => el.matches(':active')), true);
+        assert.equal(await send.evaluate((el) => getComputedStyle(el).opacity), '1');
+      } finally {
+        await page.mouse.move(0, 0);
+        await page.mouse.up();
+      }
+      t.diagnostic(
+        colorScheme + ' 主按钮 ' + contrast.primary.toFixed(2) + ':1，破坏操作 ' + contrast.destructive.toFixed(2) + ':1',
+      );
+      await screenshot('design-' + colorScheme);
+    }
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await editor.blur();
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(document.documentElement).fontSize === '32px' &&
+        document.querySelector('main').getBoundingClientRect().height <= innerHeight + 1,
+    );
+    const composer = await editor.boundingBox();
+    assert.ok(composer && composer.y >= 0 && composer.y + composer.height <= 741, JSON.stringify(composer));
+    const navigation = page.getByRole('navigation', { name: '远程工作区' });
+    assert.equal(await navigation.locator('[aria-current=page]').count(), 1);
+    for (const item of await navigation.getByRole('button').all()) {
+      const box = await item.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 321, JSON.stringify(box));
+    }
+    await button('草稿恢复').click();
+    const sheet = page.getByRole('dialog', { name: '草稿恢复' });
+    const close = sheet.getByRole('button', { name: '关闭', exact: true });
+    const before = await close.boundingBox();
+    await sheet.locator('.mobile-sheet-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const after = await close.boundingBox();
+    assert.ok(
+      after && after.width >= 44 && after.height >= 44 && after.y >= 0 && after.y + after.height <= 741,
+      JSON.stringify(after),
+    );
+    assert.equal(after.y, before.y);
+    assert.equal(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    await screenshot('design-large-sheet');
+    await close.click();
+    assert.equal(await editor.inputValue(), '放大文字后也要保留我的草稿');
+    await page.emulateMedia({ contrast: 'more' });
+    assert.equal(await navigation.locator('[aria-current=page]').evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
+    await host.act('revoke');
+  });
+}

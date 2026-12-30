@@ -199,6 +199,7 @@ export default function Workflows({
       {note && <p role="status">{note}</p>}
       {schedule && (
         <Decision
+          destructive={false}
           title="创建暂停的工作流自动化？"
           confirm="确认创建"
           busy={saving}

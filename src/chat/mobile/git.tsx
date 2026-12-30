@@ -174,7 +174,7 @@ export function Git(props: PaneProps) {
           <Stats change={diff} />
         </div>
         {notice}
-        <div className="scroll font-mono text-[13px] leading-5">
+        <div className="scroll font-mono text-[0.8125rem] leading-5">
           {diff.patch ? (
             props.visible && <Patch key={diff.path} patch={diff.patch} />
           ) : (

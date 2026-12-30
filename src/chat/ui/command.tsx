@@ -5,7 +5,7 @@ import { SearchIcon } from 'lucide-react';
 import { cn } from '@/lib/class-names';
 
 const COMMAND_ITEM_BASE_CLASS =
-  'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4';
+  'relative flex min-h-7 cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 text-form outline-none data-[selected=true]:bg-(--work-selection) data-[selected=true]:text-(--work-selection-foreground) data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4';
 
 type CommandDensity = 'default' | 'menu' | 'model' | 'switcher' | 'card' | 'workspace';
 type CommandSurface = 'default' | 'inline' | 'menu';
@@ -59,6 +59,7 @@ export function CommandInput({
     <div
       data-cmdk-input-wrapper=""
       className={cn(
+        'focus-within:inset-ring-ring/50 focus-within:relative focus-within:z-10 focus-within:inset-ring-2',
         variant === 'switcher'
           ? 'border-border flex h-[38px] shrink-0 items-center gap-2 border-b bg-transparent px-[11px] py-0'
           : cn(
@@ -162,13 +163,7 @@ export function CommandItem({
   return (
     <CommandPrimitive.Item
       data-slot="command-item"
-      className={cn(
-        COMMAND_ITEM_BASE_CLASS,
-        selection === 'palette' && 'jump-palette-item',
-        selection === 'menu' &&
-          'data-[selected=true]:text-popover-foreground data-[selected=true]:bg-black/8 dark:data-[selected=true]:bg-white/14',
-        className,
-      )}
+      className={cn(COMMAND_ITEM_BASE_CLASS, selection === 'palette' && 'jump-palette-item', className)}
       {...props}
     />
   );

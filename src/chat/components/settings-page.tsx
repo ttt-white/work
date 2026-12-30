@@ -507,7 +507,7 @@ function SkillsAndMcpPane() {
 }
 
 const settingsNavRow =
-  'text-muted-foreground hover:text-foreground hover:bg-(--work-hover) data-[active=true]:bg-(--work-active) data-[active=true]:text-foreground flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] transition-colors data-[active=true]:font-medium';
+  'text-muted-foreground hover:text-foreground hover:bg-(--work-hover) data-[active=true]:bg-(--work-selection) data-[active=true]:text-(--work-selection-foreground) flex min-h-8 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-colors data-[active=true]:font-medium';
 
 const OrchestrationSettings = lazy(() => import('./orchestration/settings'));
 export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
@@ -693,6 +693,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                     type="button"
                     data-settings-nav={item.id}
                     data-active={active}
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => actions.setSettingsSection(item.id)}
                     className={settingsNavRow}
                   >
@@ -717,6 +718,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                     type="button"
                     data-settings-nav={item.id}
                     data-active={active}
+                    aria-current={active ? 'page' : undefined}
                     onPointerEnter={item.id === 'plugins' ? preloadMarket : undefined}
                     onFocus={item.id === 'plugins' ? preloadMarket : undefined}
                     onClick={() => actions.setSettingsSection(item.id)}
@@ -742,6 +744,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                     key={project.path}
                     type="button"
                     data-active={active}
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => actions.setSettingsSection('project', project.path)}
                     className={settingsNavRow}
                   >

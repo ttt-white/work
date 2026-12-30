@@ -42,7 +42,7 @@ function ChangePatch({ pane, id, changeId, revision }: Props & { changeId: strin
   const { data, notice } = useChanges({ pane, id }, changeId, revision);
   const item = data?.changes[0];
   return (
-    <div className="max-h-80 overflow-auto font-mono text-[13px] leading-5">
+    <div className="max-h-80 overflow-auto font-mono text-[0.8125rem] leading-5">
       {notice}
       {!data && !notice && <p className="hint px-2">{pane.connected ? '正在读取差异…' : '等待重连'}</p>}
       {item?.truncated && <p className="hint px-2">补丁超出主机缓存，仅保留部分内容。</p>}

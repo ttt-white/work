@@ -55,7 +55,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:ring-destructive/40 [&_svg:not([class*='text-'])]:text-muted-foreground text-form flex w-fit min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-2.5 py-1 whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground dark:aria-invalid:ring-destructive/40 [&_svg:not([class*='text-'])]:text-muted-foreground bg-background text-foreground text-form flex w-fit min-w-0 cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-1 whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         size === 'xs' ? 'h-7 gap-1 px-2 py-0 text-xs' : size === 'sm' ? 'h-7 px-2' : 'h-8',
         selectTriggerVariants({ density }),
         className,
@@ -91,7 +91,7 @@ function SelectContent({
           ref={layer.ref}
           data-slot="select-content"
           className={cn(
-            'border-floating-border bg-popover text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-md border',
+            'border-floating-border bg-popover text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-lg border',
             // Leave room for the label and checkmark; only truncate at the width limit.
             position === 'popper' &&
               'w-max max-w-[min(24rem,var(--radix-select-content-available-width))] min-w-[min(var(--radix-select-trigger-width),var(--radix-select-content-available-width))]',
@@ -127,7 +127,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-left text-xs outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground text-form relative flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-left outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className,
       )}
       {...props}

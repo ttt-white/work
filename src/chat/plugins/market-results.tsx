@@ -3,7 +3,7 @@ import { Button } from '../ui/button';
 import type { usePluginBrowseList } from './browse';
 import type { CatalogCardHandlers } from './cards';
 import type { PluginListEntry } from './market';
-import { MarketCard } from './market-card';
+import { MarketCard, PendingMarketCard } from './market-card';
 import { MarketSection } from './market-section';
 
 type ResultsProps = {
@@ -16,20 +16,6 @@ type ResultsProps = {
   updateAll: (() => void) | undefined;
   updateProgress: { current: number; total: number } | null;
 };
-
-function PendingCard() {
-  return (
-    <li aria-hidden className="flex min-h-[76px] min-w-0 items-center gap-3 px-3 py-2">
-      <span className="plugin-skeleton-bar size-9 shrink-0 rounded-md" />
-      <div className="flex flex-1 flex-col gap-2">
-        <span className="plugin-skeleton-bar h-3 w-1/3 rounded" />
-        <span className="plugin-skeleton-bar h-2.5 w-4/5 rounded" />
-        <span className="plugin-skeleton-bar h-2 w-1/4 rounded" />
-      </div>
-      <span className="plugin-skeleton-bar h-5 w-12 rounded" />
-    </li>
-  );
-}
 
 export function MarketResults({
   cards,
@@ -58,7 +44,7 @@ export function MarketResults({
         ) : entries.length ? (
           entries.slice(0, 8).map((entry) => <MarketCard key={entry.pluginKey} entry={entry} embedded={embedded} />)
         ) : (
-          <PendingCard />
+          <PendingMarketCard embedded={embedded} />
         )}
       </ul>
     );

@@ -200,19 +200,25 @@ function Screen({
   const fit = useRef<FitAddon | null>(null);
   useEffect(() => {
     const element = mount.current!;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const term = new Xterm({
       fontSize: 13,
       lineHeight: 1.18,
       fontFamily: 'Menlo, Consolas, monospace',
       scrollback: 3000,
       allowProposedApi: false,
-      cursorBlink: true,
+      cursorBlink: !reducedMotion.matches,
+      minimumContrastRatio: 4.5,
       theme: { background: '#1a1b26', foreground: '#e0e4f5', cursor: '#c0caf5' },
     });
     const addon = new FitAddon();
     term.loadAddon(addon);
     term.open(element);
     terminal.current = term;
+    const updateMotion = () => {
+      term.options.cursorBlink = !reducedMotion.matches;
+    };
+    reducedMotion.addEventListener('change', updateMotion);
 
     fit.current = addon;
     term.onData((data) => sendKeys(data));
@@ -223,6 +229,7 @@ function Screen({
     });
     observer.observe(element);
     return () => {
+      reducedMotion.removeEventListener('change', updateMotion);
       observer.disconnect();
       term.dispose();
       terminal.current = null;
@@ -276,7 +283,7 @@ function Screen({
       )}
       <div className="terminal-screen flex min-h-16 flex-1 flex-col bg-[#1a1b26] p-2">
         <div ref={mount} aria-label="终端输出" className="min-h-0 flex-1 overflow-hidden" />
-        {title && <p className="truncate pt-1 text-[10px] text-slate-400">{title}</p>}
+        {title && <p className="truncate pt-1 text-[0.6875rem] text-slate-400">{title}</p>}
       </div>
       {done || task.done ? (
         <>
@@ -316,7 +323,7 @@ function Screen({
               ] as const
             ).map(([label, key]) => (
               <button
-                className="bg-panel flex min-h-10 min-w-10 flex-1 shrink-0 items-center justify-center rounded-lg px-2 text-[13px] whitespace-nowrap"
+                className="bg-panel flex min-h-11 min-w-11 flex-1 shrink-0 items-center justify-center rounded-lg px-2 text-[0.8125rem] whitespace-nowrap"
                 aria-label={label}
                 disabled={!enabled}
                 key={label}
@@ -361,7 +368,7 @@ function Screen({
               disabled={!enabled}
             />
             <button
-              className="bg-ink text-surface rounded-xl px-4 text-sm font-medium"
+              className="prominent min-h-11 rounded-xl px-4 text-sm font-medium"
               onPointerDown={(event) => event.preventDefault()}
               disabled={!enabled || !input || sending}
               aria-busy={sending}

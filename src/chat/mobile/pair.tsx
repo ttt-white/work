@@ -16,10 +16,10 @@ function Identity({ device, phone = false }: { device: Device; phone?: boolean }
     <div className="bg-panel flex items-start gap-3 rounded-2xl p-4">
       <Icon className="mt-0.5" size={21} />
       <div className="min-w-0">
-        <p className="truncate text-[15px] font-semibold">
+        <p className="text-base font-semibold wrap-anywhere">
           {phone ? '本机设备指纹' : device.name + ' · ' + platformLabel(device.os)}
         </p>
-        <p className="text-sub mt-1 font-mono text-[13px] tracking-wide wrap-anywhere select-text">{fingerprint(device)}</p>
+        <p className="text-sub mt-1 font-mono text-[0.8125rem] tracking-wide wrap-anywhere select-text">{fingerprint(device)}</p>
       </div>
     </div>
   );

@@ -55,7 +55,7 @@ export function HistoryReview({ pane, close }: Props) {
           <p className="hint">
             {diff.path} · +{diff.added} −{diff.removed}
           </p>
-          <div className="max-h-[60dvh] overflow-auto font-mono text-[13px] leading-5">
+          <div className="max-h-[60dvh] overflow-auto font-mono text-[0.8125rem] leading-5">
             {diff.patch ? <Patch patch={diff.patch} initialWrap /> : <p className="hint">没有文本差异</p>}
           </div>
         </>

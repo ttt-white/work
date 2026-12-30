@@ -9,6 +9,44 @@ import { sourceName } from './model';
 
 export type CardProps = { entry: PluginListEntry; selected?: boolean; embedded: boolean };
 
+function marketCardRowClasses(embedded: boolean) {
+  return cn(
+    '@container/row relative flex min-h-20 min-w-0 items-center gap-3 rounded-lg px-3 py-2.5',
+    embedded && 'px-1 @[28rem]/settings-section:min-h-16',
+  );
+}
+
+export function PendingMarketCard({ embedded }: { embedded: boolean }) {
+  return (
+    <li aria-hidden className={marketCardRowClasses(embedded)}>
+      <span className="plugin-skeleton-bar size-9 shrink-0 rounded-md @max-[13rem]/row:hidden" />
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col',
+          embedded &&
+            '@[28rem]/row:grid @[28rem]/row:grid-cols-[minmax(0,1fr)_auto] @[28rem]/row:items-center @[28rem]/row:gap-x-4',
+        )}
+      >
+        <span className="flex h-[18px] items-center">
+          <span className="plugin-skeleton-bar h-3 w-1/3 rounded" />
+        </span>
+        <span className="flex h-[18px] items-center">
+          <span className="plugin-skeleton-bar h-2.5 w-4/5 rounded" />
+        </span>
+        <span
+          className={cn(
+            'flex min-h-6 items-center justify-between gap-2',
+            embedded && '@[28rem]/row:col-start-2 @[28rem]/row:row-span-2 @[28rem]/row:row-start-1',
+          )}
+        >
+          <span className={cn('plugin-skeleton-bar h-2 w-1/4 rounded', embedded && '@[28rem]/row:hidden')} />
+          <span className="plugin-skeleton-bar h-5 w-12 rounded" />
+        </span>
+      </div>
+    </li>
+  );
+}
+
 // Keep the initial non-interactive row the same size while its controls load.
 export function MarketCard({
   entry,
@@ -38,9 +76,9 @@ export function MarketCard({
       data-plugin-key={open ? entry.pluginKey : undefined}
       aria-hidden={!open || undefined}
       className={cn(
-        '@container/row relative flex min-h-[76px] min-w-0 items-center gap-3 rounded-md px-3 py-2',
-        embedded && 'px-1 @[28rem]/settings-section:min-h-16',
-        selected ? 'bg-foreground/9' : open && 'hover:bg-(--work-hover)',
+        marketCardRowClasses(embedded),
+        selected ? 'bg-(--work-selection)' : open && 'hover:bg-(--work-hover)',
+        open && 'focus-within:ring-ring/50 focus-within:ring-2 focus-within:ring-inset',
       )}
     >
       <div className="relative size-9 shrink-0 overflow-hidden rounded-md @max-[13rem]/row:hidden" aria-hidden>
@@ -63,7 +101,10 @@ export function MarketCard({
                 onClick={open}
                 aria-current={selected || undefined}
                 aria-label={[name, byline, state].filter(Boolean).join(', ')}
-                className="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-md"
+                className={cn(
+                  'block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-lg',
+                  selected && 'text-(--work-selection-foreground)',
+                )}
               >
                 {name}
               </Button>

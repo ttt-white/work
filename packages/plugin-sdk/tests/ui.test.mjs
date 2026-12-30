@@ -116,7 +116,8 @@ test('离线面板与当前源码匹配，未引入外部样式或脚本', async
     assert.doesNotMatch(css, /@import|url\(["']?(?:https?:|\/\/)/i);
     assert.match(css, /--work-background/);
     assert.match(css, /--work-ring/);
-    assert.match(css, /data:font\/woff2/);
+    assert.match(css, /font-family:-apple-system,BlinkMacSystemFont/);
+    assert.doesNotMatch(css, /@font-face/);
     assert.ok(read('src/' + name + '.js').length > 0);
   }
 });

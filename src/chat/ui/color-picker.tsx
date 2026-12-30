@@ -78,7 +78,7 @@ export function ColorPicker({
             size="sm"
             className={cn(
               'h-8 gap-2 px-2.5',
-              selected ? 'ring-foreground ring-offset-background ring-2 ring-offset-2' : null,
+              selected ? 'ring-ring ring-offset-background ring-2 ring-offset-2' : null,
               className,
             )}
             aria-label={label}

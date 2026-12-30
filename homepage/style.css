@@ -6,30 +6,29 @@
 @source './main.ts';
 
 @font-face {
-  font-family: Geist;
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2');
-}
-@font-face {
   font-family: 'Work Display';
   font-weight: 800;
   font-display: swap;
   src: url('./work-display.woff2') format('woff2');
 }
 @theme {
-  --font-sans: Geist, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
-  --color-paper: #f7f8f2;
-  --color-ink: #232a25;
-  --color-muted: #70766f;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --text-sm: 0.9375rem;
+  --text-xs: 0.8125rem;
+  --color-paper: light-dark(#f7f8f2, #1c1c1e);
+  --color-cell: light-dark(#fcfcf9, #242426);
+  --color-group: light-dark(#edf0e6, #30342d);
+  --color-action: light-dark(#232a25, #4e6e41);
+  --color-action-hover: light-dark(#3c6446, #3b5e3f);
+  --color-ink: light-dark(#232a25, #f5f5f7);
+  --color-muted: light-dark(#5e655e, #b8beb6);
   --color-leaf: #d2f98b;
-  --color-rule: #dce0d5;
-  --color-forest: #3c6446;
+  --color-rule: light-dark(#d1d8cc, #444a44);
+  --color-forest: light-dark(#3c6446, #b2d399);
 }
 @layer base {
   :root {
-    color-scheme: light;
+    color-scheme: light dark;
     --ring: var(--color-forest);
     background: var(--color-paper);
     scroll-padding-top: 104px;
@@ -40,6 +39,7 @@
   body {
     @apply text-ink antialiased;
     overflow-x: clip;
+    font-size: 1.0625rem;
   }
   a,
   button,
@@ -70,10 +70,10 @@
   }
   ::selection {
     background: var(--color-leaf);
-    color: var(--color-ink);
+    color: #232a25;
   }
   h2 {
-    font-size: clamp(32px, 3.3vw, 48px);
+    font-size: clamp(2rem, 3.3vw, 3rem);
     font-weight: 650;
     line-height: 1.3;
     letter-spacing: -0.045em;
@@ -102,7 +102,7 @@
     margin-inline: auto;
   }
   .skip {
-    @apply bg-ink fixed top-4 left-4 z-50 p-3 text-white;
+    @apply bg-action fixed top-4 left-4 z-50 p-3 text-white;
     transform: translateY(-200%);
   }
   .skip:focus-visible {
@@ -111,14 +111,14 @@
   }
   header {
     @apply border-rule sticky top-0 z-20 border-b;
-    background: #f7f8f2f2;
+    background: color-mix(in srgb, var(--color-paper) 96%, transparent);
     backdrop-filter: blur(20px);
   }
   .header-inner {
     @apply relative flex h-20 items-center justify-between gap-6;
   }
   .identity {
-    @apply inline-flex shrink-0 items-center gap-2 text-[27px] font-bold tracking-[-.06em];
+    @apply inline-flex shrink-0 items-center gap-2 text-[1.6875rem] font-bold tracking-[-.06em];
   }
   .identity img {
     @apply size-10;
@@ -127,28 +127,30 @@
     @apply text-muted ml-3 text-xs font-normal tracking-normal;
   }
   #nav {
-    @apply flex items-center gap-8 text-[13px] font-medium;
+    @apply flex items-center gap-8 text-[0.8125rem] font-medium;
   }
   #nav a {
     @apply py-3;
   }
   .header-actions {
     @apply flex items-center gap-6;
+    max-width: 100%;
+    flex-wrap: wrap;
   }
   .github-link {
-    @apply inline-flex items-center gap-2 text-[13px] font-medium;
+    @apply inline-flex min-h-11 min-w-11 items-center justify-center gap-2 text-[0.8125rem] font-medium;
   }
   .github-link svg {
     @apply size-[19px];
   }
   .header-download {
-    @apply bg-ink inline-flex items-center gap-3 rounded-md px-4 py-2.5 text-[13px] font-medium text-white;
+    @apply bg-action inline-flex min-h-11 items-center gap-3 rounded-xl px-4 py-2.5 text-[0.8125rem] font-medium text-white;
   }
   .header-download svg {
     @apply size-3.5;
   }
   .header-download:hover {
-    @apply bg-forest text-white;
+    @apply bg-action-hover text-white;
   }
   #menu {
     display: none;
@@ -164,8 +166,8 @@
     padding-block: 16px 24px;
   }
   .version {
-    @apply border-rule inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium;
-    background: #eef1e7;
+    @apply border-rule inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[0.6875rem] font-medium;
+    background: var(--color-group);
   }
   .version > span,
   .scene-topline i,
@@ -184,33 +186,33 @@
     transform: translateX(3px);
   }
   .hero-eyebrow {
-    @apply text-muted mt-8 font-mono text-[10px] tracking-[.04em];
+    @apply text-muted mt-8 font-mono text-[0.6875rem] tracking-[.04em];
   }
   h1 {
     position: relative;
     width: fit-content;
     margin-top: 16px;
     font-family: 'Work Display', var(--font-sans);
-    font-size: clamp(52px, 5vw, 76px);
+    font-size: clamp(3.25rem, 5vw, 4.75rem);
     font-weight: 800;
     line-height: 1.2;
     letter-spacing: -0.045em;
   }
   h1 > span {
-    color: #64854b;
+    color: var(--color-forest);
   }
   h1 > i {
     position: absolute;
     left: calc(100% + 13px);
     bottom: 5px;
-    font-family: Geist, sans-serif;
+    font-family: var(--font-sans);
     font-size: 0.64em;
     font-weight: 400;
     font-style: normal;
-    color: #769757;
+    color: var(--color-forest);
   }
   .hero-description {
-    @apply text-muted mt-6 text-[17px] leading-[1.9];
+    @apply text-muted mt-6 text-[1.0625rem] leading-[1.9];
   }
   .hero-actions {
     @apply mt-8 flex flex-wrap items-center gap-5;
@@ -220,11 +222,11 @@
     @apply inline-flex min-h-12 items-center justify-center gap-2.5 text-sm font-medium;
   }
   .primary {
-    @apply bg-ink rounded-md px-6 text-white;
+    @apply bg-action rounded-xl px-6 text-white;
     box-shadow: 0 3px 0 #232a2515;
   }
   .primary:hover {
-    @apply bg-forest text-white;
+    @apply bg-action-hover text-white;
     transform: translateY(-2px);
   }
   .secondary {
@@ -237,7 +239,7 @@
     transform: translateX(4px);
   }
   .systems {
-    @apply text-muted mt-5 inline-flex items-center gap-2 text-[11px];
+    @apply text-muted mt-5 inline-flex max-w-full flex-wrap items-center gap-2 text-[0.6875rem];
   }
   .systems > span {
     color: #b2b8a8;
@@ -278,7 +280,7 @@
     background: repeating-linear-gradient(transparent 0 3px, #0608137d 3px 4px);
   }
   .scene-topline {
-    @apply absolute inset-x-6 top-6 flex items-center justify-between gap-4 font-mono text-[9px] tracking-wider text-white/70;
+    @apply absolute inset-x-6 top-6 flex items-center justify-between gap-4 font-mono text-[0.6875rem] tracking-wider text-white/70;
   }
   .scene-topline > span:first-child {
     @apply flex items-center gap-2;
@@ -291,23 +293,23 @@
     @apply absolute top-19 left-7;
   }
   .scene-coordinate {
-    @apply font-mono text-[9px] tracking-[.16em] text-white/60;
+    @apply font-mono text-[0.6875rem] tracking-[.16em] text-white/70;
   }
   .scene-caption p {
-    @apply mt-3 text-[25px] leading-[1.6] font-medium tracking-tight;
+    @apply mt-3 text-[1.5625rem] leading-[1.6] font-medium tracking-tight;
     text-shadow: 0 2px 15px #04061f;
   }
   .scene-bottom {
     @apply absolute right-5 bottom-5 left-6 flex min-h-8 items-center justify-between;
   }
   .scene-bottom > span {
-    @apply flex items-center gap-2 text-[10px] text-white/80;
+    @apply flex items-center gap-2 text-[0.6875rem] text-white/80;
   }
   .scene-bottom i {
     background: var(--color-leaf);
   }
   #motion {
-    @apply grid size-8 place-items-center rounded-md border border-white/20 bg-black/20 text-xs text-white/80;
+    @apply grid size-11 place-items-center rounded-xl border border-white/20 bg-black/20 text-xs text-white/80;
   }
   #motion:hover {
     @apply border-leaf text-leaf;
@@ -408,16 +410,16 @@
     @apply border-rule mt-10 flex items-center justify-between gap-5 border-b pb-7;
   }
   .hero-footnote > span {
-    @apply text-muted font-mono text-[9px] tracking-[.1em];
+    @apply text-muted font-mono text-[0.6875rem] tracking-[.1em];
   }
   .hero-footnote p {
-    @apply text-muted flex items-center gap-5 text-[11px];
+    @apply text-muted flex items-center gap-5 text-[0.6875rem];
   }
   .hero-footnote i {
     @apply text-rule not-italic;
   }
   .hero-footnote a {
-    @apply inline-flex items-center gap-5 text-[11px];
+    @apply inline-flex items-center gap-5 text-[0.6875rem];
   }
   .hero-footnote a span {
     @apply text-lg;
@@ -432,7 +434,7 @@
     @apply flex w-[77%] items-center justify-between gap-5;
   }
   .agents li {
-    @apply flex items-center gap-2.5 text-[22px] font-semibold tracking-tight;
+    @apply flex items-center gap-2.5 text-[1.375rem] font-semibold tracking-tight;
   }
   .agents li svg {
     @apply size-7;
@@ -460,7 +462,7 @@
     margin-top: 108px;
   }
   .eyebrow {
-    @apply text-muted mb-6 flex items-center gap-3 font-mono text-[10px] font-medium tracking-[.1em] uppercase;
+    @apply text-muted mb-6 flex items-center gap-3 font-mono text-[0.6875rem] font-medium tracking-[.1em] uppercase;
   }
   .eyebrow::before {
     content: '';
@@ -474,6 +476,8 @@
   }
   .preview {
     @apply text-paper mt-0 py-24;
+    --color-paper: #f7f8f2;
+    --color-ink: #232a25;
     background: #202722;
   }
   .preview .eyebrow {
@@ -496,13 +500,13 @@
     @apply grid grid-cols-3 border-b border-white/15;
   }
   .shot-tabs button {
-    @apply relative flex min-h-18 items-center gap-3 border-r border-white/10 px-7 text-sm font-medium text-white/60;
+    @apply relative flex min-h-18 items-center gap-3 border-r border-white/10 px-7 text-sm font-medium text-white/70;
   }
   .shot-tabs button:last-child {
     @apply border-r-0;
   }
   .shot-tabs button > span {
-    @apply ml-auto font-mono text-[10px] text-white/35;
+    @apply ml-auto font-mono text-[0.6875rem] text-white/70;
   }
   .shot-tabs button::after {
     content: '';
@@ -528,7 +532,7 @@
     min-height: 455px;
   }
   .canvas-meta {
-    @apply flex items-center justify-between gap-4 text-[10px] text-white/45;
+    @apply flex items-center justify-between gap-4 text-[0.6875rem] text-white/70;
   }
   .canvas-meta > span:first-child {
     @apply flex items-center gap-2 font-mono tracking-wider;
@@ -541,7 +545,7 @@
     box-shadow: 0 8px 22px #10181135;
   }
   .task-label {
-    @apply text-[11px] text-white/50;
+    @apply text-[0.6875rem] text-white/70;
   }
   .task-root h3 {
     @apply text-base font-medium;
@@ -595,16 +599,16 @@
     color: #c6b9ed;
   }
   .lane-status {
-    @apply ml-auto rounded-full bg-white/5 px-2 py-1 text-[9px] font-normal text-[#c0cab7];
+    @apply ml-auto rounded-full bg-white/5 px-2 py-1 text-[0.6875rem] font-normal text-[#c0cab7];
   }
   .lane-status.complete {
     @apply bg-leaf/10 text-leaf;
   }
   .agent-lane h4 {
-    @apply mt-6 text-[15px] font-medium;
+    @apply mt-6 text-[0.9375rem] font-medium;
   }
   .agent-lane > p {
-    @apply mt-2 text-[11px] text-white/45;
+    @apply mt-2 text-[0.6875rem] text-white/70;
   }
   .lane-progress {
     @apply mt-5 h-0.5 overflow-hidden rounded-full bg-white/10;
@@ -619,16 +623,16 @@
     @apply w-full bg-[#b6a7d9];
   }
   .branch-label {
-    @apply mt-5 flex items-center gap-2 font-mono text-[10px] text-white/50;
+    @apply mt-5 flex flex-wrap items-center gap-2 font-mono text-[0.6875rem] text-white/70;
   }
   .branch-label > svg {
     @apply size-3;
   }
   .branch-label > span {
-    @apply ml-auto text-white/25;
+    @apply ml-auto text-white/70;
   }
   .canvas-bottom {
-    @apply mt-8 flex min-h-16 items-center justify-between gap-5 border-t border-white/10 text-[10px] text-white/45;
+    @apply mt-8 flex min-h-16 items-center justify-between gap-5 border-t border-white/10 text-[0.6875rem] text-white/70;
   }
   .canvas-bottom > span {
     @apply flex items-center gap-2;
@@ -646,7 +650,7 @@
     @apply text-lg font-medium;
   }
   .board-heading > span {
-    @apply font-mono text-[9px] tracking-wider text-white/40;
+    @apply font-mono text-[0.6875rem] tracking-wider text-white/70;
   }
   .feature-board {
     @apply grid grid-cols-3 gap-5;
@@ -655,7 +659,7 @@
     @apply min-w-0 rounded-lg bg-black/10 p-3;
   }
   .column-heading {
-    @apply mb-3 flex items-center gap-2 text-[11px] text-white/70;
+    @apply mb-3 flex items-center gap-2 text-[0.6875rem] text-white/70;
   }
   .column-heading > i {
     @apply size-1.5 rounded-full bg-white/40;
@@ -667,22 +671,22 @@
     @apply bg-leaf;
   }
   .column-heading > span {
-    @apply ml-auto font-mono text-[9px] text-white/30;
+    @apply ml-auto font-mono text-[0.6875rem] text-white/70;
   }
   .board-column article {
     @apply rounded-md border border-white/10 bg-[#333c34] p-4;
   }
   .ticket-tag {
-    @apply rounded-sm bg-white/5 px-1.5 py-1 text-[9px] text-white/50;
+    @apply rounded-sm bg-white/5 px-1.5 py-1 text-[0.6875rem] text-white/70;
   }
   .board-column h4 {
-    @apply mt-3 text-[13px] font-medium;
+    @apply mt-3 text-[0.8125rem] font-medium;
   }
   .board-column p {
-    @apply mt-2 text-[10px] text-white/45;
+    @apply mt-2 text-[0.6875rem] text-white/70;
   }
   .ticket-footer {
-    @apply mt-5 flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-[10px] text-white/40;
+    @apply mt-5 flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-[0.6875rem] text-white/70;
   }
   .ticket-footer svg {
     @apply size-4 text-white/65;
@@ -694,7 +698,7 @@
     @apply mt-0;
   }
   .compact-ticket > code {
-    @apply mt-2 block text-[9px] text-white/40;
+    @apply mt-2 block text-[0.6875rem] text-white/70;
   }
   .board-column .test-success {
     @apply text-leaf/80;
@@ -705,13 +709,13 @@
     min-height: 286px;
   }
   .review-summary h3 {
-    @apply mt-3 text-[30px] leading-[1.45] font-medium;
+    @apply mt-3 text-[1.875rem] leading-[1.45] font-medium;
   }
   .review-summary p {
-    @apply mt-4 text-xs leading-[1.9] text-white/50;
+    @apply mt-4 text-xs leading-[1.9] text-white/70;
   }
   .review-check {
-    @apply text-leaf/80 mt-6 block text-[10px];
+    @apply text-leaf/80 mt-6 block text-[0.6875rem];
   }
   .diff-card {
     @apply min-w-0 overflow-hidden rounded-lg border border-white/15 bg-[#2d352e];
@@ -719,7 +723,7 @@
     box-shadow: 0 12px 28px #12191150;
   }
   .diff-heading {
-    @apply flex items-center gap-2 border-b border-white/10 px-5 py-4 font-mono text-[10px] text-white/60;
+    @apply flex items-center gap-2 border-b border-white/10 px-5 py-4 font-mono text-[0.6875rem] text-white/70;
   }
   .diff-heading b {
     @apply font-normal;
@@ -728,16 +732,16 @@
     @apply text-leaf ml-auto;
   }
   .diff-code {
-    @apply py-4 font-mono text-[10px] leading-[2.4] text-white/65;
+    @apply py-4 font-mono text-[0.6875rem] leading-[2.4] text-white/65;
   }
   .diff-code > div {
     @apply flex items-center gap-3 px-4;
   }
   .diff-code > div > span {
-    @apply w-4 shrink-0 text-[9px] text-white/25;
+    @apply w-4 shrink-0 text-[0.6875rem] text-white/70;
   }
   .diff-code code {
-    @apply text-[10px];
+    @apply text-[0.6875rem];
   }
   .diff-code .diff-removed {
     @apply bg-[#ed997b]/8 text-[#e8b19b];
@@ -749,16 +753,16 @@
     @apply mx-4 mb-4 flex items-center gap-2 rounded-md border border-white/10 bg-white/3 p-3;
   }
   .review-comment > span {
-    @apply bg-leaf text-ink grid size-5 shrink-0 place-items-center rounded-md text-[10px] font-semibold;
+    @apply bg-leaf text-ink grid size-5 shrink-0 place-items-center rounded-md text-[0.6875rem] font-semibold;
   }
   .review-comment p {
-    @apply text-[10px] text-white/60;
+    @apply text-[0.6875rem] text-white/70;
   }
   .review-comment svg {
-    @apply ml-auto size-3 text-white/40;
+    @apply ml-auto size-3 text-white/70;
   }
   .diff-footer {
-    @apply flex items-center justify-between gap-3 border-t border-white/10 px-4 py-3 text-[9px] text-white/45;
+    @apply flex items-center justify-between gap-3 border-t border-white/10 px-4 py-3 text-[0.6875rem] text-white/70;
   }
   .diff-footer > span:first-child {
     @apply flex items-center gap-2;
@@ -767,10 +771,10 @@
     @apply bg-leaf size-1;
   }
   .product-note {
-    @apply mt-6 flex items-center justify-between gap-5 text-[11px] text-white/50;
+    @apply mt-6 flex items-center justify-between gap-5 text-[0.6875rem] text-white/70;
   }
   .product-note > p {
-    @apply text-[10px] text-white/35;
+    @apply text-[0.6875rem] text-white/70;
   }
   .product-note-mark {
     @apply text-leaf font-mono tracking-widest;
@@ -795,7 +799,7 @@
     transform: scaleX(1);
   }
   .steps span:first-child {
-    @apply text-muted font-mono text-[11px];
+    @apply text-muted font-mono text-[0.6875rem];
   }
   .steps strong {
     @apply text-lg font-medium;
@@ -805,11 +809,18 @@
     @apply text-forest;
   }
   .step-text {
-    @apply text-muted col-start-2 mt-2 text-[13px] leading-[1.9];
+    @apply text-muted col-start-2 mt-2 text-[0.8125rem] leading-[1.9];
   }
   .diagram {
     @apply relative isolate flex min-h-[370px] flex-col justify-between overflow-hidden rounded-xl border border-[#d8e0cf] p-7;
     background: #eaf0e2;
+  }
+  .diagram,
+  .mini-art {
+    --color-ink: #232a25;
+    --color-muted: #5e655e;
+    --color-forest: #3c6446;
+    color: var(--color-ink);
   }
   .diagram::before {
     content: '';
@@ -819,7 +830,7 @@
   }
   .diagram-top,
   .phase {
-    @apply text-forest flex items-center gap-2 text-[10px];
+    @apply text-forest flex items-center gap-2 text-[0.6875rem];
   }
   .diagram-top {
     @apply justify-between font-mono;
@@ -860,10 +871,10 @@
       border-color 0.3s;
   }
   .workers b {
-    @apply text-[13px] font-medium;
+    @apply text-[0.8125rem] font-medium;
   }
   .workers span {
-    @apply text-muted ml-auto text-[10px];
+    @apply text-muted ml-auto text-[0.6875rem];
   }
   .phase {
     @apply justify-center;
@@ -890,14 +901,14 @@
     stroke-dasharray: none;
   }
   .extras > div {
-    @apply border-rule relative rounded-lg border p-7;
-    background: #f0f2e9;
+    @apply border-rule relative min-w-0 rounded-lg border p-7;
+    background: var(--color-cell);
   }
   .extras > div:nth-child(2) {
-    background: #eeefe9;
+    background: var(--color-cell);
   }
   .extras > div:nth-child(3) {
-    background: #f0eee6;
+    background: var(--color-cell);
   }
   .extras > div > svg {
     @apply text-forest mb-8 size-7;
@@ -908,25 +919,26 @@
     background: #e7ecdf;
   }
   .mini-schedule {
-    @apply px-4 py-3;
+    padding: 12px 16px;
   }
   .schedule-label {
-    @apply text-forest flex items-center justify-between text-[10px];
+    @apply text-forest flex flex-wrap items-center justify-between text-[0.6875rem];
   }
   .schedule-label > span:last-child {
     @apply text-lg;
   }
   .schedule-days {
-    @apply my-3 grid grid-cols-7 gap-1;
+    @apply my-3 grid grid-cols-7;
+    gap: 4px;
   }
   .schedule-days > span {
-    @apply text-forest grid aspect-square max-h-7 place-items-center rounded-sm bg-[#c9d8b8] font-mono text-[9px];
+    @apply text-forest grid aspect-square max-h-7 place-items-center rounded-sm bg-[#c9d8b8] font-mono text-[0.6875rem];
   }
   .schedule-days > span:nth-last-child(-n + 2) {
-    @apply text-muted/60 bg-white/35;
+    @apply text-muted bg-white/35;
   }
   .schedule-result {
-    @apply border-ink/10 text-forest flex items-center gap-2 border-t pt-2 text-[9px];
+    @apply border-ink/10 text-forest flex flex-wrap items-center gap-2 border-t pt-2 text-[0.6875rem];
   }
   .schedule-result > i {
     @apply bg-forest size-1 rounded-full;
@@ -972,10 +984,10 @@
     @apply mb-4 h-0.5 w-3 rounded-full bg-[#b8c7ae];
   }
   .remote-phone > span {
-    @apply text-forest grid size-5 place-items-center rounded-full bg-[#d4e2c6] text-[10px];
+    @apply text-forest grid size-5 place-items-center rounded-full bg-[#d4e2c6] text-[0.6875rem];
   }
   .remote-phone > small {
-    @apply text-forest mt-2 text-[7px];
+    @apply text-forest mt-2 text-[0.6875rem];
   }
   .mini-plugins {
     @apply flex flex-wrap content-center justify-center gap-2.5 px-5 pt-1;
@@ -999,13 +1011,13 @@
     @apply text-2xl font-light;
   }
   .mini-plugins > p {
-    @apply mt-2 w-full text-center text-[9px];
+    @apply mt-2 w-full text-center text-[0.6875rem];
   }
   .feature-index {
-    @apply text-muted absolute top-8 right-6 font-mono text-[8px] tracking-wide;
+    @apply text-muted absolute top-8 right-6 font-mono text-[0.6875rem] tracking-wide;
   }
   .extras h3 {
-    @apply text-[17px] font-medium;
+    @apply text-[1.0625rem] font-medium;
   }
   .extras p {
     @apply text-muted mt-3 text-xs leading-[1.9];
@@ -1017,7 +1029,7 @@
     @apply flex flex-wrap items-center gap-4;
   }
   #download-title a {
-    @apply border-rule text-forest inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 font-mono text-[11px] font-normal tracking-normal;
+    @apply border-rule text-forest inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 font-mono text-[0.6875rem] font-normal tracking-normal;
   }
   #download-title svg {
     @apply size-3;
@@ -1029,17 +1041,17 @@
     @apply text-muted mb-9 text-sm leading-[1.9];
   }
   .segmented {
-    @apply border-rule inline-flex items-center gap-1 rounded-md border bg-[#edf0e6] p-1;
+    @apply border-rule bg-group inline-flex items-center gap-1 rounded-md border p-1;
   }
   .segmented button {
-    @apply text-muted rounded-sm px-4 py-2 text-xs font-medium;
+    @apply text-muted min-h-11 rounded-lg px-4 py-2 text-xs font-medium;
   }
   .segmented [aria-pressed='true'] {
-    @apply bg-ink text-white;
+    @apply bg-action text-white;
     box-shadow: 0 1px 3px #232a2510;
   }
   #packages article {
-    @apply border-rule rounded-lg border bg-[#fcfcf9] p-7;
+    @apply border-rule bg-cell min-w-0 rounded-lg border p-7;
   }
   .platform-name {
     @apply flex items-center gap-3;
@@ -1052,7 +1064,7 @@
   }
   #packages p,
   .options p {
-    @apply text-muted mt-3 mb-6 text-[11px];
+    @apply text-muted mt-3 mb-6 text-[0.6875rem];
   }
   #packages [data-mode] > a,
   .options div > a {
@@ -1063,14 +1075,14 @@
     @apply size-4;
   }
   em {
-    @apply text-muted ml-auto font-mono text-[9px] tracking-wide not-italic;
+    @apply text-muted ml-auto font-mono text-[0.6875rem] tracking-wide not-italic;
   }
   #packages [data-mode] > a:hover,
   .options div > a:hover {
-    @apply border-[#90a673] bg-[#edf3e1];
+    @apply bg-group border-[#90a673];
   }
   .install-tip {
-    @apply text-muted mt-5 mb-8 text-[11px] leading-[1.9];
+    @apply text-muted mt-5 mb-8 text-[0.6875rem] leading-[1.9];
   }
   .install-tip a,
   .help p a {
@@ -1080,7 +1092,7 @@
     @apply border-rule flex items-center gap-4 rounded-lg border p-5;
   }
   .kits a:hover {
-    @apply border-[#90a673] bg-[#edf3e1];
+    @apply bg-group border-[#90a673];
   }
   .kits svg:first-child {
     @apply text-forest size-6;
@@ -1092,13 +1104,13 @@
     @apply text-sm font-medium;
   }
   .kits small {
-    @apply text-muted mt-1 block text-[11px];
+    @apply text-muted mt-1 block text-[0.6875rem];
   }
   .links {
-    @apply text-muted mt-7 text-[11px];
+    @apply text-muted mt-7 text-[0.6875rem];
   }
   .links a,
-  #chooser > a {
+  .chooser-content > a {
     @apply inline-flex items-center gap-2;
   }
   .links svg {
@@ -1141,7 +1153,7 @@
     @apply relative py-12;
   }
   .footer-statement > p {
-    @apply max-w-[80%] text-[clamp(24px,3.5vw,50px)] font-medium tracking-[-.055em];
+    @apply max-w-[80%] text-[clamp(1.5rem,3.5vw,3.125rem)] font-medium tracking-[-.055em];
   }
   .footer-statement > span {
     @apply text-muted mt-3 block text-sm;
@@ -1155,6 +1167,7 @@
   }
   .footer-statement > a:hover {
     @apply border-forest bg-leaf;
+    color: #232a25;
   }
   .footer-bottom {
     @apply border-rule border-t pt-7;
@@ -1166,33 +1179,45 @@
     @apply size-8;
   }
   .footer-bottom > div {
-    @apply text-muted text-[11px];
+    @apply text-muted text-[0.6875rem];
   }
   .footer-note {
-    @apply text-muted mt-6 text-[10px];
+    @apply text-muted mt-6 text-[0.6875rem];
   }
   dialog {
     @apply border-rule bg-paper text-ink fixed m-auto max-w-[94vw] rounded-xl border;
     box-shadow: 0 25px 100px #17221540;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
   }
   dialog::backdrop {
     background: #20272288;
     backdrop-filter: blur(8px);
   }
   dialog button {
-    @apply bg-ink/5 grid size-8 shrink-0 place-items-center rounded-md;
+    @apply bg-ink/5 grid size-11 shrink-0 place-items-center rounded-xl;
   }
   dialog button:hover {
     @apply bg-ink/10;
   }
   #chooser {
-    @apply w-[400px] p-7;
+    @apply w-[400px] p-0;
+  }
+  #chooser[open] {
+    @apply flex flex-col overflow-hidden;
+  }
+  .chooser-heading {
+    @apply flex shrink-0 items-center justify-between gap-3 p-7 pb-4;
+  }
+  .chooser-content {
+    @apply overflow-y-auto overscroll-contain px-7 pb-7;
   }
   #chooser h2 {
-    @apply text-2xl;
+    @apply min-w-0 text-2xl;
+    overflow-wrap: anywhere;
   }
-  #chooser > a {
-    @apply text-forest mt-6 text-xs;
+  .chooser-content > a {
+    @apply text-forest mt-6 min-h-11 text-xs;
   }
   html:not(.interactive) .segmented,
   html:not(.interactive) .shot-tabs {
@@ -1219,7 +1244,7 @@
     gap: 30px;
   }
   h1 {
-    font-size: 5.6vw;
+    font-size: clamp(3rem, 5.6vw, 4.75rem);
   }
   .hero-visual {
     min-height: 480px;
@@ -1237,7 +1262,7 @@
     padding: 17px;
   }
   .lane-status {
-    font-size: 8px;
+    font-size: 0.6875rem;
     padding-inline: 6px;
   }
   .feature-panel {
@@ -1259,17 +1284,17 @@
     min-height: 455px;
   }
   .hero-eyebrow {
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .hero-description {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .hero-actions {
     gap: 15px;
   }
   .primary,
   .secondary {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .primary {
     padding-inline: 16px;
@@ -1278,7 +1303,7 @@
     display: none;
   }
   .agents li {
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
   .agents li svg {
     width: 24px;
@@ -1301,11 +1326,11 @@
     margin-right: 10px;
   }
   .steps strong {
-    font-size: 17px;
+    font-size: 1.0625rem;
   }
   .step-text {
     display: block;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .diagram {
     min-height: 370px;
@@ -1324,20 +1349,20 @@
   }
   .lane-heading {
     gap: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .lane-heading > svg {
     width: 19px;
     height: 19px;
   }
   .agent-lane > p {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .feature-index {
-    font-size: 7px;
+    font-size: 0.6875rem;
   }
   .extras h3 {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   #packages article {
     padding: 22px;
@@ -1364,10 +1389,10 @@
     padding: clamp(10px, 3dvh, 14px) 18px;
   }
   #nav a:hover {
-    background: #e9eee1;
+    background: var(--color-group);
   }
   .interactive #menu {
-    @apply flex h-10 w-8 flex-col items-center justify-center gap-[5px];
+    @apply flex size-11 shrink-0 flex-col items-center justify-center gap-[5px];
   }
   #menu span {
     width: 18px;
@@ -1404,7 +1429,7 @@
     left: 22px;
   }
   .scene-caption p {
-    font-size: 22px;
+    font-size: 1.375rem;
   }
   .agents .shell {
     gap: 24px;
@@ -1413,12 +1438,12 @@
     width: 80%;
   }
   .agents li {
-    font-size: 16px;
+    font-size: 1rem;
     gap: 7px;
   }
   .shot-tabs button {
     padding-inline: 22px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .feature-panel {
     padding-inline: 24px;
@@ -1428,13 +1453,13 @@
     grid-template-columns: 0.8fr 1.2fr;
   }
   .review-summary h3 {
-    font-size: 26px;
+    font-size: 1.625rem;
   }
   .review-summary p {
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .diff-code code {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .feature-index {
     position: static;
@@ -1459,11 +1484,14 @@
     width: calc(100% - 40px);
   }
   .header-inner {
-    height: 72px;
-    gap: 16px;
+    height: auto;
+    min-height: 72px;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-block: 12px;
   }
   .identity {
-    font-size: 24px;
+    font-size: 1.5rem;
     gap: 5px;
   }
   .identity img {
@@ -1474,18 +1502,18 @@
     gap: 15px;
   }
   .header-download {
-    font-size: 11px;
+    font-size: 0.6875rem;
     padding: 9px 11px;
     gap: 8px;
   }
   #nav.open {
-    max-height: calc(100dvh - 80px);
+    max-height: min(50dvh, calc(100dvh - 5rem));
   }
   .hero {
     padding-top: 22px;
   }
   .hero-inner {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 28px;
   }
   .hero-copy {
@@ -1494,20 +1522,23 @@
   }
   .hero-eyebrow {
     max-width: none;
-    font-size: 9px;
+    font-size: 0.6875rem;
     margin-top: 27px;
   }
   h1 {
-    font-size: clamp(47px, 11.6vw, 76px);
+    font-size: clamp(2.9375rem, 11.6vw, 4.75rem);
+    max-width: 100%;
     margin-top: 13px;
     line-height: 1.2;
   }
   h1 > i {
-    left: calc(100% + 16px);
+    position: static;
+    display: inline-block;
+    margin-left: 0.2em;
   }
   .hero-description {
     margin-top: 20px;
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .hero-actions {
     flex-direction: row;
@@ -1517,7 +1548,7 @@
   }
   .primary,
   .secondary {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .primary {
     min-height: 46px;
@@ -1540,21 +1571,21 @@
     top: 20px;
     left: 20px;
     right: 20px;
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .scene-topline > span:last-child {
     display: inline;
-    font-size: 7px;
+    font-size: 0.6875rem;
   }
   .scene-caption {
     top: 62px;
     left: 22px;
   }
   .scene-caption p {
-    font-size: 22px;
+    font-size: 1.375rem;
   }
   .scene-coordinate {
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .scene-bottom {
     bottom: 16px;
@@ -1562,7 +1593,7 @@
     right: 16px;
   }
   .scene-bottom > span {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .hero-footnote {
     margin-top: 24px;
@@ -1570,14 +1601,14 @@
   }
   .hero-footnote p {
     gap: 10px;
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .hero-footnote > a {
     font-size: 0;
     gap: 0;
   }
   .hero-footnote > a > span {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
   .agents .shell {
     padding-block: 27px 30px;
@@ -1586,7 +1617,7 @@
     gap: 22px;
   }
   .agents p {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .agents p > br {
     display: none;
@@ -1598,8 +1629,8 @@
     justify-content: start;
   }
   .agents li {
-    font-size: 16px;
-    flex: 1 1 35%;
+    font-size: 1rem;
+    flex: 1 1 max(35%, 8em);
     gap: 9px;
   }
   .agents li svg,
@@ -1615,25 +1646,25 @@
     padding-block: 56px;
   }
   .eyebrow {
-    font-size: 9px;
+    font-size: 0.6875rem;
     margin-bottom: 19px;
   }
   h2 {
-    font-size: 31px;
+    font-size: 1.9375rem;
   }
   .section-heading {
     gap: 19px;
     margin-bottom: 28px;
   }
   .section-copy {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .shot-tabs button {
     min-height: 61px;
     justify-content: center;
     gap: 6px;
     padding: 10px 5px;
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .shot-tabs button > svg {
     width: 14px;
@@ -1647,7 +1678,7 @@
     padding: 20px 18px 0;
   }
   .canvas-meta {
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .canvas-meta > span:last-child {
     display: none;
@@ -1660,10 +1691,10 @@
     margin-top: 24px;
   }
   .task-root .task-label {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .task-root h3 {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .task-root > svg {
     width: 12px;
@@ -1688,17 +1719,17 @@
     padding: 17px;
   }
   .lane-heading {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .lane-status {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .agent-lane h4 {
     margin-top: 17px;
-    font-size: 14px;
+    font-size: 0.875rem;
   }
   .agent-lane > p {
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .lane-progress {
     margin-top: 17px;
@@ -1711,7 +1742,7 @@
     gap: 10px;
     min-height: 76px;
     padding-block: 16px;
-    font-size: 9px;
+    font-size: 0.6875rem;
     margin-top: 24px;
   }
   .canvas-bottom > span:last-child {
@@ -1721,7 +1752,7 @@
     margin-block: 24px 20px;
   }
   .board-heading h3 {
-    font-size: 14px;
+    font-size: 0.875rem;
   }
   .board-heading > span {
     display: none;
@@ -1742,13 +1773,13 @@
     margin-top: 25px;
   }
   .review-summary h3 {
-    font-size: 26px;
+    font-size: 1.625rem;
   }
   .review-summary h3 > br {
     display: none;
   }
   .review-summary p {
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .review-check {
     margin-top: 17px;
@@ -1764,19 +1795,19 @@
     gap: 6px;
   }
   .diff-code code {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .review-comment {
     margin-inline: 10px;
     padding: 10px;
   }
   .review-comment p {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .product-note {
     align-items: start;
     gap: 12px;
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .product-note > p {
     display: none;
@@ -1793,18 +1824,21 @@
     grid-template-columns: 34px 1fr;
     padding-block: 21px;
   }
+  .steps span:first-child {
+    margin-right: 0;
+  }
   .steps strong {
-    font-size: 17px;
+    font-size: 1.0625rem;
   }
   .step-text {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .diagram {
     padding: 20px 14px;
     min-height: 338px;
   }
   .diagram-top {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .diagram .source {
     left: 6%;
@@ -1828,16 +1862,21 @@
     height: 16px;
   }
   .workers b {
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .workers span {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .phase {
-    font-size: 9px;
+    font-size: 0.6875rem;
   }
   .extras > div {
     padding: 25px;
+  }
+  .extras,
+  #packages,
+  .kits {
+    grid-template-columns: minmax(0, 1fr);
   }
   .extras > div > svg {
     margin-bottom: 25px;
@@ -1846,30 +1885,30 @@
     position: absolute;
     top: 28px;
     right: 25px;
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .extras h3 {
-    font-size: 17px;
+    font-size: 1.0625rem;
   }
   .extras p {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   #downloads,
   .help {
     padding-top: 40px;
   }
   #download-title {
-    font-size: 28px;
+    font-size: 1.75rem;
     gap: 12px;
   }
   #download-title a {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   #downloads .section-heading {
     gap: 20px;
   }
   .download-intro {
-    font-size: 12px;
+    font-size: 0.75rem;
     margin-bottom: 24px;
   }
   .segmented button {
@@ -1879,23 +1918,23 @@
     padding: 24px;
   }
   #packages p {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   #packages [data-mode] > a {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .install-tip {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .kits a {
     padding: 20px;
     gap: 15px;
   }
   .kits small {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .links {
-    font-size: 10px;
+    font-size: 0.6875rem;
     gap: 20px;
   }
   .help {
@@ -1906,26 +1945,26 @@
     margin-top: 15px;
   }
   .help summary {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .help p:not(.section-copy) {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .footer-statement {
     padding-block: 30px;
   }
   .footer-statement > p {
     max-width: 82%;
-    font-size: 27px;
+    font-size: 1.6875rem;
     line-height: 1.3;
   }
   .footer-statement > span {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .footer-statement > a {
     top: 34px;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
   .footer-statement > a svg {
     width: 17px;
@@ -1936,19 +1975,25 @@
     gap: 20px;
   }
   .footer-bottom > div {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .footer-note {
-    font-size: 9px;
+    font-size: 0.6875rem;
     line-height: 1.8;
   }
-  #chooser {
-    padding: 24px;
+  .chooser-heading {
+    padding: 24px 24px 16px;
+  }
+  .chooser-content {
+    padding: 0 24px 24px;
   }
 }
 @media (max-width: 370px) {
+  .header-inner {
+    column-gap: 8px;
+  }
   .header-actions {
-    gap: 10px;
+    gap: 4px;
   }
   .header-download {
     padding-inline: 9px;
@@ -1968,26 +2013,26 @@
   }
   .hero-footnote p {
     gap: 7px;
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .scene-topline > span:last-child {
     display: none;
   }
   .scene-caption p {
-    font-size: 20px;
+    font-size: 1.25rem;
   }
   .task-root .task-label {
     display: none;
   }
   .shot-tabs button {
-    font-size: 9px;
+    font-size: 0.6875rem;
     gap: 5px;
   }
   .feature-panel {
     padding-inline: 13px;
   }
   .diff-code code {
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .review-comment {
     gap: 6px;
@@ -2003,20 +2048,63 @@
     gap: 5px;
   }
   .workers b {
-    font-size: 10px;
+    font-size: 0.6875rem;
   }
   .workers span {
-    font-size: 8px;
+    font-size: 0.6875rem;
   }
   .diagram .source {
-    left: 4%;
+    left: 7%;
     width: 34px;
   }
   .diagram .destination {
-    left: 96%;
+    left: 94%;
     width: 27px;
   }
   .footer-bottom > div {
     gap: 16px;
+  }
+}
+@media (pointer: coarse) {
+  #nav a,
+  .footer-bottom a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  header {
+    background: var(--color-paper);
+    backdrop-filter: none;
+  }
+  dialog::backdrop {
+    background: #202722;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --color-rule: light-dark(#62685f, #a0a69d);
+  }
+  [aria-pressed='true'] {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+  }
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  [aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+  header,
+  dialog,
+  .segmented,
+  .header-download,
+  .primary {
+    border: 1px solid ButtonText;
   }
 }

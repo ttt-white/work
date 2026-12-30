@@ -41,7 +41,7 @@ export function State({ icon: Icon, title, children }: { icon?: LucideIcon | str
       ) : (
         <LoaderCircle className="text-muted motion-safe:animate-spin" />
       )}
-      <h2 className="text-[18px] font-semibold tracking-tight">{title}</h2>
+      <h2 className="text-[1.125rem] font-semibold tracking-tight">{title}</h2>
       {children && <div className="hint max-w-xs">{children}</div>}
     </div>
   );
@@ -55,7 +55,7 @@ export function Notice({ text, clear }: { text: string; clear?: () => void }) {
       <CircleAlert size={17} className="mt-0.5" />
       <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
       {clear && (
-        <button aria-label="关闭提示" className="-my-2 p-2" onClick={clear}>
+        <button aria-label="关闭提示" className="icon -my-2 -mr-1" onClick={clear}>
           <X size={17} />
         </button>
       )}
@@ -97,7 +97,7 @@ export function Sheet({
       aria-describedby={descriptionId}
       role={role}
       ref={ref}
-      className="bg-surface text-ink mx-auto mt-auto w-full max-w-lg rounded-t-3xl backdrop:bg-black/45 sm:mb-auto sm:rounded-3xl"
+      className="mobile-sheet bg-surface text-ink mx-auto mt-auto w-full max-w-lg rounded-t-3xl border backdrop:bg-black/45 sm:mb-auto sm:rounded-3xl"
       style={{ maxHeight: 'calc(var(--view-height, 100dvh) - 1rem)' }}
       onCancel={(e) => {
         e.preventDefault();
@@ -110,15 +110,13 @@ export function Sheet({
         if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="title">{title}</h2>
-          <button className="icon bg-panel -mr-2" aria-label="关闭" onClick={close}>
-            <X size={19} />
-          </button>
-        </div>
-        {children}
+      <div className="mobile-sheet-heading">
+        <h2 className="title">{title}</h2>
+        <button className="icon bg-panel -mr-2" aria-label="关闭" onClick={close}>
+          <X size={19} />
+        </button>
       </div>
+      <div className="mobile-sheet-body">{children}</div>
     </dialog>
   );
 }

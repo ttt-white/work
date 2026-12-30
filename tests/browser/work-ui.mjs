@@ -6,6 +6,7 @@ import { before, after, test } from 'node:test';
 import tailwindcss from '@tailwindcss/vite';
 import { build, preview } from 'vite';
 import { chromium, webkit } from 'playwright';
+import { contrastRatio } from '../../.agents/skills/apple-design/scripts/contrast.mjs';
 
 let directory, server;
 before(async () => {
@@ -17,7 +18,9 @@ before(async () => {
     resolve: { alias: { '@': resolve('src') }, dedupe: ['react', 'react-dom'] },
     build: {
       outDir: directory,
-      rolldownOptions: { input: ['host', 'plugin', 'mobile'].map((name) => resolve('tests/fixtures/work-ui-' + name + '.html')) },
+      rolldownOptions: {
+        input: ['host', 'plugin', 'mobile', 'controls'].map((name) => resolve('tests/fixtures/work-ui-' + name + '.html')),
+      },
     },
   });
   server = await preview({
@@ -32,7 +35,7 @@ after(async () => {
   await server?.close();
   if (directory) await rm(directory, { recursive: true, force: true });
 });
-async function open(t, engine, mobile = false) {
+async function open(t, engine, mobile = false, fixture = mobile ? 'mobile' : 'host') {
   const browser = await engine.launch();
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1320, height: 920 },
@@ -47,7 +50,7 @@ async function open(t, engine, mobile = false) {
     await browser.close();
     assert.deepEqual(errors, []);
   });
-  await page.goto(server.resolvedUrls.local[0] + 'tests/fixtures/work-ui-' + (mobile ? 'mobile' : 'host') + '.html');
+  await page.goto(server.resolvedUrls.local[0] + 'tests/fixtures/work-ui-' + fixture + '.html');
   return page;
 }
 const css = (element) =>
@@ -56,7 +59,119 @@ const css = (element) =>
     return { height: s.height, fontSize: s.fontSize, radius: s.borderRadius };
   });
 
+async function renderedControlColors(page, control) {
+  const points = await control.evaluate((el) => {
+    const bounds = el.getBoundingClientRect();
+    const swatch = el.querySelector('[data-contrast-foreground]').getBoundingClientRect();
+    const background = el.querySelector('[data-contrast-background]')?.getBoundingClientRect();
+    return {
+      foreground: { x: swatch.x + swatch.width / 2, y: swatch.y + swatch.height / 2 },
+      background: background
+        ? { x: background.x + background.width / 2, y: background.y + background.height / 2 }
+        : { x: bounds.x + 4, y: bounds.y + bounds.height / 2 },
+    };
+  });
+  // Sample painted pixels so group opacity and the surface behind the control are included.
+  const screenshot = await page.screenshot({ scale: 'css' });
+  return page.evaluate(
+    async ({ source, points }) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(image, 0, 0);
+      const pixel = ({ x, y }) => {
+        const [r, g, b] = context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data;
+        return { r, g, b };
+      };
+      return { foreground: pixel(points.foreground), background: pixel(points.background) };
+    },
+    { source: 'data:image/png;base64,' + screenshot.toString('base64'), points },
+  );
+}
+
 for (const [name, engine] of Object.entries({ webkit, chromium })) {
+  test(name + ' 分段、单选和滑杆保留键盘焦点，按钮和说明链接在两种外观及交互态达到合成文字对比度要求', async (t) => {
+    const page = await open(t, engine, false, 'controls');
+    const keyboardFocus = async (control) => {
+      await page.keyboard.press('Tab');
+      await control.focus();
+      assert.equal(await control.evaluate((el) => el.matches(':focus-visible')), true);
+      await control.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+    const visibleFocus = async (control) => {
+      await keyboardFocus(control);
+      assert.match(await control.evaluate((el) => getComputedStyle(el).boxShadow), /3px|2px/);
+    };
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((theme) => document.documentElement.classList.toggle('dark', theme === 'dark'), theme);
+      const general = page.getByRole('tab', { name: '通用', exact: true });
+      await visibleFocus(general);
+      await general.press('ArrowRight');
+      await page.getByRole('tab', { name: '编辑器', exact: true, selected: true }).waitFor();
+      assert.equal(await page.getByRole('tab', { name: '编辑器', exact: true }).getAttribute('aria-selected'), 'true');
+      const system = page.getByRole('radio', { name: '跟随系统', exact: true });
+      await visibleFocus(system);
+      const bounds = await system.boundingBox();
+      assert.ok(bounds.width >= 20 && bounds.height >= 20);
+      await system.press('Space');
+      await system.press('ArrowRight', { delay: 40 });
+      await page.getByRole('radio', { name: '浅色', exact: true, checked: true }).waitFor();
+      assert.equal(await page.getByRole('radio', { name: '浅色', exact: true }).getAttribute('aria-checked'), 'true');
+      await page.getByRole('radio', { name: '浅色', exact: true }).press('ArrowRight', { delay: 40 });
+      await visibleFocus(page.getByRole('radio', { name: '深色', exact: true }));
+      const checkbox = await page.getByRole('checkbox', { name: '启用选项' }).boundingBox();
+      assert.ok(checkbox.width >= 20 && checkbox.height >= 20);
+      const slider = page.getByRole('slider', { name: '缩放' });
+      await visibleFocus(slider);
+      const previous = Number(await slider.getAttribute('aria-valuenow'));
+      await slider.press('ArrowRight');
+      assert.equal(Number(await slider.getAttribute('aria-valuenow')), previous + 1);
+      for (const label of ['保存更改', '删除项目']) {
+        const button = page.getByRole('button', { name: label, exact: true });
+        for (const state of ['default', 'hover', 'pressed']) {
+          await page.mouse.move(0, 0);
+          if (state !== 'default') await button.hover();
+          if (state === 'pressed') await page.mouse.down();
+          try {
+            if (state === 'pressed') assert.equal(await button.evaluate((el) => el.matches(':active')), true);
+            await button.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+            const colors = await renderedControlColors(page, button);
+            const ratio = contrastRatio(colors.foreground, colors.background);
+            assert.ok(ratio >= 4.5, JSON.stringify({ theme, label, state, ratio, ...colors }));
+          } finally {
+            if (state === 'pressed') await page.mouse.up();
+          }
+        }
+      }
+      for (const label of ['了解字段说明', '了解空状态']) {
+        const link = page.getByRole('link', { name: label, exact: true });
+        for (const state of ['default', 'hover']) {
+          await page.mouse.move(0, 0);
+          if (state === 'hover') await link.hover();
+          await link.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+          const colors = await renderedControlColors(page, link);
+          const ratio = contrastRatio(colors.foreground, colors.background);
+          assert.ok(ratio >= 4.5, JSON.stringify({ theme, label, state, ratio, ...colors }));
+        }
+      }
+    }
+    if (name === 'chromium') {
+      await page.emulateMedia({ forcedColors: 'active' });
+      const control = page.getByRole('tab', { name: '通用', exact: true });
+      await keyboardFocus(control);
+      const outline = await control.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { width: style.outlineWidth, style: style.outlineStyle };
+      });
+      assert.ok(parseFloat(outline.width) >= 2, JSON.stringify(outline));
+      assert.equal(outline.style, 'solid');
+    }
+  });
+
   test(name + ' 宿主与独立 iframe 的密度、圆角、阴影、焦点和中文输入一致', async (t) => {
     const page = await open(t, engine);
     const frame = page.frameLocator('iframe');
@@ -217,7 +332,7 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
     await parent.getByRole('button', { name: '关闭', exact: true }).click();
     assert.deepEqual(await css(page.getByRole('textbox', { name: '手机输入' })), {
       height: '48px',
-      fontSize: '16px',
+      fontSize: '17px',
       radius: '12px',
     });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

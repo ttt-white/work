@@ -19,7 +19,7 @@ export function OrchestrationStatus() {
       data-orchestration-trigger=""
       variant="plain"
       aria-label="编排"
-      className={cn('app-status-btn inline-flex items-center gap-1', !!waiting && 'text-amber-700 dark:text-amber-400')}
+      className={cn('app-status-btn inline-flex items-center gap-1', !!waiting && 'text-status-warning-text')}
       onClick={() => actions.openOrchestration()}
     >
       <Workflow className="size-3.5" />

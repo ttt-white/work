@@ -56,7 +56,7 @@ export function Tab({ children, selected, select }: { children: ReactNode; selec
       variant="plain"
       aria-current={selected ? 'page' : undefined}
       onClick={select}
-      className="text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:bg-foreground relative h-full shrink-0 text-xs font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t-sm focus-visible:ring-inset"
+      className="text-muted-foreground hover:text-foreground aria-[current=page]:after:bg-primary relative h-full shrink-0 text-xs font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t-sm focus-visible:ring-inset aria-[current=page]:text-(--theme-accent)"
     >
       {children}
     </Button>
@@ -272,7 +272,7 @@ export function TaskList({
                           className={cn(
                             grid,
                             'bg-background hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 group relative min-h-12 cursor-pointer scroll-mt-8 py-1.5 text-left text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-                            selected && 'bg-accent text-accent-foreground',
+                            selected && 'text-foreground bg-(--work-selection)',
                           )}
                           onFocus={() => {
                             focused.current = t.id;
@@ -302,7 +302,9 @@ export function TaskList({
                           <span className={cn(frozen, 'gap-2.5')}>
                             <AgentLabel compact value={c.agent} />
                             <span className="flex min-w-0 flex-col">
-                              <span className="truncate font-medium">{c.name}</span>
+                              <span className={cn('truncate font-medium', selected && 'text-(--work-selection-foreground)')}>
+                                {c.name}
+                              </span>
                               <span className="text-muted-foreground truncate text-xs" title={c.timezone || undefined}>
                                 {c.surface === 'plugin'
                                   ? '插件动作 · '

@@ -15,10 +15,13 @@ import { OrchestrationExamples } from './examples';
 
 function WorkerSetting({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <div data-settings-row="" className="flex items-center justify-between gap-3 border-t border-(--work-divider) py-2">
-      <div className="min-w-0 space-y-0.5">
+    <div
+      data-settings-row=""
+      className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-(--work-divider) py-3 [&>button]:shrink-0"
+    >
+      <div className="min-w-0 flex-1 basis-48 space-y-0.5">
         <p className="work-section-title">{title}</p>
-        <p className="text-muted-foreground text-xs leading-[18px]">{description}</p>
+        <p className="text-muted-foreground text-xs leading-relaxed">{description}</p>
       </div>
       {children}
     </div>
@@ -71,11 +74,11 @@ export default function OrchestrationSettings() {
                   className={cn(
                     'inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium',
                     current
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                      ? 'border-status-success/40 bg-status-success/10 text-foreground'
                       : 'border-border bg-muted/40 text-muted-foreground',
                   )}
                 >
-                  <span className={cn('size-1.5 rounded-full', current ? 'bg-emerald-500' : 'bg-current')} />
+                  <span className={cn('size-1.5 rounded-full', current ? 'bg-status-success' : 'bg-current')} />
                   {statusNames[status] ?? (busy ? '正在检查…' : '不可用')}
                 </span>
               </div>

@@ -25,6 +25,7 @@ export function Decision({
   children,
   confirm,
   busy = false,
+  destructive = true,
   onCancel,
   onConfirm,
 }: {
@@ -32,6 +33,7 @@ export function Decision({
   children: ReactNode;
   confirm: string;
   busy?: boolean;
+  destructive?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -49,13 +51,13 @@ export function Decision({
           <AlertDialog.Description className="text-muted-foreground mt-2 text-sm leading-relaxed wrap-anywhere">
             {children}
           </AlertDialog.Description>
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
             <AlertDialog.Cancel asChild>
               <Button variant="outline" size="sm" disabled={busy}>
                 取消
               </Button>
             </AlertDialog.Cancel>
-            <Button variant="destructive" size="sm" disabled={busy} onClick={onConfirm}>
+            <Button variant={destructive ? 'destructive' : 'default'} size="sm" disabled={busy} onClick={onConfirm}>
               {confirm}
             </Button>
           </div>
@@ -72,7 +74,7 @@ export function TemplateCards({ choose }: { choose: (t: AutomationTemplate) => v
       type="button"
       onPointerEnter={() => void import('./editor')}
       onFocus={() => void import('./editor')}
-      className="flex min-w-0 flex-col items-start rounded-lg bg-(--work-field) p-3 text-left transition-colors hover:bg-(--work-active) focus-visible:ring-[3px]"
+      className="bg-card hover:border-ring/50 hover:bg-secondary flex min-w-0 flex-col items-start rounded-xl border border-(--work-divider) p-4 text-left transition-colors focus-visible:ring-[3px]"
       onClick={() => choose(t)}
     >
       <span className="text-muted-foreground block text-[11px] font-medium uppercase">{t.category}</span>
@@ -108,7 +110,7 @@ export function AgentLabel({ value, compact = false }: { value: string; compact?
 const stateStyle = {
   success: 'bg-status-success',
   failed: 'bg-destructive',
-  running: 'bg-foreground animate-pulse motion-reduce:animate-none',
+  running: 'bg-primary animate-pulse motion-reduce:animate-none',
   skipped: 'border-[1.5px] border-muted-foreground',
   cancelled: 'border-[1.5px] border-muted-foreground',
 };

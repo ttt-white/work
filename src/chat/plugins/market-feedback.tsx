@@ -16,7 +16,10 @@ export function CatalogNotice({
 }) {
   const Icon = tone === 'error' ? CircleAlert : TriangleAlert;
   return (
-    <div role="status" className="bg-muted/60 flex min-w-0 flex-wrap items-start gap-2 rounded-lg px-3 py-2">
+    <div
+      role={tone === 'error' ? 'alert' : 'status'}
+      className="bg-muted/60 flex min-w-0 flex-wrap items-start gap-2 rounded-lg px-3 py-2"
+    >
       <Icon
         aria-hidden
         className={tone === 'error' ? 'text-destructive mt-0.5 size-4' : 'text-status-warning-text mt-0.5 size-4'}

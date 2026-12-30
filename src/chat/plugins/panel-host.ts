@@ -202,6 +202,9 @@ export function designTokens(preview?: string) {
     'menu-separator-default',
     'ring',
     'destructive',
+    'destructive-fill',
+    'destructive-foreground',
+    'theme-accent',
     'secondary',
     'secondary-foreground',
     'status-success',
@@ -230,13 +233,33 @@ export function designTokens(preview?: string) {
   if (preview) {
     const dark = preview === 'dark';
     for (const k of ['background', 'card', 'popover', 'panel-surface', 'floating-surface'])
-      tokens['--work-' + k] = dark ? '#18181b' : '#ffffff';
-    for (const k of ['foreground', 'card-foreground', 'popover-foreground', 'primary'])
-      tokens['--work-' + k] = dark ? '#fafafa' : '#18181b';
-    tokens['--work-primary-foreground'] = dark ? '#18181b' : '#fafafa';
-    tokens['--work-muted'] = dark ? '#27272a' : '#f4f4f5';
-    tokens['--work-muted-foreground'] = dark ? '#a1a1aa' : '#52525b';
-    tokens['--work-border'] = dark ? '#3f3f46' : '#e4e4e7';
+      tokens['--work-' + k] = dark ? '#1c1c1e' : '#ffffff';
+    for (const k of ['foreground', 'card-foreground', 'popover-foreground']) tokens['--work-' + k] = dark ? '#f5f5f7' : '#1d1d1f';
+    tokens['--work-primary'] = dark ? '#0974df' : '#0066d6';
+    tokens['--work-primary-foreground'] = '#ffffff';
+    tokens['--work-muted'] = dark ? '#242426' : '#f5f5f7';
+    tokens['--work-muted-foreground'] = dark ? '#acacb2' : '#626268';
+    tokens['--work-secondary'] = tokens['--work-muted']!;
+    tokens['--work-secondary-foreground'] = tokens['--work-foreground']!;
+    tokens['--work-accent'] = dark ? '#353538' : '#ededf0';
+    tokens['--work-accent-foreground'] = tokens['--work-foreground']!;
+    tokens['--work-ring'] = dark ? '#67b1ff' : '#0066d6';
+    tokens['--work-theme-accent'] = dark ? '#67b1ff' : '#0062ce';
+    tokens['--work-destructive-fill'] = dark ? '#d83b31' : '#de332a';
+    tokens['--work-destructive-foreground'] = '#ffffff';
+    tokens['--work-destructive'] = dark ? '#ff8a80' : '#b42318';
+    tokens['--work-status-success'] = dark ? '#75d697' : '#1d6a32';
+    tokens['--work-status-warning-text'] = dark ? '#ffd60a' : '#8b5d00';
+    tokens['--work-border'] = dark ? '#3a3a3c' : '#dedee3';
+    tokens['--work-input'] = dark ? '#48484a' : '#d1d1d6';
+    for (const k of ['floating-border-default', 'panel-border-default', 'menu-border-default', 'menu-separator-default'])
+      tokens['--work-' + k] = tokens['--work-border']!;
+    tokens['--work-sidebar'] = tokens['--work-muted']!;
+    tokens['--work-sidebar-foreground'] = tokens['--work-foreground']!;
+    tokens['--work-sidebar-accent'] = tokens['--work-accent']!;
+    tokens['--work-sidebar-accent-foreground'] = tokens['--work-foreground']!;
+    tokens['--work-sidebar-border'] = tokens['--work-border']!;
+    tokens['--work-sidebar-ring'] = tokens['--work-ring']!;
     return { colorScheme: preview, tokens };
   }
   return { colorScheme: node.classList.contains('dark') ? 'dark' : 'light', tokens };

@@ -61,14 +61,14 @@
 /* Keep the light plugin preview independent of a dark workbench. */
 :root,
 [data-plugin-renderer='declarative'].light {
-  --app-font-family: 'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --app-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-sans: var(--app-font-family);
   --background: #fff;
-  --foreground: #0a0a0a;
+  --foreground: #1d1d1f;
   --card: #fff;
-  --card-foreground: #0a0a0a;
+  --card-foreground: var(--foreground);
   --popover: #fff;
-  --popover-foreground: #0a0a0a;
+  --popover-foreground: var(--foreground);
   --floating-surface: var(--popover);
   --dialog-surface: color-mix(in srgb, var(--background) 96%, transparent);
   --panel-surface: #fff;
@@ -76,26 +76,28 @@
   --panel-border-default: rgb(0 0 0 / 0.22);
   --menu-border-default: rgb(0 0 0 / 0.07);
   --menu-separator-default: rgb(0 0 0 / 0.07);
-  --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #696969;
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #a1a1a1;
-  --status-success: #16a34a;
+  --primary: #0066d6;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f5f7;
+  --secondary-foreground: var(--foreground);
+  --muted: #f5f5f7;
+  --muted-foreground: #626268;
+  --accent: #ededf0;
+  --accent-foreground: var(--foreground);
+  --destructive: #b42318;
+  --destructive-fill: #de332a;
+  --destructive-foreground: #ffffff;
+  --border: #dedee3;
+  --input: #d1d1d6;
+  --ring: #0066d6;
+  --status-success: #1d6a32;
   --status-warning: #f59e0b;
   --status-warning-text: var(--color-amber-700);
   --chat-canvas-mix: 0%;
   --chat-foreground-mix: 88%;
   --chat-strong-mix: 98%;
   --chat-faint-mix: 100%;
-  --chat-hint-mix: 72%;
+  --chat-hint-mix: 100%;
   --chat-user-mix: 5%;
   --chat-user-border-mix: 3%;
   --chat-code-mix: 3.5%;
@@ -120,42 +122,43 @@
 }
 
 .dark {
-  --background: #0a0a0a;
-  --foreground: #f0f0f0;
-  --card: #171717;
-  --card-foreground: #f0f0f0;
-  --popover: #171717;
-  --popover-foreground: #f0f0f0;
+  --background: #1c1c1e;
+  --foreground: #f5f5f7;
+  --card: #242426;
+  --card-foreground: var(--foreground);
+  --popover: #2c2c2e;
+  --popover-foreground: var(--foreground);
   --floating-surface: var(--popover);
-  --dialog-surface: rgba(23, 23, 23, 0.96);
-  --panel-surface: rgb(31 31 35);
+  --dialog-surface: var(--popover);
+  --panel-surface: var(--card);
   --floating-border-default: rgb(255 255 255 / 0.14);
   --panel-border-default: rgb(255 255 255 / 0.22);
   --menu-border-default: rgb(255 255 255 / 0.09);
   --menu-separator-default: rgb(255 255 255 / 0.1);
-  --primary: #e5e5e5;
-  --primary-foreground: #171717;
-  --secondary: #262626;
-  --secondary-foreground: #f0f0f0;
-  --muted: #262626;
-  --muted-foreground: #acacac;
-  --accent: #404040;
-  --accent-foreground: #f0f0f0;
-  --destructive: oklch(0.704 0.191 22.216);
+  --primary: #0974df;
+  --primary-foreground: #ffffff;
+  --secondary: #242426;
+  --secondary-foreground: var(--foreground);
+  --muted: #242426;
+  --muted-foreground: #acacb2;
+  --accent: #353538;
+  --accent-foreground: var(--foreground);
+  --destructive: #ff8a80;
+  --destructive-fill: #d83b31;
   /* Keep the alpha exact through production minification and nested color-mix. */
-  --dark-border-opacity: 0.07;
+  --dark-border-opacity: 0.12;
   --dark-input-opacity: 0.15;
   --border: rgb(255 255 255 / var(--dark-border-opacity));
   --input: rgb(255 255 255 / var(--dark-input-opacity));
-  --ring: #737373;
-  --status-success: #4ade80;
+  --ring: #67b1ff;
+  --status-success: #75d697;
   --status-warning: #fbbf24;
   --status-warning-text: var(--color-yellow-400);
-  --chat-canvas-mix: 5%;
+  --chat-canvas-mix: 0%;
   --chat-foreground-mix: 88%;
   --chat-strong-mix: 98%;
-  --chat-faint-mix: 83%;
-  --chat-hint-mix: 67%;
+  --chat-faint-mix: 100%;
+  --chat-hint-mix: 100%;
   --chat-user-mix: 7%;
   --chat-user-border-mix: 3%;
   --chat-code-mix: 5%;
@@ -169,6 +172,10 @@
   --chat-selection-mix: 40%;
   --chat-source-foreground: var(--foreground);
   --chat-source-muted-foreground: var(--muted-foreground);
+}
+
+[data-plugin-renderer='declarative'].light {
+  --theme-accent: #0062ce;
 }
 
 .native-chat-appearance {
@@ -212,12 +219,12 @@
   );
   --chat-composer-surface: color-mix(in srgb, var(--chat-source-foreground) var(--chat-composer-mix), var(--chat-composer-base));
   --chat-composer-border: color-mix(in srgb, var(--chat-source-foreground) var(--chat-composer-border-mix), transparent);
-  --chat-focus-ring: color-mix(in srgb, var(--chat-source-foreground) 50%, var(--chat-canvas));
+  --chat-focus-ring: var(--theme-accent);
   --chat-warning: color-mix(in srgb, var(--status-warning) 70%, var(--chat-source-foreground));
   --chat-unread: var(--chat-foreground-strong);
   --chat-diff-added: color-mix(in srgb, var(--color-green-600) 70%, var(--chat-source-foreground));
   --chat-diff-removed: color-mix(in srgb, var(--color-red-600) 70%, var(--chat-source-foreground));
-  --chat-link: var(--chat-foreground-strong);
+  --chat-link: var(--theme-accent);
   --chat-selection-surface: color-mix(in srgb, var(--chat-source-foreground) var(--chat-selection-mix), var(--chat-canvas));
   --ring: var(--chat-focus-ring);
   --spacing: calc(var(--chat-ui-size) / 3.5);
@@ -343,7 +350,41 @@
 }
 
 .native-chat-input {
-  @apply border-chat-composer-border bg-chat-composer-surface rounded-xl border p-1.5 transition-colors [contain:paint];
+  @apply border-chat-composer-border bg-chat-composer-surface rounded-2xl border p-2 transition-colors [contain:paint];
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.035);
+}
+
+.native-chat-input:focus-within {
+  border-color: var(--chat-focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--chat-focus-ring) 12%, transparent);
+}
+
+.native-chat-start {
+  @apply mx-auto flex w-full max-w-xl flex-col items-start gap-4 px-6 py-8 text-left;
+}
+
+.native-chat-start-icon {
+  @apply bg-secondary text-foreground mb-1 flex size-14 items-center justify-center rounded-2xl border border-(--work-divider);
+}
+
+.native-chat-start-context {
+  @apply text-chat-foreground-faint flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs;
+}
+
+.native-chat-starters {
+  @apply mt-3 grid w-full grid-cols-1 gap-2 @min-[32rem]/chat-start:grid-cols-3;
+}
+
+.native-chat-starter {
+  @apply bg-card text-foreground hover:border-ring/50 hover:bg-secondary flex min-h-16 min-w-0 items-start gap-2.5 rounded-xl border border-(--work-divider) p-3 text-left text-xs leading-5 whitespace-normal transition-colors @min-[32rem]/chat-start:min-h-24 @min-[32rem]/chat-start:flex-col;
+}
+
+.native-chat-starter svg {
+  @apply text-chat-foreground-faint mt-0.5 size-4 shrink-0;
+}
+
+.native-chat-starter:active {
+  background: var(--work-selection);
 }
 
 /* ---- Markdown (transcript) ---- */
@@ -977,50 +1018,59 @@
    a third-party theme is active. */
 .plugin-security-chrome {
   --background: #fff;
-  --foreground: #0a0a0a;
+  --foreground: #1d1d1f;
   --card: #fff;
-  --card-foreground: #0a0a0a;
+  --card-foreground: var(--foreground);
   --popover: #fff;
-  --popover-foreground: #0a0a0a;
-  --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
-  --muted: #f5f5f5;
-  --muted-foreground: #696969;
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #a1a1a1;
-  --destructive: #e40014;
+  --popover-foreground: var(--foreground);
+  --primary: #0066d6;
+  --primary-foreground: #ffffff;
+  --secondary: #f5f5f7;
+  --secondary-foreground: var(--foreground);
+  --muted: #f5f5f7;
+  --muted-foreground: #626268;
+  --accent: #ededf0;
+  --accent-foreground: var(--foreground);
+  --border: #dedee3;
+  --input: #d1d1d6;
+  --ring: #0066d6;
+  --theme-accent: #0062ce;
+  --destructive: #b42318;
+  --destructive-fill: #de332a;
+  --destructive-foreground: #ffffff;
+  --status-success: #1d6a32;
+  --status-warning-text: #8b5d00;
   --floating-surface: var(--popover);
-  --dialog-surface: rgb(255 255 255 / 96%);
+  --dialog-surface: var(--popover);
   --floating-border: var(--floating-border-default);
   --menu-separator: var(--menu-separator-default);
   --font-mono: 'SF Mono', SFMono-Regular, 'Cascadia Mono', Menlo, Consolas, monospace;
 }
 .dark .plugin-security-chrome {
-  --background: #0a0a0a;
-  --foreground: #f0f0f0;
-  --card: #171717;
-  --card-foreground: #f0f0f0;
-  --popover: #171717;
-  --popover-foreground: #f0f0f0;
-  --primary: #e5e5e5;
-  --primary-foreground: #171717;
-  --secondary: #262626;
-  --secondary-foreground: #f0f0f0;
-  --muted: #262626;
-  --muted-foreground: #acacac;
-  --accent: #404040;
-  --accent-foreground: #f0f0f0;
+  --background: #1c1c1e;
+  --foreground: #f5f5f7;
+  --card: #242426;
+  --card-foreground: var(--foreground);
+  --popover: #2c2c2e;
+  --popover-foreground: var(--foreground);
+  --primary: #0974df;
+  --primary-foreground: #ffffff;
+  --secondary: #242426;
+  --secondary-foreground: var(--foreground);
+  --muted: #242426;
+  --muted-foreground: #acacb2;
+  --accent: #353538;
+  --accent-foreground: var(--foreground);
   --border: rgb(255 255 255 / var(--dark-border-opacity));
   --input: rgb(255 255 255 / var(--dark-input-opacity));
-  --ring: #737373;
-  --destructive: #ff6568;
+  --ring: #67b1ff;
+  --theme-accent: #67b1ff;
+  --destructive: #ff8a80;
+  --destructive-fill: #d83b31;
+  --status-success: #75d697;
+  --status-warning-text: #ffd60a;
   --floating-surface: var(--popover);
-  --dialog-surface: rgb(23 23 23 / 96%);
+  --dialog-surface: var(--popover);
 }
 
 /* Delay the catalog shimmer so fast reads never flash. */

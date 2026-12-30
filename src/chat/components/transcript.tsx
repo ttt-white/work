@@ -1,4 +1,6 @@
 import { useChatExtension } from './chat-extension';
+import { AgentIcon } from './AgentIcon';
+import { projectNameFor } from '@/chat/lib/sidebar-projects';
 import { focusChatComposer } from '@/chat/lib/message-reveal';
 import { getPlugins, requestPlugin, usePlugins } from '../plugins/client';
 import { desktopDraft, desktopDraftTargets } from '../plugins/desktop-draft';
@@ -7,12 +9,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import {
   Puzzle,
+  Code2,
+  FolderGit2,
+  GitBranch,
+  ScanSearch,
+  Wrench,
   Columns2,
   Copy,
   ExternalLink,
   GitFork,
   History,
-  MessageSquare,
   MessageSquarePlus,
   Quote,
   Reply,
@@ -57,25 +63,69 @@ function useTranscriptContent(active: boolean) {
 }
 
 function EmptyState() {
-  const { state } = useChat();
+  const { state, actions } = useChat();
   const extension = useChatExtension();
-  const name = extension?.title ?? agentLabel(state.pendingSwitch ?? state.activeAgent);
+  const agent = state.pendingSwitch ?? state.activeAgent;
+  const name = extension?.title ?? agentLabel(agent);
+  const project = projectNameFor(state.workspace.path, state.workspace.recent);
+  const starters = [
+    { label: '了解这个项目', icon: Code2, prompt: '请梳理这个项目的目录结构、技术栈和主要入口，帮我快速了解代码。' },
+    { label: '检查代码问题', icon: ScanSearch, prompt: '请检查当前工作区的代码改动，找出潜在问题并说明原因，先不要修改文件。' },
+    {
+      label: '规划下一步修改',
+      icon: Wrench,
+      prompt: '我想在这个项目中完成一项修改。请先了解项目，然后和我确认目标并制定实施计划。',
+    },
+  ];
   return (
-    <div className="native-chat-empty-state h-full min-h-0 w-full overflow-hidden">
+    <div className="native-chat-empty-state @container/chat-start h-full min-h-0 w-full overflow-hidden">
       <div
         tabIndex={-1}
         className="scrollbar-sleek flex h-full min-h-0 w-full flex-col justify-center-safe overflow-y-auto focus-visible:outline-none"
       >
-        <div className="native-chat-empty-state-content flex w-full shrink-0 flex-col items-center gap-3 p-6 text-center">
-          <div className="native-chat-empty-state-icon empty:hidden">
-            <div className="bg-accent text-accent-foreground flex size-12 items-center justify-center rounded-full">
-              <MessageSquare className="size-6" aria-hidden />
-            </div>
+        <div className="native-chat-empty-state-content native-chat-start shrink-0">
+          <div className="native-chat-empty-state-icon native-chat-start-icon" aria-hidden="true">
+            {extension ? <Puzzle className="size-6" /> : <AgentIcon agent={agent} size={28} />}
           </div>
-          <p className="text-chat-foreground-strong text-sm font-medium">开始与 {name} 聊天</p>
-          <p className="text-chat-foreground-faint max-w-sm text-xs text-balance">
+          {!extension && project && (
+            <div className="native-chat-start-context">
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <FolderGit2 className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{project}</span>
+              </span>
+              {state.workspace.branch && (
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{state.workspace.branch}</span>
+                </span>
+              )}
+            </div>
+          )}
+          <h2 className="text-chat-foreground-strong text-2xl leading-tight font-semibold tracking-tight">开始与 {name} 聊天</h2>
+          <p className="text-chat-foreground-faint max-w-sm text-[0.8125rem] leading-relaxed text-pretty">
             {extension ? '选择资料范围，输入问题，回答将附带可核对的来源。' : <>让 {name} 检查代码、解释输出或进行修改</>}
           </p>
+          {!extension && (
+            <div className="native-chat-starters" role="group" aria-label="开始一项任务">
+              {starters.map(({ label, icon: Icon, prompt }) => (
+                <Button
+                  key={label}
+                  variant="plain"
+                  type="button"
+                  className="native-chat-starter"
+                  data-chat-starter=""
+                  disabled={state.draft.trim().length > 0}
+                  onClick={(event) => {
+                    actions.setDraft(prompt);
+                    focusChatComposer(event.currentTarget);
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{label}</span>
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

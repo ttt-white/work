@@ -46,8 +46,9 @@ function RemoveAttachmentButton({ onRemove }: { onRemove: () => void }) {
       variant="plain"
       type="button"
       onClick={onRemove}
-      tooltip aria-label="移除附件"
-      className="border-border bg-chat-canvas text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full border transition-colors focus-visible:ring-2 focus-visible:outline-none"
+      tooltip
+      aria-label="移除附件"
+      className="border-border bg-chat-canvas text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border transition-colors focus-visible:ring-2 focus-visible:outline-none"
     >
       <X className="size-3" />
     </Button>

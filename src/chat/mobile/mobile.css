@@ -2,26 +2,35 @@
 @import '../../../packages/work-ui/interactions.css';
 @source './';
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: 'SF Mono', Menlo, Consolas, monospace;
-  --color-ink: light-dark(#171717, #fafafa);
-  --color-sub: light-dark(#626269, #acacac);
-  --color-muted: light-dark(#71717a, #99999f);
-  --color-surface: light-dark(#fff, #0a0a0a);
-  --color-panel: light-dark(#f5f5f7, #171717);
-  --color-raised: light-dark(#ebebee, #262626);
+  --text-base: 1.0625rem;
+  --text-base--line-height: calc(22 / 17);
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.4;
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: calc(18 / 13);
+  --color-ink: light-dark(#1d1d1f, #f5f5f7);
+  --color-sub: light-dark(#626268, #acacb2);
+  --color-muted: var(--color-sub);
+  --color-surface: light-dark(#fff, #1c1c1e);
+  --color-panel: light-dark(#f5f5f7, #242426);
+  --color-raised: light-dark(#e8e8ed, #353538);
   --color-line: light-dark(#00000017, #ffffff1a);
-  --color-accent: light-dark(#2563d7, #82afff);
+  --color-accent: light-dark(#0062ce, #67b1ff);
+  --color-accent-fill: light-dark(#0066d6, #0974df);
+  --color-on-accent: #fff;
   --color-good: light-dark(#067447, #86efac);
   --color-bad: light-dark(#bd2a2a, #ff9090);
+  --color-bad-fill: light-dark(#de332a, #d83b31);
 }
 @theme inline {
   --color-background: var(--color-surface);
   --color-foreground: var(--color-ink);
   --color-muted-foreground: var(--color-sub);
   --color-border: var(--color-line);
-  --color-primary: var(--color-ink);
-  --color-primary-foreground: var(--color-surface);
+  --color-primary: var(--color-accent-fill);
+  --color-primary-foreground: var(--color-on-accent);
   --color-destructive: var(--color-bad);
   --color-status-success: var(--color-good);
   --color-ring: var(--color-accent);
@@ -33,7 +42,8 @@
     -webkit-text-size-adjust: 100%;
   }
   body {
-    @apply bg-surface text-ink overflow-hidden antialiased;
+    @apply bg-surface text-ink overflow-hidden text-base antialiased;
+    line-height: 1.5;
   }
   button,
   select {
@@ -45,7 +55,7 @@
     @apply cursor-default opacity-45;
   }
   button:active:not(:disabled) {
-    @apply opacity-65;
+    box-shadow: inset 0 0 0 2px currentColor;
   }
   svg {
     @apply shrink-0;
@@ -58,6 +68,10 @@
   input,
   select {
     @apply min-w-0;
+  }
+  ::placeholder {
+    color: var(--color-sub);
+    opacity: 1;
   }
 }
 @layer components {
@@ -75,14 +89,23 @@
   .top {
     @apply flex min-h-14 shrink-0 items-center gap-2 px-3;
   }
+  .pane-toolbar {
+    @apply flex-wrap;
+  }
   .title {
-    @apply flex-1 truncate text-[17px] font-semibold tracking-tight;
+    @apply min-w-0 flex-1 text-[1.0625rem] leading-snug font-semibold tracking-tight wrap-anywhere;
   }
   .icon {
-    @apply flex size-11 shrink-0 items-center justify-center rounded-full;
+    @apply flex size-[44px] shrink-0 items-center justify-center rounded-full;
   }
   .action {
-    @apply bg-ink text-surface flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold;
+    @apply bg-accent-fill text-on-accent flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-base font-semibold text-balance;
+  }
+  .prominent {
+    @apply bg-accent-fill text-on-accent;
+  }
+  .destructive {
+    @apply bg-bad-fill text-on-accent;
   }
   .secondary {
     @apply bg-panel text-ink;
@@ -100,7 +123,7 @@
     @apply text-sub mt-5 mb-2 text-sm font-medium;
   }
   .grouped {
-    @apply divide-y overflow-hidden rounded-2xl border;
+    @apply bg-surface divide-y overflow-hidden rounded-2xl border;
   }
   .row {
     @apply flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left;
@@ -109,10 +132,52 @@
     @apply bg-panel text-sub inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium;
   }
   .mono {
-    @apply font-mono text-[13px] leading-5 wrap-anywhere whitespace-pre-wrap;
+    @apply font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap;
   }
   .dismiss-keyboard {
     @apply hidden;
+  }
+  .mobile-sheet[open] {
+    @apply flex flex-col overflow-hidden;
+  }
+  .mobile-sheet-heading {
+    @apply flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2;
+  }
+  .mobile-sheet-body {
+    @apply min-h-0 overflow-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))];
+  }
+  .message-form:focus-within {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 14%, transparent);
+  }
+  label:has(> :is(select, input[type='file']):focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-sub: light-dark(#4b4b50, #c9c9ce);
+    --color-line: var(--color-sub);
+  }
+  [aria-current='page'],
+  [aria-pressed='true'] {
+    outline: 1px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+}
+@media (forced-colors: active) {
+  :root {
+    --ring: Highlight;
+  }
+  [aria-current='page'],
+  [aria-pressed='true'],
+  .message-form:focus-within,
+  label:has(> :is(select, input[type='file']):focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 

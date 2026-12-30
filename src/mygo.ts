@@ -3137,6 +3137,11 @@ export const PluginService = {
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
   /**
+   * NativeMenuCommand is delivered only to the window whose menu was chosen.
+   * The renderer resolves the current pane and retains its existing guards.
+   */
+  nativeMenuCommand: event<string>("native-menu-command"),
+  /**
    * MyGo owns update scheduling, persistence, signature verification and restart.
    * Only the local desktop window can change this machine's preferences.
    */

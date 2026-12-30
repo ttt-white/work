@@ -3,7 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f8f2" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f8f2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
     <title>Work · 多智能体开发工作台</title>
     <meta
       name="description"
@@ -566,16 +568,18 @@
       <p class="footer-note">为多智能体协作而生的开发工作台。macOS · Windows · Linux</p>
     </footer>
     <dialog id="chooser" aria-labelledby="chooser-title">
-      <div class="flex items-center justify-between gap-3">
+      <div class="chooser-heading">
         <h2 id="chooser-title">下载 Work</h2>
         <button aria-label="关闭下载选择" data-close>
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <div class="options"></div>
-      <a href="#downloads" data-close
-        >查看所有平台和工具包 <svg><use href="#arrow" /></svg
-      ></a>
+      <div class="chooser-content">
+        <div class="options"></div>
+        <a href="#downloads" data-close
+          >查看所有平台和工具包 <svg><use href="#arrow" /></svg
+        ></a>
+      </div>
     </dialog>
   </body>
 </html>

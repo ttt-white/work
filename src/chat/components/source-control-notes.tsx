@@ -42,13 +42,14 @@ function Action({
   danger?: boolean;
 }) {
   return (
-    <Button variant="plain"
+    <Button
+      variant="plain"
       type="button"
       aria-label={label}
       tooltip
       onClick={onClick}
       className={cn(
-        'text-muted-foreground shrink-0 rounded p-0.5 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0',
+        'text-muted-foreground inline-flex size-5 shrink-0 items-center justify-center rounded transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0',
         danger ? 'hover:text-destructive' : 'hover:text-foreground',
       )}
     >
@@ -79,7 +80,8 @@ export function NotesShelf({ comparison }: { comparison: GitComparison | null })
   return (
     <div className="border-border scrollbar-sleek max-h-[50%] shrink-0 overflow-y-auto border-b" data-notes-shelf="">
       <div className="flex items-center gap-1 py-1.5 pr-2 pl-3">
-        <Button variant="plain"
+        <Button
+          variant="plain"
           type="button"
           onClick={() => expand(!expanded)}
           aria-expanded={expanded}
@@ -91,7 +93,8 @@ export function NotesShelf({ comparison }: { comparison: GitComparison | null })
           <ChevronDown className={cn('size-3 shrink-0 transition-transform', !expanded && '-rotate-90')} />
         </Button>
         <div className="ml-1 flex shrink-0 items-center gap-1.5">
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className={actionClass}
             tooltip
@@ -120,7 +123,8 @@ export function NotesShelf({ comparison }: { comparison: GitComparison | null })
           {Array.from(groups, ([path, list]) => (
             <div key={path} className="px-3 py-1.5">
               <div className="group/row flex items-center gap-1">
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   ref={titleOnOverflow(path)}
                   className="text-muted-foreground hover:text-foreground block min-w-0 flex-1 truncate text-left text-[10px] font-medium"
@@ -135,7 +139,8 @@ export function NotesShelf({ comparison }: { comparison: GitComparison | null })
               <ul className="mt-1 space-y-1">
                 {list.map((n) => (
                   <li key={n.id} className="group/row hover:bg-accent/40 flex items-center gap-1.5 rounded px-1 py-0.5">
-                    <Button variant="plain"
+                    <Button
+                      variant="plain"
                       type="button"
                       className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left"
                       onClick={() => open(n)}

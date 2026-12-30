@@ -61,7 +61,7 @@ function PluginBadge({ pluginKey }: { pluginKey: string }) {
   return count > 0 ? (
     <span
       aria-label={count + ' 条未读'}
-      className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 min-w-3 rounded-full px-0.5 text-[9px] leading-3"
+      className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 min-w-3 rounded-full px-0.5 text-[0.625rem] leading-3"
     >
       {count > 99 ? '99+' : count}
     </span>

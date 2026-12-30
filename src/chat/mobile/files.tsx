@@ -338,13 +338,13 @@ export function Files({
           <p className="hint px-4 py-2">{doc.kind === 'excerpt' ? '文件较大，仅显示部分内容' : '链接文件仅供预览'}</p>
         )}
         {preview ? (
-          <div className="scroll px-4 py-3 text-[15px] leading-6" aria-label="Markdown 预览">
+          <div className="scroll px-4 py-3 text-base leading-relaxed" aria-label="Markdown 预览">
             <Answer text={file.text} />
           </div>
         ) : text ? (
           <textarea
             ref={editor}
-            className="scroll w-full resize-none p-4 font-mono text-[16px] leading-6 whitespace-pre [tab-size:2] outline-none!"
+            className="scroll w-full resize-none p-4 font-mono text-base leading-relaxed whitespace-pre [tab-size:2] outline-offset-[-2px]"
             aria-label="文件内容"
             spellCheck={false}
             autoCapitalize="off"
@@ -372,7 +372,7 @@ export function Files({
             {doc.kind === 'oversized' ? '文件过大，请在电脑端打开。' : '请在电脑端打开此类型的文件。'}
           </State>
         )}
-        <p className="text-sub shrink-0 truncate border-t px-4 py-1.5 text-[11px]" role="status">
+        <p className="text-sub shrink-0 truncate border-t px-4 py-1.5 text-[0.6875rem]" role="status">
           {changed ? '未保存 · ' : editable ? '已同步 · ' : '只读 · '}
           {file.path}
           {file.hit?.line ? ' · 第 ' + file.hit.line + ' 行' : ''}
@@ -522,7 +522,7 @@ export function Files({
                 onClick={() => (entry.directory ? move(entry.path) : read(entry.path))}
               >
                 {entry.directory ? <Folder size={19} className="text-accent" /> : <File size={18} className="text-sub" />}
-                <span className={`flex-1 truncate text-[15px] ${entry.ignored ? 'text-sub' : ''}`}>{basename(entry.path)}</span>
+                <span className={`flex-1 truncate text-base ${entry.ignored ? 'text-sub' : ''}`}>{basename(entry.path)}</span>
                 {entry.symlink ? (
                   <span className="text-muted text-xs">链接</span>
                 ) : entry.directory ? (

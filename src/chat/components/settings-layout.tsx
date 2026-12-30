@@ -35,6 +35,7 @@ export function SettingsCard({
 }) {
   return (
     <section
+      data-settings-card=""
       id={id}
       tabIndex={id ? -1 : undefined}
       className={cn('outline-none', scrollArea ? 'flex h-full flex-col gap-2' : 'space-y-2')}
@@ -80,7 +81,7 @@ export function SettingsRow({
     <Tag
       {...(onClick ? { type: 'button' as const, variant: 'plain' as const, onClick } : {})}
       className={cn(
-        'flex min-h-9 w-full items-center justify-between gap-3 px-3 py-1.5 text-left @max-[22rem]/settings:flex-wrap @max-[22rem]/settings:gap-2',
+        'flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left @max-[22rem]/settings:flex-wrap @max-[22rem]/settings:gap-2',
         wideControl && '@max-[26rem]/settings:flex-wrap @max-[26rem]/settings:gap-2',
         onClick && 'cursor-pointer transition-colors hover:bg-(--work-hover)',
       )}

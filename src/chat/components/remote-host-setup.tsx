@@ -7,6 +7,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/chat/ui/field
 import { Input } from '@/chat/ui/input';
 import { SelectField } from '@/chat/ui/select';
 import { Textarea } from '@/chat/ui/textarea';
+import { cn } from '@/lib/class-names';
 
 const modes = [
   { value: 'auto', label: '自动选择（局域网 + 中继）' },
@@ -22,6 +23,7 @@ export function RemoteHostSetup({ close, added, initial }: { close: () => void; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const step = !setup ? 0 : grant.trim() ? 2 : 1;
   const edit = (next: Partial<Settings>) => setSettings({ ...settings, ...next });
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -42,13 +44,36 @@ export function RemoteHostSetup({ close, added, initial }: { close: () => void; 
         if (!open && !busy) close();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto" aria-busy={busy}>
         <DialogHeader>
           <DialogTitle>Windows 无界面主机</DialogTitle>
           <DialogDescription>
             Windows 10 1809+ / Windows 11 x64，仅安装后台主机。文件、Git、终端和 AI 在 Windows 当前账户下运行。
           </DialogDescription>
         </DialogHeader>
+        <ol aria-label="连接步骤" className="grid grid-cols-3 gap-2 border-b border-(--work-divider) pb-4">
+          {['配置主机', '安装并授权', '完成连接'].map((title, index) => (
+            <li
+              key={title}
+              aria-current={step === index ? 'step' : undefined}
+              className={cn(
+                'flex min-w-0 flex-wrap items-center gap-2 text-xs',
+                step === index ? 'text-foreground font-medium' : 'text-muted-foreground',
+              )}
+            >
+              <span
+                className={cn(
+                  'inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[0.6875rem] tabular-nums',
+                  step === index ? 'bg-primary text-primary-foreground' : 'bg-muted',
+                )}
+                aria-hidden
+              >
+                {index + 1}
+              </span>
+              <span>{title}</span>
+            </li>
+          ))}
+        </ol>
         {!setup ? (
           <FieldGroup>
             <Field>
@@ -143,7 +168,9 @@ export function RemoteHostSetup({ close, added, initial }: { close: () => void; 
             </Field>
             <div className="flex flex-col gap-1 text-sm">
               <p>2. 在 Windows 核对申请设备「{setup.device.name}」及指纹后输入 yes：</p>
-              <code className="select-text">{setup.device.id.slice(0, 20).match(/.{4}/g)?.join(' ').toUpperCase()}</code>
+              <code className="bg-muted rounded-lg px-3 py-2 font-mono text-sm wrap-anywhere select-text">
+                {setup.device.id.slice(0, 20).match(/.{4}/g)?.join(' ').toUpperCase()}
+              </code>
               <p className="text-muted-foreground">
                 请于 {new Date(setup.expires * 1000).toLocaleString()}{' '}
                 前完成首次连接。关闭此向导会保留申请；重新生成申请会使旧授权失效。

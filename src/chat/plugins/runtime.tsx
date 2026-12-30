@@ -92,10 +92,10 @@ function StatusItem({
   if (value.visible === false || (!value.text && !Icon)) return null;
   const command = commandEnabled && manifest.items.find((c) => c.kind === 'commands' && c.id === item.command);
   const tone = cn(
-    value.tone === 'success' && 'text-emerald-600 dark:text-emerald-400',
+    value.tone === 'success' && 'text-status-success',
     value.tone === 'warning' && 'text-amber-700 dark:text-amber-300',
     value.tone === 'danger' && 'text-destructive',
-    value.tone === 'accent' && 'text-primary',
+    value.tone === 'accent' && 'text-action-text',
   );
   const content = (
     <span className={cn('flex max-w-44 items-center gap-1', tone)}>

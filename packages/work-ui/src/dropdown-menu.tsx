@@ -9,7 +9,7 @@ import { FloatingLayerContext, useFloatingLayer } from './floating-layer';
 const MENU_SURFACE_CLASS = 'work-menu';
 
 const ROW_BASE =
-  'relative flex cursor-default items-center gap-2 rounded-md px-2.5 py-[5px] text-[13px] leading-4 font-normal outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0';
+  'relative flex min-h-7 cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-form leading-4 font-normal outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0';
 const ROW_FOCUS = 'focus:bg-accent focus:text-accent-foreground';
 const ROW_DISABLED = 'data-[disabled]:pointer-events-none data-[disabled]:opacity-40';
 const ROW_ICON =

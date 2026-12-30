@@ -319,7 +319,7 @@ function JumpIcon({ item }: { item: JumpResult }) {
   return <Icon className="size-4" />;
 }
 const badge =
-  'shrink-0 rounded-[6px] border border-border/60 bg-background/45 px-1.5 py-px text-[9px] leading-normal font-medium text-muted-foreground/88';
+  'shrink-0 rounded-md border border-border/60 bg-background/45 px-1.5 py-px text-[0.625rem] leading-normal font-medium text-muted-foreground';
 export default function WorkspaceJump({
   entries,
   sessions,

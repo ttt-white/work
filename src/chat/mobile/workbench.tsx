@@ -403,7 +403,7 @@ export function Workbench({ client, host, online, back }: Props) {
             }}
           >
             <span className="flex min-w-0 flex-col">
-              <span className="flex items-center gap-1 text-[16px] font-semibold">
+              <span className="flex items-center gap-1 text-base font-semibold">
                 <span className="truncate">{basename(workspace.path)}</span>
                 <ChevronDown size={16} />
               </span>
@@ -608,12 +608,12 @@ export function Workbench({ client, host, online, back }: Props) {
                   aria-label={label}
                   aria-current={tab === key ? 'page' : undefined}
                   onClick={() => chooseTab(key)}
-                  className={`flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] ${tab === key ? 'text-ink font-semibold' : 'text-muted'}`}
+                  className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1 text-[0.6875rem] leading-tight ${tab === key ? 'text-accent font-semibold' : 'text-muted'}`}
                 >
                   <span className="relative">
                     <Icon size={22} strokeWidth={tab === key ? 2.35 : 1.8} />
                     {!!badge && (
-                      <span className="bg-accent text-surface absolute -top-1 -right-3 min-w-3.5 rounded-full px-0.5 text-[10px]">
+                      <span className="bg-accent text-surface absolute -top-1 -right-3 min-w-3.5 rounded-full px-0.5 text-[0.6875rem]">
                         {badge}
                       </span>
                     )}

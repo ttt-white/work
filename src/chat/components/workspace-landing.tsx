@@ -35,16 +35,16 @@ export function WorkspaceLanding({ onCreate }: { onCreate: (trigger: HTMLButtonE
           <PanelLeft />
         </Button>
       ) : null}
-      <div className="row-start-2 w-full max-w-lg min-w-0 px-6 @max-xs:px-2">
-        <div className="flex flex-col items-center gap-3 py-6 @max-xs:gap-2 @max-xs:py-4">
-          <img src={logo} className="size-14 @max-xs:size-10" alt="" />
-          <h1 className="text-foreground text-xl font-semibold">Work</h1>
+      <div className="row-start-2 w-full max-w-lg min-w-0 px-8 @max-xs:px-4">
+        <div className="flex flex-col items-center gap-4 py-8 @max-xs:gap-3 @max-xs:py-4">
+          <img src={logo} className="size-16 @max-xs:size-12" alt="" />
+          <h1 className="text-foreground text-2xl font-semibold tracking-tight">你的下一个工作区</h1>
           <p className="text-muted-foreground text-center text-[13px]">
             {projects.length ? '从侧边栏中选择一个工作区开始' : '添加一个项目以开始'}
           </p>
           <div className="flex max-w-full flex-wrap items-center justify-center gap-2 @max-xs:w-full @max-xs:flex-col">
             <AddProjectMenu>
-              <Button variant="landing" size="landing" disabled={disabled}>
+              <Button size="landing" disabled={disabled}>
                 <FolderPlus data-icon="inline-start" />
                 添加项目
               </Button>

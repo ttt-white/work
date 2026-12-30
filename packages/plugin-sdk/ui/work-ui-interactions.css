@@ -9,6 +9,81 @@
   transition-duration: var(--work-ui-duration-fast);
 }
 
+/* Keep the familiar compact switch while giving its track a forgiving hit area. */
+[data-slot='switch']::before {
+  position: absolute;
+  inset: -4px 0;
+  content: '';
+}
+
+@media (pointer: coarse) {
+  [data-slot='switch']::before {
+    inset: -12px -4px;
+  }
+
+  /* Dialog and picker actions can grow without changing the desktop workbench. */
+  :is([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='popover-content'])
+    [data-slot='button']:not([data-variant='plain']),
+  [data-slot='select-trigger'],
+  [data-slot='select-item'],
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-checkbox-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-sub-trigger'],
+  [data-slot='command-item'],
+  [data-slot='tabs-trigger'],
+  [data-slot='radio-group-item'][data-variant='pill'],
+  [data-slot='input']:is([data-surface='default'], [data-surface='background']) {
+    min-height: 2.75rem;
+  }
+
+  :is([data-slot='dialog-content'], [data-slot='sheet-content'], [data-slot='popover-content'])
+    [data-slot='button'][data-size^='icon'] {
+    min-width: 2.75rem;
+  }
+
+  [data-slot='dialog-header'] {
+    padding-inline-end: 3rem;
+  }
+
+  [data-slot='checkbox'],
+  [data-slot='radio-group-item'][data-variant='default'] {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :is(
+    .work-menu,
+    .work-dialog,
+    [data-slot='popover-content'][data-tone='default'],
+    [data-slot='sheet-content'],
+    [data-slot='select-content']
+  ) {
+    background-color: var(--popover);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], [data-slot='checkbox']) {
+    border-color: var(--muted-foreground);
+  }
+
+  :is([role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='option']):focus {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+}
+
+@media (forced-colors: active) {
+  :is(a[href], button, input, textarea, select, summary, [tabindex]:not([tabindex^='-'])):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

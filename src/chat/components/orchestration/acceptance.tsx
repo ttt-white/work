@@ -198,6 +198,7 @@ function AcceptanceDetail({ run, index, edit }: Props & { index: number }) {
       />
       {confirmation && (
         <Decision
+          destructive={false}
           title="确认在本机执行这些命令？"
           confirm="确认执行"
           onCancel={() => confirm(undefined)}

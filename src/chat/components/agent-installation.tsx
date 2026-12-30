@@ -123,7 +123,7 @@ export function AgentInstallation({ id, row }: { id: AgentId; row: AgentCLI | un
       <div className="flex flex-wrap items-center justify-between gap-2">
         {setup?.docs && (
           <a
-            className="text-primary inline-flex items-center gap-1 text-xs underline underline-offset-2"
+            className="text-action-text inline-flex items-center gap-1 text-xs underline underline-offset-2"
             href={setup.docs}
             target="_blank"
             rel="noreferrer"

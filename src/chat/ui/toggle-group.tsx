@@ -79,7 +79,7 @@ function ToggleGroupItem({
         context.density === 'compact' ? 'data-[size=xs]:px-1' : 'data-[size=xs]:px-2',
         'data-[spacing=0]:rounded-none data-[spacing=0]:shadow-none data-[spacing=0]:first:rounded-l-md data-[spacing=0]:last:rounded-r-md',
         selectedVariant === 'segmented-card' &&
-          'text-muted-foreground hover:bg-card/70 hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-card-foreground data-[state=on]:inset-ring-foreground/12 h-7 rounded-sm border-0 bg-transparent shadow-none data-[state=on]:shadow-xs data-[state=on]:inset-ring-1',
+          'text-muted-foreground hover:bg-background/70 hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:inset-ring-foreground/8 h-7 rounded-md border-0 bg-transparent shadow-none data-[state=on]:shadow-xs data-[state=on]:inset-ring-1',
         className,
       )}
       {...props}

@@ -14,7 +14,11 @@ function Slider({ className, value, defaultValue, thumbLabels, thumbValueLabels,
   return (
     <SliderPrimitive.Root
       data-slot="slider"
-      className={cn('relative flex w-full touch-none items-center select-none', 'data-[disabled]:opacity-50', className)}
+      className={cn(
+        'relative flex min-h-7 w-full touch-none items-center select-none pointer-coarse:min-h-11',
+        'data-[disabled]:opacity-50',
+        className,
+      )}
       value={value}
       defaultValue={defaultValue}
       {...props}
@@ -32,7 +36,8 @@ function Slider({ className, value, defaultValue, thumbLabels, thumbValueLabels,
           aria-label={thumbLabels?.[index]}
           aria-valuetext={thumbValueLabels?.[index]}
           className={cn(
-            'border-primary/40 bg-background block size-4 rounded-full border shadow-sm',
+            'border-primary/40 bg-background relative block size-5 cursor-grab rounded-full border shadow-sm active:cursor-grabbing',
+            "before:absolute before:-inset-1 before:rounded-full before:content-[''] pointer-coarse:before:-inset-3",
             'focus-visible:ring-ring transition-colors focus-visible:ring-2 focus-visible:outline-none',
             'disabled:pointer-events-none disabled:opacity-50',
           )}

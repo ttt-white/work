@@ -41,10 +41,10 @@ function CatalogFilters({ tab, onTab, updates, sources, categories, filter, onFi
           variant="muted-field-icon"
           size="icon-xs"
           aria-label="筛选和排序"
-          className={cn('relative', active && 'text-foreground bg-foreground/10')}
+          className={cn('relative', active && 'bg-(--work-selection) text-(--work-selection-foreground)')}
         >
           <ListFilter className="size-4" />
-          {active && <span aria-hidden className="bg-foreground absolute top-0.5 right-0.5 size-1.5 rounded-full" />}
+          {active && <span aria-hidden className="bg-primary absolute top-0.5 right-0.5 size-1.5 rounded-full" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent

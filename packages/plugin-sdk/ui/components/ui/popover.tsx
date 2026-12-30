@@ -12,7 +12,7 @@ const MENU_SURFACE_CLASS = 'work-menu';
 const popoverToneVariants = cva('', {
   variants: {
     tone: {
-      default: cn('overflow-hidden rounded-md border border-floating-border bg-popover text-popover-foreground', FLOATING_SHADOW),
+      default: cn('overflow-hidden rounded-lg border border-floating-border bg-popover text-popover-foreground', FLOATING_SHADOW),
       inverted: 'overflow-visible rounded-lg bg-foreground p-2.5 text-xs text-background shadow-floating',
       menu: cn('overflow-hidden', MENU_SURFACE_CLASS),
       panel:
@@ -51,6 +51,7 @@ function PopoverContent({
         <PopoverPrimitive.Content
           ref={layer.ref}
           data-slot="popover-content"
+          data-tone={tone}
           align={align}
           sideOffset={sideOffset}
           className={cn(

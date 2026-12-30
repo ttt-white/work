@@ -13,7 +13,7 @@ export function ConflictReview({ draft, disk, close }: { draft: string; disk: st
     <Sheet title="保存冲突对照" close={close}>
       <p className="hint">红色为电脑上的内容，绿色为手机草稿。关闭对照仍会保留草稿。</p>
       <CopyButton text={draft} label="复制手机草稿" />
-      <div className="max-h-[50dvh] overflow-auto font-mono text-[13px] leading-5">
+      <div className="max-h-[50dvh] overflow-auto font-mono text-[0.8125rem] leading-5">
         {comparison ? (
           <Patch patch={comparison} initialWrap />
         ) : (

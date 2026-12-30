@@ -58,10 +58,10 @@ const writeTerminal = createTerminalWriter((ptyId, data) => AppService.terminalW
 
 const LIGHT_THEME: ITheme = {
   background: '#ffffff',
-  foreground: '#18181b',
-  cursor: '#18181b',
+  foreground: '#1d1d1f',
+  cursor: '#1d1d1f',
   cursorAccent: '#ffffff',
-  selectionBackground: 'rgba(24, 24, 27, 0.16)',
+  selectionBackground: 'rgba(0, 102, 214, 0.18)',
   black: '#18181b',
   red: '#dc2626',
   green: '#16a34a',
@@ -81,11 +81,11 @@ const LIGHT_THEME: ITheme = {
 };
 
 const DARK_THEME: ITheme = {
-  background: '#141416',
-  foreground: '#e4e4e7',
-  cursor: '#f4f4f5',
-  cursorAccent: '#141416',
-  selectionBackground: 'rgba(244, 244, 245, 0.2)',
+  background: '#1c1c1e',
+  foreground: '#f5f5f7',
+  cursor: '#f5f5f7',
+  cursorAccent: '#1c1c1e',
+  selectionBackground: 'rgba(103, 177, 255, 0.25)',
   black: '#18181b',
   red: '#f87171',
   green: '#4ade80',
@@ -223,10 +223,12 @@ export function TerminalPane({
     const host = containerRef.current;
     if (!host) return;
 
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const term = new Terminal({
-      cursorBlink: true,
+      cursorBlink: !motion.matches,
       fontFamily,
       fontSize: 14,
+      minimumContrastRatio: 4.5,
       lineHeight: 1,
       scrollback: 5000,
       theme: terminalTheme,
@@ -235,6 +237,10 @@ export function TerminalPane({
       linkHandler: { activate: () => {} },
     });
     const fit = new FitAddon();
+    const followMotion = () => {
+      term.options.cursorBlink = !motion.matches;
+    };
+    motion.addEventListener('change', followMotion);
     term.loadAddon(fit);
     term.open(host);
     // Let only actions with a Work handler bubble past xterm. Shell input (including Ctrl+C) stays local.
@@ -489,6 +495,7 @@ export function TerminalPane({
       observer.disconnect();
       cancelAnimationFrame(resizeFrame);
       dataDisposable?.dispose();
+      motion.removeEventListener('change', followMotion);
       term.dispose();
       syncLayoutRef.current = null;
       termRef.current = null;

@@ -227,3 +227,109 @@ for (const [name, engine, width] of [
     assert.equal(await page.locator('[data-mode=cli]:visible a').count(), 2);
   });
 }
+
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(name + ' 官网采用系统字体、双外观、可见焦点并支持 200% 文字', async (t) => {
+    const page = await open(t, { viewport: { width: 320, height: 740 }, isMobile: true, hasTouch: true }, engine);
+    await page.keyboard.press('Tab');
+    await page.locator('.skip').focus();
+    assert.equal(await page.locator('.skip').evaluate((el) => el === document.activeElement), true);
+    assert.equal(await page.locator('.skip').evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await page.waitForFunction(
+        (dark) =>
+          getComputedStyle(document.documentElement).backgroundColor === (dark ? 'rgb(28, 28, 30)' : 'rgb(247, 248, 242)'),
+        colorScheme === 'dark',
+      );
+      const appearance = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const luminance = (color) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          return [...ctx.getImageData(0, 0, 1, 1).data]
+            .slice(0, 3)
+            .map((value) => {
+              const s = value / 255;
+              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+            })
+            .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+        };
+        const ratio = (fg, bg) => {
+          const a = luminance(fg),
+            b = luminance(bg);
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        };
+        const body = getComputedStyle(document.body);
+        const paper = getComputedStyle(document.documentElement).backgroundColor;
+        const secondary = getComputedStyle(document.querySelector('.hero-description'));
+        const action = getComputedStyle(document.querySelector('.primary'));
+        return {
+          font: body.fontFamily,
+          size: parseFloat(body.fontSize),
+          text: ratio(body.color, paper),
+          secondary: ratio(secondary.color, paper),
+          action: ratio(action.color, action.backgroundColor),
+        };
+      });
+      assert.match(appearance.font, /apple-system/);
+      assert.doesNotMatch(appearance.font, /Geist/);
+      assert.ok(appearance.size >= 17);
+      assert.ok(appearance.text >= 4.5 && appearance.secondary >= 4.5 && appearance.action >= 4.5, JSON.stringify(appearance));
+      t.diagnostic(
+        colorScheme +
+          ' 正文 ' +
+          appearance.text.toFixed(2) +
+          ':1，次要文字 ' +
+          appearance.secondary.toFixed(2) +
+          ':1，主按钮 ' +
+          appearance.action.toFixed(2) +
+          ':1',
+      );
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await page.waitForFunction(
+      () => getComputedStyle(document.body).fontSize === '34px' && document.documentElement.scrollWidth <= innerWidth,
+    );
+    const clipped = await page
+      .locator(
+        '.header-actions,.hero-copy,.hero-actions,h1,.agents li,.shot-tabs,.workers>div,.extras>div,#packages article,.kits a,.footer-bottom',
+      )
+      .evaluateAll((nodes) => nodes.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.innerText));
+    assert.deepEqual(clipped, []);
+    for (const control of await page.locator('.header-actions a, #menu').all()) {
+      const box = await control.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 321, JSON.stringify(box));
+    }
+    await page.locator('#menu').press('Enter');
+    const navigation = await page.locator('#nav').boundingBox();
+    assert.ok(navigation && navigation.y >= 0 && navigation.y + navigation.height <= 741, JSON.stringify(navigation));
+    await page.keyboard.press('Escape');
+    await page.locator('#quick').click();
+    const chooser = page.locator('#chooser');
+    assert.ok(await chooser.isVisible());
+    const close = chooser.getByRole('button', { name: '关闭下载选择' });
+    const before = await close.boundingBox();
+    await chooser.locator('.chooser-content').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const after = await close.boundingBox();
+    assert.ok(
+      after && after.width >= 44 && after.height >= 44 && after.y >= 0 && after.y + after.height <= 741,
+      JSON.stringify(after),
+    );
+    assert.equal(after.y, before.y);
+    assert.equal(await chooser.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    await close.click();
+    await page.emulateMedia({ contrast: 'more' });
+    assert.equal(
+      await page.locator('.segmented [aria-pressed=true]').evaluate((el) => getComputedStyle(el).outlineStyle),
+      'solid',
+    );
+  });
+}

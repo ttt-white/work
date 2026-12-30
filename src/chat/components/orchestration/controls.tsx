@@ -33,13 +33,15 @@ export function DecisionGate({ runId, gate, refresh }: { runId: string; gate: Wo
           </span>
           <span>
             权限 ·{' '}
-            {t.nativeApproval ? '原生审批（由用户确认）' : t.allowEdits
-              ? '允许编辑'
-              : t.reviewEdits
-                ? '协调者审批编辑'
-                : t.agent === 'antigravity' && t.surface === 'terminal'
-                  ? '沿用 Antigravity 终端设置'
-                  : '只读'}
+            {t.nativeApproval
+              ? '原生审批（由用户确认）'
+              : t.allowEdits
+                ? '允许编辑'
+                : t.reviewEdits
+                  ? '协调者审批编辑'
+                  : t.agent === 'antigravity' && t.surface === 'terminal'
+                    ? '沿用 Antigravity 终端设置'
+                    : '只读'}
           </span>
           {t.setupHash && (
             <>
@@ -139,8 +141,8 @@ export function ChangeTask({ run, index, refresh }: { run: OrchestrationRun; ind
   const edit = (patch: Partial<WorkerTask>) => set((t) => ({ ...t, ...patch }));
   const graph = run.config.tasks.slice();
   graph[index ?? graph.length] = task;
-  const {shell}=useShell();
-  const modelIssue=workerModelIssue(task,shell.catalog);
+  const { shell } = useShell();
+  const modelIssue = workerModelIssue(task, shell.catalog);
   const valid = workerGraphValid(graph) && !stale && !modelIssue;
   const save = async () => {
     if (
@@ -185,7 +187,10 @@ export function ChangeTask({ run, index, refresh }: { run: OrchestrationRun; ind
           blocked={false}
         />
       </div>
-      <WorkerModel task={task} patch={(patch) => edit({ ...patch, allowEdits: false, reviewEdits: false, nativeApproval: false })} />
+      <WorkerModel
+        task={task}
+        patch={(patch) => edit({ ...patch, allowEdits: false, reviewEdits: false, nativeApproval: false })}
+      />
       {settings && run.config.mode !== 'worktrees' && (
         <WorkerPlacement
           task={task}
@@ -219,7 +224,8 @@ export function ChangeTask({ run, index, refresh }: { run: OrchestrationRun; ind
         </p>
       )}
       <p className="text-muted-foreground">
-        {task.projectPath || run.config.projectPath} · {task.nativeApproval ? '原生审批' : task.allowEdits ? '允许编辑' : task.reviewEdits ? '协调者审批' : '只读'} ·{' '}
+        {task.projectPath || run.config.projectPath} ·{' '}
+        {task.nativeApproval ? '原生审批' : task.allowEdits ? '允许编辑' : task.reviewEdits ? '协调者审批' : '只读'} ·{' '}
         {task.surface === 'terminal' ? '终端' : '聊天'}
       </p>
       <div className="flex justify-end gap-2">
@@ -245,16 +251,35 @@ const modes: Record<string, string> = {
   reused: '已复用空闲终端',
   attached: '已连接用户终端',
 };
-export function HoldTask({run, index, disabled, onChange}: {
-  run: OrchestrationRun; index: number; disabled: boolean; onChange: (hold: boolean) => void;
+export function HoldTask({
+  run,
+  index,
+  disabled,
+  onChange,
+}: {
+  run: OrchestrationRun;
+  index: number;
+  disabled: boolean;
+  onChange: (hold: boolean) => void;
 }) {
-  const w=run.workers[index]!, task=run.tasks?.[index];
-  const held=!!task?.held;
-  if(!task || w.completedAt || run.manual || run.legacy || w.attached || (w.status!=='queued' && (run.config.tasks[index]?.surface==='terminal' || !['running','paused'].includes(w.status)))) return null;
-  const label=(held?'恢复':'暂停')+'工作者 '+(index+1);
-  return <Button variant="ghost-muted" size="icon-xs" aria-label={label} disabled={disabled} onClick={()=>onChange(!held)}>
-    {held?<Play/>:<Pause/>}
-  </Button>;
+  const w = run.workers[index]!,
+    task = run.tasks?.[index];
+  const held = !!task?.held;
+  if (
+    !task ||
+    w.completedAt ||
+    run.manual ||
+    run.legacy ||
+    w.attached ||
+    (w.status !== 'queued' && (run.config.tasks[index]?.surface === 'terminal' || !['running', 'paused'].includes(w.status)))
+  )
+    return null;
+  const label = (held ? '恢复' : '暂停') + '工作者 ' + (index + 1);
+  return (
+    <Button variant="ghost-muted" size="icon-xs" aria-label={label} disabled={disabled} onClick={() => onChange(!held)}>
+      {held ? <Play /> : <Pause />}
+    </Button>
+  );
 }
 
 export function AttemptControls({ run, index, refresh }: { run: OrchestrationRun; index: number; refresh: () => void }) {
@@ -292,8 +317,13 @@ export function AttemptControls({ run, index, refresh }: { run: OrchestrationRun
         {w.attempt ? <span>第 {w.attempt} 次派发</span> : null}
         {w.sessionMode && <span>{modes[w.sessionMode]}</span>}
         {w.takenOver && <span>用户已接管</span>}
-        <HoldTask run={run} index={index} disabled={op.busy} onChange={hold=>void op.run(()=>AppService.holdOrchestrationTask(run.id,w.taskId!,hold))}/>
-        {w.terminalId && w.owned && !w.closedAt && w.status!=='interacting' && (
+        <HoldTask
+          run={run}
+          index={index}
+          disabled={op.busy}
+          onChange={(hold) => void op.run(() => AppService.holdOrchestrationTask(run.id, w.taskId!, hold))}
+        />
+        {w.terminalId && w.owned && !w.closedAt && w.status !== 'interacting' && (
           <Button
             size="xs"
             variant="outline"
@@ -323,7 +353,7 @@ export function AttemptControls({ run, index, refresh }: { run: OrchestrationRun
           <span className="truncate">{child.goal}</span> · {workerStatuses[child.status] ?? child.status}
         </Button>
       ))}
-      {w.status==='interacting' && <WorkerTerminalPrompt run={run} index={index}/>}
+      {w.status === 'interacting' && <WorkerTerminalPrompt run={run} index={index} />}
       {w.resourceState === 'release_unknown' && (
         <p role="alert" className="text-amber-700 dark:text-amber-400">
           终端状态待核实，已暂停自动关闭和重试。
@@ -371,7 +401,14 @@ export function AttemptControls({ run, index, refresh }: { run: OrchestrationRun
         </p>
       )}
       {confirm && (
-        <Decision title="重试这个任务？" confirm="确认重试" onCancel={() => set(false)} busy={op.busy} onConfirm={retry}>
+        <Decision
+          destructive={false}
+          title="重试这个任务？"
+          confirm="确认重试"
+          onCancel={() => set(false)}
+          busy={op.busy}
+          onConfirm={retry}
+        >
           将保留派发历史，在原工作区重新执行。请先核对已有修改，确认上次进程已停止。
         </Decision>
       )}

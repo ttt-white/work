@@ -19,16 +19,16 @@ const radioGroupVariants = cva('', {
 });
 
 const radioGroupItemVariants = cva(
-  'shrink-0 outline-none disabled:cursor-not-allowed disabled:opacity-50',
+  'focus-visible:ring-ring/50 shrink-0 cursor-pointer outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       variant: {
-        default: 'size-4 rounded-full border border-input text-primary',
-        card: 'size-auto overflow-hidden rounded-xl border border-border p-3 text-left text-foreground transition-colors hover:bg-accent/60 data-[state=checked]:border-foreground/60 data-[state=checked]:bg-accent',
+        default: 'size-5 rounded-full border border-input text-primary data-[state=checked]:border-primary',
+        card: 'size-auto overflow-hidden rounded-xl border border-border p-3 text-left text-foreground transition-colors hover:bg-accent/60 data-[state=checked]:border-primary data-[state=checked]:bg-primary/8',
         // Preview tile above a caption; children read the checked state via group-data-[state=checked].
         media:
-          'group flex size-auto flex-col overflow-hidden rounded-xl border border-border bg-card text-left text-foreground transition-colors hover:border-foreground/30 data-[state=checked]:border-foreground/50 data-[state=checked]:ring-[3px] data-[state=checked]:ring-ring/25',
-        pill: 'inline-flex h-6 items-center gap-1.5 rounded-full border border-border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/60 data-[state=checked]:border-foreground/60 data-[state=checked]:bg-accent',
+          'group flex size-auto flex-col overflow-hidden rounded-xl border border-border bg-card text-left text-foreground transition-colors hover:border-foreground/30 data-[state=checked]:border-primary data-[state=checked]:ring-[3px] data-[state=checked]:ring-ring/25',
+        pill: 'inline-flex min-h-7 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent/60 data-[state=checked]:border-primary data-[state=checked]:bg-primary/8',
       },
     },
     defaultVariants: { variant: 'default' },
@@ -73,8 +73,15 @@ function RadioGroupItem({
 }
 
 /** A radio whose look is its one child: the group's arrow keys and single Tab stop, on any row. */
-function RadioGroupItemSlot(props: Omit<React.ComponentProps<typeof RadioGroupPrimitive.Item>, 'asChild'>) {
-  return <RadioGroupPrimitive.Item data-slot="radio-group-item" asChild {...props} />;
+function RadioGroupItemSlot({ className, ...props }: Omit<React.ComponentProps<typeof RadioGroupPrimitive.Item>, 'asChild'>) {
+  return (
+    <RadioGroupPrimitive.Item
+      data-slot="radio-group-item"
+      className={cn('focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px]', className)}
+      asChild
+      {...props}
+    />
+  );
 }
 
 export { RadioGroup, RadioGroupItem, RadioGroupItemSlot };

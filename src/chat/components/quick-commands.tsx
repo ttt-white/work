@@ -251,7 +251,7 @@ function QuickCommandList({
                   {item.command}
                 </div>
               </div>
-              <div className="opacity-0 group-hover/quick:opacity-100 focus-within:opacity-100">
+              <div className="can-hover:opacity-0 group-hover/quick:opacity-100 focus-within:opacity-100">
                 <RowActions item={item} edit={edit} />
               </div>
             </div>

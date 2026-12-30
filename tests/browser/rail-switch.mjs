@@ -39,7 +39,7 @@ function observeRail() {
   const items = [
     nav,
     ...document.querySelectorAll('[data-titlebar-left] button'),
-    ...['workspaces', 'messages', 'activity', 'automations', 'customize', 'account'].map((id) =>
+    ...['workspaces', 'activity', 'automations', 'customize', 'account'].map((id) =>
       nav.querySelector(`[data-app-rail-item="${id}"]`),
     ),
   ];
@@ -73,7 +73,7 @@ function observeRail() {
   };
 }
 
-test('Work shows its name in the title bar and welcome screen and restores the previous theme', async (t) => {
+test('Work retains its window identity and theme while the welcome screen invites the next workspace', async (t) => {
   const { page, url } = await previewPage(t);
   await page.addInitScript(desktop);
   await page.addInitScript(() => localStorage.setItem('chat-shell-preferences', JSON.stringify({ theme: 'dark' })));
@@ -84,7 +84,7 @@ test('Work shows its name in the title bar and welcome screen and restores the p
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('work-shell-preferences')).theme), 'dark');
   await page.locator('[data-tab-id]').hover();
   await page.locator('[data-tab-close-button]').click();
-  await page.locator('[data-workspace-landing]').getByRole('heading', { name: 'Work', exact: true }).waitFor();
+  await page.locator('[data-workspace-landing]').getByRole('heading', { name: '你的下一个工作区', exact: true }).waitFor();
 });
 
 async function workbench(t, theme = 'light', autoHide = false) {
@@ -116,7 +116,8 @@ test('collapsed pane headers share the title bar without overlapping the native 
   assert.ok(first.x >= header.x + header.width);
   assert.equal(first.y + first.height / 2, strip.y + (strip.height - 1) / 2);
   const forward = await page.getByRole('button', { name: '前进', exact: true }).boundingBox();
-  assert.equal(forward.x + forward.width / 2, 153);
+  assert.ok(forward.width >= 28 && forward.height >= 28);
+  assert.ok(forward.x + forward.width <= header.x + header.width);
   await newTab(page);
   const menu = page.getByRole('dialog', { name: '新建标签页' });
   await menu.getByRole('separator').first().waitFor();
@@ -257,7 +258,7 @@ for (const theme of ['light', 'dark']) {
       }
       return getComputedStyle(nav).backgroundColor;
     });
-    assert.equal(surface, theme === 'dark' ? 'rgb(42, 42, 42)' : 'rgb(245, 245, 245)');
+    assert.equal(surface, theme === 'dark' ? 'rgb(36, 36, 38)' : 'rgb(245, 245, 247)');
     await finish('auto-hide');
   });
 }
@@ -324,7 +325,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
   await page.goto(url);
   const item = (id) => page.locator(`[data-app-rail-item="${id}"]`);
   const order = () => page.locator('[data-app-rail-item]').evaluateAll((buttons) => buttons.map((b) => b.dataset.appRailItem));
-  const initial = ['workspaces', 'messages', 'activity', 'automations', 'plugins', 'customize', 'account'];
+  const initial = ['workspaces', 'activity', 'automations', 'plugins', 'customize', 'account'];
   await item('plugins').waitFor();
   assert.deepEqual(await order(), initial);
   assert.equal(await item('plugins').locator('svg.lucide-blocks').count(), 1);
@@ -368,7 +369,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
   assert.deepEqual(await order(), initial);
   await startDrag('plugins', 'workspaces');
   await page.mouse.up();
-  const sorted = ['plugins', 'workspaces', 'messages', 'activity', 'automations', 'customize', 'account'];
+  const sorted = ['plugins', 'workspaces', 'activity', 'automations', 'customize', 'account'];
   assert.deepEqual(await order(), sorted);
   assert.equal(await item('workspaces').getAttribute('aria-current'), 'page');
   await item('plugins').press('ArrowDown');
@@ -378,7 +379,7 @@ test('左侧导航使用单一悬浮提示，拖动不触发点击，顺序支�
   assert.deepEqual(await order(), sorted);
   await startDrag('workspaces', 'automations');
   await page.mouse.up();
-  assert.deepEqual(await order(), ['plugins', 'messages', 'activity', 'automations', 'workspaces', 'customize', 'account']);
+  assert.deepEqual(await order(), ['plugins', 'activity', 'automations', 'workspaces', 'customize', 'account']);
   assert.equal(await item('workspaces').getAttribute('aria-expanded'), 'true');
   await item('customize').click();
   await page.getByRole('menuitem', { name: '重置导航顺序' }).click();

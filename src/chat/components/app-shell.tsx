@@ -64,6 +64,7 @@ import { statusItemLabels, statusItems, useStatusItems } from '@/chat/lib/use-st
 import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { LineBlameStatus } from './line-blame-status';
 import { WorktreePopover } from './worktree-popover';
+import { NativeMenuCommands } from './native-menu-commands';
 
 const RightAiVaultPanel = retryableLazy('历史会话', async () => ({
   default: (await import('./right-sidebar-ai-vault')).RightAiVaultPanel,
@@ -663,6 +664,7 @@ function AppFrame() {
     >
       <AppearanceContext value={appearance}>
         <ProjectAdmissionProvider catalog={catalog}>
+          <NativeMenuCommands catalog={catalog} />
           <div className="app-shell-frame app-layout-frame" data-shell-card="">
             <WorktreeCatalogContext value={catalog}>
               <ReviewNotesContext value={review}>

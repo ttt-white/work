@@ -318,10 +318,10 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
                 }}
                 onClick={() => submitResult(result)}
                 className={cn(
-                  'flex h-6 w-full min-w-0 items-center gap-1.5 rounded-[7px] px-1 text-left text-[11px] leading-5 font-normal outline-none',
+                  'flex min-h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs leading-5 font-normal',
                   index === activeIndex
-                    ? 'text-accent-foreground bg-black/8 dark:bg-white/14'
-                    : 'text-muted-foreground hover:text-accent-foreground hover:bg-black/8 dark:hover:bg-white/14',
+                    ? 'bg-(--work-selection) text-(--work-selection-foreground)'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-(--work-hover)',
                 )}
               >
                 <span className="flex shrink-0 items-center justify-center [&_svg]:shrink-0">{result.icon}</span>
@@ -355,7 +355,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
                     onClose();
                     option.run();
                   }}
-                  className="text-muted-foreground hover:text-foreground flex h-7 w-9 shrink-0 items-center justify-center rounded-[7px] outline-hidden hover:bg-black/8 dark:hover:bg-white/14"
+                  className="text-muted-foreground hover:text-foreground flex h-7 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-(--work-hover)"
                 >
                   {option.icon}
                 </Button>
@@ -374,7 +374,7 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
                     data-new-tab-static-item=""
                     data-agent-launch-row=""
                     onClick={() => launchChat(agent)}
-                    className="text-foreground flex min-h-9 w-full items-center gap-2 rounded-[7px] px-2 py-1.5 text-left text-[13px] leading-4 font-medium outline-hidden hover:bg-black/8 focus-visible:bg-black/8 dark:hover:bg-white/14 dark:focus-visible:bg-white/14"
+                    className="text-foreground flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.8125rem] leading-4 font-medium hover:bg-(--work-hover)"
                   >
                     <AgentIcon agent={agent} size={14} />
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>

@@ -42,10 +42,17 @@ export function RemoteDirectoryBrowser({ onSelect, disabled }: { onSelect: (path
     };
   }, []);
   return (
-    <div className="flex flex-col gap-2" aria-label="远程文件浏览器">
+    <div className="flex min-w-0 flex-col gap-3" role="group" aria-label="远程文件浏览器">
       <div className="flex flex-wrap gap-1">
         {directory?.roots.map((root) => (
-          <Button key={root.path} size="xs" variant="outline" disabled={busy || disabled} onClick={() => void browse(root.path)}>
+          <Button
+            key={root.path}
+            aria-pressed={directory.path === root.path}
+            size="xs"
+            variant="outline"
+            disabled={busy || disabled}
+            onClick={() => void browse(root.path)}
+          >
             {root.name}
           </Button>
         ))}
@@ -57,15 +64,18 @@ export function RemoteDirectoryBrowser({ onSelect, disabled }: { onSelect: (path
         )}
       </div>
       {directory && (
-        <p className="text-muted-foreground truncate text-xs" title={directory.path}>
+        <p className="text-muted-foreground font-mono text-xs wrap-anywhere select-text" aria-live="polite">
           {directory.path}
         </p>
       )}
-      <div className="border-border max-h-60 overflow-auto rounded-md border" aria-busy={busy}>
+      <div
+        className="scrollbar-sleek bg-card max-h-60 overflow-auto overscroll-contain rounded-xl border border-(--work-divider) p-1"
+        aria-busy={busy}
+      >
         {directory?.entries.map((entry) => (
           <Button
             key={entry.path}
-            className="w-full justify-start"
+            className="min-h-8 w-full justify-start"
             variant="ghost"
             size="sm"
             disabled={busy || disabled || !entry.directory}
@@ -79,7 +89,7 @@ export function RemoteDirectoryBrowser({ onSelect, disabled }: { onSelect: (path
         {directory?.entries.length === 0 && <p className="text-muted-foreground p-3 text-xs">此目录为空，可直接添加。</p>}
         {busy && (
           <p role="status" className="flex items-center gap-2 p-3 text-xs">
-            <LoaderCircle className="size-3 animate-spin" />
+            <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
             正在读取远程目录…
           </p>
         )}

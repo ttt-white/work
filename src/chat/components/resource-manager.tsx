@@ -79,7 +79,7 @@ export function ResourceManager({ catalog }: { catalog: WorktreeCatalog }) {
           tooltip={`资源管理器 · ${ptys.length} 个终端 · ${rows.length - ptys.length} 个智能体对话${space.ready ? ' · 空间扫描已完成' : ''}`}
           data-resource-manager-trigger=""
           aria-label={`资源管理器，${count} 个会话`}
-          className="hover:bg-accent/70 relative inline-flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5"
+          className="hover:bg-accent/70 relative inline-flex min-h-5 min-w-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5"
         >
           {space.ready && <span aria-hidden className="bg-primary absolute -top-0.5 -right-0.5 size-1.5 rounded-full" />}
           <Activity className="text-muted-foreground size-3" />
@@ -87,7 +87,7 @@ export function ResourceManager({ catalog }: { catalog: WorktreeCatalog }) {
             {count}
             {orphans.length > 0 && <span className="text-status-warning-text ml-0.5">({orphans.length})</span>}
           </span>
-          {!!error && <AlertTriangle className="size-3 text-yellow-500" />}
+          {!!error && <AlertTriangle aria-label="资源读取异常" className="text-status-warning-text size-3" />}
         </Button>
       </PopoverTrigger>
       <PopoverContent

@@ -69,7 +69,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             </button>
             <button
               type="button"
-              className={'action flex-1' + (request.destructive ? ' bg-bad text-surface' : '')}
+              className={'action flex-1' + (request.destructive ? ' destructive' : '')}
               onClick={() => finish(true)}
             >
               {request.confirmLabel ?? '继续'}

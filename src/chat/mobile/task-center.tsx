@@ -15,7 +15,7 @@ export function TaskButton({ feed, disabled, open }: { feed: TaskFeed; disabled:
       <ClipboardList size={20} />
       {pending > 0 && (
         <span
-          className="absolute top-0 right-0 min-w-4 rounded-full bg-amber-400 px-1 text-[11px] font-semibold text-black"
+          className="absolute top-0 right-0 min-w-4 rounded-full bg-amber-400 px-1 text-[0.6875rem] font-semibold text-black"
           aria-label={pending + ' 个待确认'}
         >
           {pending}

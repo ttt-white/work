@@ -90,11 +90,29 @@ const (
 	appSlug = appinfo.Slug
 )
 
+// NativeMenuCommand is delivered only to the window whose menu was chosen.
+// The renderer resolves the current pane and retains its existing guards.
+var NativeMenuCommand = mygo.NewEvent[string]("native-menu-command")
+
+func workbenchMenuItem(command, label string) *mygo.MenuItem {
+	return &mygo.MenuItem{
+		ID: "workbench:" + command, Label: label,
+		Click: func(_ *mygo.MenuItem, window *mygo.Window) {
+			if window == nil || window.IsDestroyed() {
+				return
+			}
+			_ = NativeMenuCommand.Emit(window, command)
+		},
+	}
+}
+
 func macApplicationMenu() *mygo.Menu {
 	closeWindow := &mygo.MenuItem{Role: mygo.RoleClose}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout, Label: "关于 " + appName},
+			mygo.Separator(),
+			workbenchMenuItem("open-settings", "设置…"),
 			appUpdateMenuItem(),
 			mygo.Separator(),
 			{Role: mygo.RoleServices},
@@ -105,11 +123,52 @@ func macApplicationMenu() *mygo.Menu {
 			mygo.Separator(),
 			{Role: mygo.RoleQuit, Label: "退出 " + appName},
 		}},
-		{Role: mygo.RoleFileMenu, Submenu: []*mygo.MenuItem{closeWindow}},
+		{Role: mygo.RoleFileMenu, Submenu: []*mygo.MenuItem{
+			workbenchMenuItem("new-agent", "新建智能体会话"),
+			workbenchMenuItem("new-tab", "新建终端"),
+			workbenchMenuItem("new-markdown", "新建 Markdown 文件…"),
+			workbenchMenuItem("open-markdown", "打开 Markdown 文件…"),
+			workbenchMenuItem("quick-open", "转到文件…"),
+			mygo.Separator(),
+			workbenchMenuItem("save", "保存当前文件"),
+			workbenchMenuItem("close-tab", "关闭当前标签页"),
+			workbenchMenuItem("close-editors", "关闭所有编辑器标签页…"),
+			closeWindow,
+		}},
 		{Role: mygo.RoleEditMenu},
-		// Keep fullscreen without the default reload, inspector and page zoom commands.
-		{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{{Role: mygo.RoleToggleFullScreen}}},
+		// Keep fullscreen without WebView reload, inspector or page zoom commands.
+		{Role: mygo.RoleViewMenu, Submenu: []*mygo.MenuItem{
+			workbenchMenuItem("show-workspaces", "显示工作区"),
+			workbenchMenuItem("toggle-left", "切换工作区侧边栏"),
+			workbenchMenuItem("toggle-right", "切换检查器"),
+			mygo.Separator(),
+			workbenchMenuItem("show-files", "显示资源管理器"),
+			workbenchMenuItem("show-search", "搜索工作区文件…"),
+			workbenchMenuItem("show-search-panel", "搜索文件和会话…"),
+			workbenchMenuItem("show-changes", "显示源代码管理"),
+			workbenchMenuItem("show-history", "显示会话历史"),
+			mygo.Separator(),
+			{Role: mygo.RoleToggleFullScreen},
+		}},
+		{Label: "工作区", Submenu: []*mygo.MenuItem{
+			workbenchMenuItem("create", "新建工作区…"),
+			workbenchMenuItem("previous", "上一个工作区"),
+			workbenchMenuItem("next", "下一个工作区"),
+			mygo.Separator(),
+			workbenchMenuItem("workspace-board", "工作区看板"),
+		}},
+		{Label: "窗格", Submenu: []*mygo.MenuItem{
+			workbenchMenuItem("split-right", "向右拆分"),
+			workbenchMenuItem("split-down", "向下拆分"),
+			mygo.Separator(),
+			workbenchMenuItem("previous-pane", "聚焦上一个窗格"),
+			workbenchMenuItem("next-pane", "聚焦下一个窗格"),
+			workbenchMenuItem("expand-pane", "展开或还原当前窗格"),
+		}},
 		{Role: mygo.RoleWindowMenu},
+		{Role: mygo.RoleHelp, Label: "帮助", Submenu: []*mygo.MenuItem{
+			workbenchMenuItem("open-shortcuts", "键盘快捷键…"),
+		}},
 	})
 	// NewMenu assigns Cmd+W to RoleClose. The workbench uses it to close a tab.
 	closeWindow.SetAccelerator("")

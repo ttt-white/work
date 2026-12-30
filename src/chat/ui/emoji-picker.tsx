@@ -179,8 +179,12 @@ export default function EmojiPicker({
         )}
       >
         {filtered.length === 0 ? (
-          <div className="text-muted-foreground flex h-full items-center justify-center opacity-50 forced-colors:opacity-100">
-            <Search className="size-5" />
+          <div
+            role="status"
+            className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 px-3 text-center text-xs"
+          >
+            <Search aria-hidden="true" className="size-5" />
+            <span>未找到表情，试试其他关键词</span>
           </div>
         ) : (
           <div className={cn('relative w-full', roomy && PICKER_CONTENT_CLASS)} style={{ height: totalHeight }}>
@@ -207,6 +211,7 @@ export default function EmojiPicker({
                       type="button"
                       title={option.label}
                       aria-label={option.label}
+                      aria-pressed={normalizedSelectedEmoji !== '' && normalizedSelectedEmoji === option.normalizedEmoji}
                       onClick={() => onSelect(option.emoji)}
                       onMouseEnter={() => setHovered(option)}
                       onFocus={() => setHovered(option)}

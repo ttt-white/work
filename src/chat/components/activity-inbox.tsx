@@ -531,7 +531,7 @@ export default function ActivityInbox() {
                 <span className={cn('min-w-0 truncate text-[13px]', row.unread ? 'font-semibold' : 'font-medium')}>
                   {row.label}
                 </span>
-                <span className="text-muted-foreground ml-auto text-[11px] whitespace-nowrap group-focus-within:invisible group-hover:invisible">
+                <span className="text-muted-foreground ml-auto text-[0.6875rem] whitespace-nowrap group-focus-within:invisible group-hover:invisible [@media(hover:none)]:invisible">
                   {formatCompactTime(row.when)}
                 </span>
               </span>
@@ -551,7 +551,7 @@ export default function ActivityInbox() {
                   size="icon-xs"
                   variant="ghost-muted"
                   aria-label="稍后提醒"
-                  className="absolute top-1 right-7 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                  className="can-hover:opacity-0 absolute top-1 right-7 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
                 >
                   <AlarmClock />
                 </Button>
@@ -568,7 +568,7 @@ export default function ActivityInbox() {
               variant="ghost-muted"
               aria-label={row.unread ? '标记为已读' : '标记为未读'}
               onClick={() => markRows([row], row.unread)}
-              className="absolute top-1 right-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+              className="can-hover:opacity-0 absolute top-1 right-1 group-focus-within:opacity-100 group-hover:opacity-100"
             >
               {row.unread ? <MailOpen /> : <Mail />}
             </Button>

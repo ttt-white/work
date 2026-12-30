@@ -38,7 +38,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
       <pre
         ref={code}
         className={
-          'overflow-auto p-3 font-mono text-[13px] leading-5 ' + (wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'whitespace-pre')
+          'overflow-auto p-3 font-mono text-[0.8125rem] leading-5 ' +
+          (wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'whitespace-pre')
         }
       >
         {children}

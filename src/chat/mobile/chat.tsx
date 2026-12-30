@@ -261,7 +261,7 @@ export function Chat(props: PaneProps) {
   return (
     <>
       <div className="pane-toolbar flex shrink-0 items-center gap-2 px-3 py-1">
-        <div className="relative flex min-w-0 flex-1 items-center gap-1 rounded-xl px-1 py-2">
+        <label className="relative flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-xl px-1 py-2">
           <span className="truncate text-sm font-medium">
             {current ? current.label || current.value : catalogError ? '模型不可用' : models ? '选择续聊模型' : '正在载入模型…'}
           </span>
@@ -284,9 +284,9 @@ export function Chat(props: PaneProps) {
               </option>
             ))}
           </select>
-        </div>
+        </label>
         {current && Array.isArray(current.efforts) && current.efforts.length > 1 && (
-          <label className="text-sub relative flex max-w-[32%] items-center gap-1 text-sm">
+          <label className="text-sub relative flex min-h-11 max-w-[32%] min-w-11 items-center gap-1 text-sm">
             <span className="truncate">{effort || '默认'}</span>
             <ChevronDown size={14} />
             <select
@@ -575,7 +575,7 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
           const el = e.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
         }}
-        className="scroll flex flex-col gap-3 px-4 pb-3 text-[15px] leading-6"
+        className="scroll flex flex-col gap-3 px-4 pb-3 text-base leading-relaxed"
       >
         {source && (
           <div className="text-sub flex shrink-0 flex-wrap items-center gap-1.5 text-xs">
@@ -683,7 +683,7 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
           ) : (
             !taken && (
               <button
-                className="bg-ink text-surface min-h-11 shrink-0 rounded-xl px-4 text-sm font-medium"
+                className="prominent min-h-11 shrink-0 rounded-xl px-4 text-sm font-medium"
                 disabled={!connected}
                 onClick={composer.take}
               >
@@ -749,7 +749,7 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
               <button
                 aria-label="停止任务"
                 onPointerDown={(event) => event.preventDefault()}
-                className="icon bg-ink text-surface"
+                className="icon prominent"
                 disabled={busy || !connected || stopAccepted || task.done}
                 onClick={stop}
               >
@@ -757,7 +757,7 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
               </button>
             ) : (
               <button
-                className="icon bg-ink text-surface"
+                className="icon prominent"
                 aria-label="发送消息"
                 onPointerDown={(event) => event.preventDefault()}
                 disabled={
