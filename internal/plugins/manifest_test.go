@@ -217,6 +217,9 @@ func TestWorkCatalogSnapshot(t *testing.T) {
 			checkAsset := func(kind string, c Contribution) {
 				t.Helper()
 				value, err := verified.Asset(c)
+				if c.Frame == "react" {
+					value, err = verified.ReactModule(m, kind, c.ID)
+				}
 				if err != nil || value == "" {
 					t.Fatalf("asset %s %s: %v", kind, c.ID, err)
 				}
