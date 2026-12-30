@@ -33,7 +33,6 @@ run('pnpm', ['generate']);
 run('pnpm', ['plugin:pack']);
 run('sh', ['deploy/work-relay/build.sh']);
 run('pnpm', ['build:cli', '--all']);
-run('node', ['scripts/release/prepare-testing-runtime.mjs']);
 run('pnpm', ['build:web']);
 run(
   'node',

@@ -34,6 +34,8 @@ export default defineConfig(({ command }) => ({
   resourcesExclude: [
     '*/icon.go',
     ...(command === 'build' && !embed ? [] : ['*/frontend.zip']),
+    // Optional testing runtimes are distributed separately from the application.
+    '**/work-testing',
     // Older checkouts can still have generated CLI binaries under resources/.
     '*/bin/chat',
     '*/bin/chat.exe',

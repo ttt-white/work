@@ -7,8 +7,8 @@ import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import runtime from '../../internal/backend/testing-runtime.json' with { type: 'json' };
 
-// The app and the release builder use the same reviewed archive descriptor.
-// Only the verified sidecar is bundled; no plugin source or user state is copied.
+// Prepare the optional runtime for local use, using the app's reviewed descriptor.
+// It is distributed separately and excluded from application packages.
 export async function prepareTestingRuntime({ descriptor = runtime, root = 'resources', fetcher = fetch } = {}) {
   const { name, target, sha, size, url } = descriptor;
   assert.equal(basename(name), name);

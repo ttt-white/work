@@ -4,6 +4,7 @@ import { createHash, createPublicKey, verify } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { auditDesktopArchive, reportPackageSizes } from './audit-desktop.mjs';
 import { assets, platforms, releases, stable, updates, version } from './catalog.mjs';
 import { compareVersions, releaseSection } from './changelog.mjs';
 
@@ -59,7 +60,9 @@ export function verifyRelease(dir = releaseDir) {
       assert(verify(null, Buffer.from(statement), key, Buffer.from(record.signature2, 'base64')), name + ' signature2');
       expected.add(name);
     };
-    check(data, 'archive', '', 'work-' + version + '-' + target + '.tar.gz');
+    const archive = 'work-' + version + '-' + target + '.tar.gz';
+    check(data, 'archive', '', archive);
+    auditDesktopArchive(path(archive), target);
     for (const delta of data.deltas ?? []) {
       assert(stable.test(delta.from) && compareVersions(delta.from, version) < 0, manifest + ' delta');
       check(delta, 'delta', delta.from, 'work-' + delta.from + '-to-' + version + '-' + target + '.delta');
@@ -79,6 +82,8 @@ export function verifyRelease(dir = releaseDir) {
       return digest(path(name)) + '  ' + name;
     });
   assert.equal(readFileSync(path(files.sums), 'utf8'), lines.join('\n') + '\n', 'SHA256SUMS');
+  const packages = all.filter((name) => /^(?:work-setup-|work_[0-9]|work-[0-9].*\.(?:dmg|tar\.gz|rpm)$)/.test(name));
+  console.table(reportPackageSizes(packages.map(path)));
   console.log('Work ' + version + ' · ' + all.length + ' 个发布文件，6 份签名更新清单，校验通过');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) verifyRelease(process.argv[2]);

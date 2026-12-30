@@ -42,6 +42,8 @@ git push --atomic origin main refs/tags/v0.1.1
 
 ## 签名、构建与校验
 
+- **包内容与体积**　遵循 [work-release 技能](../.agents/skills/work-release/SKILL.md)。发布校验逐个检查六平台自动更新归档的资源白名单，夹带额外目录或文件时拒绝发布。主应用安装包或完整更新包超过 20 MB（20,000,000 字节）会输出提醒，发布前须向用户报告大小、相对上一正式版的变化及主要占用；不能用修改阈值代替排查。
+- **可选组件**　测试运行包独立发布在插件仓库，不包含在主应用安装包与更新包中。`resources/*/work-testing` 即使在本机存在也必须排除，正式构建不下载该包。需要离线安装时，从 `ttt-white/work-plugin` 的 `testing-runtime-v0.1.0` 发行下载清单指定的 ZIP，放入 Work 配置目录的 `plugins/testing-web/incoming` 后在测试插件中准备共享运行环境；安装时验证固定大小和 SHA-256。
 - [公开更新配置](../scripts/release/updates.json)指定仓库、更新公钥和更新日志。应用标识为 `com.ttjl.work`。移动仓库、修改应用标识或更换公钥前需要规划旧版迁移，否则已安装的客户端可能收不到更新。
 - GitHub 的 `work-release` 环境只允许 `v*` 标签，环境 Secret `MYGO_UPDATER_PRIVATE_KEY` 仅传入签名构建步骤。请妥善保管离线备份，避免把私钥写进代码、日志和产物。更新签名独立于 Apple 公证和 Windows Authenticode 签名。
 - 完整本机构建需要 macOS、完整 Xcode、Go（版本见 `go.mod`）、Node.js、pnpm、NSIS、zip 和 unzip。执行 `pnpm install --frozen-lockfile` 后，使用安全的环境变量注入更新私钥并运行 `pnpm release:build`。产物写入 `build/releases/vX.Y.Z/`。运行 `pnpm release:verify` 可独立核对文件、版本、URL、双签名、日志及摘要，无需私钥。

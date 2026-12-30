@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { prepareTestingRuntime } from '../scripts/release/prepare-testing-runtime.mjs';
 
-test('内置测试运行包只复用匹配内容，拒绝损坏下载并保留原文件', async (t) => {
+test('独立测试运行包只复用匹配内容，拒绝损坏下载并保留原文件', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'work-testing-runtime-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bytes = Buffer.from('verified runtime fixture');
