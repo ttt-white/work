@@ -141,4 +141,4 @@ VS Code 用户会自动获得:
 8. **应用配置在 `mygo.config.ts`**（名称、标识符 `com.ttjl.work`、版本、构建/开发命令、资源与打包输出）
 9. **MyGo 版本固定在 `go.mod`**（`github.com/egoist/mygo v1.0.0-beta.17`），CLI 和运行时版本为 `mygo-cli@^1.0.0-beta.17` 和 `mygo-runtime@^1.0.0-beta.17`，升级时保持同步；`pnpm exec mygo doctor` 可检查本机环境
 10. **Go 绑定方法需导出**（首字母大写），`mygo generate` 才会将其转换为前端可调用的类型安全函数；需要前端监听的事件使用 `mygo.NewEvent`
-11. **构建和发布前使用 [work-release 技能](.agents/skills/work-release/SKILL.md)**：验证实际包内容；主应用下载包超过 20 MB 必须提醒用户；禁止把可选测试环境、依赖、源码、缓存或用户数据误装入主包。
+11. **构建和发布前使用 [work-release 技能](.agents/skills/work-release/SKILL.md)**：验证实际包内容；应用及插件等发行包超过 20 MB 必须提醒用户；禁止把可选测试环境、依赖、源码、缓存或用户数据误装入主包。
