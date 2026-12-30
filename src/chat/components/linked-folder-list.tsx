@@ -230,8 +230,8 @@ export function ConversationFileDialog({ preview }: { preview: ConversationPrevi
         className="h-[min(760px,90dvh)] max-w-[1040px] gap-0 overflow-hidden p-0"
         data-conversation-preview={target.path}
       >
-        <header className="border-border flex h-12 shrink-0 items-center gap-2 border-b pr-12 pl-4">
-          <DialogTitle className="min-w-0 truncate text-sm font-medium" title={absolute}>
+        <header className="border-border flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b py-2 pr-12 pl-4">
+          <DialogTitle className="min-w-0 flex-1 basis-28 truncate text-sm font-medium" title={absolute}>
             {fileName(target.path)}
           </DialogTitle>
           <span className="text-muted-foreground mr-auto shrink-0 text-xs">只读</span>

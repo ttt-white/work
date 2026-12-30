@@ -281,7 +281,7 @@ export function ComposerToolbar({
               </Button>
             </PopoverTrigger>
           </div>
-          <PopoverContent side="top" align="start" tone="menu" className="w-max max-w-72">
+          <PopoverContent aria-label="更多聊天控件" side="top" align="start" tone="menu" className="w-max max-w-72">
             <div className="flex flex-col gap-2">
               {controls
                 .filter((item) => layout.hidden.includes(item.id))

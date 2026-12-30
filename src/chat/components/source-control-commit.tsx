@@ -1,7 +1,7 @@
 import { Textarea } from '@/chat/ui/textarea';
 import { CommitFailureNotice } from './source-control-recovery';
 import { useEffect, useRef, useState } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { SourceControlSelect } from './source-control-select';
 import { RefreshCw, Save, Sparkles, Square, TriangleAlert, X } from 'lucide-react';
 import { AppService, type CommitMessageRecipe } from '@/mygo';
@@ -93,10 +93,10 @@ function GenerationDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/55 backdrop-blur-[2px]" />
+        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/35" />
         <Dialog.Content
           data-commit-generation-dialog=""
-          className="border-floating-border text-foreground fixed top-1/2 left-1/2 z-[101] grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl min-w-0 -translate-1/2 grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto rounded-lg border bg-(--dialog-surface) p-4 shadow-floating outline-none"
+          className="border-floating-border text-foreground shadow-floating fixed top-1/2 left-1/2 z-[101] grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl min-w-0 -translate-1/2 grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto rounded-lg border bg-(--dialog-surface) p-4 outline-none"
           onKeyDown={(e) => e.stopPropagation()}
         >
           <header className="flex flex-col gap-2 pr-7">
@@ -213,7 +213,8 @@ export function CommitArea({ repository, ...props }: CommitActionsProps & { repo
   return (
     <div className="px-2 pb-1">
       <div className="relative">
-        <Textarea variant="plain"
+        <Textarea
+          variant="plain"
           rows={commitMessageRows(commitDraft)}
           value={commitDraft}
           spellCheck={false}
@@ -236,7 +237,8 @@ export function CommitArea({ repository, ...props }: CommitActionsProps & { repo
         />
         {enabled &&
           (generating ? (
-            <Button variant="plain"
+            <Button
+              variant="plain"
               type="button"
               className="group text-muted-foreground hover:bg-destructive/10 hover:text-destructive absolute top-1.5 right-1.5 inline-flex size-5 items-center justify-center rounded"
               tooltip
@@ -247,7 +249,8 @@ export function CommitArea({ repository, ...props }: CommitActionsProps & { repo
               <Square className="hidden size-3.5 fill-current group-hover:block" />
             </Button>
           ) : (
-            <Button variant="plain"
+            <Button
+              variant="plain"
               type="button"
               aria-disabled={blockGenerate}
               tooltip={generateHint || true}

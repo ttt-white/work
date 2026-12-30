@@ -1,6 +1,6 @@
 import { diffLines } from 'diff';
 import { RefreshCw } from 'lucide-react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { Button } from '@/chat/ui/button';
 import { cn } from '@/lib/class-names';

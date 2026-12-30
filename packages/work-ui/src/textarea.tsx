@@ -1,4 +1,5 @@
 import { useImeTextField } from './use-ime-text-field';
+import { useFieldControlProps } from './field';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 
@@ -19,6 +20,7 @@ const textareaVariants = cva('', {
 
 const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'textarea'> & VariantProps<typeof textareaVariants>>(
   ({ className, variant, ...props }, ref) => {
+    const field = useFieldControlProps(props);
     const ime = useImeTextField<HTMLTextAreaElement>(props);
     return (
       <textarea
@@ -41,6 +43,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'tex
         }
         {...props}
         {...ime}
+        {...field}
       />
     );
   },

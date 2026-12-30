@@ -251,6 +251,7 @@ export function GraphFiles({
             </Button>
           </PopoverTrigger>
           <PopoverContent
+            aria-label="筛选文件"
             align="end"
             className="scrollbar-sleek flex max-h-[min(26rem,var(--radix-popover-content-available-height))] w-56 flex-col gap-2 overflow-auto p-3 text-xs"
           >

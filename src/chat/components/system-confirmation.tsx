@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { LoaderCircle } from 'lucide-react';
 import { Button } from '@/chat/ui/button';
 

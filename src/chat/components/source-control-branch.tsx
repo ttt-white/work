@@ -241,6 +241,7 @@ export function SourceBranchHeader({
               </Button>
             </PopoverTrigger>
             <PopoverContent
+              aria-label="切换分支"
               tone="panel"
               align="start"
               collisionPadding={8}

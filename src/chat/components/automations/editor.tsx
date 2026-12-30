@@ -243,6 +243,7 @@ export default function AutomationEditor({
                 </Button>
               </PopoverTrigger>
               <PopoverContent
+                aria-label="选择自动化模板"
                 align="end"
                 className="scrollbar-sleek grid max-h-[calc(var(--radix-popover-content-available-height)-2px)] w-96 max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto p-3"
               >

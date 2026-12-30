@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { PluginService, type Manifest, type PluginRef } from '../../mygo';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Field, FieldLabel } from '../ui/field';
 import { SelectField } from '../ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { activePlugins, hasGrant } from './model';
@@ -44,6 +45,7 @@ const families = [
 function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pending; scope: PluginRef; manifest: Manifest }) {
   const [fields, set] = useState<Values>({ protocol: 'openai-chat', family: families[0]! });
   const [mediaProblem, problem] = useState('');
+  const formId = useId();
   const review = 'webTicket' in data ? data.review : null;
   const model = review?.form === 'model';
   const login = review?.form === 'login';
@@ -52,9 +54,10 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
     : !model || (!!fields['baseURL']?.trim() && !!fields['name']?.trim() && !!fields['key']?.trim());
   function field(key: string, label: string, secret = false) {
     return (
-      <div className="grid gap-1">
-        <span className="text-xs font-medium">{label}</span>
+      <Field>
+        <FieldLabel htmlFor={formId + key}>{label}</FieldLabel>
         <Input
+          id={formId + key}
           aria-label={label}
           type={secret ? 'password' : 'text'}
           value={fields[key] ?? ''}
@@ -62,7 +65,7 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
           autoComplete={secret ? 'new-password' : 'off'}
           onChange={(e) => set({ ...fields, [key]: e.target.value })}
         />
-      </div>
+      </Field>
     );
   }
   return (

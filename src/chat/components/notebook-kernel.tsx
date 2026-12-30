@@ -2,7 +2,7 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { SelectField } from '@/chat/ui/select';
 import { useCallback, useRef, useState } from 'react';
 import { ChevronDown, Eraser, FastForward, Loader2, Play, RotateCcw, Square } from 'lucide-react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { isMyGo } from 'mygo-runtime';
 import { AppService } from '@/mygo';
 import { useShellActions, type FileTabState } from '@/chat/store';

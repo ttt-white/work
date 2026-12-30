@@ -1,7 +1,7 @@
 import { requestDocumentClose, usePluginDocumentOpen } from '../plugins/document-guard';
 import { isRemote } from '../lib/remote-window';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { isMyGo } from 'mygo-runtime';
 import { AppService, events, type EditorCloseRequest } from '@/mygo';
 import type { FileTabState, ShellActions } from '@/chat/store';
@@ -170,11 +170,13 @@ export function useEditorClose({ files, running, terminals }: WindowTargets, act
       const check = requestDocumentClose();
       if (!check) return next();
       closingPlugin.current = request.id;
-      void check.catch(() => false).then((ok) => {
-        closingPlugin.current = undefined;
-        if (ok) next();
-        else void AppService.resolveEditorClose(request.id, false).catch(() => {});
-      });
+      void check
+        .catch(() => false)
+        .then((ok) => {
+          closingPlugin.current = undefined;
+          if (ok) next();
+          else void AppService.resolveEditorClose(request.id, false).catch(() => {});
+        });
     });
     const offCancel = events.editorQuitCanceled.on(() => {
       discarded.current = undefined;

@@ -3,6 +3,7 @@ import * as RadioGroupPrimitive from 'radix-ui/radio-group';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Circle } from 'lucide-react';
 import { cn } from '@/lib/class-names';
+import { useFieldControlProps } from './field';
 
 const radioGroupVariants = cva('', {
   variants: {
@@ -40,12 +41,14 @@ function RadioGroup({
   layout = 'default',
   ...props
 }: React.ComponentProps<typeof RadioGroupPrimitive.Root> & VariantProps<typeof radioGroupVariants>) {
+  const fieldProps = useFieldControlProps(props);
   return (
     <RadioGroupPrimitive.Root
       data-slot="radio-group"
       data-layout={layout}
       className={cn(radioGroupVariants({ layout }), className)}
       {...props}
+      {...fieldProps}
     />
   );
 }

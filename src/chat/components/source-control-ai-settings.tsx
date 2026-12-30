@@ -13,7 +13,7 @@ import { AGENT_NAMES } from '@/chat/data';
 import { AgentIcon } from './AgentIcon';
 import { SettingsCard, SettingsDisclosure, SettingsRow } from './settings-layout';
 import { SourceControlModelPicker } from './model-picker';
-import * as AlertDialog from 'radix-ui/alert-dialog';
+import * as AlertDialog from '@/chat/ui/alert-dialog-base';
 import { Info } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useShell } from '@/chat/store';

@@ -180,13 +180,7 @@ export function ExplorerRoot({
           ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="xs"
-                className="min-w-0 shrink"
-                disabled={disabled}
-                aria-label="资源管理器根目录"
-              >
+              <Button variant="ghost" size="xs" className="min-w-0 shrink" disabled={disabled} aria-label="资源管理器根目录">
                 {!root ? <FolderTree /> : null}
                 <span className="truncate" ref={titleOnOverflow(name)}>
                   {name}
@@ -214,7 +208,12 @@ export function ExplorerRoot({
             <Info />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" collisionPadding={8} className="w-72 max-w-[var(--radix-popover-content-available-width)]">
+        <PopoverContent
+          aria-label="关于稀疏检出范围"
+          align="end"
+          collisionPadding={8}
+          className="w-72 max-w-[var(--radix-popover-content-available-width)]"
+        >
           <div className="space-y-2 p-3 text-xs">
             <p className="font-medium">稀疏检出</p>
             <p>切换目录只会改变显示范围。仓库根目录会显示已检出的根目录文件和上级目录文件。</p>

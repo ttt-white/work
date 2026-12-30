@@ -2,6 +2,7 @@ import * as React from 'react';
 import * as SliderPrimitive from 'radix-ui/slider';
 
 import { cn } from '@/lib/class-names';
+import { useFieldControlProps } from './field';
 
 type SliderProps = React.ComponentProps<typeof SliderPrimitive.Root> & {
   thumbLabels?: readonly string[];
@@ -10,6 +11,7 @@ type SliderProps = React.ComponentProps<typeof SliderPrimitive.Root> & {
 
 function Slider({ className, value, defaultValue, thumbLabels, thumbValueLabels, ...props }: SliderProps): React.ReactElement {
   const thumbCount = Math.max((value ?? defaultValue)?.length ?? 1, 1);
+  const fieldProps = useFieldControlProps(props);
 
   return (
     <SliderPrimitive.Root
@@ -33,7 +35,8 @@ function Slider({ className, value, defaultValue, thumbLabels, thumbValueLabels,
         <SliderPrimitive.Thumb
           key={index}
           data-slot="slider-thumb"
-          aria-label={thumbLabels?.[index]}
+          {...fieldProps}
+          aria-label={thumbLabels?.[index] ?? props['aria-label']}
           aria-valuetext={thumbValueLabels?.[index]}
           className={cn(
             'border-primary/40 bg-background relative block size-5 cursor-grab rounded-full border shadow-sm active:cursor-grabbing',

@@ -152,12 +152,13 @@ export function ProjectIconSettings({
         </div>
       </div>
       <Tabs.Root defaultValue={kind} className="flex flex-col gap-3">
-        <Tabs.List className="border-border flex h-8 items-center gap-2 border-b" aria-label="图标类型">
+        <Tabs.List className="border-border flex min-h-8 flex-wrap items-center gap-2 border-b" aria-label="图标类型">
           {Object.entries(tabLabels).map(([key, label]) => (
             <Tabs.Trigger
+              data-slot="tabs-trigger"
               value={key}
               key={key}
-              className="text-muted-foreground data-[state=active]:text-foreground data-[state=active]:border-foreground h-8 cursor-pointer border-b-2 border-transparent px-2 text-xs font-medium"
+              className="text-muted-foreground data-[state=active]:text-action-text data-[state=active]:border-primary focus-visible:ring-ring min-h-8 cursor-pointer rounded-t-md border-b-2 border-transparent px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2"
             >
               {label}
             </Tabs.Trigger>

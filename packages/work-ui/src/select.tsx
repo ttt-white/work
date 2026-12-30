@@ -6,6 +6,7 @@ import * as SelectPrimitive from 'radix-ui/select';
 import { cva, type VariantProps } from 'class-variance-authority';
 
 import { cn } from './class-names';
+import { useFieldControlProps } from './field';
 import { FloatingLayerContext, useFloatingLayer } from './floating-layer';
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
@@ -50,6 +51,7 @@ function SelectTrigger({
   VariantProps<typeof selectTriggerVariants> & {
     size?: 'xs' | 'sm' | 'default';
   }) {
+  const field = useFieldControlProps(props);
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
@@ -61,6 +63,7 @@ function SelectTrigger({
         className,
       )}
       {...props}
+      {...field}
     >
       {children}
       <SelectPrimitive.Icon asChild>
@@ -79,6 +82,7 @@ function SelectContent({
   sideOffset = 4,
   collisionPadding = 8,
   portalContainer,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content> & {
   portalContainer?: HTMLElement | null;
@@ -102,6 +106,10 @@ function SelectContent({
           sideOffset={sideOffset}
           collisionPadding={collisionPadding}
           {...props}
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
+            else onEscapeKeyDown?.(event);
+          }}
         >
           <SelectScrollUpButton />
           <SelectPrimitive.Viewport className="scrollbar-sleek min-h-0 w-full scroll-my-1 overscroll-contain p-1">

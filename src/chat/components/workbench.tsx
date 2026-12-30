@@ -1096,6 +1096,7 @@ function PaneHeader({
         <Popover open={picker === 'new'} onOpenChange={(open) => setPicker(open ? 'new' : null)}>
           <PopoverAnchor className="pointer-events-none absolute right-6 bottom-0" />
           <PopoverContent
+            aria-label="新建标签页"
             align="end"
             sideOffset={6}
             tone="menu"

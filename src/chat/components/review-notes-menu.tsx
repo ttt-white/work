@@ -1,4 +1,4 @@
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { ChevronDown, Copy, Loader2, Send, Trash2, X } from 'lucide-react';
 import { useReviewNotes } from '@/chat/lib/use-review-notes';
 import type { ReviewNote } from '@/chat/lib/review-notes';

@@ -1,5 +1,5 @@
 import { Input } from '@/chat/ui/input';
-import {NumberField} from '@/chat/ui/number-field';
+import { NumberField } from '@/chat/ui/number-field';
 import { ChevronRight } from 'lucide-react';
 import * as Radio from 'radix-ui/radio-group';
 import { useShellActions } from '@/chat/store';
@@ -39,9 +39,11 @@ function Choices<T extends string>({
         >
           {options.map(([id, name]) => (
             <Radio.Item
+              data-slot="radio-group-item"
+              data-variant="pill"
               key={id}
               value={id}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground grow rounded-sm px-3 py-1 text-center text-sm transition-colors outline-none focus-visible:ring-[3px] data-[state=checked]:font-medium"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground min-h-7 grow rounded-sm px-3 py-1 text-center text-sm transition-colors outline-none focus-visible:ring-[3px] data-[state=checked]:font-medium"
             >
               {name}
             </Radio.Item>
@@ -155,7 +157,8 @@ export function EditorSettings() {
           title="编辑器字体"
           description="适用于编辑器和差异视图。留空以使用终端字体。"
           control={
-            <Input surface="plain"
+            <Input
+              surface="plain"
               aria-label="编辑器字体"
               autoComplete="off"
               spellCheck={false}

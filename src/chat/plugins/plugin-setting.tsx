@@ -2,6 +2,7 @@ import { recovery, recoveryError } from '../lib/recovery-drafts';
 import { useId, useState } from 'react';
 import { PluginService, type Contribution, type Manifest } from '../../mygo';
 import { Button } from '../ui/button';
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from '../ui/field';
 import { Input } from '../ui/input';
 import { SelectField } from '../ui/select';
 import { Switch } from '../ui/switch';
@@ -134,7 +135,7 @@ export function PluginSetting({
     }
     change({ text, base, revision });
   }
-  const hint = useId();
+  const controlId = useId();
   if (!spec)
     return (
       <p role="alert" className="text-status-warning-text px-3 py-2 text-xs">
@@ -156,25 +157,29 @@ export function PluginSetting({
       discard();
     });
   const field = {
+    id: controlId,
     value,
     disabled: busy,
     'aria-label': spec.title,
     'aria-invalid': !!error,
-    'aria-describedby': error ? hint : undefined,
   };
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-3 border-t border-(--work-divider) py-2.5 first:border-t-0">
-      <div className="min-w-0 flex-1 basis-32">
-        <p className="text-[13px] font-medium">{spec.title}</p>
-        {typeof spec.description === 'string' && <p className="text-muted-foreground text-xs">{spec.description}</p>}
+    <Field
+      orientation="horizontal"
+      className="flex-wrap items-center gap-3 border-t border-(--work-divider) py-2.5 first:border-t-0"
+    >
+      <FieldContent className="basis-32">
+        <FieldLabel htmlFor={controlId}>{spec.title}</FieldLabel>
+        {typeof spec.description === 'string' && <FieldDescription className="text-xs">{spec.description}</FieldDescription>}
         {raw !== undefined && stored === undefined && (
           <p role="alert" className="text-status-warning-text text-xs">
             已保存的值无法读取，可重置或重新填写。
           </p>
         )}
-      </div>
+      </FieldContent>
       {spec.enum?.length ? (
         <SelectField
+          id={controlId}
           className="w-auto max-w-full"
           value={initial == null ? '' : JSON.stringify(initial)}
           placeholder="请选择"
@@ -187,7 +192,7 @@ export function PluginSetting({
           change={(v) => save(JSON.parse(v) as Scalar)}
         />
       ) : spec.type === 'boolean' ? (
-        <Switch disabled={busy} checked={initial === true} aria-label={spec.title} onCheckedChange={save} />
+        <Switch id={controlId} disabled={busy} checked={initial === true} aria-label={spec.title} onCheckedChange={save} />
       ) : (
         <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1 basis-32">
@@ -203,11 +208,7 @@ export function PluginSetting({
                 onChange={(e) => setValue(e.target.value)}
               />
             )}
-            {error && (
-              <p id={hint} role="alert" className="text-destructive mt-1 text-xs">
-                {error}
-              </p>
-            )}
+            {error && <FieldError className="mt-1 text-xs">{error}</FieldError>}
           </div>
           {warning && (
             <p role="alert" className="text-destructive basis-full text-xs">
@@ -237,6 +238,6 @@ export function PluginSetting({
           重置
         </Button>
       )}
-    </div>
+    </Field>
   );
 }

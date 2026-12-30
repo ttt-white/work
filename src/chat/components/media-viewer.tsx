@@ -1,6 +1,6 @@
 import { forImageSave } from '@/chat/lib/preview-bytes';
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { isMyGo } from 'mygo-runtime';
 import { Check, Copy, Download, FileText, Maximize, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -118,7 +118,7 @@ function ViewerContent({ image, onClose }: { image: ViewerImage; onClose: () => 
       data-native-chat-media-viewer=""
       aria-describedby={undefined}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex min-h-0 flex-col overflow-hidden bg-black/80 outline-none"
+      className="fixed inset-0 z-50 flex max-h-none min-h-0 max-w-none flex-col overflow-hidden bg-black/80 outline-none"
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });

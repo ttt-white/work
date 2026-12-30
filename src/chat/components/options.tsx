@@ -19,7 +19,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
 import { cn } from '@/lib/class-names';
 
 const loadModels = () => import('./model-picker');
-const HarnessSwitcherPopover = retryableLazy('模型选择器', async () => ({ default: (await loadModels()).HarnessSwitcherPopover }));
+const HarnessSwitcherPopover = retryableLazy('模型选择器', async () => ({
+  default: (await loadModels()).HarnessSwitcherPopover,
+}));
 const preloadModels = () => {
   void loadModels().catch(() => {});
 };
@@ -238,17 +240,11 @@ export function SessionOptionPickers({ focusComposer }: { focusComposer?: (() =>
                   <AgentIcon agent={targetAgent} size={12} />
                 </span>
               ) : null}
-              <span className="text-chat-foreground truncate">
-                {modelLabel}
-              </span>
+              <span className="text-chat-foreground truncate">{modelLabel}</span>
               {options.pill ? <span className="shrink-0">{options.pill}</span> : null}
               <ChevronDown className="size-3 shrink-0" />
             </span>
-            <span
-              data-composer-compact-icon
-              aria-hidden
-              className="-mx-0.5 hidden size-3.5 shrink-0"
-            >
+            <span data-composer-compact-icon aria-hidden className="-mx-0.5 hidden size-3.5 shrink-0">
               <span className="grid size-full place-items-center">
                 <AgentIcon agent={state.available.length ? targetAgent : null} size={14} className="size-3.5" />
               </span>
@@ -256,6 +252,7 @@ export function SessionOptionPickers({ focusComposer }: { focusComposer?: (() =>
           </Button>
         </PopoverTrigger>
         <PopoverContent
+          aria-label="选择智能体和模型"
           align="end"
           side="top"
           collisionPadding={8}

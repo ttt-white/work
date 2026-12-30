@@ -47,7 +47,8 @@ function renderMenuItems(
     if (item.kind === 'separator') return <div key={item.id} className="tab-context-separator" role="separator" />;
     if (item.kind === 'submenu') {
       return (
-        <Button variant="plain"
+        <Button
+          variant="plain"
           key={item.id}
           type="button"
           role="menuitem"
@@ -68,7 +69,8 @@ function renderMenuItems(
       );
     }
     return (
-      <Button variant="plain"
+      <Button
+        variant="plain"
         key={item.id}
         type="button"
         role="menuitem"
@@ -101,6 +103,7 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
   const [position, setPosition] = useState({ left: menu.x, top: menu.y });
   const [openSubmenuId, setOpenSubmenuId] = useState<string | null>(null);
   const [submenuPosition, setSubmenuPosition] = useState({ left: menu.x, top: menu.y });
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const element = menuRef.current;
@@ -110,9 +113,26 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
   }, [menu.x, menu.y, menu.items]);
 
   useEffect(() => {
+    if (!restoreFocusRef.current && document.activeElement instanceof HTMLElement) {
+      restoreFocusRef.current = document.activeElement;
+    }
     const first = menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
     first?.focus({ preventScroll: true });
   }, [menu]);
+
+  useEffect(
+    () => () => {
+      const focused = document.activeElement;
+      const restore = restoreFocusRef.current;
+      if (
+        restore?.isConnected &&
+        (!focused || focused === document.body || menuRef.current?.contains(focused) || submenuRef.current?.contains(focused))
+      ) {
+        restore.focus({ preventScroll: true });
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
@@ -121,8 +141,15 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
       onClose();
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
+        if (submenuRef.current?.contains(document.activeElement)) {
+          setOpenSubmenuId(null);
+          menuRef.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus({ preventScroll: true });
+          return;
+        }
         onClose();
       }
     };
@@ -160,6 +187,12 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
         aria-label={menu.label ?? '上下文菜单'}
         style={{ width: menu.width, left: `${position.left}px`, top: `${position.top}px` }}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Tab') {
+            event.preventDefault();
+            onClose();
+            return;
+          }
           if (event.key === 'ArrowRight') {
             const target = event.target;
             if (target instanceof HTMLButtonElement && target.dataset['contextSubmenu']) {
@@ -214,8 +247,15 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
           data-context-submenu-panel={submenu.id}
           style={{ left: `${submenuPosition.left}px`, top: `${submenuPosition.top}px` }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Tab') {
+              event.preventDefault();
+              onClose();
+              return;
+            }
             if (event.key === 'ArrowLeft') {
               event.preventDefault();
+              event.stopPropagation();
               setOpenSubmenuId(null);
               menuRef.current?.querySelector<HTMLButtonElement>(`[data-context-submenu="${submenu.id}"]`)?.focus();
             }
@@ -227,6 +267,12 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
             } else if (event.key === 'ArrowUp') {
               event.preventDefault();
               buttons[(index - 1 + buttons.length) % buttons.length]?.focus();
+            } else if (event.key === 'Home') {
+              event.preventDefault();
+              buttons[0]?.focus();
+            } else if (event.key === 'End') {
+              event.preventDefault();
+              buttons[buttons.length - 1]?.focus();
             } else if ((event.key === 'Enter' || event.key === ' ') && document.activeElement instanceof HTMLButtonElement) {
               event.preventDefault();
               document.activeElement.click();

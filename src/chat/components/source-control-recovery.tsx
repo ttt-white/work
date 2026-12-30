@@ -1,7 +1,7 @@
 import { Textarea } from '@/chat/ui/textarea';
 import { Checkbox } from '@/chat/ui/checkbox';
 import { useEffect, useRef, useState } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import {
   ChevronDown,
   GitMerge,

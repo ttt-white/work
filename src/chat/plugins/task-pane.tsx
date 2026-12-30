@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { PluginTaskBinding, PluginPane } from '../lib/plugin-panes';
 import { useShellActions } from '../store';
 import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { usePlugins } from './client';
 import { resolvePluginPage } from './model';
 import { PluginPanel } from './panel';
@@ -29,8 +29,10 @@ export function ClosePluginTask({ task }: { task: PluginTaskBinding }) {
       }}
     >
       <DialogContent>
-        <DialogTitle>隐藏任务窗格</DialogTitle>
-        <DialogDescription>隐藏后任务继续运行。可从插件页面重新打开，或在任务窗格中停止任务。</DialogDescription>
+        <DialogHeader>
+          <DialogTitle>隐藏任务窗格</DialogTitle>
+          <DialogDescription>隐藏后任务继续运行。可从插件页面重新打开，或在任务窗格中停止任务。</DialogDescription>
+        </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => actions.resolvePluginClose(task, false)}>
             返回任务

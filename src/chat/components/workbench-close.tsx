@@ -2,7 +2,7 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { useShell } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
 import { Checkbox } from '@/chat/ui/checkbox';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { useRef, useState } from 'react';
 import { ClosePluginTask } from '../plugins/task-pane';
 import { RunningCloseDialog, UnsavedFileDialog } from './editor-close';

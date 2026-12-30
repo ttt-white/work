@@ -3,8 +3,8 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { useSessionArchive } from '@/chat/lib/use-session-archive';
 import { Input } from '@/chat/ui/input';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import * as AlertDialog from 'radix-ui/alert-dialog';
-import * as Dialog from 'radix-ui/dialog';
+import * as AlertDialog from '@/chat/ui/alert-dialog-base';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { isMyGo } from 'mygo-runtime';
 import {
   ChevronDown,

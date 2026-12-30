@@ -3,7 +3,7 @@ import { AppService } from '@/mygo';
 import { useShell } from '../store';
 import { recovery, recoveryEvent, recoveryScope, scopeParts, type RecoveryRow } from '../lib/recovery-drafts';
 import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { SelectField } from '../ui/select';
 import { diffLines } from 'diff';
@@ -79,10 +79,12 @@ export default function RecoveryCenter({ close }: { close: () => void }) {
       }}
     >
       <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto text-sm">
-        <DialogTitle className="font-semibold">草稿与恢复</DialogTitle>
-        <DialogDescription className="text-muted-foreground text-xs">
-          本机存储约 {(state.size / 1048576).toFixed(2)} MiB。聊天最多保留 30 份。切换到原项目及分支后可恢复。
-        </DialogDescription>
+        <DialogHeader>
+          <DialogTitle className="font-semibold">草稿与恢复</DialogTitle>
+          <DialogDescription className="text-muted-foreground text-xs">
+            本机存储约 {(state.size / 1048576).toFixed(2)} MiB。聊天最多保留 30 份。切换到原项目及分支后可恢复。
+          </DialogDescription>
+        </DialogHeader>
         {state.error && (
           <p role="alert">
             {state.error}

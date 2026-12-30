@@ -85,7 +85,7 @@ export function GraphJump({
           <ChevronDown />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-72 flex-col gap-1 p-2">
+      <PopoverContent aria-label="跳转到分支、标签或提交" align="end" className="flex w-72 flex-col gap-1 p-2">
         <Input
           density="compact"
           aria-label="跳转到分支、标签或提交"
@@ -205,6 +205,7 @@ export function GitGraphFilter({
           </Button>
         </PopoverTrigger>
         <PopoverContent
+          aria-label="筛选分支和标签"
           align="start"
           collisionPadding={8}
           className="bg-popover flex max-h-[var(--radix-popover-content-available-height)] w-[28rem] max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-y-auto p-3"
@@ -448,7 +449,7 @@ export function GraphRefs({ refs, maxShown, color, current, workspaces, openTree
               +{overflow.length}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-72 p-4" onClick={(e) => e.stopPropagation()}>
+          <PopoverContent aria-label="更多分支和标签" className="w-72 p-4" onClick={(e) => e.stopPropagation()}>
             <div className="scrollbar-sleek max-h-72 space-y-1 overflow-auto">{overflow.map(badge)}</div>
           </PopoverContent>
         </Popover>

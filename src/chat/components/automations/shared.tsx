@@ -1,7 +1,7 @@
 import { hostName, isRemote, remoteID } from '@/chat/lib/remote-window';
 import { cn } from '@/lib/class-names';
 import { Input } from '@/chat/ui/input';
-import * as AlertDialog from 'radix-ui/alert-dialog';
+import * as AlertDialog from '@/chat/ui/alert-dialog-base';
 import { Boxes, ArrowLeft, Search, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/chat/ui/button';

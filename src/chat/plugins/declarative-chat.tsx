@@ -18,7 +18,7 @@ import { useExternalChat } from './external-chat';
 import { ChatConfiguration } from './chat-configuration';
 import type { ChatMessage } from '../types';
 import { Button } from '../ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../ui/sheet';
 import { SelectField } from '../ui/select';
 import { PanelLoading } from '../ui/panel-loading';
@@ -569,8 +569,10 @@ export default function DeclarativeChat(props: Props) {
         }}
       >
         <DialogContent className="max-w-3xl">
-          <DialogTitle>{preview?.title ?? '原文预览'}</DialogTitle>
-          <DialogDescription>来自插件核验的原文。</DialogDescription>
+          <DialogHeader>
+            <DialogTitle>{preview?.title ?? '原文预览'}</DialogTitle>
+            <DialogDescription>来自插件核验的原文。</DialogDescription>
+          </DialogHeader>
           <pre className="scrollbar-sleek overflow-auto text-sm whitespace-pre-wrap">{preview?.content}</pre>
         </DialogContent>
       </Dialog>

@@ -313,6 +313,7 @@ export function QuickCommandPopover({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor className="pointer-events-none absolute right-6 bottom-0" />
         <PopoverContent
+          aria-label="快捷命令"
           tone="menu"
           align="end"
           sideOffset={6}

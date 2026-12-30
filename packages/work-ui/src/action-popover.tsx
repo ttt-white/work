@@ -27,9 +27,9 @@ export function ActionPopover({
   const id = useId();
   const outside = useRef(false);
   const content = useRef<HTMLDivElement>(null);
-  const [desktop, setDesktop] = useState(() => matchMedia('(pointer: fine)').matches);
+  const [desktop, setDesktop] = useState(() => matchMedia('(min-width: 640px) and (pointer: fine)').matches);
   useEffect(() => {
-    const media = matchMedia('(pointer: fine)');
+    const media = matchMedia('(min-width: 640px) and (pointer: fine)');
     const update = () => setDesktop(media.matches);
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
@@ -63,6 +63,7 @@ export function ActionPopover({
         <DialogContent
           ref={content}
           showClose={!locked}
+          aria-describedby={description ? id + '-description' : undefined}
           onOpenAutoFocus={focusField}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -71,7 +72,7 @@ export function ActionPopover({
         >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description || title}</DialogDescription>
+            {description && <DialogDescription id={id + '-description'}>{description}</DialogDescription>}
           </DialogHeader>
           {children}
         </DialogContent>

@@ -61,7 +61,7 @@ export function AutoRenameBranchSetting({ search }: { search: string }) {
                 内置提示词
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-[520px] max-w-[calc(100vw-2rem)] p-3">
+            <PopoverContent aria-label="内置分支名称提示词" align="start" className="w-[520px] max-w-[calc(100vw-2rem)] p-3">
               <pre className="border-border bg-background max-h-72 overflow-auto rounded-md border px-3 py-2 font-mono text-[11px] whitespace-pre-wrap">
                 {example}
               </pre>

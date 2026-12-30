@@ -2,8 +2,10 @@ import * as React from 'react';
 import * as SwitchPrimitive from 'radix-ui/switch';
 
 import { cn } from './class-names';
+import { useFieldControlProps } from './field';
 
 function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+  const field = useFieldControlProps(props);
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
@@ -12,6 +14,7 @@ function Switch({ className, ...props }: React.ComponentProps<typeof SwitchPrimi
         className,
       )}
       {...props}
+      {...field}
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"

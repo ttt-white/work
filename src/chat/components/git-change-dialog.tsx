@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { AppService, type GitChangeAction } from '@/mygo';
 import { useShell } from '@/chat/store';
 import { Button } from '@/chat/ui/button';

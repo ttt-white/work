@@ -34,6 +34,7 @@ export function ColorPicker({
   trigger,
 }: ColorPickerProps): React.JSX.Element {
   const inputId = React.useId();
+  const errorId = inputId + '-error';
   const currentColor = resolveRepoBadgeColor(value);
   const [draftState, setDraftState] = React.useState(() => ({
     syncedColor: currentColor,
@@ -94,7 +95,7 @@ export function ColorPicker({
           </Button>
         )}
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3">
+      <PopoverContent align="start" className="w-64 p-3" aria-label={label}>
         <div className="flex flex-col gap-3">
           <HexColorPicker
             color={swatchColor}
@@ -130,9 +131,16 @@ export function ColorPicker({
             }}
             placeholder={currentColor}
             aria-invalid={hasInvalidDraft}
+            aria-describedby={hasInvalidDraft ? errorId : undefined}
+            autoComplete="off"
+            spellCheck={false}
             className="font-mono text-xs uppercase"
           />
-          {hasInvalidDraft ? <p className="text-destructive text-xs">无效的十六进制颜色。</p> : null}
+          {hasInvalidDraft ? (
+            <p id={errorId} className="text-destructive text-xs">
+              输入 3 位或 6 位十六进制颜色，例如 #0066d6。
+            </p>
+          ) : null}
         </div>
       </PopoverContent>
     </Popover>

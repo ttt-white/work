@@ -4,8 +4,10 @@ import { CheckIcon, MinusIcon } from 'lucide-react';
 import * as CheckboxPrimitive from 'radix-ui/checkbox';
 
 import { cn } from './class-names';
+import { useFieldControlProps } from './field';
 
 function Checkbox({ className, checked, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
+  const field = useFieldControlProps(props);
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
@@ -15,6 +17,7 @@ function Checkbox({ className, checked, ...props }: React.ComponentProps<typeof 
         className,
       )}
       {...props}
+      {...field}
     >
       <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="flex items-center justify-center text-current">
         {checked === 'indeterminate' ? <MinusIcon className="size-3.5" /> : <CheckIcon className="size-3.5" />}

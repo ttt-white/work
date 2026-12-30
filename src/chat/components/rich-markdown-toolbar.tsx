@@ -36,12 +36,13 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/chat/ui/popover';
 
 const icon =
   'text-muted-foreground hover:bg-accent hover:text-foreground hover:border-border/80 aria-pressed:bg-accent aria-pressed:text-foreground aria-pressed:border-border/80 flex h-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-transparent px-2 text-xs font-semibold [&_svg]:size-3.5';
-const gap = <span className="bg-(--work-divider) h-4 w-px shrink-0" />;
+const gap = <span className="h-4 w-px shrink-0 bg-(--work-divider)" />;
 export function RichMarkdownToolbar({ editor, tab }: { editor: Editor; tab: FileTabState }) {
   const { shell, actions } = useShell();
   const [link, setLink] = useState<string | null>(null);
   const button = (label: string, face: ReactNode, active: boolean, run: () => void) => (
-    <Button variant="plain"
+    <Button
+      variant="plain"
       type="button"
       className={icon}
       tooltip
@@ -107,7 +108,8 @@ export function RichMarkdownToolbar({ editor, tab }: { editor: Editor; tab: File
         onOpenChange={(open) => setLink(open ? String(editor.getAttributes('link')['href'] ?? '') : null)}
       >
         <PopoverTrigger asChild>
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             className={icon}
             onMouseDown={(e) => e.preventDefault()}
@@ -119,6 +121,7 @@ export function RichMarkdownToolbar({ editor, tab }: { editor: Editor; tab: File
           </Button>
         </PopoverTrigger>
         <PopoverContent
+          aria-label="编辑链接"
           className="flex w-72 items-center gap-1 p-1"
           onCloseAutoFocus={(e) => {
             e.preventDefault();
@@ -132,7 +135,8 @@ export function RichMarkdownToolbar({ editor, tab }: { editor: Editor; tab: File
               apply(link?.trim() ?? '');
             }}
           >
-            <Input surface="plain"
+            <Input
+              surface="plain"
               type="text"
               aria-label="编辑链接"
               placeholder="粘贴或输入链接..."
@@ -154,7 +158,14 @@ export function RichMarkdownToolbar({ editor, tab }: { editor: Editor; tab: File
       {button('图像', <ImageIcon />, false, () => void image())}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button variant="plain" type="button" className={cn(icon, 'shrink-0')} tooltip aria-label="更多块" onMouseDown={(e) => e.preventDefault()}>
+          <Button
+            variant="plain"
+            type="button"
+            className={cn(icon, 'shrink-0')}
+            tooltip
+            aria-label="更多块"
+            onMouseDown={(e) => e.preventDefault()}
+          >
             <Ellipsis />
           </Button>
         </DropdownMenuTrigger>

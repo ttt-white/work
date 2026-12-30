@@ -2235,7 +2235,7 @@ test('空枚举仍可输入，旧设置内容无效时可单独恢复，数字�
   const plugin = structuredClone(task);
   plugin.manifest.items = [
     { key: 'constructor', type: 'string', title: '别名', enum: [], default: '默认别名' },
-    { key: 'lines', type: 'integer', title: '行数', minimum: 1, maximum: 10, default: 3 },
+    { key: 'lines', type: 'integer', title: '行数', description: '保留 1 到 10 行记录', minimum: 1, maximum: 10, default: 3 },
   ].map((spec) => ({ ...spec, id: spec.key, kind: 'settings', setting: JSON.stringify(spec) }));
   const { page, rail } = await open(t, { withTask: false, packages: [plugin] });
   await page.evaluate(() => {
@@ -2253,12 +2253,35 @@ test('空枚举仍可输入，旧设置内容无效时可单独恢复，数字�
   const field = details.getByRole('spinbutton', { name: '行数' });
   const save = details.getByRole('button', { name: '保存', exact: true }).last();
   assert.equal(await field.inputValue(), '3');
+  const fieldId = await field.getAttribute('id');
+  await details
+    .locator('label')
+    .filter({ hasText: /^行数$/ })
+    .click();
+  assert.equal(await field.evaluate((el) => el === document.activeElement), true);
+  assert.equal(await details.getByLabel('行数', { exact: true }).getAttribute('id'), fieldId);
+  assert.equal(
+    await field.evaluate((el) =>
+      el
+        .getAttribute('aria-describedby')
+        ?.split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(' '),
+    ),
+    '保留 1 到 10 行记录',
+  );
   for (const value of ['0', '1.5', '11']) {
     await field.fill(value);
     assert.ok(await save.isDisabled());
     assert.equal(await field.getAttribute('aria-invalid'), 'true');
+    await page.waitForFunction((id) => {
+      const el = document.getElementById(id);
+      const error = document.getElementById(el?.getAttribute('aria-errormessage') ?? '');
+      return !!error?.textContent && el.getAttribute('aria-describedby')?.includes(error.id);
+    }, fieldId);
   }
   await field.fill('10');
+  await page.waitForFunction((id) => !document.getElementById(id)?.hasAttribute('aria-errormessage'), fieldId);
   await save.click();
   await reset.waitFor();
   assert.deepEqual(await page.evaluate(() => window.pluginState.installed[0].settings), { lines: '10' });
@@ -3948,6 +3971,18 @@ test('字节编辑器直接打开和保存，先刷新缓冲区且磁盘冲突�
   });
   await byName('保存').click();
   await page.waitForFunction(() => window.written === 'AQID');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%'));
+  const editor = page.locator('[data-plugin-editor]');
+  for (const label of ['保存', '关闭插件编辑器']) {
+    const action = editor.getByRole('button', { name: label, exact: true });
+    const bounds = await action.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 360, label + ' 应保持在窄窗口内');
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 640, label + ' 应保持可操作');
+  }
+  assert.equal(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+  await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+  await page.setViewportSize({ width: 1280, height: 800 });
   await byName('关闭插件编辑器').click();
   await page.locator('[data-plugin-editor]').waitFor({ state: 'detached' });
 });

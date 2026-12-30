@@ -8,8 +8,8 @@ import { scopedShortcut } from '@/chat/lib/keyboard-bindings';
 import type { DiffNavigation } from '@/chat/lib/monaco';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
-import * as AlertDialog from 'radix-ui/alert-dialog';
-import * as Dialog from 'radix-ui/dialog';
+import * as AlertDialog from '@/chat/ui/alert-dialog-base';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { Check, Copy, FileText, RefreshCw, Save, TriangleAlert } from 'lucide-react';
 import { WorkspaceEditorBody, WorkspaceEditorControls } from './workspace-editor-surface';
 import { Button } from '@/chat/ui/button';
@@ -131,12 +131,25 @@ export default function FilePane({ tab, groupId }: { tab: FileTabState; groupId:
           else if (dirty) setCompareDraft(content);
         }}
       >
-        <div className="file-pane" data-file-pane={tab.path}
+        <div
+          className="file-pane"
+          data-file-pane={tab.path}
           onKeyDownCapture={(event) => {
-            if (scopedShortcut('editor', event.nativeEvent) !== 'toggle-changes' || !canEdit || tab.sessionLog ||
-              !shell.workspace.branch || shell.workspace.gitWarning || structuredView(tab.path) === 'notebook') return;
-            if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target) ||
-              event.target.closest('input, textarea:not(.inputarea), [data-review-card], [role="dialog"], [role="menu"]')) return;
+            if (
+              scopedShortcut('editor', event.nativeEvent) !== 'toggle-changes' ||
+              !canEdit ||
+              tab.sessionLog ||
+              !shell.workspace.branch ||
+              shell.workspace.gitWarning ||
+              structuredView(tab.path) === 'notebook'
+            )
+              return;
+            if (
+              !(event.target instanceof Element) ||
+              !event.currentTarget.contains(event.target) ||
+              event.target.closest('input, textarea:not(.inputarea), [data-review-card], [role="dialog"], [role="menu"]')
+            )
+              return;
             event.preventDefault();
             event.stopPropagation();
             actions.setEditorMode(tab.id, tab.editingChanges ? 'edit' : 'changes');
@@ -197,7 +210,8 @@ export default function FilePane({ tab, groupId }: { tab: FileTabState; groupId:
                   variant="plain"
                   type="button"
                   className="app-right-toolbar-btn"
-                  tooltip aria-label={copied ? '已复制文件内容' : '复制文件内容'}
+                  tooltip
+                  aria-label={copied ? '已复制文件内容' : '复制文件内容'}
                   onClick={copyContent}
                 >
                   {copied ? <Check /> : <Copy />}
@@ -339,7 +353,7 @@ export default function FilePane({ tab, groupId }: { tab: FileTabState; groupId:
         <AlertDialog.Portal>
           <AlertDialog.Overlay className="fixed inset-0 z-[100] bg-black/40" />
           <AlertDialog.Content
-            className="border-border bg-popover text-popover-foreground fixed top-1/2 left-1/2 z-[101] w-[calc(100vw-2rem)] max-w-sm -translate-1/2 rounded-xl border p-4 shadow-floating"
+            className="border-border bg-popover text-popover-foreground shadow-floating fixed top-1/2 left-1/2 z-[101] w-[calc(100vw-2rem)] max-w-sm -translate-1/2 rounded-xl border p-4"
             onEscapeKeyDown={(event) => {
               if (busy) event.preventDefault();
             }}

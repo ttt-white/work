@@ -44,6 +44,7 @@ export function DialogContent({
         }}
         className={cn(
           'group/dialog work-dialog scrollbar-sleek fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto p-4 outline-none',
+          'min-w-0 overscroll-contain',
           className,
         )}
         {...props}

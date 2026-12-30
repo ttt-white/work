@@ -85,7 +85,13 @@ export function AgentPicker({
           <ChevronDown className="text-muted-foreground size-3.5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" tone="menu" collisionPadding={8} className="z-[110] w-64 max-w-[calc(100vw-1rem)]">
+      <PopoverContent
+        aria-label="选择智能体"
+        align="start"
+        tone="menu"
+        collisionPadding={8}
+        className="z-[110] w-64 max-w-[calc(100vw-1rem)]"
+      >
         <Command
           loop
           surface="menu"

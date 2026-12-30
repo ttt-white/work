@@ -1,15 +1,84 @@
 import { createRoot } from 'react-dom/client';
+import { useState } from 'react';
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '../../src/chat/ui/alert';
 import { Button } from '../../src/chat/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../src/chat/ui/card';
 import { Checkbox } from '../../src/chat/ui/checkbox';
 import { EmptyDescription } from '../../src/chat/ui/empty';
-import { FieldDescription } from '../../src/chat/ui/field';
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from '../../src/chat/ui/field';
+import { Input } from '../../src/chat/ui/input';
 import { RadioGroup, RadioGroupItem, RadioGroupItemSlot } from '../../src/chat/ui/radio-group';
 import { Slider } from '../../src/chat/ui/slider';
+import { Switch } from '../../src/chat/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../src/chat/ui/tabs';
+import { Textarea } from '../../src/chat/ui/textarea';
 import './work-ui-host.css';
 
+function FieldStates() {
+  const [error, setError] = useState(true);
+  return (
+    <section aria-label="字段与反馈状态" className="flex w-full max-w-md min-w-0 flex-col gap-4">
+      <Field>
+        <FieldLabel htmlFor="server-name">服务器名称</FieldLabel>
+        <Input id="server-name" required defaultValue="work" aria-describedby="external-help" />
+        <p id="external-help">用于识别当前主机。</p>
+        <FieldDescription>填写便于识别的名称，保存后仍可修改。</FieldDescription>
+        {error && (
+          <FieldError
+            errors={[undefined, {}, { message: '名称已被使用，请换一个名称。' }, { message: '名称已被使用，请换一个名称。' }]}
+          />
+        )}
+      </Field>
+      <Button variant="outline" onClick={() => setError(!error)}>
+        {error ? '清除字段错误' : '显示字段错误'}
+      </Button>
+      <Field>
+        <FieldLabel htmlFor="server-token">只读标识</FieldLabel>
+        <Input id="server-token" readOnly value="work://host/preview" />
+        <FieldDescription>此值可以选择和复制。</FieldDescription>
+        <FieldError errors={[undefined, {}, { message: ' ' }]} />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="server-notes">连接说明</FieldLabel>
+        <Textarea id="server-notes" readOnly value="连接信息保留在当前设备。" />
+        <FieldDescription>只读说明仍可通过键盘访问。</FieldDescription>
+      </Field>
+      <Field orientation="horizontal">
+        <Checkbox id="server-trust" />
+        <FieldContent>
+          <FieldLabel htmlFor="server-trust">信任当前主机</FieldLabel>
+          <FieldDescription>只对已核对指纹的主机启用。</FieldDescription>
+        </FieldContent>
+      </Field>
+      <Field orientation="horizontal">
+        <Switch id="server-notify" />
+        <FieldContent>
+          <FieldLabel htmlFor="server-notify">连接通知</FieldLabel>
+          <FieldDescription>连接中断时显示通知。</FieldDescription>
+        </FieldContent>
+      </Field>
+      <Card>
+        <CardHeader>
+          <CardTitle>work-preview-with-a-long-project-and-workspace-name</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Alert variant="destructive">
+            <AlertTitle>主机连接已中断</AlertTitle>
+            <AlertDescription>
+              请确认主机在线，再重新连接。work://preview/a-long-host-identifier-that-must-remain-readable
+            </AlertDescription>
+            <AlertAction>
+              <Button variant="outline">重新连接主机</Button>
+            </AlertAction>
+          </Alert>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
 createRoot(document.getElementById('root')!).render(
-  <main className="flex h-full flex-col items-start gap-6 overflow-auto p-8">
+  <main className="flex h-full flex-col items-start gap-6 overflow-auto p-4 sm:p-8">
     <Tabs defaultValue="general">
       <TabsList aria-label="设置分类">
         <TabsTrigger value="general">通用</TabsTrigger>
@@ -51,5 +120,6 @@ createRoot(document.getElementById('root')!).render(
         了解空状态
       </a>
     </EmptyDescription>
+    <FieldStates />
   </main>,
 );

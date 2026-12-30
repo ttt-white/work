@@ -166,6 +166,7 @@ export function GraphDetails({
             </Button>
           </PopoverTrigger>
           <PopoverContent
+            aria-label="完整提交信息和引用"
             align="end"
             className="scrollbar-sleek flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-80 flex-col gap-2 overflow-auto p-3 text-xs wrap-anywhere"
           >

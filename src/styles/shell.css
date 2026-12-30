@@ -1421,7 +1421,12 @@
 }
 
 .tab-context-item:is(:hover, :focus-visible, [data-highlighted], [data-state='open']) {
-  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  background: var(--work-selection);
+  color: var(--work-selection-foreground);
+}
+
+.tab-context-item:is(:hover, :focus-visible, [data-highlighted], [data-state='open']) svg {
+  color: currentColor;
 }
 
 .tab-context-item[data-destructive],
@@ -1432,6 +1437,12 @@
 .tab-context-item:is(:disabled, [data-disabled]) {
   opacity: 0.4;
   pointer-events: none;
+}
+
+@media (pointer: coarse) {
+  .tab-context-item {
+    min-height: 2.75rem;
+  }
 }
 
 /* ---- File viewer pane ---- */

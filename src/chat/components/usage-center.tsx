@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AppService, type UsageLedger } from '@/mygo';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import { SelectField } from '../ui/select';
@@ -211,15 +211,17 @@ export default function UsageCenter({ close }: { close: () => void }) {
       }}
     >
       <DialogContent className="max-w-4xl text-sm">
-        <DialogTitle className="font-medium">
-          成本与用量{' '}
-          <Button size="xs" variant="outline" onClick={refresh}>
-            刷新
-          </Button>
-        </DialogTitle>
-        <DialogDescription className="text-muted-foreground text-xs">
-          仅汇总已知用量，缺失分项或价格的记录不计费。排行按 Token 总量排序，周趋势从周一开始。
-        </DialogDescription>
+        <DialogHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle className="font-medium">成本与用量</DialogTitle>
+            <Button size="xs" variant="outline" onClick={refresh}>
+              刷新
+            </Button>
+          </div>
+          <DialogDescription className="text-muted-foreground text-xs">
+            仅汇总已知用量，缺失分项或价格的记录不计费。排行按 Token 总量排序，周趋势从周一开始。
+          </DialogDescription>
+        </DialogHeader>
         {loading && <p>加载中…</p>}
         {error && (
           <p role="alert">

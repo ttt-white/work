@@ -94,6 +94,73 @@ async function renderedControlColors(page, control) {
 }
 
 for (const [name, engine] of Object.entries({ webkit, chromium })) {
+  test(name + ' 字段说明与动态错误可被辅助技术关联，只读值可访问，放大文字不遮住反馈操作', async (t) => {
+    const page = await open(t, engine, false, 'controls');
+    const section = page.getByRole('region', { name: '字段与反馈状态' });
+    const field = section.getByRole('textbox', { name: '服务器名称', exact: true });
+    const descriptions = (control) =>
+      control.evaluate((el) =>
+        (el.getAttribute('aria-describedby') ?? '')
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((id) => document.getElementById(id)?.textContent),
+      );
+    await page.waitForFunction(() => document.getElementById('server-name')?.getAttribute('aria-invalid') === 'true');
+    assert.deepEqual(await descriptions(field), [
+      '用于识别当前主机。',
+      '填写便于识别的名称，保存后仍可修改。',
+      '名称已被使用，请换一个名称。',
+    ]);
+    assert.equal(await section.getByRole('alert').filter({ hasText: '名称已被使用' }).count(), 1);
+    await section.getByRole('button', { name: '清除字段错误' }).click();
+    await page.waitForFunction(() => !document.getElementById('server-name')?.hasAttribute('aria-invalid'));
+    assert.deepEqual(await descriptions(field), ['用于识别当前主机。', '填写便于识别的名称，保存后仍可修改。']);
+    assert.equal(await field.getAttribute('aria-errormessage'), null);
+    for (const [label, value, description] of [
+      ['只读标识', 'work://host/preview', '此值可以选择和复制。'],
+      ['连接说明', '连接信息保留在当前设备。', '只读说明仍可通过键盘访问。'],
+    ]) {
+      const control = section.getByRole('textbox', { name: label, exact: true });
+      await control.focus();
+      await control.press('End');
+      await control.press('x');
+      assert.equal(await control.inputValue(), value);
+      assert.deepEqual(await descriptions(control), [description]);
+      assert.equal(await control.getAttribute('aria-invalid'), null);
+    }
+    await section.getByText('信任当前主机', { exact: true }).click();
+    const checkbox = section.getByRole('checkbox', { name: '信任当前主机' });
+    assert.equal(await checkbox.getAttribute('aria-checked'), 'true');
+    assert.deepEqual(await descriptions(checkbox), ['只对已核对指纹的主机启用。']);
+    const toggle = section.getByRole('switch', { name: '连接通知' });
+    await toggle.focus();
+    await toggle.press('Space');
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    assert.deepEqual(await descriptions(toggle), ['连接中断时显示通知。']);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    const alert = section.getByRole('alert', { name: '' }).filter({ hasText: '主机连接已中断' });
+    await alert.scrollIntoViewIfNeeded();
+    const geometry = await alert.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const description = el.querySelector('[data-slot=alert-description]').getBoundingClientRect();
+      const button = el.querySelector('button').getBoundingClientRect();
+      return {
+        width: el.clientWidth,
+        scrollWidth: el.scrollWidth,
+        left: box.left,
+        right: box.right,
+        buttonLeft: button.left,
+        buttonRight: button.right,
+        buttonTop: button.top,
+        descriptionBottom: description.bottom,
+      };
+    });
+    assert.ok(geometry.scrollWidth <= geometry.width + 1, JSON.stringify(geometry));
+    assert.ok(geometry.buttonTop >= geometry.descriptionBottom, JSON.stringify(geometry));
+    assert.ok(geometry.buttonLeft >= geometry.left && geometry.buttonRight <= geometry.right, JSON.stringify(geometry));
+  });
+
   test(name + ' 分段、单选和滑杆保留键盘焦点，按钮和说明链接在两种外观及交互态达到合成文字对比度要求', async (t) => {
     const page = await open(t, engine, false, 'controls');
     const keyboardFocus = async (control) => {
@@ -282,7 +349,10 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
       await field.dispatchEvent('keydown', { key: 'Escape', keyCode: 229, isComposing: true, bubbles: true });
       assert.equal(await dialog.isVisible(), true);
       await dialog.getByRole('combobox').click();
-      await surface.getByRole('option', { name: '选项二' }).click();
+      const secondOption = surface.getByRole('option', { name: '选项二' });
+      await secondOption.dispatchEvent('keydown', { key: 'Escape', keyCode: 229, isComposing: true, bubbles: true });
+      assert.equal(await secondOption.isVisible(), true);
+      await secondOption.click();
       assert.equal(await dialog.getByRole('combobox').innerText(), '选项二');
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });

@@ -1,5 +1,5 @@
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { Button } from '@/chat/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/chat/ui/command';
@@ -35,6 +35,7 @@ export function SearchPicker({
   invalid?: boolean;
   missing?: string | undefined;
 }) {
+  const popupId = useId();
   const [open, setOpen] = useState(false),
     input = useRef<HTMLInputElement>(null);
   const item = items.find((i) => i.id === value);
@@ -49,6 +50,8 @@ export function SearchPicker({
           role="combobox"
           aria-label={label}
           aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-controls={open ? popupId : undefined}
           aria-invalid={invalid}
           className="border-input bg-input/30 hover:bg-input/50 w-full min-w-0 justify-between font-normal"
           title={detail}
@@ -63,6 +66,7 @@ export function SearchPicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        id={popupId}
         aria-label={label}
         align="start"
         className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-1rem)] min-w-[min(16rem,100vw-1rem)] p-0"
@@ -92,7 +96,7 @@ export function SearchPicker({
                     setOpen(false);
                     change(opt.id);
                   }}
-                  className="text-form h-8 gap-1.5 rounded-md px-2.5"
+                  className="text-form min-h-8 gap-1.5 rounded-md px-2.5"
                 >
                   <span className="flex size-3.5 shrink-0 items-center justify-center">
                     {opt.id === value && <Check className="size-3.5" />}
@@ -118,7 +122,7 @@ export function SearchPicker({
                   key={opt.id}
                   value={opt.id}
                   disabled={!!opt.disabled}
-                  className="text-form h-8 rounded-md px-2.5"
+                  className="text-form min-h-8 rounded-md px-2.5"
                   onSelect={() => {
                     setOpen(false);
                     opt.action();

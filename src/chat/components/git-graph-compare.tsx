@@ -103,7 +103,7 @@ export function GraphCompare({ root, groupId, range, head, items, change, close,
                 <Sparkles />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="flex w-40 flex-col gap-1 p-1">
+            <PopoverContent aria-label="分析比较版本" align="end" className="flex w-40 flex-col gap-1 p-1">
               {(['summary', 'release', 'branch'] as const).map((kind) => (
                 <Button
                   size="toolbar"

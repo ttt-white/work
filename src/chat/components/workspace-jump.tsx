@@ -1,7 +1,7 @@
 import { splitOptions } from '@/chat/lib/pane-grid';
 import { Input } from '@/chat/ui/input';
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import * as Popover from 'radix-ui/popover';
 import {
   Check,
@@ -151,7 +151,11 @@ function Filter({
           align="end"
           sideOffset={6}
           collisionPadding={8}
-          className="bg-popover text-popover-foreground border-floating-border shadow-floating z-[85] w-[290px] max-w-[90vw] rounded-lg border outline-none"
+          data-slot="popover-content"
+          className="work-menu scrollbar-sleek z-[85] max-h-[min(calc(100dvh-1rem),var(--radix-popover-content-available-height))] w-[290px] max-w-[90vw] overflow-y-auto overscroll-contain outline-none"
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
+          }}
           onKeyDown={(e) => e.stopPropagation()}
           onCloseAutoFocus={(event) => {
             event.preventDefault();

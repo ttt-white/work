@@ -6,7 +6,7 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Input } from '@/chat/ui/input';
 import { Checkbox } from '@/chat/ui/checkbox';
 import { useEffect, useState } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import {
   ArrowDownUp,
   ArrowUpRight,

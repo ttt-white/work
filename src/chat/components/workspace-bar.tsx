@@ -59,6 +59,7 @@ function workspaceMenu(label: string, load: () => Promise<ComponentType<MenuProp
 function MenuLoading({ label }: { label: string }) {
   return (
     <PopoverContent
+      aria-label="菜单加载中"
       side="top"
       align="start"
       tone="panel"

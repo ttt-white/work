@@ -113,7 +113,8 @@ export function CombinedDiffTree({ visible, root, entries, viewed, active, close
       <div className="flex shrink-0 items-center gap-2 border-b p-2">
         <label className="relative min-w-0 flex-1">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
-          <Input surface="plain"
+          <Input
+            surface="plain"
             value={query}
             onChange={(e) => filter(e.target.value)}
             placeholder="搜索文件..."
@@ -132,11 +133,12 @@ export function CombinedDiffTree({ visible, root, entries, viewed, active, close
               <Filter className="size-3.5" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" sideOffset={6} className="w-56 p-0">
+          <PopoverContent aria-label="筛选差异文件" align="end" sideOffset={6} className="w-56 p-0">
             <div className="border-b px-3 py-2 text-xs font-semibold">文件扩展名</div>
             <div className="scrollbar-sleek max-h-60 overflow-auto py-1">
               {extensions.map((ext) => (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   key={ext}
                   className={option}
@@ -149,12 +151,19 @@ export function CombinedDiffTree({ visible, root, entries, viewed, active, close
               ))}
             </div>
             <div className="border-t py-1">
-              <Button variant="plain" type="button" className={option} aria-pressed={includeViewed} onClick={() => setIncludeViewed((v) => !v)}>
+              <Button
+                variant="plain"
+                type="button"
+                className={option}
+                aria-pressed={includeViewed}
+                onClick={() => setIncludeViewed((v) => !v)}
+              >
                 <Check className={cn('size-3.5', !includeViewed && 'invisible')} />
                 已查看的文件
               </Button>
               {changed && (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   className={option}
                   onClick={() => {
@@ -181,7 +190,8 @@ export function CombinedDiffTree({ visible, root, entries, viewed, active, close
             const focus = { onFocus: () => setFocused(row.key), onBlur: () => setFocused(null) };
             if (row.kind === 'folder') {
               return (
-                <Button variant="plain"
+                <Button
+                  variant="plain"
                   type="button"
                   key={row.key}
                   {...focus}
@@ -202,7 +212,8 @@ export function CombinedDiffTree({ visible, root, entries, viewed, active, close
             const { entry } = row;
             const color = 'var(--git-decoration-' + (entry.status === 'type-changed' ? 'modified' : entry.status) + ')';
             return (
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 key={row.key}
                 data-diff-tree-path={entry.path}

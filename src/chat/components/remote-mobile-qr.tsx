@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Maximize2, ScanQrCode } from 'lucide-react';
 import { Button } from '../ui/button';
 import { mobilePairURL } from '../lib/mobile-link';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../ui/dialog';
 
 // A QR rendering request must never expose an invitation to another site, a
 // log, or a desktop navigation/open-URL handler. Stick to whole module sizes
@@ -38,7 +38,8 @@ export function RemoteMobileQR({ entry, link, fingerprint }: { entry: string; li
         qr.image ? (
           <Dialog>
             <DialogTrigger asChild>
-              <Button variant="plain"
+              <Button
+                variant="plain"
                 type="button"
                 aria-label="放大二维码"
                 tooltip
@@ -55,7 +56,9 @@ export function RemoteMobileQR({ entry, link, fingerprint }: { entry: string; li
               </Button>
             </DialogTrigger>
             <DialogContent className="items-center gap-2 sm:max-w-2xl">
-              <DialogTitle>扫描配对二维码</DialogTitle>
+              <DialogHeader className="w-full">
+                <DialogTitle>扫描配对二维码</DialogTitle>
+              </DialogHeader>
               <img
                 width={qr.modules * Math.floor(600 / qr.modules)}
                 className="aspect-square max-h-[calc(100dvh-11rem)] max-w-full rounded-lg bg-white object-contain [image-rendering:pixelated]"

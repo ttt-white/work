@@ -16,15 +16,15 @@ function commandClassName(surface: CommandSurface = 'default', density: CommandD
     surface === 'default' && 'bg-popover text-popover-foreground',
     surface === 'inline' && 'bg-transparent text-foreground',
     surface === 'menu' && 'rounded-none bg-transparent text-foreground',
-    density === 'menu' && '[&_[cmdk-item]]:py-[4px] [&_[cmdk-item]]:text-[12px]',
+    density === 'menu' && '[&_[cmdk-item]]:py-[4px] [&_[cmdk-item]]:text-xs',
     density === 'workspace' &&
-      'h-auto max-h-(--radix-popover-content-available-height) [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-8 [&_[cmdk-group-heading]]:snap-start [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-item]]:min-h-8 [&_[cmdk-item]]:snap-start [&_[cmdk-item]]:cursor-pointer [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:text-[13px]',
+      'h-auto max-h-(--radix-popover-content-available-height) [&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:min-h-8 [&_[cmdk-group-heading]]:snap-start [&_[cmdk-group-heading]]:items-center [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-item]]:min-h-8 [&_[cmdk-item]]:snap-start [&_[cmdk-item]]:cursor-pointer [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:text-form',
     density === 'model' &&
-      '[&_[cmdk-group]]:p-1 [&_[cmdk-item]]:h-8 [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-0 [&_[cmdk-item]]:text-[13px]',
+      '[&_[cmdk-group]]:p-1 [&_[cmdk-item]]:min-h-8 [&_[cmdk-item]]:rounded-md [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-1 [&_[cmdk-item]]:text-form',
     density === 'switcher' &&
-      'rounded-none [&_[cmdk-group]]:p-0 [&_[cmdk-item]]:h-9 [&_[cmdk-item]]:cursor-pointer [&_[cmdk-item]]:gap-2 [&_[cmdk-item]]:rounded-none [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-0 [&_[cmdk-item]]:text-[13px] [&_[cmdk-item]]:leading-[18.57px]',
+      'rounded-none [&_[cmdk-group]]:p-0 [&_[cmdk-item]]:min-h-9 [&_[cmdk-item]]:cursor-pointer [&_[cmdk-item]]:gap-2 [&_[cmdk-item]]:rounded-none [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-1 [&_[cmdk-item]]:text-form [&_[cmdk-item]]:leading-5',
     density === 'card' &&
-      'rounded-[12px] border border-border [&_[cmdk-group]]:p-0 [&_[cmdk-item]]:h-9 [&_[cmdk-item]]:gap-2.5 [&_[cmdk-item]]:rounded-[7px] [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-0',
+      'rounded-[12px] border border-border [&_[cmdk-group]]:p-0 [&_[cmdk-item]]:min-h-9 [&_[cmdk-item]]:gap-2.5 [&_[cmdk-item]]:rounded-[7px] [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-1',
   );
 }
 
@@ -61,14 +61,14 @@ export function CommandInput({
       className={cn(
         'focus-within:inset-ring-ring/50 focus-within:relative focus-within:z-10 focus-within:inset-ring-2',
         variant === 'switcher'
-          ? 'border-border flex h-[38px] shrink-0 items-center gap-2 border-b bg-transparent px-[11px] py-0'
+          ? 'border-border flex min-h-9.5 shrink-0 items-center gap-2 border-b bg-transparent px-[11px] py-0'
           : cn(
               'bg-muted/30 flex items-center px-2.5 py-0',
-              variant === 'default' && 'border-border h-8 border-b',
-              variant === 'menu' && 'border-menu-separator h-8 border-b bg-transparent px-2.5 py-0',
+              variant === 'default' && 'border-border min-h-8 border-b',
+              variant === 'menu' && 'border-menu-separator min-h-8 border-b bg-transparent px-2.5 py-0',
               variant === 'pill' &&
-                'bg-muted/70 focus-within:border-border focus-within:bg-background h-8 rounded-md border border-transparent px-2.5 py-0 transition-[background-color,border-color]',
-              variant === 'picker' && 'border-border h-8 border-b px-2.5 py-0',
+                'bg-muted/70 focus-within:border-border focus-within:bg-background min-h-8 rounded-md border border-transparent px-2.5 py-0 transition-[background-color,border-color]',
+              variant === 'picker' && 'border-border min-h-8 border-b px-2.5 py-0',
             ),
         wrapperClassName,
       )}
@@ -88,9 +88,9 @@ export function CommandInput({
         data-slot="command-input"
         className={cn(
           'text-form placeholder:text-muted-foreground flex h-full w-full min-w-0 rounded-md bg-transparent py-1 text-ellipsis outline-none placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
-          variant === 'menu' && 'h-8 py-0 text-[13px]',
-          (variant === 'pill' || variant === 'picker') && 'h-full py-0 text-[13px]',
-          variant === 'switcher' && 'h-9 flex-1 rounded-none py-0 text-[13px] leading-[18.57px]',
+          variant === 'menu' && 'text-form min-h-8 py-1',
+          (variant === 'pill' || variant === 'picker') && 'text-form h-full py-1',
+          variant === 'switcher' && 'text-form min-h-9 flex-1 rounded-none py-1 leading-5',
           className,
         )}
         {...props}

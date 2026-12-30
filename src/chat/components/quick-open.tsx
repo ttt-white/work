@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import * as Dialog from 'radix-ui/dialog';
+import * as Dialog from '@/chat/ui/dialog-base';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/chat/ui/command';
 import { mentionHistoryFor, rankMentionFiles, rememberMentionFile } from '@/chat/lib/mention-files';
 import { fileName, fileParent } from '@/chat/lib/workspace-files';

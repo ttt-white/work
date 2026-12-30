@@ -3,7 +3,16 @@ import * as TabsPrimitive from 'radix-ui/tabs';
 import { cn } from '@/lib/class-names';
 
 export const Tabs = TabsPrimitive.Root;
-export const TabsContent = TabsPrimitive.Content;
+
+export function TabsContent({ className, ...props }: ComponentProps<typeof TabsPrimitive.Content>) {
+  return (
+    <TabsPrimitive.Content
+      data-slot="tabs-content"
+      className={cn('focus-visible:ring-ring min-w-0 rounded-md outline-none focus-visible:ring-2', className)}
+      {...props}
+    />
+  );
+}
 
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
   return (

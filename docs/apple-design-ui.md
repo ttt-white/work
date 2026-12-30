@@ -106,3 +106,51 @@
 - [浅色工作台](ui-audit/apple-workspace-light.png) / [深色工作台](ui-audit/apple-workspace-dark.png)
 - [浅色设置](ui-audit/apple-settings-light.png) / [深色设置](ui-audit/apple-settings-dark.png)
 - [浅色组件](ui-audit/components-light.png) / [深色组件](ui-audit/components-dark.png) / [移动确认框](ui-audit/mobile-confirm.png)
+
+## 控件全量复核
+
+在页面重构的基础上，逐项核查共享组件、宿主独有控件及业务组合。Popover、Modal、Drawer、ContextMenu、Form、FormItem 均按组件职责映射到现有 React 体系：Modal 使用 Dialog，Drawer 使用 Sheet，Form/FormItem 使用语义 `form` 与 Field 系列；保留现有接口和数据保存规则。
+
+以下为本项目的实现选择。HIG 依据为 `popovers.md › Best practices`（“Avoid making a popover too big.”）、`modality.md › Best practices`（“Always give people an obvious way to dismiss a modal view.”）、`text-fields.md › Best practices`（“Ensure that tabbing between multiple fields flows as people expect.”）与 `context-menus.md › Best practices`。这些要求通过 React、Radix、CSS 语义变量及 ARIA 实现，不把 Web 控件声称为 AppKit 原生控件。
+
+| 控件族 | 核查与处理 |
+| --- | --- |
+| Button、ButtonBase、图标按钮、Badge | 保留主次/危险/禁用/按住态、可见焦点与既有对比度验证；交互 Badge 补触控命中区域 |
+| Input、Textarea、Label、Field 全系列 | 统一只读和悬停反馈、长文断行、分组与必填语义；FieldDescription/FieldError 自动关联控件，保留显式 ARIA，动态错误去空去重，清除后解除错误关联 |
+| Checkbox、Switch、RadioGroup | 说明/错误关联、键盘操作、标签点击、强制颜色状态及触控命中区域；保留已有单选焦点与选择语义 |
+| Select、SelectMenu、SearchPicker、Command | 明暗表面、视口边缘留白、长选项、滚动与键盘选择；Select 继承 Field 说明与错误，中文输入期间 Escape 不关闭；搜索选择显示展开及控制关系 |
+| Dialog、Sheet、ActionPopover | 视口宽高与滚动隔离、关闭与焦点恢复、标题/说明；窄窗轻量编辑回退 Dialog，业务长标题和编辑器工具栏允许换行 |
+| 自定义 Dialog/AlertDialog | 业务布局继续使用原有 Portal、层级与数据离开保护；统一基础视口上限、滚动及输入法 Escape 保护，媒体查看保留全屏布局 |
+| Popover、DropdownMenu、ContextMenu、Tooltip | 浮层宽高与碰撞边距、明暗背景、语义选中/打开态、菜单长文；自定义及 Radix 右键菜单默认样式、子层退出和焦点恢复；补齐真实业务浮层可访问名称 |
+| Tabs、Toggle、ToggleGroup、Collapsible | 标签及内容焦点、键盘和选中状态、触控命中区；保留现有折叠与分段选择逻辑 |
+| Slider、NumberField、ColorPicker、EmojiPicker | 保留滑杆及表情键盘路径；数字步进/当前值同步、颜色输入错误与字段关联；主题和用户自选颜色继续可用 |
+| Alert、Card、Empty、PageState、PanelLoading | 长内容断行、窄窗重排、反馈动作独立布局、状态文字与恢复入口；避免 200% 文字时按钮遮挡说明 |
+| Progress、Spinner、Skeleton、ScrollArea、Separator | 进度值限定合法范围、加载辅助语义、装饰骨架隐藏、减少动态效果、滚动条可见对比、分隔语义保留 |
+| 插件表单和 SDK | 插件设置迁移 Field 分组并关联说明/错误；网页测试字段使用可点击标签；SDK 模型选择器补忙碌和失败描述，重建离线产物 |
+
+外观沿用既有项目语义色与系统字体；本轮不另造一套相似组件。对非模态短编辑维持现有草稿丢弃/显式保存规则，这是与 `popovers.md › Best practices` 自动保存建议的工作流取舍：项目创建、分组命名等只在用户明确提交后写入；已有文档与插件设置继续使用各自草稿恢复、取消和未保存保护。
+
+### 控件补齐验证
+
+共享组件双引擎 8/8、浮层 WebKit 5/5 与 Chromium 5/5、宿主专属控件双引擎 6/6 全部通过。新增用例覆盖 Field 说明及动态错误的自动关联与解除、只读状态、320px 与 200% 文字、菜单层级和焦点恢复、IME Escape、搜索关联、数字步进及边界回退的可见值与 ARIA 值一致、长模态滚动和 44px 触控行。
+
+生产前端的文件、Git、快捷键、活动、恢复和窗口关闭设置七套回归 71/71 通过；插件设置和编辑器定向回归 5/5，ActionPopover、主题设置及原生菜单 17/17。最后补齐宿主 RadioGroup、Slider 和 Toggle 的字段关联后，再构建生产前端，设置及编辑器定向回归 4/4 通过。插件 SDK 单元测试 17/17 与 Go SDK 测试通过。
+
+移动站重新构建，并完成 WebKit 与 Chromium 的双外观、200% 文字、触控导航和长表单回归 2/2；主按钮及危险按钮实测文字对比度均至少 4.5:1。
+
+类型、公共 UI 同步、插件类型、生产前端、移动站构建、格式和 lint 检查通过；lint 仍有既有警告。以上为自动化浏览器及代码验证，原生系统菜单实际点击、系统屏幕阅读器与真实触屏的人工验收限制仍适用。
+
+### 预览安装包
+
+2026 年 12 月 30 日在 `codex/apple-design-ui` 分支构建 0.3.7 本地预览，保留现有版本号，不发布正式版。输出位于 `build/apple-design-preview/`，仅包含 macOS Apple Silicon 与 Windows x64 两个发行目标。
+
+| 文件                                       | 实际下载字节 | 相比本地 v0.3.6 正式同格式包 |
+| ------------------------------------------ | -----------: | ---------------------------: |
+| `darwin-arm64/work-0.3.7-arm64.dmg`        |   17,879,552 |                      −91,136 |
+| `windows-amd64/work-setup-0.3.7-amd64.exe` |   15,374,654 |                   −3,643,408 |
+
+两个安装包均低于 20,000,000 字节。macOS `Work.app` 展开后的文件总大小为 44,910,626 字节，与 DMG 下载体积分开计算。
+
+已挂载实际 DMG、解开实际 NSIS 安装器，逐平台通过资源白名单；694 个前端文件的名称和内容 SHA-256 与生产构建一致，主程序、内置 CLI 与安装包收据对应当前源码。macOS 完整 ad-hoc 代码签名、DMG 校验、Windows PE 架构及子系统检查通过，安装包和安装脚本摘要匹配 `SHA256SUMS`，审计后已卸载 DMG。未夹带 Node、浏览器、测试环境、依赖目录、源码、缓存或用户数据。
+
+完整的大小、摘要、各平台最大五个文件与校验结果保存在预览目录的 `AUDIT.md` 和 `AUDIT.json`。这组包供本地预览使用，未生成正式自动更新签名或发布清单；Windows 10/11 的原生安装及运行仍需在对应系统验收。

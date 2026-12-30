@@ -1,4 +1,4 @@
-import * as AlertDialog from 'radix-ui/alert-dialog';
+import * as AlertDialog from '@/chat/ui/alert-dialog-base';
 import { useEffect, useRef, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import { AppService, events, type WorkspaceConfirmation } from '@/mygo';

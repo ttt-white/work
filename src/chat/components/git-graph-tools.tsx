@@ -126,7 +126,7 @@ export function GraphFilters({
           <SlidersHorizontal />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="flex w-72 flex-col gap-3 p-3 text-xs" align="end">
+      <PopoverContent aria-label="筛选提交" className="flex w-72 flex-col gap-3 p-3 text-xs" align="end">
         <div className="flex items-center justify-between">
           <strong>筛选提交</strong>
           <Button variant="ghost-muted" size="xs" onClick={() => change(noFilters)}>
@@ -235,6 +235,7 @@ export function GraphSettings({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        aria-label="更多图谱操作"
         className="scrollbar-sleek flex max-h-[var(--radix-popover-content-available-height)] w-56 flex-col gap-2 overflow-auto p-3 text-xs"
         align="end"
       >

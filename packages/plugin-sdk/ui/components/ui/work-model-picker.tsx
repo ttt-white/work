@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from 'react';
+import { useId, useRef, useState, type ComponentProps } from 'react';
 import { ChevronDown, Cpu } from 'lucide-react';
 import { getPanelAPI, type WorkModelSelection } from '../../../src/sdk.ts';
 import { Alert, AlertDescription } from './alert';
@@ -26,6 +26,7 @@ export function WorkModelPicker({ models, value, effort, change, label, placehol
   const selected = models.find((m) => m.value === value);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const errorId = useId();
   const pending = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // Earlier Work releases keep their existing selector until the host is updated.
@@ -79,6 +80,8 @@ export function WorkModelPicker({ models, value, effort, change, label, placehol
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-busy={open || undefined}
+        aria-describedby={error ? errorId : undefined}
         disabled={props.disabled || open}
         title={selected?.label}
         onClick={() => void choose()}
@@ -88,7 +91,7 @@ export function WorkModelPicker({ models, value, effort, change, label, placehol
         <ChevronDown className="text-muted-foreground size-3.5" />
       </Button>
       {error && (
-        <Alert variant="destructive">
+        <Alert id={errorId} variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}

@@ -1,5 +1,6 @@
 // Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import { useImeTextField } from './use-ime-text-field';
+import { useFieldControlProps } from './field';
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 
@@ -73,6 +74,7 @@ const inputVariants = cva('', {
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> & VariantProps<typeof inputVariants>>(
   ({ className, type, variant, surface, density, inset, adornment, focusFeedback, ...props }, ref) => {
+    const field = useFieldControlProps(props);
     const ime = useImeTextField<HTMLInputElement>(props);
     return (
       <input
@@ -102,6 +104,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'> &
         }
         {...props}
         {...ime}
+        {...field}
       />
     );
   },

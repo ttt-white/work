@@ -400,7 +400,8 @@ export function AgentPickerRail({
               role="tab"
               tabIndex={isSelected ? 0 : -1}
               aria-selected={isSelected}
-              tooltip tooltipSide="right"
+              tooltip
+              tooltipSide="right"
               aria-label={agentLabel(agent)}
               disabled={disabled}
               data-dim={dimmed || undefined}
@@ -892,6 +893,7 @@ export function SourceControlModelPicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        aria-label="选择智能体和模型"
         align="start"
         side="bottom"
         sideOffset={6}
@@ -899,6 +901,7 @@ export function SourceControlModelPicker({
         className="bg-popover z-[110] flex w-[min(26rem,var(--radix-popover-content-available-width))] max-w-(--radix-popover-content-available-width) flex-col backdrop-blur-none"
         onKeyDownCapture={(event) => {
           if (event.key === 'Escape') {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             event.stopPropagation();
             setOpen(false);

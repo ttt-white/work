@@ -215,11 +215,11 @@ export default function DocumentSurface({ file, close: onClose }: { file: Plugin
           }
         }}
       >
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium">
+        <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+          <DialogTitle className="min-w-0 flex-1 basis-40 text-sm font-medium wrap-anywhere">
             {item.title} · {doc.path}
           </DialogTitle>
-          <span className="text-muted-foreground text-xs">{dirty ? '未保存' : manifest.name}</span>
+          <span className="text-muted-foreground max-w-full text-xs wrap-anywhere">{dirty ? '未保存' : manifest.name}</span>
           {(detached || !!error) && dirty && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void saveCopy()}>
               另存副本

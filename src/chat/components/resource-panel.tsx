@@ -151,18 +151,18 @@ export function ResourcePanel({
           if (value === 'cleanup') space.reviewed();
         }}
       >
-        <div className="border-(--work-divider) flex h-9 shrink-0 items-stretch justify-between gap-2 border-b px-3 max-[350px]:px-1.5">
+        <div className="flex h-9 shrink-0 items-stretch justify-between gap-2 border-b border-(--work-divider) px-3 max-[350px]:px-1.5">
           <Tabs.List aria-label="资源管理器" className="flex min-w-0 gap-4 max-[380px]:gap-2">
-            <Tabs.Trigger value="resources" className={tabStyle}>
+            <Tabs.Trigger data-slot="tabs-trigger" value="resources" className={tabStyle}>
               <Activity className="size-3" />
               资源
             </Tabs.Trigger>
-            <Tabs.Trigger value="ptys" className={tabStyle}>
+            <Tabs.Trigger data-slot="tabs-trigger" value="ptys" className={tabStyle}>
               <Terminal className="size-3" />
               PTY
               {data && <span className="text-muted-foreground font-normal tabular-nums max-[350px]:hidden">{ptys.length}</span>}
             </Tabs.Trigger>
-            <Tabs.Trigger value="cleanup" className={tabStyle}>
+            <Tabs.Trigger data-slot="tabs-trigger" value="cleanup" className={tabStyle}>
               <Sparkles className="size-3" />
               清理
               {orphans.length ? (
