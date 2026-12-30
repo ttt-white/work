@@ -3,6 +3,7 @@
 @import './chat.css';
 @import './shell.css';
 @import '../../packages/work-ui/styles.css';
+@import './materials.css';
 
 /* Keep fixtures, build reports and the independent mobile site out of the desktop utility set. */
 @source '../';
@@ -190,7 +191,7 @@
   }
 
   .work-search {
-    @apply text-muted-foreground focus-within:text-foreground focus-within:border-ring flex h-8 min-w-0 items-center gap-2 rounded-lg border border-transparent px-2.5 text-xs transition-colors;
+    @apply text-muted-foreground focus-within:text-foreground flex h-8 min-w-0 items-center gap-2 rounded-lg border border-transparent px-2.5 text-xs transition-colors;
     background: var(--work-field);
   }
 
@@ -249,5 +250,27 @@
   }
   to {
     height: 0;
+  }
+}
+
+/* A compound search field owns one inset focus ring. Its embedded input is a
+   text run; adjacent action buttons keep their own keyboard focus treatment.
+   Keep this outside a layer so input utility classes cannot add a second ring. */
+.work-search:has([data-slot='input']:focus-visible),
+.work-compound-field:has([data-slot='textarea']:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+
+.work-search [data-slot='input']:is([data-surface='embedded'], [data-surface='plain']):focus-visible,
+.work-compound-field [data-slot='textarea']:is([data-variant='plain'], [data-variant='composite']):focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .work-search:has([data-slot='input']:focus-visible),
+  .work-compound-field:has([data-slot='textarea']:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

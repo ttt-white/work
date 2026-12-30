@@ -563,7 +563,7 @@ export function AgentLaunchPicker({
                   <span>参数</span>
                   <span className="text-muted-foreground/70">仅适用于终端（CLI）启动</span>
                 </div>
-                <div className="border-input focus-within:border-ring focus-within:ring-ring/50 dark:bg-input/30 flex max-h-42 min-h-7 min-w-0 flex-wrap items-center gap-1 overflow-y-auto rounded-md border px-3 py-0.75 shadow-xs outline-none focus-within:ring-[3px]">
+                <div className="work-compound-field border-input dark:bg-input/30 flex max-h-42 min-h-7 min-w-0 flex-wrap items-center gap-1 overflow-y-auto rounded-md border px-3 py-0.75 shadow-xs outline-none">
                   {argChips.map((chip) => (
                     <span
                       key={chip.label}

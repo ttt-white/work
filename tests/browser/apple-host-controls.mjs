@@ -56,7 +56,130 @@ async function composeEscape(page, locator) {
   );
 }
 for (const [name, engine] of Object.entries({ webkit, chromium })) {
-  test(name + ' 宿主菜单具有默认外观、层级键盘导航及输入法与焦点恢复', async (t) => {
+  test(name + ' 组合搜索只显示容器焦点，内嵌输入与独立操作不重复高亮，普通输入保留焦点', async (t) => {
+    const page = await open(t, engine, { viewport: { width: 360, height: 800 } });
+    for (const dark of [false, true]) {
+      await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), dark);
+      for (const surface of ['embedded', 'plain', 'nested', 'textarea-plain', 'textarea-composite']) {
+        const field = page.locator('[data-field-search-example=' + surface + ']');
+        const input = field.getByRole('textbox');
+        const action = field.getByRole('button');
+        await input.focus();
+        await page.waitForFunction((surface) => {
+          const input = document.querySelector('[data-field-search-example=' + surface + '] :is(input, textarea)');
+          return getComputedStyle(input).boxShadow === 'none';
+        }, surface);
+        const focused = await field.evaluate((el) => {
+          const outer = getComputedStyle(el);
+          const inner = getComputedStyle(el.querySelector('input, textarea'));
+          return {
+            outerShadow: outer.boxShadow,
+            outerRadius: parseFloat(outer.borderRadius),
+            innerShadow: inner.boxShadow,
+            innerOutline: inner.outlineStyle,
+          };
+        });
+        assert.match(focused.outerShadow, /inset/);
+        assert.ok(focused.outerRadius >= 4);
+        assert.equal(focused.innerShadow, 'none');
+        assert.equal(focused.innerOutline, 'none');
+        await page.keyboard.press(name === 'webkit' ? 'Alt+Tab' : 'Tab');
+        assert.equal(await action.evaluate((el) => el === document.activeElement), true);
+        await page.waitForFunction((surface) => {
+          const field = document.querySelector('[data-field-search-example=' + surface + ']');
+          return getComputedStyle(field).boxShadow === 'none';
+        }, surface);
+        assert.equal(await field.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+        assert.notEqual(await action.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+      }
+      const standalone = page.getByRole('textbox', { name: '独立输入框', exact: true });
+      const blurred = await standalone.evaluate((el) => getComputedStyle(el).boxShadow);
+      await standalone.focus();
+      await page.waitForFunction((blurred) => {
+        const input = document.querySelector('input[aria-label="独立输入框"]');
+        return getComputedStyle(input).boxShadow !== blurred;
+      }, blurred);
+      assert.equal(await standalone.evaluate((el) => el.matches(':focus-visible')), true);
+      assert.notEqual(await standalone.evaluate((el) => getComputedStyle(el).boxShadow), blurred);
+      assert.notEqual(await standalone.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+      await standalone.fill('独立输入仍可编辑');
+      assert.equal(await standalone.inputValue(), '独立输入仍可编辑');
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    for (const field of await page.locator('[data-field-search-example]').all()) {
+      await field.getByRole('textbox').fill('一段很长的组合搜索文字');
+      const bounds = await field.evaluate((el) => {
+        const field = el.getBoundingClientRect();
+        const input = el.querySelector('input, textarea').getBoundingClientRect();
+        const action = el.querySelector('button').getBoundingClientRect();
+        return {
+          left: field.left,
+          right: field.right,
+          inputWidth: input.width,
+          inputRight: input.right,
+          actionLeft: action.left,
+        };
+      });
+      assert.ok(bounds.left >= 0 && bounds.right <= 360 && bounds.inputWidth > 0 && bounds.inputRight < bounds.actionLeft);
+    }
+  });
+  test(name + ' 搜索栏焦点内缩且与右侧操作独立，窄窗放大文字保留圆角和命中范围', async (t) => {
+    const page = await open(t, engine, { viewport: { width: 360, height: 800 } });
+    for (const dark of [false, true]) {
+      await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), dark);
+      for (const variant of ['default', 'switcher', 'pill', 'picker']) {
+        const example = page.locator('[data-search-example=' + variant + ']');
+        const input = example.getByRole('combobox', { name: variant + ' 搜索', exact: true });
+        const field = example.locator('[data-slot=command-search-field]');
+        const wrapper = example.locator('[data-cmdk-input-wrapper]');
+        const refresh = example.getByRole('button', { name: variant + ' 刷新', exact: true });
+        await input.focus();
+        const focused = await field.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const wrapper = el.parentElement;
+          const outer = wrapper.getBoundingClientRect();
+          return {
+            shadow: getComputedStyle(el).boxShadow,
+            wrapperShadow: getComputedStyle(wrapper).boxShadow,
+            radius: parseFloat(getComputedStyle(el).borderRadius),
+            insetX: rect.x - outer.x,
+            insetY: rect.y - outer.y,
+          };
+        });
+        assert.notEqual(focused.shadow, 'none');
+        assert.equal(focused.wrapperShadow, 'none');
+        assert.ok(focused.radius >= 4 && focused.insetX >= 4 && focused.insetY >= 2, JSON.stringify(focused));
+        assert.equal(await refresh.evaluate((el) => !!el.closest('[data-slot=command-search-field]')), false);
+        // Safari uses Option-Tab to include buttons with its default keyboard navigation setting.
+        await page.keyboard.press(name === 'webkit' ? 'Alt+Tab' : 'Tab');
+        assert.equal(await refresh.evaluate((el) => el === document.activeElement), true);
+        assert.equal(await field.evaluate((el) => el.matches(':focus-within')), false);
+        // WebKit can apply the :focus-within style change after keyboard focus has already moved.
+        await page.waitForFunction((variant) => {
+          const field = document.querySelector('[data-search-example=' + variant + '] [data-slot=command-search-field]');
+          return !field.matches(':focus-within') && getComputedStyle(field).boxShadow === 'none';
+        }, variant);
+        assert.equal(await field.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+        assert.equal(await wrapper.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+      }
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+      document.documentElement.style.setProperty('--chat-ui-font-size', '28px');
+    });
+    const example = page.locator('[data-search-example=switcher]');
+    await example.getByRole('combobox').fill('一个用于测试的很长的搜索文本');
+    const bounds = await example.locator('[data-cmdk-input-wrapper]').evaluate((el) => {
+      const input = el.querySelector('input').getBoundingClientRect();
+      const action = el.querySelector('button').getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return { x: r.x, right: r.right, inputRight: input.right, actionX: action.x, actionRight: action.right };
+    });
+    assert.ok(bounds.x >= 0 && bounds.right <= 360 && bounds.inputRight < bounds.actionX && bounds.actionRight <= bounds.right);
+  });
+  test(name + ' 默认右键菜单具有标准外观、层级键盘导航及输入法关闭保护', async (t) => {
     const page = await open(t, engine);
     await page.getByRole('button', { name: '默认右键菜单', exact: true }).click({ button: 'right' });
     const menu = page.getByRole('menu', { name: '默认操作', exact: true });
@@ -88,14 +211,19 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'hidden' });
+  });
+  test(name + ' 自定义菜单支持层级键盘导航、输入法保护及关闭后回焦', async (t) => {
+    const page = await open(t, engine);
     const trigger = page.getByRole('button', { name: '自定义文件菜单', exact: true });
     await trigger.focus();
     await page.keyboard.press('Enter');
     const custom = page.getByRole('menu', { name: '文件操作', exact: true });
     await custom.waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === '打开文件');
     await composeEscape(page, custom);
     assert.ok(await custom.isVisible());
     await page.keyboard.press('End');
+    await page.waitForFunction(() => document.activeElement?.textContent === '更多文件操作');
     await page.keyboard.press('ArrowRight');
     const sub = page.getByRole('menu', { name: '更多文件操作', exact: true });
     await sub.waitFor();
@@ -111,12 +239,15 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
     assert.ok(await custom.isVisible());
     await page.keyboard.press('Escape');
     await custom.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.textContent === '自定义文件菜单');
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
     await trigger.focus();
     await page.keyboard.press('Enter');
     await custom.waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === '打开文件');
     await page.keyboard.press('Tab');
     await custom.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.textContent === '自定义文件菜单');
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
   });
   test(name + ' 字段、搜索、分段与进度状态保持语义及放大文字布局', async (t) => {

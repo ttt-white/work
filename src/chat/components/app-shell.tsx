@@ -639,6 +639,7 @@ function AppFrame() {
   const { shell, actions } = useShellFields(
     'theme',
     'themeStyle',
+    'transparencyEffects',
     'settingsOpen',
     'automationPage',
     'pluginPage',
@@ -650,7 +651,13 @@ function AppFrame() {
     'orchestration',
     'handoffRequest',
   );
-  const appearance = usePluginResources(shell.theme, actions.setPluginTheme, actions.notifyToast, shell.themeStyle);
+  const appearance = usePluginResources(
+    shell.theme,
+    actions.setPluginTheme,
+    actions.notifyToast,
+    shell.themeStyle,
+    shell.transparencyEffects,
+  );
   const { handoffRequest } = shell;
   const pageOpen = shell.settingsOpen || !!shell.automationPage || !!shell.pluginPage;
   const review = useReviewNotesState(catalog.byPath.get(shell.workspace.path)?.id);

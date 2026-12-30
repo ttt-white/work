@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from '../../src/chat/ui/button';
+import { Input } from '../../src/chat/ui/input';
+import { Textarea } from '../../src/chat/ui/textarea';
 import { TooltipProvider } from '../../src/chat/ui/tooltip';
 import * as Menu from '../../src/chat/ui/context-menu';
 import * as Dialog from '../../src/chat/ui/dialog-base';
@@ -109,6 +111,60 @@ function Fixture() {
           </CommandGroup>
         </CommandList>
       </Command>
+      {(['default', 'switcher', 'pill', 'picker'] as const).map((variant) => (
+        <Command key={variant} data-search-example={variant} className="h-auto w-72 max-w-full">
+          <CommandInput
+            variant={variant}
+            aria-label={variant + ' 搜索'}
+            placeholder="搜索所有模型和智能体…"
+            trailing={
+              <Button variant="ghost" size="icon-xs" aria-label={variant + ' 刷新'}>
+                ↻
+              </Button>
+            }
+          />
+          <CommandList>
+            <CommandItem>项目模型</CommandItem>
+          </CommandList>
+        </Command>
+      ))}
+      {(['embedded', 'plain', 'nested'] as const).map((surface) => {
+        const input = (
+          <Input
+            surface={surface === 'plain' ? 'plain' : 'embedded'}
+            aria-label={surface + ' 组合搜索'}
+            className="min-w-0 flex-1 text-xs"
+            placeholder="搜索设置"
+          />
+        );
+        return (
+          <div key={surface} data-field-search-example={surface} className="work-search w-72 max-w-full">
+            <span aria-hidden="true">⌕</span>
+            {surface === 'nested' ? <div className="relative min-w-0 flex-1">{input}</div> : input}
+            <Button variant="ghost" size="icon-xs" aria-label={surface + ' 搜索操作'}>
+              ↻
+            </Button>
+          </div>
+        );
+      })}
+      {(['plain', 'composite'] as const).map((variant) => (
+        <div
+          key={variant}
+          data-field-search-example={'textarea-' + variant}
+          className="work-compound-field border-border flex w-72 max-w-full items-center gap-2 rounded-lg border px-2 py-1"
+        >
+          <Textarea
+            variant={variant}
+            rows={1}
+            aria-label={variant + ' 组合文本'}
+            className="min-h-6 min-w-0 flex-1 bg-transparent text-xs"
+          />
+          <Button variant="ghost" size="icon-xs" aria-label={variant + ' 文本操作'}>
+            ↻
+          </Button>
+        </div>
+      ))}
+      <Input aria-label="独立输入框" className="w-72 max-w-full" placeholder="独立输入框" />
       <Dialog.Root>
         <Dialog.Trigger asChild>
           <Button>自定义长对话框</Button>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdir } from 'node:fs/promises';
 import { contrastRatio } from '../../.agents/skills/apple-design/scripts/contrast.mjs';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
@@ -40,6 +41,119 @@ test('任务起点支持键盘操作，只填写当前草稿，不发送或覆�
 });
 
 for (const theme of ['light', 'dark']) {
+  test(theme + ' 设置搜索只有一圈焦点，查询、键盘清空和窄窗放大文字正常', async (t) => {
+    const page = await open(t, { theme });
+    await page.locator('[data-app-rail-item=account]').click();
+    const input = page.getByRole('textbox', { name: '搜索设置', exact: true });
+    const field = page.locator('[data-settings-page] aside .work-search').first();
+    await input.waitFor();
+    await input.focus();
+    const assertSingleFocus = async (control, wrapper) => {
+      assert.equal(await control.evaluate((el) => el === document.activeElement), true);
+      await page.waitForFunction(() => getComputedStyle(document.activeElement).boxShadow === 'none');
+      assert.equal(await control.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+      assert.equal(await control.evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
+      assert.match(await wrapper.evaluate((el) => getComputedStyle(el).boxShadow), /inset/);
+      assert.ok((await wrapper.evaluate((el) => parseFloat(getComputedStyle(el).borderRadius))) >= 4);
+    };
+    await assertSingleFocus(input, field);
+    if (process.env.WORK_APPLE_SHOTS) {
+      await mkdir(process.env.WORK_APPLE_SHOTS, { recursive: true });
+      await page
+        .locator('[data-settings-page] aside > div')
+        .first()
+        .screenshot({
+          path: process.env.WORK_APPLE_SHOTS + '/settings-search-' + theme + '.png',
+          animations: 'disabled',
+        });
+    }
+    await input.fill('外观');
+    await page.locator('[data-settings-nav=appearance]').waitFor();
+    await page.locator('[data-settings-nav=general]').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('[data-settings-nav=general]').count(), 0);
+    const clear = field.getByRole('button', { name: '清除搜索', exact: true });
+    await page.keyboard.press(process.env.WORK_PREVIEW_BROWSER === 'chromium' ? 'Tab' : 'Alt+Tab');
+    assert.equal(await clear.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await field.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+    assert.notEqual(await clear.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+    await clear.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '搜索设置');
+    assert.equal(await input.inputValue(), '');
+    await page.locator('[data-settings-nav=general]').waitFor();
+    await assertSingleFocus(input, field);
+    await page.locator('[data-settings-nav=general]').focus();
+    await page.keyboard.press((await page.evaluate(() => navigator.platform.includes('Mac'))) ? 'Meta+f' : 'Control+f');
+    await assertSingleFocus(input, field);
+    await page.setViewportSize({ width: 560, height: 800 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    await input.fill('一段很长的设置查询文字');
+    await assertSingleFocus(input, field);
+    const bounds = await field.evaluate((el) => {
+      const field = el.getBoundingClientRect();
+      const input = el.querySelector('input').getBoundingClientRect();
+      const button = el.querySelector('button').getBoundingClientRect();
+      return { left: field.left, right: field.right, inputWidth: input.width, inputRight: input.right, buttonLeft: button.left };
+    });
+    assert.ok(bounds.left >= 0 && bounds.right <= 560 && bounds.inputWidth > 0 && bounds.inputRight < bounds.buttonLeft);
+    await clear.click();
+    assert.equal(await input.inputValue(), '');
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '';
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator('[data-settings-nav=shortcuts]').click();
+    const shortcut = page.getByRole('textbox', { name: '搜索快捷键', exact: true });
+    await shortcut.focus();
+    await assertSingleFocus(shortcut, page.locator('.work-search').filter({ has: shortcut }));
+    const count = await page.locator('[data-shortcut-action]').count();
+    await shortcut.fill('查找');
+    await page.waitForFunction((before) => {
+      const current = document.querySelectorAll('[data-shortcut-action]').length;
+      return current > 0 && current < before;
+    }, count);
+    const matches = await page.locator('[data-shortcut-action]').count();
+    assert.ok(matches > 0 && matches < count);
+    await page.getByRole('button', { name: '清除快捷键搜索', exact: true }).click();
+    await page.waitForFunction((before) => document.querySelectorAll('[data-shortcut-action]').length === before, count);
+    assert.equal(await shortcut.inputValue(), '');
+    assert.equal(await page.locator('[data-shortcut-action]').count(), count);
+  });
+  test(theme + ' 模型选择器搜索焦点与刷新按钮独立，内缩圆角不被弹层裁切', async (t) => {
+    const page = await open(t, { theme });
+    await page.locator('[data-native-chat-model-picker]:visible').click();
+    const picker = page.locator('[data-agent-launch-picker]');
+    const input = picker.getByRole('combobox', { name: '搜索模型', exact: true });
+    await input.waitFor();
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+    const field = picker.locator('[data-slot=command-search-field]');
+    const wrapper = picker.locator('[data-cmdk-input-wrapper]');
+    assert.notEqual(await field.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+    assert.equal(await wrapper.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+    const header = await wrapper.boundingBox();
+    const bounds = await field.boundingBox();
+    assert.ok(bounds.x > header.x && bounds.y > header.y);
+    assert.ok(bounds.x + bounds.width < header.x + header.width);
+    if (process.env.WORK_APPLE_SHOTS) {
+      await mkdir(process.env.WORK_APPLE_SHOTS, { recursive: true });
+      await page.locator('[data-slot=popover-content]:has([data-agent-launch-picker])').screenshot({
+        path: process.env.WORK_APPLE_SHOTS + '/model-search-' + theme + '.png',
+        animations: 'disabled',
+      });
+    }
+    const refresh = picker.getByRole('button', { name: '刷新本机模型', exact: true });
+    // Safari's default Tab navigation includes buttons when Option is held.
+    await page.keyboard.press(process.env.WORK_PREVIEW_BROWSER === 'chromium' ? 'Tab' : 'Alt+Tab');
+    assert.equal(await refresh.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await field.evaluate((el) => el.matches(':focus-within')), false);
+    await input.fill('cod');
+    await picker.getByRole('button', { name: '清空搜索', exact: true }).click();
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    await picker.waitFor({ state: 'hidden' });
+  });
   test(theme + ' 会话与主按钮达到 4.5:1，设置导航标注当前位置', async (t) => {
     const page = await open(t, { theme });
     const ratios = await page.evaluate(() => {

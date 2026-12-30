@@ -109,7 +109,7 @@ export function AgentPicker({
             spellCheck={false}
             value={query}
             onValueChange={setQuery}
-            wrapperClassName="mx-1 mt-0.5 mb-1.5 h-8 shrink-0 rounded-md border border-input bg-background px-3 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
+            wrapperClassName="mx-1 mt-0.5 mb-1.5 h-8 shrink-0 rounded-md border border-input bg-background shadow-xs"
             className="text-form"
           />
           <CommandList>

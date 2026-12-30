@@ -1,11 +1,12 @@
 import { ChevronRight, Monitor, Moon, Palette, Sun, Terminal } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { PluginService } from '../../mygo';
 import { SettingsRow } from '../components/settings-layout';
 import { ThemeStylePicker } from '../components/theme-style-picker';
 import type { ThemeStyle } from '../lib/theme-styles';
 import { useShellFields, type ThemeMode } from '../store';
 import { SelectField } from '../ui/select';
+import { Switch } from '../ui/switch';
 import { localPlugins, pluginError, refreshPlugins, usePlugins } from './client';
 import { contributionKey, contributions } from './model';
 
@@ -16,9 +17,10 @@ const builtins: { value: ThemeMode; label: string; icon: typeof Sun }[] = [
 ];
 
 export function ThemeSettings() {
-  const { shell, actions } = useShellFields('theme', 'themeMode', 'themeStyle');
+  const { shell, actions } = useShellFields('theme', 'themeMode', 'themeStyle', 'transparencyEffects');
   const { snapshot } = usePlugins();
   const [saving, setSaving] = useState(false);
+  const transparencyDescription = useId();
   const plugins = localPlugins();
   const themes = plugins ? contributions(snapshot, 'themes') : [];
   const terminals = plugins ? contributions(snapshot, 'terminalThemes') : [];
@@ -100,6 +102,18 @@ export function ThemeSettings() {
               ...options(themes),
             ]}
             change={(value) => void change('themes', value)}
+          />
+        }
+      />
+      <SettingsRow
+        title="透明效果"
+        description={<span id={transparencyDescription}>关闭玻璃透明效果，使用实色背景帮助阅读</span>}
+        control={
+          <Switch
+            aria-label="透明效果"
+            aria-describedby={transparencyDescription}
+            checked={shell.transparencyEffects}
+            onCheckedChange={actions.setTransparencyEffects}
           />
         }
       />

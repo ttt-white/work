@@ -131,15 +131,23 @@ function Filter({
         <Button
           type="button"
           variant={selected.length ? 'secondary' : 'outline'}
-          size="xs"
+          size="sm"
           tooltip
           aria-label="筛选结果"
-          className="ml-2"
+          className="relative shrink-0 max-[480px]:size-10 max-[480px]:px-0"
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              event.stopPropagation();
+              if (event.key === 'Enter') event.preventDefault();
+              return;
+            }
+            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+          }}
         >
           <ListFilter className="size-3.5" />
-          筛选
+          <span className="max-[480px]:sr-only">筛选</span>
           {selected.length ? (
-            <span className="bg-primary/85 text-primary-foreground rounded-full px-1.5 text-[10px] font-semibold tabular-nums">
+            <span className="bg-primary/85 text-primary-foreground rounded-full px-1.5 text-[10px] font-semibold tabular-nums max-[480px]:absolute max-[480px]:-top-1 max-[480px]:-right-1">
               {selected.length}
             </span>
           ) : null}
@@ -529,7 +537,7 @@ export default function WorkspaceJump({
         <Dialog.Overlay className="fixed inset-0 z-[75] bg-black/40" />
         <Dialog.Content
           data-workspace-jump=""
-          className="work-dialog fixed top-[min(10%,4rem)] left-1/2 z-[76] max-h-[min(90vh,calc(100vh-1.5rem))] w-[900px] max-w-[96vw] -translate-x-1/2 overflow-hidden outline-none"
+          className="work-dialog fixed top-1/2 left-1/2 z-[76] flex max-h-[calc(100dvh-2rem)] w-[42rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden outline-none"
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             input.current?.focus();
@@ -547,7 +555,7 @@ export default function WorkspaceJump({
           <Command
             loop
             shouldFilter={false}
-            className="jump-palette-command h-auto bg-transparent"
+            className="jump-palette-command h-auto max-h-[calc(100dvh-2rem)] min-h-0 bg-transparent"
             onKeyDownCapture={(event) => {
               if (filterOpen || event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'Enter' && event.repeat) {
@@ -568,9 +576,7 @@ export default function WorkspaceJump({
               }}
               placeholder="跳转到..."
               aria-label="跳转到..."
-              wrapperClassName="work-search mx-2 mt-2 h-8"
-              iconClassName="mr-3 text-muted-foreground opacity-60"
-              className="h-full flex-1"
+              variant="palette"
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) {
                   event.stopPropagation();
@@ -605,7 +611,7 @@ export default function WorkspaceJump({
             />
             {selected.length ? (
               <div
-                className="text-muted-foreground mx-4 mt-2 flex flex-wrap items-center gap-1.5 text-[11px]"
+                className="text-muted-foreground mx-4 mt-2 flex shrink-0 flex-wrap items-center gap-1.5 text-[11px]"
                 data-slot="palette-filter-chips"
               >
                 <ListFilter className="size-3" />
@@ -641,7 +647,7 @@ export default function WorkspaceJump({
                 </Button>
               </div>
             ) : null}
-            <CommandList className="h-[min(calc(var(--cmdk-list-height,388px)+18px),600px,calc(100vh-14rem))] max-h-[min(600px,calc(100vh-14rem))] min-h-16 px-3 py-2">
+            <CommandList className="h-[min(calc(var(--cmdk-list-height,388px)+18px),26rem)] max-h-[min(26rem,calc(100dvh-10rem))] min-h-0 px-2 py-2">
               {sections.map((section) => (
                 <CommandGroup
                   key={section.title}
@@ -686,9 +692,9 @@ export default function WorkspaceJump({
             </CommandList>
             <div
               data-slot="palette-footer"
-              className="border-border/60 text-muted-foreground/82 flex flex-wrap items-center justify-end gap-1.5 border-t px-[25px] py-2.5 text-[10px]"
+              className="border-border/60 text-muted-foreground/82 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-2.5 text-[10px]"
             >
-              {[['进入', '打开'], ['Esc键', '关闭'], ['↑↓', '移动'], ...(projects.length > 1 ? [['Tab', '筛选']] : [])].map(
+              {[['Enter', '打开'], ['Esc', '关闭'], ['↑↓', '移动'], ...(projects.length > 1 ? [['Tab', '筛选']] : [])].map(
                 ([key, label]) => (
                   <span key={key} className="inline-flex items-center gap-[3px] whitespace-nowrap">
                     <kbd className="bg-muted rounded border px-1 py-px font-sans">{key}</kbd>

@@ -671,7 +671,10 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                 type="button"
                 tooltip
                 aria-label="清除搜索"
-                onClick={() => setSearch('')}
+                onClick={() => {
+                  setSearch('');
+                  settingsSearch.current?.focus();
+                }}
                 className="text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3" />

@@ -193,7 +193,7 @@ export default function QuickCommandDialog({ current, close, project, catalog }:
                   />
                 </label>
               )}
-              <div className="border-border focus-within:ring-ring/50 rounded-lg border focus-within:ring-2">
+              <div className="work-compound-field border-border rounded-lg border">
                 <div className="border-border bg-muted/70 flex items-center rounded-t-lg border-b px-3 py-2 text-[11px] font-semibold tracking-wide uppercase">
                   {terminal ? '命令' : '提示词'}
                 </div>

@@ -1,0 +1,125 @@
+/* CSS approximations of functional materials, not native window materials.
+   Content surfaces keep their opaque theme colors; only floating controls and
+   the compact overlay navigation opt in. No extra background artwork or motion. */
+:is([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain']) {
+  --work-material-fill: var(--work-material-solid, var(--popover));
+  --work-material-filter: none;
+  --work-material-outline: var(--work-material-border, var(--border));
+}
+
+/* Browsers without backdrop filtering retain the opaque surface above. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :is([data-work-material='liquid'], [data-work-material='frosted']) {
+    --work-material-fill: var(--work-material-surface, var(--work-material-solid, var(--popover)));
+    --work-material-filter: blur(var(--work-material-blur, 24px)) saturate(var(--work-material-saturation, 100%));
+  }
+}
+
+:where([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain'])
+  :is(
+    .work-menu,
+    .tab-context-menu,
+    .work-dialog,
+    [data-slot='popover-content']:not([data-tone='inverted']),
+    [data-slot='dialog-content']:not([data-native-chat-media-viewer]),
+    [data-slot='sheet-content'],
+    [data-slot='select-content'],
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content']
+  ) {
+  background-color: var(--work-material-fill);
+  border-color: var(--work-material-outline);
+  box-shadow: var(--work-material-shadow, var(--work-ui-shadow-floating));
+  -webkit-backdrop-filter: var(--work-material-filter);
+  backdrop-filter: var(--work-material-filter);
+}
+
+/* The clearer fill needs stronger text roles than the opaque content palette.
+   Keep those roles local to the glass, including menus rendered in portals. */
+:where([data-work-material='liquid'])
+  :is(
+    .work-menu,
+    .tab-context-menu,
+    .work-dialog,
+    [data-slot='popover-content']:not([data-tone='inverted']),
+    [data-slot='dialog-content']:not([data-native-chat-media-viewer]),
+    [data-slot='sheet-content'],
+    [data-slot='select-content'],
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content']
+  ) {
+  --muted-foreground: var(--work-material-muted);
+  --primary: var(--work-material-accent);
+  --theme-accent: var(--work-material-accent);
+  --ring: var(--work-material-accent);
+  --destructive: var(--work-material-destructive);
+  --status-success: var(--work-material-success);
+  --status-warning-text: var(--work-material-warning);
+}
+
+:where([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain'])
+  [data-slot='popover-content']:not([data-tone='inverted'])
+  [data-slot='popover-arrow'] {
+  fill: var(--work-material-fill);
+}
+
+/* The narrow sidebar floats over the workbench. The regular desktop sidebar,
+   editor, transcript, cards and pane backgrounds remain opaque. */
+@media (max-width: 760px) {
+  :where([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain'])
+    .app-left-column[data-sidebar-open='true'] {
+    background-color: var(--work-material-fill);
+    border-inline-end: 1px solid var(--work-material-outline);
+    box-shadow: var(--work-material-shadow, var(--work-ui-shadow-floating));
+    -webkit-backdrop-filter: var(--work-material-filter);
+    backdrop-filter: var(--work-material-filter);
+  }
+
+  :where([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain'])
+    .app-left-column[data-sidebar-open='true']
+    .app-sidebar-shell {
+    background-color: transparent;
+  }
+
+  :where([data-work-material='liquid']) .app-left-column[data-sidebar-open='true'] {
+    --muted-foreground: var(--work-material-muted);
+    --primary: var(--work-material-accent);
+    --theme-accent: var(--work-material-accent);
+    --ring: var(--work-material-accent);
+    --destructive: var(--work-material-destructive);
+    --status-success: var(--work-material-success);
+    --status-warning-text: var(--work-material-warning);
+  }
+}
+
+/* WebKit does not expose the system transparency preference on every host. */
+:is(
+  [data-work-material='liquid'],
+  [data-work-material='frosted'],
+  [data-work-material='porcelain']
+)[data-work-transparency='reduced'] {
+  --work-material-fill: var(--work-material-solid, var(--popover));
+  --work-material-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :is([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain']) {
+    --work-material-fill: var(--work-material-solid, var(--popover));
+    --work-material-filter: none;
+    --work-material-outline: var(--muted-foreground);
+  }
+}
+
+@media (forced-colors: active) {
+  :is([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain']) {
+    --work-material-fill: Canvas;
+    --work-material-solid: Canvas;
+    --work-material-filter: none;
+    --work-material-outline: CanvasText;
+    --work-material-shadow: none;
+  }
+}

@@ -460,6 +460,7 @@ export type ShellState = SidebarLayout &
     theme: Theme;
     themeMode: ThemeMode;
     themeStyle: ThemeStyle;
+    transparencyEffects: boolean;
     workspace: Workspace;
     workspaceBusy: boolean;
     workspaceDetailsBusy: boolean;
@@ -648,6 +649,7 @@ export type ShellActions = {
   toggleTheme: () => void;
   setTheme: (theme: ThemeMode) => void;
   setThemeStyle: (style: ThemeStyle) => void;
+  setTransparencyEffects: (enabled: boolean) => void;
   setPluginTheme: (theme: Theme | null) => void;
   refreshModels: () => Promise<void>;
   refreshWorkspace: () => Promise<void>;
@@ -848,6 +850,7 @@ type SavedPreferences = SidebarLayout & {
   theme: Theme;
   themeMode: ThemeMode;
   themeStyle: ThemeStyle;
+  transparencyEffects: boolean;
   sidebarWidth: number;
   rightSidebarWidth: number;
   tabOrder: TabOrder;
@@ -1029,6 +1032,7 @@ const DEFAULT_PREFERENCES: SavedPreferences = {
   theme: 'light',
   themeMode: 'light',
   themeStyle: 'default',
+  transparencyEffects: true,
   sidebarWidth: 280,
   rightSidebarWidth: 350,
   ...readSidebarLayout(),
@@ -1115,6 +1119,7 @@ function loadPreferences(): SavedPreferences {
     prefs.themeMode = mode === 'system' || mode === 'light' || mode === 'dark' ? mode : prefs.theme;
     prefs.theme = prefs.themeMode === 'system' ? systemTheme() : prefs.themeMode;
     if (isThemeStyle(record['themeStyle'])) prefs.themeStyle = record['themeStyle'];
+    if (typeof record['transparencyEffects'] === 'boolean') prefs.transparencyEffects = record['transparencyEffects'];
     if (typeof record['sidebarWidth'] === 'number' && Number.isFinite(record['sidebarWidth'])) {
       prefs.sidebarWidth = clamp(record['sidebarWidth'], LEFT_MIN, LEFT_MAX);
     }
@@ -1414,6 +1419,7 @@ function createChatStore() {
     theme: preferences.theme,
     themeMode: preferences.themeMode,
     themeStyle: preferences.themeStyle,
+    transparencyEffects: preferences.transparencyEffects,
     pinnedTabClose: null as { groupId: string; tabId: string; title: string } | null,
     dirtyFileClose: null as DirtyFileClose | null,
     bulkTabClose: null as BulkTabClose | null,
@@ -2527,6 +2533,7 @@ function createChatStore() {
       theme: pluginTheme ?? model.theme,
       themeMode: model.themeMode,
       themeStyle: model.themeStyle,
+      transparencyEffects: model.transparencyEffects,
       workspace: model.workspace,
       workspaceBusy: model.workspaceBusy,
       workspaceDetailsBusy: model.workspaceDetailsBusy,
@@ -2760,6 +2767,7 @@ function createChatStore() {
       theme: model.theme,
       themeMode: model.themeMode,
       themeStyle: model.themeStyle,
+      transparencyEffects: model.transparencyEffects,
       sidebarWidth: model.sidebarWidth,
       rightSidebarWidth: model.rightSidebarWidth,
       leftSidebarView: model.leftSidebarView,
@@ -7052,6 +7060,12 @@ function createChatStore() {
       clearPluginTheme(shellActions.notifyToast);
       pluginTheme = null;
       model.themeStyle = style;
+      saveCurrentPreferences();
+      commit();
+    },
+    setTransparencyEffects: (enabled) => {
+      if (model.transparencyEffects === enabled) return;
+      model.transparencyEffects = enabled;
       saveCurrentPreferences();
       commit();
     },

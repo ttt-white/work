@@ -147,15 +147,142 @@ export const THEME_STYLES = [
       onAccent: '#39260b',
     },
   },
+  {
+    id: 'liquid-glass',
+    name: '液态玻璃',
+    description: '通透浮层与细腻高光，内容保持清晰',
+    light: {
+      background: '#f7f9fc',
+      surface: '#ffffff',
+      sidebar: '#edf2f8',
+      foreground: '#192331',
+      muted: '#536176',
+      accent: '#0062cd',
+      onAccent: '#ffffff',
+    },
+    dark: {
+      background: '#141a23',
+      surface: '#242e3c',
+      sidebar: '#1b2532',
+      foreground: '#f2f6fc',
+      muted: '#b0bfd1',
+      accent: '#8ac3ff',
+      onAccent: '#112b45',
+    },
+  },
+  {
+    id: 'frosted-glass',
+    name: '雾面磨砂',
+    description: '柔雾浮层与哑光边缘，安静有层次',
+    light: {
+      background: '#f4f6f8',
+      surface: '#fcfdff',
+      sidebar: '#e7ebf0',
+      foreground: '#25303c',
+      muted: '#57616f',
+      accent: '#405b83',
+      onAccent: '#ffffff',
+    },
+    dark: {
+      background: '#191d24',
+      surface: '#282f3a',
+      sidebar: '#222934',
+      foreground: '#eef2f8',
+      muted: '#b4bdca',
+      accent: '#acbedb',
+      onAccent: '#1c2b40',
+    },
+  },
+  {
+    id: 'porcelain',
+    name: '柔光陶瓷',
+    description: '温润实色与柔和浮雕，细节清晰',
+    light: {
+      background: '#faf9f6',
+      surface: '#ffffff',
+      sidebar: '#efede8',
+      foreground: '#343430',
+      muted: '#65635d',
+      accent: '#526550',
+      onAccent: '#ffffff',
+    },
+    dark: {
+      background: '#1b1c1b',
+      surface: '#2a2c29',
+      sidebar: '#242722',
+      foreground: '#f3f3ec',
+      muted: '#b7baae',
+      accent: '#becbb1',
+      onAccent: '#283422',
+    },
+  },
 ] as const satisfies readonly { id: string; name: string; description: string; light: Colors; dark: Colors }[];
 
 export type ThemeStyle = (typeof THEME_STYLES)[number]['id'];
+export type ThemeMaterial = 'none' | 'liquid' | 'frosted' | 'porcelain';
+
+export function themeMaterial(style: ThemeStyle): ThemeMaterial {
+  if (style === 'liquid-glass') return 'liquid';
+  if (style === 'frosted-glass') return 'frosted';
+  if (style === 'porcelain') return 'porcelain';
+  return 'none';
+}
+
+// Web materials are confined to the functional layer. The content colors above
+// remain opaque. Glass text roles below retain contrast over any backdrop.
+function materialTokens(material: ThemeMaterial, mode: 'light' | 'dark', colors: Colors): Record<string, string> {
+  if (material === 'none') return {};
+  const dark = mode === 'dark';
+  const liquid = material === 'liquid';
+  const porcelain = material === 'porcelain';
+  return {
+    '--work-material-surface': porcelain
+      ? colors.surface
+      : liquid
+        ? dark
+          ? 'rgba(36, 46, 60, 0.78)'
+          : 'rgba(255, 255, 255, 0.72)'
+        : dark
+          ? 'rgba(40, 47, 58, 0.96)'
+          : 'rgba(252, 253, 255, 0.96)',
+    '--work-material-solid': colors.surface,
+    '--work-material-border': dark ? '#566274' : porcelain ? '#c8c7bd' : '#a9b8cb',
+    '--work-material-highlight': dark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(255, 255, 255, 0.95)',
+    ...(liquid
+      ? {
+          // Tested against the fill composited over both black and white.
+          // Keep the content palette independent from translucent surfaces.
+          '--work-material-muted': dark ? '#d0dceb' : '#354359',
+          '--work-material-accent': dark ? '#b8ddff' : '#004187',
+          '--work-material-destructive': dark ? '#ffd2cc' : '#7e211b',
+          '--work-material-success': dark ? '#b5e7c6' : '#1c4c2a',
+          '--work-material-warning': dark ? '#ffe9a3' : '#624200',
+        }
+      : {}),
+    '--work-material-shadow': porcelain
+      ? dark
+        ? 'inset 0 1px 0 rgba(255,255,255,0.1), 0 8px 20px rgba(0,0,0,0.32)'
+        : 'inset 0 1px 0 #ffffff, 0 8px 20px rgba(64,61,45,0.13)'
+      : liquid
+        ? dark
+          ? 'inset 0 1px 0 rgba(255,255,255,0.16), 0 12px 36px rgba(0,0,0,0.4)'
+          : 'inset 0 1px 0 #ffffff, 0 12px 36px rgba(33,58,91,0.2)'
+        : dark
+          ? 'inset 0 1px 0 rgba(255,255,255,0.07), 0 8px 28px rgba(0,0,0,0.35)'
+          : 'inset 0 1px 0 rgba(255,255,255,0.8), 0 8px 28px rgba(47,62,84,0.15)',
+    '--work-material-blur': porcelain ? '0px' : liquid ? '20px' : '36px',
+    '--work-material-saturation': porcelain ? '100%' : liquid ? '150%' : '110%',
+  };
+}
 
 export function isThemeStyle(value: unknown): value is ThemeStyle {
   return THEME_STYLES.some((theme) => theme.id === value);
 }
 
-export function builtinThemePalette(style: ThemeStyle, mode: 'light' | 'dark') {
+export function builtinThemePalette(
+  style: ThemeStyle,
+  mode: 'light' | 'dark',
+): { base: 'light' | 'dark'; tokens: Record<string, string> } | undefined {
   if (style === 'default') return undefined;
   const theme = THEME_STYLES.find((theme) => theme.id === style) ?? THEME_STYLES[0];
   const colors = theme[mode];
@@ -167,6 +294,7 @@ export function builtinThemePalette(style: ThemeStyle, mode: 'light' | 'dark') {
   return {
     base: mode,
     tokens: {
+      ...materialTokens(themeMaterial(style), mode, colors),
       '--background': colors.background,
       '--foreground': colors.foreground,
       '--card': colors.surface,

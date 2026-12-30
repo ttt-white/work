@@ -5,7 +5,7 @@ import { Button } from '@/chat/ui/button';
 
 export const labelStyle = 'text-xs font-medium text-muted-foreground';
 export const controlStyle =
-  'flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-background px-2 text-[13px] outline-none transition-[color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 disabled:opacity-50 aria-invalid:border-destructive dark:bg-input/30';
+  'flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-background px-2 text-[13px] outline-none transition-[color,box-shadow] disabled:opacity-50 aria-invalid:border-destructive dark:bg-input/30';
 export function Field({
   label,
   children,

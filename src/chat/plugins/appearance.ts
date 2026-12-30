@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useCall
 import { PluginService, type PluginSnapshot } from '../../mygo';
 import { pluginError, usePlugins } from './client';
 import { contributionKey, contributions } from './model';
-import { builtinThemePalette, type ThemeStyle } from '../lib/theme-styles';
+import { builtinThemePalette, themeMaterial, type ThemeStyle } from '../lib/theme-styles';
 import type { Theme } from '../store';
 import type { IconTheme } from './file-icons';
 import type { ITheme } from '@xterm/xterm';
@@ -85,6 +85,7 @@ export function usePluginResources(
   base: (t: Theme | null) => void,
   notify: (text: string) => void,
   style: ThemeStyle,
+  transparencyEffects: boolean = true,
 ): Appearance {
   const { snapshot } = usePlugins();
   const { asset: palette, selected: selectedTheme } = useAsset<Palette>(snapshot, 'themes', notify);
@@ -100,6 +101,28 @@ export function usePluginResources(
     base(palette?.base ?? null);
   }, [palette, base]);
   const active: Palette | undefined = palette?.base === theme ? palette : selectedTheme ? undefined : builtin;
+  const material = selectedTheme ? 'none' : themeMaterial(style);
+  useLayoutEffect(() => {
+    const undo: Array<() => void> = [];
+    // Floating portals live outside the application scope, so both roots need
+    // the same material and accessibility state. Plugin themes own their look.
+    for (const node of [document.documentElement, ...document.querySelectorAll<HTMLElement>('.app-layout')]) {
+      const attributes = {
+        'data-work-material': material === 'none' ? null : material,
+        'data-work-transparency': transparencyEffects ? null : 'reduced',
+      };
+      for (const [name, value] of Object.entries(attributes)) {
+        const prev = node.getAttribute(name);
+        if (value) node.setAttribute(name, value);
+        else node.removeAttribute(name);
+        undo.push(() => {
+          if (prev === null) node.removeAttribute(name);
+          else node.setAttribute(name, prev);
+        });
+      }
+    }
+    return () => undo.forEach((fn) => fn());
+  }, [material, transparencyEffects]);
   useLayoutEffect(() => {
     if (!active && !font) return;
     const tokens = { ...active?.tokens };

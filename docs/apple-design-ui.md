@@ -140,16 +140,60 @@
 
 类型、公共 UI 同步、插件类型、生产前端、移动站构建、格式和 lint 检查通过；lint 仍有既有警告。以上为自动化浏览器及代码验证，原生系统菜单实际点击、系统屏幕阅读器与真实触屏的人工验收限制仍适用。
 
+## 搜索栏修复与材质主题
+
+模型选择器原来的焦点环画在整条搜索工具栏上，右侧刷新按钮也被圈入，顶部方角受到弹层圆角裁切。公共 `CommandInput` 改为独立的圆角搜索区域，向内留白；刷新、清空与筛选操作位于搜索区域外，分别显示焦点。工作区跳转和提交模板移除重复的外层焦点效果，保留搜索、中文输入、快捷键和清空后回焦。
+
+设置搜索原有外层焦点边框与内层 Input 焦点环叠加。复合搜索框改由容器显示单一内缩焦点，覆盖设置、快捷键、终端、文件、历史、Git、自动化和插件市场搜索；支持市场搜索的嵌套输入结构。内部清空、筛选和匹配选项保留独立焦点，独立 Input 继续显示原有焦点。设置清空后回到搜索框，工作区筛选按钮的 Enter/Space 不再被命令列表拦截。快速命令与参数输入使用同一复合字段策略；时间输入只突出当前小时、分钟或时段。
+
+工作区搜索弹框改为水平、垂直居中，常规字号最大宽度从 900px 收至 672px，四周保留至少 1rem 视口空间。搜索栏使用独立的 palette 密度，输入区域最小高度 40px，统一图标和文字间距、圆角边界及单层内缩焦点；筛选按钮独立对齐。480px 以下减少横向留白，筛选改为保留名称的图标按钮与数量角标，避免 200% 文字挤压输入区域。结果列表在窄窗或矮窗中单独滚动，搜索栏与底部快捷键提示保留在弹框内，内容增减时继续居中。
+
+新增液态玻璃、雾面磨砂和柔光陶瓷，现共九款风格。三款均支持浅色、深色、跟随系统及重新打开后恢复。选择插件主题时清理内置材质，切回内置主题时恢复偏好；插件面板继续接收对应的不透明语义配色。
+
+按用户要求，主题选择器仅显示名称、小色点与选中勾，移除大幅界面预览和材质示意图；常规宽度三列、紧凑宽度两列，保留键盘选择。
+
+材质分层依据 `materials.md › Liquid Glass`（“Use Liquid Glass effects sparingly.”）与 `liquid-glass.md › The two layers`：只在 Popover、菜单、Dialog、Sheet、Select 和窄窗浮动导航上使用材质，编辑器、聊天正文、表单内容、卡片和常驻桌面侧栏保持不透明。以下值是本项目的跨平台 CSS 设计选择，不是 AppKit 原生材质。
+
+| 风格     | 浮层填充（浅 / 深）   | 背景模糊 / 饱和度 | 最低文字对比度（浅 / 深） |
+| -------- | --------------------- | ----------------- | ------------------------- |
+| 液态玻璃 | 白色 72% / 蓝灰 78%   | 20px / 150%       | 4.58 / 4.78               |
+| 雾面磨砂 | 冷白 96% / 冷灰 96%   | 36px / 110%       | 5.24 / 6.29               |
+| 柔光陶瓷 | 暖白实色 / 深橄榄实色 | 无                | 5.13 / 7.14               |
+
+对比度为主题表面及纯黑/纯白背景透明合成后的 WCAG 计算最小值。更通透的液态玻璃额外校验链接、危险、成功和警告文字，只在浮层内加强这些读色；主文字最低 7.95 / 6.24，次要文字 5.02 / 4.87，主按钮文字 9.97 / 10.19。浅色和深色各有独立语义色；浮层使用内高光和柔和投影区分三种质感，内容不叠加装饰图案或折射动画。
+
+外观设置增加“透明效果”开关，关闭后浮层使用实色。支持对应媒体查询的浏览器同时响应减少透明度、提高对比度及强制颜色；不支持背景滤镜时默认实色。当前 macOS WebKit 未暴露系统减少透明度媒体查询，因此提供应用内开关，不声称已桥接原生系统偏好。
+
+视觉复核发现 Playwright WebKit 27.2 的 `page.screenshot` 在 headless 和 headed 模式下均未捕获背景模糊，最简、硬编码滤镜的 HTML 也可复现；同一 headed 浏览器窗口的系统截图显示屏幕合成模糊正常，Chromium 页面截图也正常。已排除当前项目的 Portal 和 CSS 变量原因，保留标准及 WebKit 前缀实现。该结论仅解释页面截图捕获限制，原生 MyGo WKWebView 仍未单独人工验收。
+
+### 本轮验证与截图
+
+宿主控件双引擎 12/12 通过，覆盖四种 Command 搜索栏、embedded/plain/嵌套复合搜索、plain/composite 多行字段、独立 Input、内缩圆角、独立操作焦点、360px 窄窗与 200% 文字。生产 Apple 界面与设置搜索双引擎 16/16 通过，覆盖筛选、清空回焦、键盘操作及 560px / 200% 布局。Safari 默认键盘导航使用 Option-Tab 遍历按钮，Chromium 使用 Tab。模型刷新业务 16/16 通过。
+
+主题流程 WebKit 7/7、Chromium 9/9 通过；WebKit 的两项系统媒体仿真因引擎未暴露能力跳过，手动透明效果开关和持久化仍验证通过。覆盖九款主题浅深切换、新三款键盘选择、透明开关、插件主题覆盖与清理、实色回退、高对比度及强制颜色。另对三种材质、两种外观和六类浮层做双引擎 CSS 定向检查，并实际查看生产截图。
+
+最终生产构建的主题与工作区菜单回归合计 32 项通过（WebKit 15 项、Chromium 17 项，另有上述两项媒体仿真跳过），其中工作区菜单 16/16，覆盖浅深色、三种结果高度的居中、390px / 200% 输入宽度、640px 矮窗与独立列表滚动，以及 Enter/Space、输入法组合键和焦点返回。居中改动后再次通过宿主控件 12/12、生产 Apple 界面 16/16 兼容回归。快捷键、ActionPopover 与自动化回归 38/38 通过。
+
+- [修复后的浅色搜索栏](ui-audit/model-search-light.png) / [深色搜索栏](ui-audit/model-search-dark.png)
+- [修复后的浅色设置搜索](ui-audit/settings-search-light.png) / [深色设置搜索](ui-audit/settings-search-dark.png)
+- [居中的浅色工作区搜索](ui-audit/workspace-jump/chromium/workspace-jump-light.png) / [深色工作区搜索](ui-audit/workspace-jump/chromium/workspace-jump-dark.png)
+- [390px / 200% 工作区搜索](ui-audit/workspace-jump/chromium/workspace-jump-light-narrow-200.png) / [640px 矮窗](ui-audit/workspace-jump/chromium/workspace-jump-dark-short.png)（同目录的 WebKit 版本见 `workspace-jump/webkit/`）
+- [液态玻璃浅色](ui-audit/theme-materials/webkit/liquid-glass-light-floating.png) / [深色](ui-audit/theme-materials/webkit/liquid-glass-dark-floating.png)
+- [雾面磨砂浅色](ui-audit/theme-materials/webkit/frosted-glass-light-floating.png) / [深色](ui-audit/theme-materials/webkit/frosted-glass-dark-floating.png)
+- [柔光陶瓷浅色](ui-audit/theme-materials/webkit/porcelain-light-floating.png) / [深色](ui-audit/theme-materials/webkit/porcelain-dark-floating.png)
+- [双引擎主题选项、整页与窄窗截图索引](ui-audit/theme-materials/README.md)
+- [WebKit 系统窗口截图的最简模糊对照](ui-audit/theme-materials/webkit-native-backdrop.png)（左侧模糊，右侧无模糊；仅裁切测试内容）
+
 ### 预览安装包
 
 2026 年 12 月 30 日在 `codex/apple-design-ui` 分支构建 0.3.7 本地预览，保留现有版本号，不发布正式版。输出位于 `build/apple-design-preview/`，仅包含 macOS Apple Silicon 与 Windows x64 两个发行目标。
 
 | 文件                                       | 实际下载字节 | 相比本地 v0.3.6 正式同格式包 |
 | ------------------------------------------ | -----------: | ---------------------------: |
-| `darwin-arm64/work-0.3.7-arm64.dmg`        |   17,879,552 |                      −91,136 |
-| `windows-amd64/work-setup-0.3.7-amd64.exe` |   15,374,654 |                   −3,643,408 |
+| `darwin-arm64/work-0.3.7-arm64.dmg`        |   17,885,184 |                      −85,504 |
+| `windows-amd64/work-setup-0.3.7-amd64.exe` |   15,373,001 |                   −3,645,061 |
 
-两个安装包均低于 20,000,000 字节。macOS `Work.app` 展开后的文件总大小为 44,910,626 字节，与 DMG 下载体积分开计算。
+两个安装包均低于 20,000,000 字节。macOS `Work.app` 展开后的文件总大小为 44,917,386 字节，与 DMG 下载体积分开计算；Windows 安装载荷为 64,549,731 字节。
 
 已挂载实际 DMG、解开实际 NSIS 安装器，逐平台通过资源白名单；694 个前端文件的名称和内容 SHA-256 与生产构建一致，主程序、内置 CLI 与安装包收据对应当前源码。macOS 完整 ad-hoc 代码签名、DMG 校验、Windows PE 架构及子系统检查通过，安装包和安装脚本摘要匹配 `SHA256SUMS`，审计后已卸载 DMG。未夹带 Node、浏览器、测试环境、依赖目录、源码、缓存或用户数据。
 

@@ -51,7 +51,7 @@ export function CommandInput({
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   wrapperClassName?: string | undefined;
   iconClassName?: string | undefined;
-  variant?: 'default' | 'menu' | 'pill' | 'switcher' | 'picker' | undefined;
+  variant?: 'default' | 'menu' | 'pill' | 'switcher' | 'picker' | 'palette' | undefined;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
 }) {
@@ -59,42 +59,52 @@ export function CommandInput({
     <div
       data-cmdk-input-wrapper=""
       className={cn(
-        'focus-within:inset-ring-ring/50 focus-within:relative focus-within:z-10 focus-within:inset-ring-2',
+        'flex min-w-0 shrink-0 items-center gap-1.5 px-1 py-0.5',
         variant === 'switcher'
-          ? 'border-border flex min-h-9.5 shrink-0 items-center gap-2 border-b bg-transparent px-[11px] py-0'
+          ? 'border-border min-h-9.5 border-b bg-transparent px-1.5 py-1'
           : cn(
-              'bg-muted/30 flex items-center px-2.5 py-0',
+              'bg-muted/30',
               variant === 'default' && 'border-border min-h-8 border-b',
-              variant === 'menu' && 'border-menu-separator min-h-8 border-b bg-transparent px-2.5 py-0',
-              variant === 'pill' &&
-                'bg-muted/70 focus-within:border-border focus-within:bg-background min-h-8 rounded-md border border-transparent px-2.5 py-0 transition-[background-color,border-color]',
-              variant === 'picker' && 'border-border min-h-8 border-b px-2.5 py-0',
+              variant === 'menu' && 'border-menu-separator min-h-8 border-b bg-transparent',
+              variant === 'pill' && 'bg-muted/70 min-h-8 rounded-md border border-transparent',
+              variant === 'picker' && 'border-border min-h-8 border-b',
+              variant === 'palette' &&
+                'border-border/60 min-h-16 gap-2 border-b bg-transparent p-3 max-[480px]:gap-1.5 max-[480px]:p-2',
             ),
         wrapperClassName,
       )}
     >
-      <SearchIcon
+      <div
+        data-slot="command-search-field"
         className={cn(
-          'mr-2 h-4 w-4 shrink-0 opacity-50',
-          variant === 'menu' && 'hidden',
-          variant === 'pill' && 'text-muted-foreground mr-2 size-3.5 opacity-70',
-          variant === 'switcher' && 'mr-0 size-3.5 opacity-50',
-          variant === 'picker' && 'text-muted-foreground size-3.5 opacity-100',
-          iconClassName,
+          'focus-within:bg-background focus-within:inset-ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 focus-within:inset-ring-2',
+          variant === 'palette' &&
+            'border-input/80 bg-muted/35 min-h-10 rounded-lg border px-3 focus-within:border-transparent max-[480px]:px-2',
         )}
-      />
-      {leading}
-      <CommandPrimitive.Input
-        data-slot="command-input"
-        className={cn(
-          'text-form placeholder:text-muted-foreground flex h-full w-full min-w-0 rounded-md bg-transparent py-1 text-ellipsis outline-none placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
-          variant === 'menu' && 'text-form min-h-8 py-1',
-          (variant === 'pill' || variant === 'picker') && 'text-form h-full py-1',
-          variant === 'switcher' && 'text-form min-h-9 flex-1 rounded-none py-1 leading-5',
-          className,
-        )}
-        {...props}
-      />
+      >
+        <SearchIcon
+          className={cn(
+            'size-4 shrink-0 opacity-50',
+            variant === 'menu' && 'hidden',
+            variant === 'pill' && 'text-muted-foreground size-3.5 opacity-70',
+            variant === 'switcher' && 'size-3.5',
+            variant === 'picker' && 'text-muted-foreground size-3.5 opacity-100',
+            variant === 'palette' && 'text-muted-foreground opacity-80',
+            iconClassName,
+          )}
+        />
+        {leading}
+        <CommandPrimitive.Input
+          data-slot="command-input"
+          className={cn(
+            'text-form placeholder:text-muted-foreground flex min-h-6 w-full min-w-0 rounded-md bg-transparent py-0.5 text-ellipsis outline-none placeholder:text-ellipsis disabled:cursor-not-allowed disabled:opacity-50',
+            variant === 'switcher' && 'min-h-7 flex-1 leading-5',
+            variant === 'palette' && 'min-h-10 flex-1 py-2 text-sm leading-5',
+            className,
+          )}
+          {...props}
+        />
+      </div>
       {trailing}
     </div>
   );
