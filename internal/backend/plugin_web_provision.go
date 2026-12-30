@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,16 @@ type webArchive struct {
 	Size                                               int64
 }
 
-var webRelease = webArchive{Name: "work-testing-darwin-arm64-2329217af1f0.zip", Target: "darwin-arm64", Pin: "2329217af1f045817fd2b1c853d805dc07a5681af344577f21c78236e563a367", SHA: "c89faf279297ebcea0b93b5de78cbb22f113c74231df714b25592928969878c7", Size: 100467939, Node: "24.2.0", Playwright: "1.66.1", Midscene: "1.21.2"}
+//go:embed testing-runtime.json
+var webReleaseJSON []byte
+
+var webRelease = func() webArchive {
+	var release webArchive
+	if err := json.Unmarshal(webReleaseJSON, &release); err != nil {
+		panic(err)
+	}
+	return release
+}()
 var errWebArchive = errors.New("运行包校验或安装失败，已保留原有版本。请检查文件与磁盘空间后重试")
 
 func (a webArchive) available() bool {

@@ -7,9 +7,8 @@ import { test, type TestContext } from 'node:test';
 import mygoConfig from '../mygo.config.ts';
 import { assets, platforms, releases, sdk, version } from '../scripts/release/catalog.mjs';
 import { changes, compareVersions, releaseNotes, releaseSection } from '../scripts/release/changelog.mjs';
-import { takeMacCredentials } from '../scripts/release/macos-keychain.mjs';
 
-test('仅在团队签名构建中启用打包前签名，保留开发身份和更新公钥', async (t) => {
+test('仅在桌面构建中启用打包前临时签名，保留开发身份和更新公钥', async (t) => {
   const previous = process.env.WORK_MACOS_SIGN;
   t.after(() => {
     if (previous === undefined) delete process.env.WORK_MACOS_SIGN;
@@ -24,26 +23,6 @@ test('仅在团队签名构建中启用打包前签名，保留开发身份和�
   assert.equal(release.identifier, 'com.ttjl.work');
   assert.deepEqual(release.updates, local.updates);
   assert.equal((await mygoConfig({ command: 'dev' })).macos?.signCommand, undefined);
-});
-
-test('仅允许本机使用已安装的签名身份，CI 拒绝缺失、损坏或不完整的凭据', () => {
-  assert.equal(takeMacCredentials({}), undefined);
-  const password = 'a'.repeat(64);
-  const p12 = Buffer.from('test fixture').toString('base64');
-  for (const [certificate, pass] of [
-    ['', ''],
-    [p12, ''],
-    ['', password],
-    ['bad!', password],
-    [p12, password + '\nquit'],
-  ]) {
-    const env = { GITHUB_ACTIONS: 'true', WORK_MACOS_CERTIFICATE_P12: certificate, WORK_MACOS_CERTIFICATE_PASSWORD: pass };
-    assert.throws(() => takeMacCredentials(env), /签名证书|WORK_MACOS_CERTIFICATE/);
-    assert.deepEqual(env, { GITHUB_ACTIONS: 'true' });
-  }
-  const env = { GITHUB_ACTIONS: 'true', WORK_MACOS_CERTIFICATE_P12: p12, WORK_MACOS_CERTIFICATE_PASSWORD: password };
-  assert.deepEqual(takeMacCredentials(env), { p12, password });
-  assert.deepEqual(env, { GITHUB_ACTIONS: 'true' });
 });
 
 test('比较正式版本，拒绝预览标签、非法版本和前导零', () => {
@@ -90,7 +69,7 @@ test('六种桌面下载、六种 CLI 及单独版本的 SDK 与发布说明一�
   assert.equal(assets('0.1.2', '1.5.0').plugin, 'work-plugin-1.5.0.zip');
   assert.throws(() => assets('v0.1.0'));
   const notes = releaseNotes(releaseVersion);
-  assert.match(notes, /Apple 签发的 Developer ID Application 证书，未经 Apple 公证/);
+  assert.match(notes, /临时签名（ad-hoc），未经 Apple 公证/);
   for (const file of [...Object.values(names.desktop), names.plugin, names.relay, names.sums, 'install.sh']) {
     assert(notes.includes(releases + '/download/v' + releaseVersion + '/' + file + ')'), file);
   }

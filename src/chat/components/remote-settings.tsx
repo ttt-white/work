@@ -265,7 +265,7 @@ export function RemoteSettings() {
             <SettingsRow
               icon={<Laptop className="size-4" />}
               title="请在桌面版 Work 中配置远程连接"
-              description="设备授权和加密密钥需要系统凭据库。"
+              description="设备配对与共享设置需在桌面端管理。"
             />
           </SettingsCard>
         ) : (
@@ -350,6 +350,11 @@ export function RemoteSettings() {
   return (
     <div className="space-y-6" data-remote-settings="">
       <RemoteConnectionGuide available entry={entry} />
+      {!enabled && status.warning && (
+        <p role="status" className="text-muted-foreground text-xs leading-5">
+          {status.warning}
+        </p>
+      )}
       <SettingsCard id="remote-sharing" title="此电脑">
         <SettingsRow
           icon={<Laptop className="size-4" />}

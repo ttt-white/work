@@ -126,7 +126,7 @@ type webRuntime struct {
 }
 
 func newWebRuntime(root string) *webRuntime {
-	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{"2329217af1f045817fd2b1c853d805dc07a5681af344577f21c78236e563a367"}}
+	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{webRelease.Pin}}
 }
 func (r *webRuntime) stopLocked() {
 	if r.cmd == nil {

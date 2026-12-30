@@ -35,15 +35,15 @@ func NewRemoteService(app *AppService) *RemoteService {
 	return r
 }
 
-// MyGo gives development builds their own credential service (.dev). Their
-// encrypted identities must not collide with an installed copy of Work.
+// Keep local credentials separate from both development builds and the old
+// keychain-backed v1 files. Upgrades leave those files untouched.
 func remoteSettingsPath(projects string, dev bool) string {
 	if projects == "" {
 		return ""
 	}
-	file := "remote.v1"
+	file := "remote.v2.json"
 	if dev {
-		file = "remote.dev.v1"
+		file = "remote.dev.v2.json"
 	}
 	return filepath.Join(filepath.Dir(projects), file)
 }
@@ -107,7 +107,7 @@ func (r *RemoteService) target(ctx context.Context) (*remote.Node, string, error
 	return n, id, err
 }
 
-// A status-bar poll must not create an identity or open a keychain prompt.
+// A status-bar poll must not create an identity or write local credentials.
 func (r *RemoteService) Pending(ctx context.Context) *remote.Approval {
 	if r.window(ctx) != "" {
 		return nil
@@ -125,7 +125,17 @@ func (r *RemoteService) Status(ctx context.Context) (remote.Status, error) {
 	if err != nil {
 		return remote.Status{}, err
 	}
-	return n.Status(), nil
+	status := n.Status()
+	if !status.Settings.Enabled && !status.HasToken && len(status.Hosts) == 0 && len(status.Authorized) == 0 {
+		legacy := "remote.v1"
+		if filepath.Base(r.path) == "remote.dev.v2.json" {
+			legacy = "remote.dev.v1"
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(r.path), legacy)); err == nil {
+			status.Warning = "升级后需要重新配对设备，并重新设置共享或中继。旧版配置已保留。"
+		}
+	}
+	return status, nil
 }
 func (r *RemoteService) Configure(ctx context.Context, s remote.Settings, token string) error {
 	n, err := r.local(ctx)

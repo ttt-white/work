@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// Storage must protect both confidentiality and integrity. nil data means
-// first use. A locked keyring or corrupt file must never regenerate identity.
+// Storage must restrict credentials to the local user. nil data means first
+// use. An unreadable or corrupt file must never regenerate identity.
 type Storage interface {
 	Load() ([]byte, error)
 	Save([]byte) error
