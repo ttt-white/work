@@ -2,6 +2,7 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -9,59 +10,223 @@ permissions:
   contents: read
 
 concurrency:
-  group: work-release
-  cancel-in-progress: false
+  group: work-release-${{ github.ref_type == 'tag' && 'stable' || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  release:
-    if: github.repository == 'ttt-white/work-source' && github.ref_type == 'tag'
-    # Build both macOS architectures on Intel while ARM64 hosted capacity is constrained.
+  test:
+    if: github.repository == 'ttt-white/work-source'
     runs-on: macos-26-intel
-    timeout-minutes: 60
-    environment: work-release
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup-build
+        id: setup
         with:
-          node-version: 26
-      - name: Check tag and generate release notes
-        run: |
-          git merge-base --is-ancestor HEAD origin/main
-          node scripts/release/changelog.mjs ensure "$GITHUB_REF_NAME"
-          node scripts/release/changelog.mjs notes > "$RUNNER_TEMP/notes.md"
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.18.0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Install pinned NSIS
-        timeout-minutes: 3
-        run: node scripts/release/install-nsis.mjs
-      - name: Install dependencies
-        timeout-minutes: 10
-        run: |
-          pnpm install --frozen-lockfile
-          go mod download
-      - name: Prepare plugin SDK
-        timeout-minutes: 5
-        run: pnpm plugin:pack
+          scope: test
       - name: Test
         run: |
+          pnpm plugin:pack
           pnpm exec mygo native build -target host ./internal/dictation
           CGO_ENABLED=0 go test ./...
           node --experimental-strip-types --test tests/*.test.mts
-      - name: Build and check all distributions
+      - name: Save default branch cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.cache-paths }}
+          key: ${{ steps.setup.outputs.cache-key }}
+
+  prepare:
+    if: github.repository == 'ttt-white/work-source'
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        id: setup
+        with:
+          scope: prepare
+      - name: Check source tag
+        if: github.ref_type == 'tag'
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          node scripts/release/changelog.mjs ensure "$GITHUB_REF_NAME"
+      - name: Build shared frontend, SDK and relay once
+        run: node scripts/release/build.mjs prepare
+      - name: Save prepared inputs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: work-prepared
+          path: build/release-prepared/
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Save common release part
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: work-part-common
+          path: build/release-parts/work-part-common/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save default branch cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.cache-paths }}
+          key: ${{ steps.setup.outputs.cache-key }}
+
+  warm:
+    if: github.ref == 'refs/heads/main'
+    needs: prepare
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [darwin, windows, linux]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        id: setup
+        with:
+          scope: ${{ matrix.os }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: work-prepared
+          path: build/release-prepared/
+      - name: Warm both architectures without release credentials
+        run: node scripts/release/build.mjs warm '${{ matrix.os }}'
+      - name: Save default branch cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.cache-paths }}
+          key: ${{ steps.setup.outputs.cache-key }}
+
+  build:
+    if: github.ref_type == 'tag'
+    needs: prepare
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    environment: work-release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [darwin, windows, linux]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+        with:
+          scope: ${{ matrix.os }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: work-prepared
+          path: build/release-prepared/
+      - name: Install pinned NSIS
+        if: matrix.os == 'windows'
+        timeout-minutes: 3
+        run: node scripts/release/install-nsis.mjs
+      - name: Build and check both architectures
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
-        run: node scripts/release/build.mjs
+        run: node scripts/release/build.mjs platform '${{ matrix.os }}'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: work-part-${{ matrix.os }}
+          path: build/release-parts/work-part-${{ matrix.os }}/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    if: github.ref_type == 'tag'
+    needs: [test, build]
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: work-part-*
+          path: build/release-parts/
+      - name: Assemble and verify all distributions
+        run: node scripts/release/build.mjs assemble
+      - name: Report download sizes before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/size-report.mjs
       - name: Save verified distributions
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: work-release
           path: build/releases/${{ github.ref_name }}/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: assemble
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    environment: work-publish
+    steps:
+      - name: Check distribution credential
+        id: credential
+        env:
+          WORK_RELEASE_TOKEN: ${{ secrets.WORK_RELEASE_TOKEN }}
+        run: |
+          if [ -n "$WORK_RELEASE_TOKEN" ]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::已完成并行构建及校验。自动发布需在 work-publish 环境配置 WORK_RELEASE_TOKEN；也可下载 work-release 产物后手动发布。'
+            echo '### 构建已完成，等待发布凭据' >> "$GITHUB_STEP_SUMMARY"
+            echo '请在 work-publish 环境配置 WORK_RELEASE_TOKEN，或下载 work-release 产物手动发布。' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.credential.outputs.available == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.credential.outputs.available == 'true'
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.credential.outputs.available == 'true'
+        with:
+          version: 12.18.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.credential.outputs.available == 'true'
+        with:
+          name: work-release
+          path: build/releases/${{ github.ref_name }}/
+      - name: Install website dependencies
+        if: steps.credential.outputs.available == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Publish verified assets and website
+        if: steps.credential.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WORK_RELEASE_TOKEN }}
+          WORK_SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release/publish.mjs "$GITHUB_REF_NAME"
+          unset WORK_SOURCE_TOKEN
+          node scripts/release/deploy-homepage.mjs

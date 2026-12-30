@@ -1,0 +1,48 @@
+name: Set up Work build
+description: Install pinned tools and restore caches shared with main builds
+inputs:
+  scope:
+    description: Independent cache scope for this job
+    required: true
+outputs:
+  cache-key:
+    value: ${{ steps.paths.outputs.key }}
+    description: Exact cache key for this commit
+  cache-paths:
+    value: ${{ steps.paths.outputs.paths }}
+    description: Go and pnpm cache directories
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: 12.18.0
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: paths
+      shell: bash
+      env:
+        CACHE_PREFIX: work-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ hashFiles('go.mod', 'go.sum', 'pnpm-lock.yaml', '.github/actions/setup-build/action.yml') }}-
+      run: |
+        echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=$CACHE_PREFIX$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        {
+          echo 'paths<<WORK_CACHE_PATHS'
+          go env GOCACHE GOMODCACHE
+          pnpm store path --silent
+          echo WORK_CACHE_PATHS
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.paths.outputs.paths }}
+        key: ${{ steps.paths.outputs.key }}
+        restore-keys: ${{ steps.paths.outputs.prefix }}
+    - shell: bash
+      run: |
+        pnpm install --frozen-lockfile
+        go mod download

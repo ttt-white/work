@@ -2,7 +2,7 @@
 
 源码仅保存在私有仓库 `ttt-white/work-source`。公开仓库 `ttt-white/work` 只保存发行包、使用文档和编译后的官网；禁止向该仓库推送源码分支或源码标签。现有下载、更新及官网地址保持不变。两个仓库的同名版本标签分别指向各自的提交。
 
-Release 工作流在私有仓库完成签名和全量校验，然后上传 `work-release` 构建产物，不授予签名任务跨仓库凭据。维护者下载后在对应源码标签执行发布脚本：
+Release 工作流在私有仓库完成并行构建、签名和全量校验，然后上传 `work-release` 构建产物。独立发布任务可直接上传到公开仓库并更新官网，不需要先下载到本机。不授予签名任务跨仓库凭据。未配置自动发布凭据时，工作流会明确提示，维护者仍可下载后在对应源码标签执行发布脚本：
 
 ```sh
 gh run download RUN_ID --repo ttt-white/work-source --name work-release --dir build/releases/v0.3.1
@@ -30,7 +30,23 @@ git push --atomic origin main refs/tags/v0.1.1
 - 直接提高 `package.json` 版本号并通过 `pnpm commit` 提交时，Lefthook 也会补齐缺失的条目。提交时建议用 `chore(release): 0.1.1`。单独提交版本号，能让脚本收集此前的全部功能提交。
 - 正式版使用递增的 `X.Y.Z` 版本。插件 SDK 采用自己的版本号。标签必须为匹配的 `vX.Y.Z` 且提交已进入 `main`。CI 会拒绝版本不一致的标签，也不会覆盖已公开的版本。
 
-[Release 工作流](../.github/workflows/release.yml)运行测试，生成六个桌面目标、CLI、SDK、中继包、安装脚本、签名更新清单和校验值，并保存为私有构建产物。维护者下载后执行发布脚本，先上传到公开发行仓库的草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
+[Release 工作流](../.github/workflows/release.yml)运行测试，生成六个桌面目标、CLI、SDK、中继包、安装脚本、签名更新清单和校验值，并保存为私有构建产物。发布脚本先上传到公开发行仓库的草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
+
+### 并行构建与缓存
+
+测试与前端准备同时执行；前端、SDK 和中继仅准备一次。准备完成后，macOS、Windows、Linux 三个任务分别构建各自的两种架构。构建器继续使用已验证的 `macos-26-intel`。分片收据绑定源码提交、版本、前端摘要和每个文件的摘要；汇总拒绝缺失、额外、篡改、混提交、混前端及重名资产，再运行原有的六平台签名、归档白名单和 SHA256SUMS 校验。收据及准备目录仅作为私有任务输入，不进入公开发行资产。
+
+`main` 推送运行相同测试和无发布凭据的六平台编译来预热 Go 与 pnpm 缓存。各任务按工具链、锁文件和系统独立缓存，只有成功的 `main` 任务保存缓存；版本标签恢复默认分支缓存，不再在结束时保存无法供下一标签直接复用的缓存。预热跳过 DMG 和安装器，不生成正式签名分片、不触碰公开发行。main 连续推送会取消旧预热，正式标签仍串行发布。
+
+前端任务上传严格限定的 dist、生成绑定、SDK 界面产物及构建收据，保留隐藏的 Vite 清单；不上传工作区、依赖目录或测试运行环境。已压缩的发行文件上传 artifact 时关闭重复压缩。构建结束会生成 `build/release-size-report.md`，在 Actions Summary 中列出所有下载包大小和相对上一正式版的差异，超过 20 MB 时附主要占用并发出 warning；报告留在私有构建日志，不混入发行包。
+
+本机仍可执行 `pnpm release:build` 顺序生成完整发行。CI 分阶段入口为 `node scripts/release/build.mjs prepare`、`platform darwin|windows|linux`、`warm darwin|windows|linux`、`assemble`。准备目录与分片目录必须干净；正式平台构建仍要求更新私钥。手动发布前可运行 `node scripts/release/size-report.mjs` 生成同样的体积报告。
+
+### 云端直接发布
+
+在私有源码仓库创建 `work-publish` environment，限制为正式 `v*` 标签，并配置 `WORK_RELEASE_TOKEN`。建议使用仅允许公开 `ttt-white/work` 的 fine-grained token，授予 **Contents: read/write**（发行包、公开文档标签、官网静态分支）和 **Pages: read/write**（更新官网配置），不授予私有源码权限。不要把 token 发到聊天或提交到仓库。
+
+该凭据只注入独立发布步骤，不传给测试、准备和签名构建任务。源码私有状态和标签校验使用任务自己的 `github.token`，通过 `WORK_SOURCE_TOKEN` 传给发布脚本。本机未设置该变量时继续使用既有 gh 登录。发布任务下载已校验的完整产物，发布草稿并逐一核对服务器摘要，再更新官网；缺失凭据时保留 `work-release` 产物并显示手工发布入口。已发布版本不可覆盖，不能通过重跑历史标签验证新发布功能。
 
 若上传中断，检查 Actions 和同名草稿，确认没有不明资产，再重新运行失败的工作流。已正式发布的版本需要通过新版本修正，避免替换既有安装包或移动标签。
 

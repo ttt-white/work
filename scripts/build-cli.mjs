@@ -7,10 +7,17 @@ import { join } from 'node:path';
 
 const desktopTargets = ['darwin', 'linux', 'windows'].flatMap((os) => ['amd64', 'arm64'].map((arch) => [os, arch]));
 const native = () => execFileSync('go', ['env', 'GOOS', 'GOARCH'], { encoding: 'utf8' }).trim().split(/\s+/);
+const args = process.argv.slice(2);
+const osIndex = args.indexOf('--os');
+const selectedOS = osIndex < 0 ? undefined : args[osIndex + 1];
+if (osIndex >= 0 && (!['darwin', 'linux', 'windows'].includes(selectedOS) || args.includes('--all'))) {
+  throw Error('Use --os darwin|linux|windows, without --all');
+}
 // Direct mygo invocations don't tell buildCommand the selected platforms.
 // Only narrow the list when the pnpm desktop wrapper knows the target.
-const targets =
-  process.argv.includes('--all') || (process.argv.includes('--resources') && !process.env.WORK_NATIVE_BUILD)
+const targets = selectedOS
+  ? desktopTargets.filter(([os]) => os === selectedOS)
+  : process.argv.includes('--all') || (process.argv.includes('--resources') && !process.env.WORK_NATIVE_BUILD)
     ? desktopTargets
     : [native()];
 // The standalone IPC client only uses encoding/json's v1 API. Keep the

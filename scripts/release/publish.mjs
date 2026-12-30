@@ -11,7 +11,19 @@ import { digest, releaseDir, verifyRelease } from './verify.mjs';
 
 const tag = 'v' + version;
 const gh = (args, input) =>
-  execFileSync('gh', args, { encoding: 'utf8', input, env: { ...process.env, GH_REPO: repo, GH_PROMPT_DISABLED: '1' } }).trim();
+  execFileSync('gh', args, {
+    encoding: 'utf8',
+    input,
+    env: {
+      ...process.env,
+      GH_REPO: repo,
+      GH_PROMPT_DISABLED: '1',
+      // The distribution credential needs access only to the public repo.
+      ...(args[0] === 'api' && args[1].startsWith('repos/ttt-white/work-source') && process.env.WORK_SOURCE_TOKEN
+        ? { GH_TOKEN: process.env.WORK_SOURCE_TOKEN }
+        : {}),
+    },
+  }).trim();
 assert.equal(process.argv[2], tag, 'Pass the version tag matching package.json');
 verifyRelease();
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
