@@ -43,7 +43,7 @@ const bridge = String.raw`
   function call(method,params={},opts={}){
     if(!has(method))return Promise.reject(new Error('Unsupported method '+method));
     if(opts?.signal?.aborted||pending.size>=32)return Promise.reject(new Error('Cancelled or busy'));
-    if(method==='model.begin'||method==='model.pick'||method==='project.select'){
+    if(method==='model.begin'||method==='model.pick'||method==='project.select'||method==='directory.select'||method==='directory.remove'){
       if(!submitEvent?.eventPhase)return Promise.reject(new Error('请在插件面板中主动操作'));
       submitEvent=null;
     }
@@ -54,7 +54,7 @@ const bridge = String.raw`
         done({error});
       };
       const stop=()=>cancel('Cancelled');
-      const timeout=setTimeout(()=>cancel('Host timed out'),method==='model.generate'||method==='model.pick'||method==='project.select'||method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
+      const timeout=setTimeout(()=>cancel('Host timed out'),method==='model.generate'||method==='model.pick'||method==='project.select'||method==='directory.select'||method==='directory.remove'||method==='worklog.generate'||method==='worklog.export'||method==='testing.desktop.select'||method.startsWith('testing.')?300000:method==='plugin.request'?125000:30000);
       function done(reply){
         pending.delete(id);clearTimeout(timeout);opts?.signal?.removeEventListener('abort',stop);
         if(reply.error)fail(new Error(reply.error));else ok(reply.result);

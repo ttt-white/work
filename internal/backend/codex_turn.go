@@ -234,6 +234,7 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 	}
 	cmd := agentCommand(ctx, "codex", req.Path, "app-server")
 	turnCLI(ctx).codex(cmd)
+	turnPluginMCP(ctx).codex(cmd)
 	var threadID, turnID string
 	stage := "启动"
 	var failure *CodexFailure

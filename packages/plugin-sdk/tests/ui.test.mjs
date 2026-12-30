@@ -514,3 +514,42 @@ test('应用服务校验版本、执行模式、握手协议和迁移声明', (t
   const r = build();
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('MCP 构建校验显式可信应用服务、面板引用与输入声明', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const m = JSON.parse(readFileSync(file, 'utf8'));
+  const panel = m.contributes.panels[0].id;
+  const server = {
+    id: 'docs',
+    title: '资料查询',
+    panel,
+    defaultEnabled: false,
+    tools: [{ name: 'search', description: '查询资料', inputSchema: { type: 'object' } }],
+  };
+  const base = {
+    ...m,
+    engines: { work: '>=1.14.0' },
+    execution: 'trusted-worker',
+    main: 'worker.mjs',
+    service: { scope: 'application', protocol: 1 },
+    mcpServers: [server],
+  };
+  writeFileSync(join(dir, 'src/worker.mjs'), 'export function activate(){}');
+  for (const bad of [
+    { ...base, engines: { work: '>=1.13.0' } },
+    { ...base, service: undefined },
+    { ...base, mcpServers: [{ ...server, panel: 'missing' }] },
+    { ...base, mcpServers: [server, server] },
+    { ...base, mcpServers: [{ ...server, defaultEnabled: null }] },
+    { ...base, mcpServers: [{ ...server, tools: [{ ...server.tools[0], inputSchema: { type: 'string' } }] }] },
+  ]) {
+    writeFileSync(file, JSON.stringify(bad));
+    const r = build();
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /MCP/);
+  }
+  writeFileSync(file, JSON.stringify(base));
+  const r = build();
+  assert.equal(r.status, 0, r.stderr);
+});

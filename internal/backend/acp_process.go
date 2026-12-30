@@ -384,7 +384,7 @@ func (c *acpClient) permissionOutcome(ctx context.Context, raw json.RawMessage) 
 }
 
 func (c *acpClient) open(ctx context.Context, dir, instructions string) error {
-	servers := turnCLI(ctx).acpServers()
+	servers := append(turnCLI(ctx).acpServers(), turnPluginMCP(ctx).acpServers()...)
 	if c.agent == "omp" {
 		home, _ := os.UserHomeDir()
 		servers = append(servers, readOmpMCP(home, dir, c.version)...)

@@ -198,6 +198,11 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	defer finish()
 	ctx, commitUsage := s.meter(ctx, req, target)
 	defer commitUsage()
+	ctx, closeMCP, mcpErr := s.withPluginMCP(ctx)
+	if mcpErr != nil {
+		return usage, mcpErr
+	}
+	defer closeMCP()
 	usage.Window = model.ContextWindow
 	wrote := false
 	emit := func(delta string) error {
@@ -436,6 +441,11 @@ func PiTurn(ctx context.Context, req TurnRequest, send func(string) error, usage
 		if err != nil {
 			return err
 		}
+		defer clean()
+	}
+	if clean, err := turnPluginMCP(ctx).pi(cmd); err != nil {
+		return err
+	} else {
 		defer clean()
 	}
 	provider, id, _ := strings.Cut(req.Model, "/")
@@ -692,6 +702,7 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 	}
 	cmd := agentCommand(ctx, "claude", req.Path, args...)
 	turnCLI(ctx).claude(cmd)
+	turnPluginMCP(ctx).claude(cmd)
 	parts := make([]Frame, 0, len(req.Images)+1)
 	for _, img := range req.Images {
 		parts = append(parts, Frame{"type": "image", "source": Frame{"type": "base64", "media_type": img.Mime, "data": img.Data}})

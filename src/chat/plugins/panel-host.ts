@@ -15,7 +15,7 @@ import {
   supportsPanelTask,
 } from './panel-task';
 
-export const panelAPIVersion = Object.freeze({ major: 1, minor: 13 } as const);
+export const panelAPIVersion = Object.freeze({ major: 1, minor: 14 } as const);
 
 // Feature changes update the live API without replacing the view or its draft.
 export function usePanelMethods({ manifest, item }: Extension, page: boolean) {

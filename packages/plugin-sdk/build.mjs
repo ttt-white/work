@@ -97,6 +97,55 @@ function manifest(files) {
       ))
   )
     throw Error('插件查询声明无效');
+  if (value.mcpServers !== undefined) {
+    const id = (text) => typeof text === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text) && text.length <= 64;
+    const [major, minor] = value.engines.work.slice(2).split('.').map(Number);
+    const servers = value.mcpServers;
+    if (
+      !Array.isArray(servers) ||
+      servers.length > 16 ||
+      (servers.length &&
+        (major < 1 ||
+          (major === 1 && minor < 14) ||
+          value.execution !== 'trusted-worker' ||
+          value.service?.scope !== 'application'))
+    ) {
+      throw Error('MCP 需要接口 >=1.14.0 和可信应用级 Worker');
+    }
+    const seen = new Set();
+    for (const server of servers) {
+      if (
+        !server ||
+        !id(server.id) ||
+        seen.has(server.id) ||
+        typeof server.title !== 'string' ||
+        !server.title.trim() ||
+        !value.contributes?.panels?.some((panel) => panel.id === server.panel) ||
+        (server.defaultEnabled !== undefined && typeof server.defaultEnabled !== 'boolean') ||
+        !Array.isArray(server.tools) ||
+        !server.tools.length ||
+        server.tools.length > 16
+      )
+        throw Error('MCP 服务声明无效');
+      seen.add(server.id);
+      const names = new Set();
+      for (const tool of server.tools) {
+        if (
+          !tool ||
+          !id(tool.name) ||
+          tool.name.length > 32 ||
+          names.has(tool.name) ||
+          typeof tool.description !== 'string' ||
+          !tool.description.trim() ||
+          tool.description.length > 2000 ||
+          tool.inputSchema?.type !== 'object' ||
+          Buffer.byteLength(JSON.stringify(tool.inputSchema)) > 16384
+        )
+          throw Error('MCP 工具声明无效');
+        names.add(tool.name);
+      }
+    }
+  }
   const { capabilities = [] } = value;
   if (!Array.isArray(capabilities) || capabilities.some((item) => typeof item !== 'string' || !item.trim())) {
     throw new Error(name + ' 的 capabilities 必须是权限名称字符串数组');
@@ -176,7 +225,7 @@ function validateDeclarative(bytes, entry) {
 function developmentFiles(runtime) {
   const files = new Map();
   for (const [name, data] of runtime) files.set('src/' + name, data);
-  for (const dir of ['ui', 'tests']) {
+  for (const dir of ['ui', 'tests', ...(stat(join(root, 'examples')) ? ['examples'] : [])]) {
     for (const [name, data] of readSource(join(root, dir))) files.set(dir + '/' + name, data);
   }
   for (const name of [

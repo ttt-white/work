@@ -396,7 +396,9 @@ export default function PluginFrame({
             method === 'model.begin' ||
             method === 'model.generate' ||
             method === 'model.pick' ||
-            method === 'project.select'
+            method === 'project.select' ||
+            method === 'directory.select' ||
+            method === 'directory.remove'
           ) {
             if (!node || previewTheme || document.hidden || document.activeElement !== node || !node.getClientRects().length)
               throw new Error('请在可见的插件面板中操作');
@@ -423,6 +425,9 @@ export default function PluginFrame({
             } finally {
               if (pickerCall.current === op) pickerCall.current = null;
             }
+          } else if (method === 'directory.select' || method === 'directory.remove') {
+            if (!navigator.userActivation?.isActive) throw new Error('请在插件面板中点击目录操作');
+            result = await callPanel(current, surface, nonce, method, method === 'directory.select' ? {} : params, ctrl.signal);
           } else if (method === 'project.select') {
             if (!navigator.userActivation?.isActive) throw new Error('请在插件面板中点击关联项目');
             // Never forward picker arguments or the project catalog across the iframe port.

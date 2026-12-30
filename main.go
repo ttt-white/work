@@ -11,6 +11,7 @@ import (
 	"ttjl/work/internal/backend"
 	"ttjl/work/internal/frontend"
 	"ttjl/work/internal/orchestration"
+	"ttjl/work/internal/pluginmcp"
 
 	"github.com/egoist/mygo"
 )
@@ -18,6 +19,13 @@ import (
 var frontendDigest, transportDigest string
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "plugin-mcp" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		code := pluginmcp.CLI(ctx, os.Args[2:], os.Stdin, os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
+	}
+
 	if runtime.GOOS == "windows" && len(os.Args) == 2 && os.Args[1] == "--prepare-frontend" {
 		exe, err := os.Executable()
 		if err == nil && transportDigest != "" {

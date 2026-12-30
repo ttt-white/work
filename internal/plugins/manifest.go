@@ -13,7 +13,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const supportedWorkVersion = "v1.13.0" // Plugin interface, independent of the desktop app version.
+const supportedWorkVersion = "v1.14.0" // Plugin interface, independent of the desktop app version.
 
 var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
 
@@ -54,7 +54,22 @@ type Image struct {
 	Alt     string `json:"alt"`
 	SHA256  string `json:"sha256"`
 }
+type MCPTool struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	InputSchema string `json:"inputSchema"`
+}
+type mcpDescriptor struct {
+	ID, Title, Panel string
+	DefaultEnabled   featureDefault
+	Tools            []struct {
+		Name, Description string
+		InputSchema       json.RawMessage
+	}
+}
 type Contribution struct {
+	MCPTools []MCPTool `json:"mcpTools,omitempty"`
+
 	QueryMethods   []string   `json:"queryMethods,omitempty"`
 	DefaultEnabled *bool      `json:"defaultEnabled,omitempty"`
 	Kind           string     `json:"kind"`
@@ -149,6 +164,7 @@ type workManifest struct {
 		Entry               json.RawMessage
 		DefaultEnabled      featureDefault
 	}
+	MCPServers        []mcpDescriptor
 	BotQueries        []queryDescriptor
 	Queries           []queryDescriptor
 	AutomationActions []struct {
@@ -373,6 +389,31 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 			}
 			m.Items = append(m.Items, c)
 		}
+	}
+	if len(src.MCPServers) > 0 && semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.14.0") < 0 {
+		return m, errors.New("插件 MCP 需要接口 >=1.14.0")
+	}
+	if len(src.MCPServers) > 16 {
+		return m, errors.New("插件 MCP 功能过多")
+	}
+	for _, server := range src.MCPServers {
+		if server.DefaultEnabled.value == nil {
+			server.DefaultEnabled.value = new(false)
+		}
+		_, panelErr := m.Find("panels", server.Panel)
+		if m.Execution != "trusted-worker" || m.Service == nil || m.Service.Scope != "application" || panelErr != nil || !validID(server.ID) || !validTitle(server.Title) || len(server.Tools) == 0 || len(server.Tools) > 16 || slices.ContainsFunc(m.Items, func(c Contribution) bool { return c.Kind == "mcpServers" && c.ID == server.ID }) {
+			return m, errors.New("插件 MCP 需要应用级 Worker、有效面板和唯一标识")
+		}
+		tools := []MCPTool{}
+		for _, tool := range server.Tools {
+			var schema map[string]json.RawMessage
+			if !validID(tool.Name) || len(tool.Name) > 32 || !validTitle(tool.Description) || len(tool.Description) > 2000 || len(tool.InputSchema) > 16<<10 || json.Unmarshal(tool.InputSchema, &schema) != nil || string(schema["type"]) != `"object"` || slices.ContainsFunc(tools, func(t MCPTool) bool { return t.Name == tool.Name }) {
+				return m, errors.New("插件 MCP 工具名称、描述或输入结构无效")
+			}
+			tools = append(tools, MCPTool{Name: tool.Name, Description: tool.Description, InputSchema: string(tool.InputSchema)})
+		}
+		add(&m.Kinds, "mcpServers")
+		m.Items = append(m.Items, Contribution{Kind: "mcpServers", ID: server.ID, Title: server.Title, Entry: server.Panel, DefaultEnabled: server.DefaultEnabled.value, MCPTools: tools, Extensions: []string{}, Filenames: []string{}, Faces: []FontFace{}})
 	}
 	// Bot queries are fixed, named reads. A manifest cannot nominate an arbitrary
 	// existing method (for example a panel's save or delete handler).

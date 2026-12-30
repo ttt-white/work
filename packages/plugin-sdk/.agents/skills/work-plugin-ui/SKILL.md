@@ -48,3 +48,9 @@ description: 在 Work 插件开发公共包或由它生成的插件中，新建�
 - 需要日志时使用 `getWorklogAPI()`。授权前不采集，不扫描历史。使用 `revision` 提交改动过的分区。手写补充不交给模型，手改后的 AI 总结有新版时用 `Card` 展示预览和取舍操作，避免自动替换。
 - 面板资源全部随包交付。禁止依赖宿主源码、父页面、CDN 或运行时读取 `node_modules`。编辑 `ui/` 源码，避免手改构建生成的 JS 和 CSS。
 - 在插件根目录安装锁定依赖后执行 `pnpm check:ui`、`pnpm typecheck`、`pnpm build` 和 `pnpm test`。修正报错位置的业务代码。用 Work 开发文件夹加载 `src/`，验证浅色、深色、窄屏、键盘焦点、中文输入、权限拒绝和加载失败。交付 `dist/<id>/` 安装目录，分享开发源码时保留 `.agents/skills/work-plugin-ui/`。
+
+## 可选的插件 MCP（接口 1.14）
+
+需要对话工具时，阅读 examples/mcp/README.md、清单与 Worker 示例。保留默认沙箱模板，只有显式选择可信 Worker 的插件才声明应用服务和 mcpServers。MCP 默认关闭，复用宿主「功能」开关。固定注册 work.mcp.<服务ID>.<工具名>，或用 SDK registerMCPTools；实现只读检索、参数验证、取消与有界来源结果。不要自动修改用户全局 MCP 配置或为了工具把沙箱插件静默升级。
+
+文档路径通过 iframe 用户点击 directory.select 多选，Worker 用 directory.list，移除用 directory.remove；它们不需要加入 Work 项目。权限变化时刷新列表并清理旧索引引用。项目源码仍需统一项目文件授权。

@@ -12,6 +12,7 @@ import type {
 
 export const railTarget = 'plugins-rail';
 export const pluginKinds: Record<string, string> = {
+  mcpServers: 'MCP 服务',
   botQueries: 'Work Bot 查询',
   automationActions: '自动化完成动作',
   chat: '聊天任务',
