@@ -321,6 +321,14 @@ func callRemote[T any](ctx context.Context, n *remote.Node, host, method string,
 	err = json.Unmarshal(data, &result)
 	return result, err
 }
+func (r *RemoteService) BrowseDirectory(ctx context.Context, path string, offset int) (RemoteDirectory, error) {
+	n, id, err := r.target(ctx)
+	if err != nil {
+		return RemoteDirectory{}, err
+	}
+	return callRemote[RemoteDirectory](ctx, n, id, "browseDirectory", path, offset)
+}
+
 func (r *RemoteService) AddProject(ctx context.Context, path string) (Workspace, error) {
 	n, id, err := r.target(ctx)
 	if err != nil {

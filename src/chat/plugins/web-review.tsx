@@ -150,7 +150,7 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
           </Button>
           {review && (
             <Button size="sm" disabled={!valid} onClick={() => finish(model || login ? fields : {})}>
-              确认{review.title.replace(/^确认/, '')}
+              保存并继续
             </Button>
           )}
         </DialogFooter>
@@ -196,6 +196,17 @@ export function useWebReview(visible: boolean, scope: PluginRef, manifest: Manif
       const data = response as Review | Media;
       if (!live() || active.current || ('webMedia' in data && method !== 'testing.replay.openVideo'))
         throw Error('审阅已失效或已有待确认操作');
+      if ('webTicket' in data && !data.review.form) {
+        const result = await PluginService.frameCall(
+          current,
+          'leftSidebar',
+          instance,
+          'work.reviewWebTest',
+          JSON.stringify({ ticket: data.webTicket, allow: true }),
+        );
+        if (!live()) throw Error('插件或页面已变化');
+        return JSON.parse(result) as unknown;
+      }
       const fields = await new Promise<Values | undefined>((resolve) => {
         const state: Pending = {
           data,

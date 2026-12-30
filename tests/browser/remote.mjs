@@ -28,13 +28,46 @@ function desktop() {
     state.hasToken = true;
   }
   window.calls = [];
+  window.payloads = [];
   window.offline = false;
   window.mygo = {
     on: () => () => {},
     channel: (listener) => ({ listener }),
     async callWith(method, args) {
       window.calls.push(method === 'RemoteService.Call' ? args[0] : method);
+      window.payloads.push({ method, args });
       switch (method) {
+        case 'RemoteService.PrepareHostSetup':
+          if (window.testHostPackageMissing) throw new Error('当前版本尚无可用的 Windows 主机包，请在正式发布后重试');
+          return {
+            version: '0.3.7',
+            size: 12_600_000,
+            device: self,
+            expires,
+            command: 'powershell.exe -NoProfile -Command "verified-host-installer"',
+          };
+        case 'RemoteService.BrowseDirectory': {
+          const path = args[0] || 'C:\\Users\\me';
+          return {
+            path,
+            parent: path === 'D:\\' ? path : 'D:\\',
+            next: -1,
+            roots: [
+              { name: '用户目录', path: 'C:\\Users\\me', directory: true },
+              { name: 'D:\\', path: 'D:\\', directory: true },
+            ],
+            entries:
+              path === 'D:\\'
+                ? [
+                    { name: '.隐藏项目', path: 'D:\\.隐藏项目', directory: true },
+                    { name: '说明.txt', path: 'D:\\说明.txt', directory: false },
+                  ]
+                : [],
+          };
+        }
+        case 'RemoteService.AddProject':
+          Object.assign(workspace, { path: args[0], name: args[0].split('\\').pop(), branch: '' });
+          return structuredClone(workspace);
         case 'RemoteService.Status':
           return structuredClone(state);
         case 'RemoteService.Pending':
@@ -223,30 +256,12 @@ async function settingsPage(t, relay = false, paired = false) {
   return page;
 }
 
-test('已配对设备可单独授权和关闭电脑对话控制', async (t) => {
+test('已配对设备默认完整权限，仅提供整台设备撤销', async (t) => {
   const page = await settingsPage(t, true, true);
-  const button = (name) => page.getByRole('button', { name, exact: true });
-  await button('允许编排控制').waitFor();
-  const prompts = [];
-  page.on('dialog', async (dialog) => {
-    prompts.push(dialog.message());
-    if (prompts.length === 1) await dialog.dismiss();
-    else await dialog.accept();
-  });
-  await button('允许对话控制').click();
-  await button('允许对话控制').click();
-  await button('关闭对话控制').waitFor();
-  await button('允许编排控制').click();
-  await button('关闭编排控制').waitFor();
-  assert.equal(prompts.length, 3);
-  assert.match(prompts[1], /停止电脑.*主机重启后失效/);
-  assert.match(prompts[2], /工作者/);
-  if (process.env.WORK_MOBILE_SCREENSHOTS)
-    await page.screenshot({ path: process.env.WORK_MOBILE_SCREENSHOTS + '/desktop-chat-controls.png' });
-  await button('关闭对话控制').click();
-  await button('允许对话控制').waitFor();
-  assert.ok(await button('关闭编排控制').isEnabled());
-  assert.equal(prompts.length, 3);
+  await page.getByText('已授权设备', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /允许.*控制|关闭.*控制/ }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '撤销授权', exact: true }).count(), 1);
+  assert.equal(await page.evaluate(() => window.calls.includes('RemoteService.MobileControl')), false);
 });
 
 test('连接教程分章节展示，跳转不会保存草稿或改变授权', async (t) => {
@@ -345,12 +360,12 @@ test('远程项目入口使用 Popover，路径草稿关闭即丢弃，提交失
   await page.keyboard.press('Escape');
   await surface.waitFor({ state: 'detached' });
   await page.getByRole('button', { name: '添加项目', exact: true }).click();
-  assert.equal(await surface.getByLabel('主机文件夹路径').inputValue(), '');
+  await surface.getByLabel('主机文件夹路径').waitFor();
+  await page.waitForFunction(() => document.querySelector('[aria-label="主机文件夹路径"]').value === 'C:\\Users\\me');
   await page.evaluate(() => {
     const call = window.mygo.callWith;
     window.mygo.callWith = async (method, args, options) => {
-      if (method === 'RemoteService.Call' && args[0] !== 'workspace' && args[0] !== 'workspaceDetails')
-        throw new Error('远程项目失败测试');
+      if (method === 'RemoteService.AddProject') throw new Error('远程项目失败测试');
       return call(method, args, options);
     };
   });
@@ -358,4 +373,47 @@ test('远程项目入口使用 Popover，路径草稿关闭即丢弃，提交失
   await surface.getByRole('button', { name: '添加并打开', exact: true }).click();
   await surface.getByRole('alert').waitFor();
   assert.equal(await surface.getByLabel('主机文件夹路径').inputValue(), 'D:\\missing');
+});
+
+for (const missing of [false, true])
+  test('Windows 无界面主机安装向导 · ' + (missing ? '尚未发布' : '生成命令并配对'), async (t) => {
+    const { page, url } = await previewPage(t);
+    await page.addInitScript({ content: 'window.testHostPackageMissing = ' + missing + '; (' + desktop.toString() + ')();' });
+    await page.goto(url);
+    await page.locator('[data-app-rail-item="account"]').click();
+    await page.locator('[data-settings-nav="remote"]').click();
+    await page.getByRole('button', { name: '添加主机', exact: true }).click();
+    await page.getByRole('button', { name: 'Windows 无界面主机', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Windows 无界面主机' });
+    await dialog.getByRole('button', { name: '生成安装命令' }).click();
+    if (missing) {
+      await dialog.getByRole('alert').filter({ hasText: '尚无可用' }).waitFor();
+      assert.equal(await dialog.getByLabel('PowerShell 安装命令').count(), 0);
+      assert.equal(await page.evaluate(() => window.calls.includes('RemoteService.Pair')), false);
+    } else {
+      await dialog.getByLabel('PowerShell 安装命令').waitFor();
+      assert.match(await dialog.getByLabel('PowerShell 安装命令').inputValue(), /verified-host-installer/);
+      await dialog.getByText(/ABAB ABAB/).waitFor();
+      await dialog.getByLabel('3. 粘贴 Windows 返回的授权链接').fill('work://pair/v1#grant');
+      await dialog.getByRole('button', { name: '完成连接' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.calls.includes('RemoteService.Pair')), true);
+    }
+  });
+
+test('远程项目可浏览磁盘、隐藏目录并添加项目，不调用本地文件选择器', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop);
+  await page.goto(url + '?remote=demo&hostOS=windows&hostName=Office&outcome=ok');
+  await page.locator('[data-left-view=workspaces]').click();
+  await page.getByRole('button', { name: '添加项目', exact: true }).click();
+  const surface = page.locator('[data-action-popover][aria-label="打开远程项目"]');
+  await surface.getByRole('button', { name: 'D:\\', exact: true }).click();
+  await surface.getByRole('button', { name: '.隐藏项目', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="主机文件夹路径"]').value === 'D:\\.隐藏项目');
+  await surface.getByRole('button', { name: '添加并打开' }).click();
+  await surface.waitFor({ state: 'detached' });
+  const payloads = await page.evaluate(() => window.payloads);
+  assert(payloads.some((p) => p.method === 'RemoteService.AddProject' && p.args[0] === 'D:\\.隐藏项目'));
+  assert(!payloads.some((p) => p.method === 'AppService.PickProjectFolders'));
 });

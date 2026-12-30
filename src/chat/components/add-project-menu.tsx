@@ -18,6 +18,7 @@ import {
 import { AppService } from '@/mygo';
 import { useShell } from '@/chat/store';
 import { reviewProjects } from '@/chat/lib/project-admission';
+import { RemoteDirectoryBrowser } from './remote-directory-browser';
 
 export type ProjectEntry = { kind: 'create' | 'clone' } | ({ kind: 'browse' } & ReturnType<typeof reviewProjects>);
 type EntryAction = ProjectEntry['kind'];
@@ -147,9 +148,10 @@ function RemoteProject({ children, selected }: { children: ReactElement; selecte
           <header className="flex flex-col gap-2">
             <h2 className="text-sm font-semibold">打开远程项目</h2>
             <p className="text-muted-foreground text-sm">
-              选择「{hostName}」上的项目，或输入该主机上的文件夹绝对路径。添加后会记入主机的最近项目。
+              浏览「{hostName}」上当前账户可访问的磁盘与目录，或填写绝对路径。添加后会记入主机的最近项目。
             </p>
           </header>
+          <RemoteDirectoryBrowser onSelect={setPath} disabled={busy} />
           {shell.workspace.recent.length > 0 && (
             <div className="max-h-52 overflow-auto">
               {shell.workspace.recent.map((p) => (

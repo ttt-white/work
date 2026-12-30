@@ -62,14 +62,9 @@ func TestAutomationWorkerRoundTrip(t *testing.T) {
 	s := pluginTestService(t)
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
 	key := m.Key
-	if _, err := s.reviewAction(t.Context(), 1, workerHandler, key+"/save", m.Hash, "{}"); err == nil {
-		t.Fatal("untrusted")
+	if !s.db.Installed[key].Trusted {
+		t.Fatal("installed action Worker should be trusted by default")
 	}
-	s.mu.Lock()
-	i := s.db.Installed[key]
-	i.Trusted = true
-	s.db.Installed[key] = i
-	s.mu.Unlock()
 	c := exampleBuildConfig()
 	c.BuildPlan = ""
 	c.Surface = pluginSurface

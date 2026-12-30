@@ -24,8 +24,8 @@ type PendingWork struct {
 // is always checked against the actual checkout when the detail view opens.
 func (a *AcceptanceService) Inbox(ctx context.Context) ([]PendingWork, error) {
 	s := a.app
-	if workspaceWindowID(ctx) < 0 || s.remote != nil && s.remote.window(ctx) != "" {
-		return nil, errors.New("仅适用于本机工作台")
+	if !s.workspaceServiceContext(ctx) {
+		return nil, errors.New("请在当前主机的工作台查看")
 	}
 	o := &s.orchestration
 	o.mu.Lock()

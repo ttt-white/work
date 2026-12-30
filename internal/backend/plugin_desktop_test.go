@@ -54,6 +54,14 @@ func TestDesktopSandboxGrant(t *testing.T) {
 		return s.host(t.Context(), scope, ref.Key, ref.Hash, surface, instance, "testing."+method, []byte(raw), nil)
 	}
 	const req = `{"kind":"desktop"}`
+	if v, err := call(frame, "leftSidebar", "desktop.status", req); err != nil || v.(map[string]any)["granted"] != true {
+		t.Fatal("desktop permission was not enabled by default", v, err)
+	}
+	for _, capability := range []string{desktopTestCapability, "chat:read"} {
+		if err := s.grantLocked(3, ref, capability, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if v, err := call(frame, "leftSidebar", "desktop.status", req); err != nil || v.(map[string]any)["granted"] != false {
 		t.Fatal(v, err)
 	}

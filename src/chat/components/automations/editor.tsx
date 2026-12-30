@@ -386,17 +386,7 @@ export default function AutomationEditor({
               取消
             </Button>
             <Button disabled={!canSave} onClick={() => void save()}>
-              {saving
-                ? reviewSave
-                  ? '等待确认…'
-                  : '保存中…'
-                : reviewSave
-                  ? '审阅执行计划'
-                  : requiresReview
-                    ? '授权并保存'
-                    : task
-                      ? '保存更改'
-                      : '创建'}
+              {saving ? '保存中…' : reviewSave ? '保存自动化' : task ? '保存更改' : '创建'}
             </Button>
           </div>
         </DialogFooter>

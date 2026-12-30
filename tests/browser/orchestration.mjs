@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { previewPage } from './support/preview.mjs';
 
 // Only the WebView boundary is simulated. Scheduling, IPC, and PTYs are exercised by Go tests.
-function desktop({ slow, remote, guided }) {
+function desktop({ slow, guided }) {
   const project = { path: '/example/chat', name: 'chat', branch: 'main' };
   const workspace = {
     ...project,
@@ -74,11 +74,18 @@ function desktop({ slow, remote, guided }) {
     },
     channel: (listener) => ({ listener }),
     async callWith(method, args, opts) {
+      if (method === 'RemoteService.DiscussOrchestration')
+        return window.mygo.callWith('AppService.DiscussOrchestration', args.slice(1), opts);
       if (method === 'RemoteService.WindowHost') return { connected: true, via: 'lan', latency: 2, generation: 1 };
       if (method === 'RemoteService.Call') {
         const [name, params] = args;
         return JSON.stringify(
-          await window.mygo.callWith('AppService.' + name[0].toUpperCase() + name.slice(1), JSON.parse(params)),
+          await window.mygo.callWith(
+            name.startsWith('acceptance.')
+              ? 'AcceptanceService.' + name[11].toUpperCase() + name.slice(12)
+              : 'AppService.' + name[0].toUpperCase() + name.slice(1),
+            JSON.parse(params),
+          ),
         );
       }
       const action = method.replace('AppService.', '');
@@ -163,7 +170,6 @@ function desktop({ slow, remote, guided }) {
         case 'ReadOrchestration':
           return structuredClone(run);
         case 'DiscussOrchestration': {
-          if (remote) throw Error('remote plan rejected');
           if (slow) await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('cancelled'))));
           const { config, message } = args[0];
           const ask = !message && !config.previewId;
@@ -190,7 +196,6 @@ function desktop({ slow, remote, guided }) {
           return { proposal, usage: { tokens: 100, window: 32000 } };
         }
         case 'PlanOrchestration':
-          if (remote) throw Error('remote plan rejected');
           if (slow) await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('cancelled'))));
           if (guided)
             return {
@@ -369,7 +374,7 @@ async function open(t, options) {
   await editor.fill('/orchestration 核对接口');
   await editor.press('Enter');
   const dialog = page.locator('[data-orchestration-dialog]');
-  if (!options?.remote && !options?.slow) {
+  if (!options?.slow) {
     const preview = page.locator('[data-work-orchestration-plan]');
     await preview.getByText('分析接口', { exact: true }).waitFor();
     assert.equal(await dialog.count(), 0);
@@ -459,19 +464,15 @@ test('取消自动规划不会派发，聊天里的原始命令仍在', async (t
     ['DiscussOrchestration'],
   );
 });
-test('远程窗口拒绝斜杠编排且不发往本机', async (t) => {
+test('远程窗口可以规划并启动编排，无需额外功能授权', async (t) => {
   const { page, dialog } = await open(t, { remote: true });
-  await page
-    .getByText(/编排仅支持本机/)
-    .first()
-    .waitFor();
-  assert.equal(await dialog.count(), 0);
-  assert.equal(
-    await page.evaluate(() =>
-      window.calls.some(([name]) => /DiscussOrchestration|PlanOrchestration|StartOrchestration|^Chat$/.test(name)),
-    ),
-    false,
-  );
+  await dialog.getByText(/已生成可编辑计划/).waitFor();
+  await dialog.getByRole('button', { name: '确认并开始编排', exact: true }).click();
+  await page.waitForFunction(() => window.calls.some(([name]) => name === 'StartOrchestration'));
+  assert.equal(await page.getByText(/编排仅支持本机/).count(), 0);
+  const calls = await page.evaluate(() => window.calls.map(([name]) => name));
+  assert(calls.includes('DiscussOrchestration'));
+  assert(calls.includes('StartOrchestration'));
 });
 
 test('依赖图可以单独指定子工作树，换分支后必须重新授权脚本', async (t) => {
@@ -502,8 +503,8 @@ test('依赖图可以单独指定子工作树，换分支后必须重新授权�
   assert.deepEqual(config.tasks[1].dependsOn, [0]);
 });
 
-async function guidedRun(t) {
-  const context = await open(t, { guided: true });
+async function guidedRun(t, remote = false) {
+  const context = await open(t, { guided: true, remote });
   const { page, dialog } = context;
   await dialog.getByText(/已生成可编辑计划/).waitFor();
   await dialog.getByLabel('工作者 1 权限').click();
@@ -524,39 +525,40 @@ async function guidedRun(t) {
   return { ...context, dock, config };
 }
 
-test('验收确认后才验证，人工决定独立于命令状态，工作区变化后失效', async (t) => {
-  const { page, dock, dialog } = await guidedRun(t);
-  await page.evaluate(() => window.completeWorkers());
-  await dock.getByLabel('打开编排详情').click();
-  await dialog.getByRole('tab', { name: '验收' }).click();
-  const panel = dialog.locator('[data-acceptance]');
-  await panel.getByText('待人工验收', { exact: true }).waitFor();
-  await panel.getByText(/查看变更/).click();
-  await panel.getByText(/\+after/).waitFor();
-  await panel.getByRole('button', { name: '类型检查' }).click();
-  await panel.getByRole('button', { name: '开始验证' }).click();
-  assert.equal(await page.evaluate(() => window.calls.filter(([name]) => name === 'AcceptanceService.Start').length), 0);
-  await page.getByRole('alertdialog').getByRole('button', { name: '确认执行' }).click();
-  await panel.getByText('已通过检查，待人工验收', { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.calls.find(([name]) => name === 'AcceptanceService.Start')[2]), [
-    'pnpm typecheck',
-  ]);
-  await panel.getByRole('button', { name: '接受结果' }).click();
-  await panel.getByText('已接受', { exact: true }).waitFor();
-  await page.setViewportSize({ width: 535, height: 540 });
-  await page.evaluate(() => {
-    document.documentElement.classList.add('dark');
-    window.invalidateAcceptance();
-  });
-  await panel.getByLabel('刷新验收').click();
-  await panel.getByText('结果已过期', { exact: true }).waitFor();
-  assert.equal(await panel.getByRole('button', { name: '接受结果' }).isDisabled(), true);
-  assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-  if (process.env.WORK_ROADMAP_SHOTS)
-    await page.screenshot({
-      path: process.env.WORK_ROADMAP_SHOTS + '/acceptance-' + (process.env.WORK_PREVIEW_BROWSER || 'webkit') + '.png',
+for (const remote of [false, true])
+  test((remote ? '远程' : '本机') + '验收确认后才验证，人工决定独立于命令状态，工作区变化后失效', async (t) => {
+    const { page, dock, dialog } = await guidedRun(t, remote);
+    await page.evaluate(() => window.completeWorkers());
+    await dock.getByLabel('打开编排详情').click();
+    await dialog.getByRole('tab', { name: '验收' }).click();
+    const panel = dialog.locator('[data-acceptance]');
+    await panel.getByText('待人工验收', { exact: true }).waitFor();
+    await panel.getByText(/查看变更/).click();
+    await panel.getByText(/\+after/).waitFor();
+    await panel.getByRole('button', { name: '类型检查' }).click();
+    await panel.getByRole('button', { name: '开始验证' }).click();
+    assert.equal(await page.evaluate(() => window.calls.filter(([name]) => name === 'AcceptanceService.Start').length), 0);
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认执行' }).click();
+    await panel.getByText('已通过检查，待人工验收', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.calls.find(([name]) => name === 'AcceptanceService.Start')[2]), [
+      'pnpm typecheck',
+    ]);
+    await panel.getByRole('button', { name: '接受结果' }).click();
+    await panel.getByText('已接受', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 535, height: 540 });
+    await page.evaluate(() => {
+      document.documentElement.classList.add('dark');
+      window.invalidateAcceptance();
     });
-});
+    await panel.getByLabel('刷新验收').click();
+    await panel.getByText('结果已过期', { exact: true }).waitFor();
+    assert.equal(await panel.getByRole('button', { name: '接受结果' }).isDisabled(), true);
+    assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.WORK_ROADMAP_SHOTS)
+      await page.screenshot({
+        path: process.env.WORK_ROADMAP_SHOTS + '/acceptance-' + (process.env.WORK_PREVIEW_BROWSER || 'webkit') + '.png',
+      });
+  });
 
 test('原聊天可直接干预和继续同一编排，协调消息只投递一次', async (t) => {
   const { page, editor, dock, config } = await guidedRun(t);

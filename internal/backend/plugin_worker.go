@@ -359,16 +359,20 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 	s.mu.Lock()
 	scope, i, err := s.resolveLocked(id, ref)
 	revision := s.revisions[ref.Key]
-	if err == nil && (!i.Trusted || token != "") {
+	if err == nil && token != "" {
 		var r pluginPending
 		r, err = s.takeLocked(id, token, "worker")
 		if err == nil && (r.key != ref.Key || r.hash != ref.Hash) {
 			err = errPluginChanged
 		}
 	}
+	existing := s.workers[ref.Key]
 	s.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if existing != nil && existing.manifest.Hash == ref.Hash && (existing.application || existing.scope == scope) {
+		return existing.waitReady(ctx)
 	}
 	if i.Current.Manifest.Main == "" {
 		return errors.New("该插件不包含 Worker")
@@ -388,6 +392,11 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 	cmd.WaitDelay = 2 * time.Second
 	s.mu.Lock()
 	_, latest, e := s.resolveLocked(id, ref)
+	if existing = s.workers[ref.Key]; e == nil && revision == s.revisions[ref.Key] && existing != nil && existing.manifest.Hash == ref.Hash && (existing.application || existing.scope == scope) {
+		s.mu.Unlock()
+		cancel()
+		return existing.waitReady(ctx)
+	}
 	if e != nil || revision != s.revisions[ref.Key] || latest.Trusted != i.Trusted || s.workers[ref.Key] != nil || ctx.Err() != nil || window != nil && window.IsDestroyed() {
 		s.mu.Unlock()
 		cancel()
@@ -440,6 +449,82 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 	s.mu.Unlock()
 	s.deliverEvent(scope, "workspace.changed", nil)
 	return nil
+}
+
+func (w *pluginWorker) waitReady(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-w.ctx.Done():
+		return errWorkerStopped
+	case <-w.ready:
+		if w.activationErr != nil {
+			return w.activationErr
+		}
+		return w.ctx.Err()
+	}
+}
+
+// Installation succeeds independently of the local Node runtime. Start the
+// exact installed release in its original window and retain failures in logs.
+func (s *PluginService) startInstalledWorker(ctx context.Context, scope pluginScope, ref PluginRef, window *mygo.Window) {
+	s.mu.Lock()
+	_, item, err := s.resolveLocked(scope.window, ref)
+	start := err == nil && defaultWorkerTrust(item.Current.Manifest) && item.Transition == nil && s.workers[ref.Key] == nil && !s.closed
+	s.mu.Unlock()
+	if !start {
+		return
+	}
+	if err = s.startWorker(ctx, scope.window, ref, "", window); err != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if _, _, currentErr := s.resolveLocked(scope.window, ref); currentErr == nil && !s.closed && s.workers[ref.Key] == nil {
+			s.logLocked(ref.Key, "插件已安装，Worker 自动启动失败 "+err.Error())
+			s.flushLogsLocked()
+		}
+	}
+}
+
+func (s *PluginService) restoreWindowWorkers(scope pluginScope, window *mygo.Window) {
+	s.mu.Lock()
+	var refs []PluginRef
+	for key, item := range s.db.Installed {
+		if item.Enabled && defaultWorkerTrust(item.Current.Manifest) && s.workers[key] == nil {
+			refs = append(refs, PluginRef{key, item.Current.Manifest.Hash, scope.path, scope.identity, scope.epoch})
+		}
+	}
+	s.mu.Unlock()
+	for _, ref := range refs {
+		s.startInstalledWorker(s.ctx, scope, ref, window)
+	}
+}
+
+// Replacements restore application services without a window, and ordinary
+// Workers in a valid local window. Never attach an ordinary Worker to scope 0.
+func (s *PluginService) restoreInstalledWorkerLocked(key string, previous *pluginWorker) {
+	item := s.db.Installed[key]
+	if !item.Enabled || !defaultWorkerTrust(item.Current.Manifest) || s.closed {
+		return
+	}
+	var scope pluginScope
+	var window *mygo.Window
+	if item.Current.Manifest.Service != nil {
+		scope = s.scope(0)
+	} else if previous != nil && (!previous.application || previous.window != nil) && previous.scope == s.scope(previous.scope.window) && (previous.window == nil || !previous.window.IsDestroyed()) {
+		scope, window = previous.scope, previous.window
+	} else {
+		for id, candidate := range s.windows {
+			if candidate != nil && !candidate.IsDestroyed() {
+				scope, window = s.scope(id), candidate
+				break
+			}
+		}
+		if window == nil {
+			return
+		}
+	}
+	ref := PluginRef{key, item.Current.Manifest.Hash, scope.path, scope.identity, scope.epoch}
+	s.wg.Go(func() { s.startInstalledWorker(s.ctx, scope, ref, window) })
 }
 
 // A Worker can intercept its own plugin's reviewed operations only. Project

@@ -137,6 +137,7 @@ func TestApplicationDrainFollowsReplacementProcess(t *testing.T) {
 // Exercise the real bootstrap without a native window or a model.
 func TestApplicationServiceSurvivesWindowsProjectsAndCrash(t *testing.T) {
 	s := pluginTestService(t)
+	s.wg.Go(s.watch)
 	if _, e := pluginNode(t.Context()); e != nil {
 		t.Fatal(e)
 	}
@@ -203,6 +204,13 @@ func TestApplicationServiceSurvivesWindowsProjectsAndCrash(t *testing.T) {
 	s.app.Projects.Current = s.app.Projects.Paths[1]
 	s.app.Projects.bumpSelection(8)
 	s.app.Projects.Mu.Unlock()
+	// Let the periodic scope sweep run after the startup window closes and
+	// another window switches projects. The application service must survive.
+	select {
+	case <-time.After(3500 * time.Millisecond):
+	case <-t.Context().Done():
+		t.Fatal(t.Context().Err())
+	}
 	if raw, e := call(t.Context(), 8, "echo"); e != nil || !strings.Contains(string(raw), `"window":8`) {
 		t.Fatal(string(raw), e)
 	}

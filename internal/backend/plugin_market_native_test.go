@@ -279,15 +279,7 @@ func TestPluginNativeMarket(t *testing.T) {
    await until(menu);
    menu().click();
    const button = name => [...document.querySelectorAll('button')].find(b=>b.textContent===name);
-   await until(()=>button('审查 React 界面'));
-   if ($('[data-plugin-renderer="react"]')) throw Error('React loaded before approval');
-   button('审查 React 界面').click();
-   const approve=()=>button('信任此版本并加载');
-   await until(approve);
-   if (!approve().disabled) throw Error('missing acknowledgement');
-   $('[data-plugin-review="react"] [role="checkbox"]').click();
-   await until(()=>!approve().disabled);
-   approve().click();
+   if ($('[data-plugin-review]')) throw Error('Unexpected React confirmation');
    const note=()=>$('[data-plugin-renderer="react"] > div')?.shadowRoot?.querySelector('textarea');
    await until(()=>note() && !note().disabled);
    const initial=note();
@@ -300,10 +292,10 @@ func TestPluginNativeMarket(t *testing.T) {
    await until(()=>$('#plugin-page'));
    if(note()!==initial || note().value!=='保留 React 草稿' || $('#plugin-page iframe')) throw Error('React page was remounted');
    await mygo.call('PluginService.Manage',key,hash,'untrust-react');
-   await until(()=>button('审查 React 界面'));
+   await until(()=>button('启用 React 界面'));
    if (initial.isConnected || issues.length) throw Error('React teardown: '+JSON.stringify(issues));
    await mygo.call('PluginService.Manage',key,hash,'uninstall');
-   return 'verified native React review, hooks, cached draft and revocation';
+   return 'verified native React default trust, hooks, cached draft and revocation';
  `))
 	t.Log(run(`
    const {project,identity,epoch} = await mygo.call('PluginService.List');

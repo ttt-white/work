@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// AcceptanceService is intentionally separate from the remote AppService RPC.
+// AcceptanceService is bound locally and explicitly routed for paired peers.
 type AcceptanceService struct{ app *AppService }
 
 func NewAcceptanceService(s *AppService) *AcceptanceService { return &AcceptanceService{s} }
@@ -103,13 +103,13 @@ type acceptanceScope struct {
 
 func (a *AcceptanceService) scope(ctx context.Context, id, dispatch string) (acceptanceScope, error) {
 	var sc acceptanceScope
-	if workspaceWindowID(ctx) < 0 || a.app.remote != nil && a.app.remote.window(ctx) != "" {
-		return sc, errors.New("请在本机工作台验收")
+	if !a.app.workspaceServiceContext(ctx) {
+		return sc, errors.New("请在当前主机的工作台验收")
 	}
 	if !validAutomationID(id) || !validAutomationID(dispatch) {
 		return sc, errWorkerGone
 	}
-	run, err := a.app.readRun(id, workspaceWindowID(ctx) >= 0 && (a.app.remote == nil || a.app.remote.window(ctx) == ""))
+	run, err := a.app.readRun(id, true)
 	if err != nil {
 		return sc, err
 	}
@@ -330,6 +330,10 @@ func (a *AcceptanceService) startChecks(ctx context.Context, t AcceptanceTarget,
 			return err
 		}
 		jobCtx, cancel := context.WithCancel(o.lifetime)
+		if w, ok := ctx.Value(remoteOwnerKey{}).(*remoteWorkspace); ok {
+			stop := context.AfterFunc(w.ctx, cancel)
+			context.AfterFunc(jobCtx, func() { stop() })
+		}
 		h.Attempts = append(h.Attempts, AcceptanceAttempt{Revision: t.Revision + 1, Version: t.Version, Commands: commands, Checks: []AutomationCheck{}, Status: "running", StartedAt: time.Now().UnixMilli()})
 		if plan != nil {
 			h.Attempts[len(h.Attempts)-1].Review = &ReviewReport{Plan: *plan, Rounds: []ReviewRound{}}

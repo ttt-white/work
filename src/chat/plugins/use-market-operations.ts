@@ -1,13 +1,12 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
-import { PluginService, type PluginReview, type PluginSnapshot, type Release, type Source } from '../../mygo';
+import { PluginService, type PluginSnapshot, type Release, type Source } from '../../mygo';
 import { useShellActions } from '../store';
-import { grantPluginAccess, pluginError, refreshPlugins } from './client';
-import { isRead, pluginRef } from './model';
+import { pluginError, refreshPlugins } from './client';
 import { themeChoice } from './theme-choice';
 import type { PluginListEntry as Entry } from './market';
 import type { CatalogCardHandlers } from './cards';
 
-type Mode = 'git' | 'local-path' | 'sources' | 'development' | 'sdk' | 'review' | 'uninstall' | 'rollback' | 'updates';
+type Mode = 'git' | 'local-path' | 'sources' | 'development' | 'sdk' | 'uninstall' | 'rollback';
 export function useMarketOperations(
   snapshot: PluginSnapshot | null,
   openEntry: CatalogCardHandlers['openEntry'],
@@ -17,12 +16,10 @@ export function useMarketOperations(
   const actions = useShellActions();
   const [mode, setMode] = useState<Mode | null>(null);
   const [target, select] = useState<Entry>();
-  const [review, setReview] = useState<PluginReview>();
-  const [needsReview, setNeedsReview] = useState(false);
   const [failedKey, setFailedKey] = useState('');
   const staged = useRef('');
   const session = useRef(0);
-  const [queue, setQueue] = useState<Release[]>([]);
+  const [updateProgress, setUpdateProgress] = useState<{ current: number; total: number } | null>(null);
   const [error, fail] = useState('');
   const [busyKey, mark] = useState<string | null>(null);
   const pending = useRef(false);
@@ -51,9 +48,6 @@ export function useMarketOperations(
     if (!next) {
       discard();
       select(undefined);
-      setQueue([]);
-      setReview(undefined);
-      setNeedsReview(false);
     }
   }
   function run(work: () => Promise<unknown>, key = '') {
@@ -101,24 +95,17 @@ export function useMarketOperations(
       return;
     }
     const m = next.release.manifest;
-    if (
-      oneClick &&
-      (src.kind === 'catalog' || src.kind === 'builtin') &&
-      m.execution === 'data' &&
-      !next.replaces &&
-      !m.main &&
-      !m.capabilities.length &&
-      !m.tasks.length &&
-      !m.problems.length
-    ) {
-      staged.current = '';
-      await PluginService.install(next.id, true);
-      if (started === session.current) await applyAppearance(next.release);
-      return;
+    if (m.problems.length) {
+      discard();
+      throw new Error(m.problems.join('；'));
     }
-    setReview(next);
-    setNeedsReview(false);
-    show('review');
+    staged.current = '';
+    await PluginService.install(next.id, true);
+    if (started !== session.current) return;
+    if (!next.replaces && m.execution === 'data') await applyAppearance(next.release);
+    if (started !== session.current) return;
+    show(null);
+    if (!next.replaces && !oneClick) installed(m.key);
   }
   const handlers: CatalogCardHandlers = {
     openEntry,
@@ -143,61 +130,54 @@ export function useMarketOperations(
       ),
   };
   function updateAll(entries: Entry[]) {
-    setQueue(entries.flatMap((e) => e.installed?.update ?? []));
-    show('updates');
-  }
-  function nextUpdate() {
-    const first = queue[0];
-    if (!first) return;
-    run(() => check(first.source, first.manifest.key, first.manifest.hash), first.manifest.key);
-  }
-  function recheck() {
-    if (!review || !needsReview) return;
-    const { source, manifest } = review.release;
-    run(() => check(source, manifest.key, manifest.hash), manifest.key);
-  }
-  function accept(access?: 'project' | 'worklog') {
-    if (!review || !snapshot || needsReview || staged.current !== review.id) return;
-    const manifest = review.release.manifest;
-    const scope = pluginRef(snapshot, manifest);
-    const grants = access === 'project' ? manifest.capabilities.filter(isRead) : [];
-    const worklog = access === 'worklog' && manifest.capabilities.includes('worklog:manage');
+    const updates = entries.flatMap((e) => e.installed?.update ?? []);
+    if (!snapshot || pending.current || !updates.length) return;
     const started = session.current;
     run(async () => {
-      // Install consumes the approval even when publishing fails. A retry must
-      // re-inspect the same pin and show a fresh review before another install.
-      staged.current = '';
+      const failures: string[] = [];
+      let firstFailure = '';
       try {
-        await PluginService.install(review.id, true);
-      } catch (e) {
-        setNeedsReview(true);
-        throw e;
-      }
-      if (started !== session.current) return;
-      if (grants.length || worklog) {
-        await refreshPlugins();
-        if (started !== session.current) return;
-        try {
-          if (worklog) {
-            await PluginService.grant(scope, 'worklog:manage', '', true);
-            await refreshPlugins();
-          } else await grantPluginAccess(scope, grants);
-        } catch (error) {
-          actions.notifyToast('插件已安装，请在插件详情中核对权限。' + pluginError(error));
+        for (const [index, release] of updates.entries()) {
+          if (started !== session.current) return;
+          const m = release.manifest;
+          mark(m.key);
+          setUpdateProgress({ current: index + 1, total: updates.length });
+          try {
+            const next = await PluginService.inspect(release.source, m.key, m.hash);
+            staged.current = next.id;
+            if (started !== session.current) {
+              discard();
+              return;
+            }
+            if (!next.replaces || next.release.manifest.problems.length)
+              throw new Error(next.release.manifest.problems.join('；') || '插件已移除，请刷新后重试');
+            staged.current = '';
+            await PluginService.install(next.id, true);
+          } catch (e) {
+            const id = staged.current;
+            staged.current = '';
+            if (id) await PluginService.install(id, false).catch(() => {});
+            if (started !== session.current) return;
+            firstFailure ||= m.key;
+            failures.push(m.name + '：' + pluginError(e));
+          }
+          const current = await refreshPlugins();
+          if (
+            !current ||
+            current.project !== snapshot.project ||
+            current.identity !== snapshot.identity ||
+            current.epoch !== snapshot.epoch
+          )
+            return;
         }
-        if (started !== session.current) return;
+        if (started === session.current && failures.length) {
+          setFailedKey(firstFailure);
+          fail(failures.join('；'));
+        }
+      } finally {
+        setUpdateProgress(null);
       }
-      if (!review.replaces && review.release.manifest.execution === 'data') await applyAppearance(review.release);
-      if (started !== session.current) return;
-      if (queue.length > 1) {
-        setQueue(queue.slice(1));
-        setReview(undefined);
-        show('updates');
-        return;
-      }
-      show(null);
-      if (!review.replaces) installed(review.release.manifest.key);
-    }, review.release.manifest.key);
+    });
   }
   function manage() {
     if (!target || (mode !== 'uninstall' && mode !== 'rollback')) return;
@@ -212,16 +192,11 @@ export function useMarketOperations(
     handlers,
     show,
     mode,
-    review,
     error,
     target,
-    queue,
+    updateProgress,
     check,
-    accept,
-    recheck,
-    needsReview,
     manage,
     updateAll,
-    nextUpdate,
   };
 }

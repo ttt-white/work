@@ -153,7 +153,7 @@ func (s *AppService) listDesktopChats(w *remoteWorkspace, peer, path string) (de
 	result := desktopChatList{Grant: s.mobile.chatGrants[peer]}
 	store := &s.desktopChats
 	store.mu.Lock()
-	// Read the grant and its revision atomically with MobileControl.
+	// Read the peer token and revision atomically.
 	s.mobile.mu.Unlock()
 	defer store.mu.Unlock()
 	result.Revision = store.taskRevision
@@ -211,7 +211,7 @@ func (s *AppService) controlDesktopTurn(w *remoteWorkspace, peer, path, id, gran
 	s.mobile.mu.Lock()
 	defer s.mobile.mu.Unlock()
 	if grant == "" || s.mobile.chatGrants[peer] != grant {
-		return errors.New("电脑未授权此设备控制对话，请在已授权设备中开启对话控制")
+		return errors.New("连接状态已变化，请刷新远程工作区后重试")
 	}
 	t, err := s.desktopTurn(w, path, id)
 	if err != nil {

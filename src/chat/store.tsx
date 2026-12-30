@@ -3655,7 +3655,6 @@ function createChatStore() {
   // transcript. Only an explicit user gesture can reach startOrchestration.
   function beginDiscussion(context: SessionContext, markdown: string, message: string) {
     const { session } = context;
-    if (isRemote) return failSession(session, '编排仅支持本机，请先返回本地主机');
     if (session.isWorking || session.isStopping || session.queue.length || session.planning?.starting)
       return failSession(session, '请等待当前对话和队列处理完成');
     if (session.attachments.length || session.replyTarget || session.pickedSkills.length)
@@ -3691,7 +3690,7 @@ function createChatStore() {
   function decidePlan(context: SessionContext, id: string, action: 'edit' | 'cancel' | 'start', typed = '') {
     const { session, tabId } = context;
     const plan = session.planning;
-    if (!plan || plan.draft.sourceMessage !== id || plan.starting || session.isWorking || session.isStopping || isRemote) return;
+    if (!plan || plan.draft.sourceMessage !== id || plan.starting || session.isWorking || session.isStopping) return;
     if (action === 'cancel') {
       session.planning = undefined;
       if (typed) {
@@ -3939,7 +3938,7 @@ function createChatStore() {
         return beginDiscussion(context, markdown, text);
       }
     }
-    if (fromDraft && session.coordinatorTarget && !isRemote) {
+    if (fromDraft && session.coordinatorTarget) {
       void directCoordinator(context, session.coordinatorTarget, markdown);
       return;
     }
@@ -7621,7 +7620,7 @@ function createChatStore() {
     },
     addressCoordinator: (tabId, id, continueCompleted = false) => {
       const session = findChatTabById(tabId)?.session;
-      if (!session || isRemote) return;
+      if (!session) return;
       if (id && session.planning?.starting) return;
       if (id) session.planning = undefined;
       session.coordinatorTarget = id ? { id, continueCompleted } : undefined;
@@ -8169,9 +8168,9 @@ function createChatStore() {
           return false;
         }
         shellActions.openPluginPage(target);
-        // Resume only a Worker already trusted for this exact release.
-        if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
-          void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
+        // Workers use the default trust policy when resuming in the new project.
+        if (install.current.manifest.main && !install.running && model.pluginPage === target) {
+          void ensureWorkerStarted(scope, install).catch((error) => {
             if (model.pluginPage === target) notifyToast(String(error));
           });
         }

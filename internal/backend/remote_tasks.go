@@ -100,6 +100,12 @@ func newChatTurn(owner *remoteWorkspace, id string, req TurnRequest) *remoteTurn
 // Only the hosting app owns these contexts. Losing a socket, closing the
 // client window or detaching a reader cannot interrupt an active turn.
 func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest, takeover bool, source ...*remoteTurn) error {
+	return w.startBufferedTurn(id, req, takeover, func(ctx context.Context, send func(TurnUpdate) error) (TurnResult, error) {
+		return StreamTurn(app, ctx, req, send)
+	}, app, source...)
+}
+
+func (w *remoteWorkspace) startBufferedTurn(id string, req TurnRequest, takeover bool, run func(context.Context, func(TurnUpdate) error) (TurnResult, error), app *AppService, source ...*remoteTurn) error {
 	if len(id) < 16 || len(id) > 96 || strings.ContainsAny(id, "/\r\n") {
 		return errors.New("无效的任务标识")
 	}
@@ -143,7 +149,7 @@ func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest,
 	if len(w.turns) >= maxRemoteTurns {
 		delete(w.turns, oldest.task.ID)
 	}
-	ctx, cancel := context.WithCancel(w.ctx)
+	ctx, cancel := context.WithCancel(context.WithValue(w.ctx, remoteOwnerKey{}, w))
 	if release != nil {
 		ctx = context.WithValue(ctx, reservedThreadKey{}, req.Resume.ThreadID)
 	}
@@ -169,7 +175,7 @@ func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest,
 	}
 	go func() {
 		defer cancel()
-		result, err := StreamTurn(app, ctx, req, t.append)
+		result, err := run(ctx, t.append)
 		if release != nil {
 			release()
 		}

@@ -2,6 +2,18 @@
 
 源码仅保存在私有仓库 `ttt-white/work-source`。公开仓库 `ttt-white/work` 只保存发行包、使用文档和编译后的官网；禁止向该仓库推送源码分支或源码标签。现有下载、更新及官网地址保持不变。两个仓库的同名版本标签分别指向各自的提交。
 
+## 默认发行范围
+
+默认只构建、验证和发布 macOS Apple Silicon（`darwin-arm64`）与 Windows x64（`windows-amd64`）两个目标的单架构安装包，发行目标固定，不随执行构建的电脑改变。同一 Windows 安装包须兼容 Windows 10 和 Windows 11，无需按系统版本分别打包。必要更新文件遵循相同范围。
+
+不生成 Linux、macOS Intel、Windows ARM64 或 Universal 通用包。只有用户明确要求时才扩大平台或架构范围，缺少范围外的包不能阻塞发布。实际发布文件仍需完成包内容、签名、摘要和体积检查。
+
+代码继续保持 macOS、Windows 和 Linux 兼容。共享代码需兼顾各平台的路径、命令和依赖，隔离平台专属实现，保留其他平台的实现与构建配置；涉及平台差异的修改应进行相应检查。
+
+`pnpm release:build`、`pnpm release:verify` 和 Release CI 默认覆盖上述两个目标，并额外生成 Windows x64 无界面主机 ZIP、安装脚本及签名清单。仅在用户明确要求扩大范围时，设置 `WORK_RELEASE_ALL=1` 调用保留的六平台脚本能力；CI 矩阵也需相应扩展。
+
+## 发行流程
+
 Release 工作流在私有仓库完成并行构建、签名和全量校验，然后上传 `work-release` 构建产物。独立发布任务可直接上传到公开仓库并更新官网，不需要先下载到本机。不授予签名任务跨仓库凭据。未配置自动发布凭据时，工作流会明确提示，维护者仍可下载后在对应源码标签执行发布脚本：
 
 ```sh
@@ -30,13 +42,13 @@ git push --atomic origin main refs/tags/v0.1.1
 - 直接提高 `package.json` 版本号并通过 `pnpm commit` 提交时，Lefthook 也会补齐缺失的条目。提交时建议用 `chore(release): 0.1.1`。单独提交版本号，能让脚本收集此前的全部功能提交。
 - 正式版使用递增的 `X.Y.Z` 版本。插件 SDK 采用自己的版本号。标签必须为匹配的 `vX.Y.Z` 且提交已进入 `main`。CI 会拒绝版本不一致的标签，也不会覆盖已公开的版本。
 
-[Release 工作流](../.github/workflows/release.yml)运行测试，生成六个桌面目标、CLI、SDK、中继包、安装脚本、签名更新清单和校验值，并保存为私有构建产物。发布脚本先上传到公开发行仓库的草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
+[Release 工作流](../.github/workflows/release.yml)运行测试，生成 Apple Silicon 与 Windows x64 桌面安装包、对应 CLI、Windows 无界面主机、SDK、中继包、安装脚本、签名清单和校验值，并保存为私有构建产物。发布脚本先上传到公开发行仓库的草稿，逐个比对服务器上的 SHA-256 摘要，全部通过才设为最新正式版。更新窗口和 GitHub 发布说明使用同一段更新日志。
 
 ### 并行构建与缓存
 
-测试与前端准备同时执行；前端、SDK 和中继仅准备一次。准备完成后，macOS、Windows、Linux 三个任务分别构建各自的两种架构。构建器继续使用已验证的 `macos-26-intel`。分片收据绑定源码提交、版本、前端摘要和每个文件的摘要；汇总拒绝缺失、额外、篡改、混提交、混前端及重名资产，再运行原有的六平台签名、归档白名单和 SHA256SUMS 校验。收据及准备目录仅作为私有任务输入，不进入公开发行资产。
+测试与前端准备同时执行；前端、SDK 和中继仅准备一次。准备完成后，macOS 与 Windows 两个任务分别构建 ARM64 与 x64 单架构版本；Windows 任务同时生成无界面主机包。构建器继续使用已验证的 `macos-26-intel`。分片收据绑定源码提交、版本、前端摘要和每个文件的摘要；汇总拒绝缺失、额外、篡改、混提交、混前端及重名资产，再运行所选目标的签名、桌面归档与主机 ZIP 白名单及 SHA256SUMS 校验。收据及准备目录仅作为私有任务输入，不进入公开发行资产。
 
-`main` 推送运行相同测试和无发布凭据的六平台编译来预热 Go 与 pnpm 缓存。各任务按工具链、锁文件和系统独立缓存，只有成功的 `main` 任务保存缓存；版本标签恢复默认分支缓存，不再在结束时保存无法供下一标签直接复用的缓存。预热跳过 DMG 和安装器，不生成正式签名分片、不触碰公开发行。main 连续推送会取消旧预热，正式标签仍串行发布。
+`main` 推送运行相同测试和无发布凭据的两个目标编译来预热 Go 与 pnpm 缓存。各任务按工具链、锁文件和系统独立缓存，只有成功的 `main` 任务保存缓存；版本标签恢复默认分支缓存，不再在结束时保存无法供下一标签直接复用的缓存。预热跳过 DMG 和安装器，不生成正式签名分片、不触碰公开发行。main 连续推送会取消旧预热，正式标签仍串行发布。
 
 前端任务上传严格限定的 dist、生成绑定、SDK 界面产物及构建收据，保留隐藏的 Vite 清单；不上传工作区、依赖目录或测试运行环境。已压缩的发行文件上传 artifact 时关闭重复压缩。构建结束会生成 `build/release-size-report.md`，在 Actions Summary 中列出所有下载包大小和相对上一正式版的差异，超过 20 MB 时附主要占用并发出 warning；报告留在私有构建日志，不混入发行包。
 
@@ -58,7 +70,7 @@ git push --atomic origin main refs/tags/v0.1.1
 
 ## 签名、构建与校验
 
-- **包内容与体积**　遵循 [work-release 技能](../.agents/skills/work-release/SKILL.md)。发布校验逐个检查六平台自动更新归档的资源白名单，夹带额外目录或文件时拒绝发布。主应用安装包或完整更新包超过 20 MB（20,000,000 字节）会输出提醒，发布前须向用户报告大小、相对上一正式版的变化及主要占用；不能用修改阈值代替排查。
+- **包内容与体积**　遵循 [work-release 技能](../.agents/skills/work-release/SKILL.md)。发布校验逐个检查本次发行范围内自动更新归档的资源白名单；全平台发行时覆盖六平台归档。夹带额外目录或文件时拒绝发布。主应用安装包或完整更新包超过 20 MB（20,000,000 字节）会输出提醒，发布前须向用户报告大小、相对上一正式版的变化及主要占用；不能用修改阈值代替排查。
 - **可选组件**　测试运行包独立发布在插件仓库，不包含在主应用安装包与更新包中。`resources/*/work-testing` 即使在本机存在也必须排除，正式构建不下载该包。需要离线安装时，从 `ttt-white/work-plugin` 的 `testing-runtime-v0.1.1` 发行下载清单指定的 ZIP，放入 Work 配置目录的 `plugins/testing-web/incoming` 后在测试插件中准备共享运行环境；安装时验证固定大小和 SHA-256。
 - [公开更新配置](../scripts/release/updates.json)指定仓库、更新公钥和更新日志。应用标识为 `com.ttjl.work`。移动仓库、修改应用标识或更换公钥前需要规划旧版迁移，否则已安装的客户端可能收不到更新。
 - GitHub 的 `work-release` 环境只允许 `v*` 标签，环境 Secret `MYGO_UPDATER_PRIVATE_KEY` 仅传入签名构建步骤。请妥善保管离线备份，避免把私钥写进代码、日志和产物。更新签名独立于 Apple 公证和 Windows Authenticode 签名。
@@ -72,7 +84,7 @@ git push --atomic origin main refs/tags/v0.1.1
 旧版 `remote.v1`、`remote.dev.v1` 与钥匙串项目均保留原状，升级过程不会尝试读取密钥，因此无需迁移授权。旧版设备需要重新配对，并重新设置共享或中继；新文件损坏或不可读时停止共享，不自动覆盖或重建设备身份。相关测试运行包也改为按项目、测试入口隔离的本地凭据文件，已有测试登录与认证需要重新保存。
 
 - **构建**　macOS 安装包和更新包均使用临时签名（ad-hoc），不查找证书、不导入 P12、不访问签名钥匙串。发布不再需要 `WORK_MACOS_CERTIFICATE_P12` 或 `WORK_MACOS_CERTIFICATE_PASSWORD`。保留 `MYGO_UPDATER_PRIVATE_KEY`，它用于独立验证自动更新来源。`pnpm dev` 的 MyGo 开发签名仍由框架管理。
-- **签名校验**　MyGo 打包前签署原生库、内置命令行工具和 `Work.app`，再创建 DMG 和自动更新归档。发布脚本解开两种架构的更新包，验证完整代码签名、应用标识 `com.ttjl.work` 和 ad-hoc 签名类型。更新文件继续校验摘要及两份更新签名。应用未经过 Apple 公证，首次打开时仍可能出现系统的来源验证提示。
+- **签名校验**　MyGo 打包前签署原生库、内置命令行工具和 `Work.app`，再创建 DMG 和自动更新归档。发布脚本解开本次发行范围内的 macOS 更新包，验证完整代码签名、应用标识 `com.ttjl.work` 和 ad-hoc 签名类型。更新文件继续校验摘要及两份更新签名。应用未经过 Apple 公证，首次打开时仍可能出现系统的来源验证提示。
 - **回归**　`node --experimental-strip-types --test tests/macos-signing.test.mts` 无需证书即可验证应用及归档签名，并拒绝错误应用标识与资源篡改。Go 测试验证本地凭据重启恢复、文件权限、首次创建冲突、损坏文件处理，以及旧配置不被改动。
 
 ## 官网
@@ -87,3 +99,9 @@ pnpm test:homepage
 ```
 
 本地预览采用当前检出的版本。若要复现 Pages 构建，将 GitHub 最新正式版接口的响应保存为 JSON，并把文件路径设为环境变量 `WORK_SITE_RELEASE`。构建目录为 `build/homepage/`。用 `WORK_HOMEPAGE_URL=https://ttt-white.github.io/work/ pnpm test:homepage` 验证与当前版本对应的线上页面。
+
+## Windows 无界面主机
+
+`pnpm build:host` 独立构建 `build/host/work-host-X.Y.Z-windows-amd64.zip`，仅含无窗口的 `work-host.exe`、轻量 `work.exe`、固定摘要的 SQLite 库、说明和许可证。包不包含 WebView2、前端、Node、Git、AI CLI、测试环境或用户配置。使用现有更新私钥签署主机清单，绑定版本、ZIP URL/大小/摘要和安装脚本摘要。正式 Windows 分片会一起生成并校验这些文件；无私钥的本地构建不生成可发布清单。
+
+Mac 向导只为当前正式版本存在且签名有效的主机包生成 PowerShell 命令；发布前显示「尚无可用主机包」。Windows 当前用户执行安装、核对 Mac 指纹、授权并注册 HKCU 登录自启，详见 [主机说明](../scripts/host/README.md)。`pnpm test:host:windows ZIP路径` 在原生 Windows x64 上检查独立启动、身份保留、IPC、远程文件/Git/终端/AI；登录、锁屏、Windows 10/11 与异地网络仍须人工验收，Windows Server CI 不替代这些验收。

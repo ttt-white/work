@@ -133,7 +133,7 @@ export function panelBuild(snapshot: PluginSnapshot | null, scope: PluginRef, pa
   return { kind: 'build', manifest, item, scope, source: { mode, draft: { target: { kind, key }, values } } } as const;
 }
 
-// Open the standard review dialog with both available actions. Never accept a
+// Open the task draft with both available actions. Never accept a
 // workspace, model, approval, or execution destination from an isolated frame.
 export function panelDraft(snapshot: PluginSnapshot | null, scope: PluginRef, params: unknown) {
   const { taskId, input } = (params ?? {}) as Record<string, unknown>;

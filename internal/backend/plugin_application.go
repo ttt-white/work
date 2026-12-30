@@ -172,6 +172,7 @@ func (s *PluginService) resumeDrainLocked(key string) {
 }
 func (s *PluginService) finishDrainLocked(key string, old PluginInstall) error {
 	transition := old.Transition
+	previous := s.workers[key]
 	if transition.Action == "update" {
 		if transition.Release == nil {
 			return errors.New("更新版本缺失")
@@ -196,6 +197,7 @@ func (s *PluginService) finishDrainLocked(key string, old PluginInstall) error {
 		if old.Previous != nil {
 			s.releaseLocked(old.Previous.Manifest.Hash)
 		}
+		s.restoreInstalledWorkerLocked(key, previous)
 		return nil
 	}
 	if transition.Action == "stop" {
@@ -209,7 +211,11 @@ func (s *PluginService) finishDrainLocked(key string, old PluginInstall) error {
 		s.stopLocked(key)
 		return nil
 	}
-	return s.manageLocked(key, old.Current.Manifest.Hash, transition.Action)
+	err := s.manageLocked(key, old.Current.Manifest.Hash, transition.Action)
+	if err == nil && transition.Action == "rollback" {
+		s.restoreInstalledWorkerLocked(key, previous)
+	}
+	return err
 }
 func (s *PluginService) applicationActive(key string) int {
 	o := &s.app.orchestration

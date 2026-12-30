@@ -37,13 +37,13 @@ export const pluginKinds: Record<string, string> = {
 };
 export const permissions: Record<string, string> = {
   'testing:web': '网页自动化测试 · 管理用例、录制、执行和回放，共用本地运行环境',
-  'testing:trial': '网页试跑 · 管理测试用例和回放，逐次确认后操作网页、调用测试模型或运行本机脚本',
-  'testing:desktop': '管理 Work 项目的本机测试方案和脱敏记录，读取选定窗口，经逐次确认后控制该窗口',
+  'testing:trial': '网页试跑 · 管理测试用例和回放，操作网页、调用测试模型或运行本机脚本',
+  'testing:desktop': '管理 Work 项目的本机测试方案和脱敏记录，读取选定窗口，控制该窗口',
   'worklog:manage': '记录本机所有现有和新增项目的工作，读写该插件的工作日志',
   'chat:read': '读取选中的消息或文字；应用服务还可读取当前项目的有限会话摘要',
   'workspace:read': '读取 Work 已加入项目的信息；可信 Worker 可取得这些项目的文件目录',
   'agent:read': '读取 Work 项目的智能体状态',
-  'agent:launch': '发送审阅后的消息并启动智能体',
+  'agent:launch': '发送消息并启动智能体',
   'automation:run': '按计划或在任务成功后运行已授权的插件动作',
   'build:automation': '在授权范围内后台构建或巡检流水线',
   'automation:write': '创建或更改自动化',

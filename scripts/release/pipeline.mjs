@@ -20,8 +20,9 @@ import { sourceDigest } from '../perf/fingerprint.mjs';
 import { assets, platforms, version } from './catalog.mjs';
 import { verifyMacApp, verifyMacUpdate } from './macos-sign.mjs';
 import { digest, releaseDir, verifyRelease } from './verify.mjs';
+import { buildHost } from '../build-host.mjs';
 
-export const groups = ['darwin', 'windows', 'linux'];
+export const groups = [...new Set(platforms.map((p) => p.os))];
 export const preparedDir = 'build/release-prepared';
 export const partsDir = 'build/release-parts';
 const partPath = (kind) => join(partsDir, 'work-part-' + kind);
@@ -133,14 +134,21 @@ export function restorePrepared() {
   }
   return receipt;
 }
-export function buildPlatform(os, key, { warm = false, prepared = false } = {}) {
+export async function buildPlatform(os, key, { warm = false, prepared = false } = {}) {
   assert(groups.includes(os), 'Unknown platform: ' + os);
   macOS();
   if (!warm) assert(key?.trim(), 'MYGO_UPDATER_PRIVATE_KEY is required for signed release builds');
   const receipt = prepared ? verifyPart(preparedDir, 'prepared', sourceCommit()) : restorePrepared();
   assert.equal(verifyTree('build', 'web', 'dist', sourceDigest()), undefined, 'Prepared frontend has different source inputs');
   if (os === 'windows' && !warm) run('makensis', ['-VERSION']);
-  run('pnpm', ['build:cli', '--os', os]);
+  run('pnpm', [
+    'build:cli',
+    '--targets',
+    platforms
+      .filter((p) => p.os === os)
+      .map((p) => p.target)
+      .join(','),
+  ]);
   mkdirSync('build/releases', { recursive: true });
   const staging = mkdtempSync('build/releases/.stage-' + os + '-');
   const out = join(staging, 'platforms');
@@ -163,7 +171,7 @@ export function buildPlatform(os, key, { warm = false, prepared = false } = {}) 
   );
   assert.equal(digest('build/frontend.zip'), receipt.frontend, 'Platform changed the prepared frontend');
   if (warm) return;
-  if (os === 'windows') run('node', ['scripts/check-windows.mjs', out]);
+  if (os === 'windows') run('node', ['scripts/check-windows.mjs', out, ...selected.map((p) => p.arch)]);
   const dist = partPath(os);
   mkdirSync(dist, { recursive: true });
   assert.equal(readdirSync(dist).length, 0, 'Platform part must be empty');
@@ -197,6 +205,7 @@ export function buildPlatform(os, key, { warm = false, prepared = false } = {}) 
   }
   if (os === 'linux') asset(join(out, 'linux-amd64'), 'install.sh');
   if (os === 'windows') asset(join(out, 'windows-amd64'), 'install.ps1');
+  if (os === 'windows') await buildHost({ out: dist, key });
   sealPart(dist, os, sourceCommit(), receipt.frontend);
 }
 export function collectParts(root, destination, source = sourceCommit()) {
@@ -204,7 +213,7 @@ export function collectParts(root, destination, source = sourceCommit()) {
   assert.deepEqual(
     readdirSync(root).sort(),
     kinds.map((kind) => 'work-part-' + kind).sort(),
-    'Expected exactly four release parts',
+    'Expected exactly ' + kinds.length + ' release parts for selected targets',
   );
   const seen = new Set();
   let frontend;

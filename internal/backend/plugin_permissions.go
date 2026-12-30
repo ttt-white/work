@@ -66,6 +66,9 @@ func (i PluginInstall) granted(scope pluginScope, capability string) bool {
 func (i PluginInstall) authorized(capability string) bool {
 	return i.has(capability) && slices.Contains(i.Grants, PluginGrant{Capability: capability})
 }
+func pluginGlobalCapability(capability string) bool {
+	return slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability, webTestingCapability}, capability)
+}
 func (s *PluginService) Grant(ctx context.Context, ref PluginRef, capability, project string, allow bool) error {
 	id, err := s.caller(ctx)
 	if err != nil {
@@ -96,7 +99,7 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
 		db.Installed[ref.Key] = i
 		return s.commitLocked(db, ref.Key, message, !allow)
 	}
-	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability, webTestingCapability}, capability) || !i.has(capability) {
+	if !pluginGlobalCapability(capability) || !i.has(capability) {
 		return errors.New("不能永久授予此权限")
 	}
 	if allow && project != "" {
@@ -400,7 +403,7 @@ func (s *PluginService) takeLocked(id int, token, kind string) (pluginPending, e
 		}
 		s.logLocked(r.key, "已使用关联模型 "+kind)
 	} else {
-		s.logLocked(r.key, "已逐次确认 "+kind)
+		s.logLocked(r.key, "已执行插件操作 "+kind)
 	}
 	return r, nil
 }
@@ -589,7 +592,7 @@ func (s *PluginService) Command(ctx context.Context, token string) (string, erro
 		return c.Action, nil
 	}
 	if worker == nil || worker.scope != r.scope {
-		return "", errors.New("请先在当前窗口信任并启动此版本的 Worker")
+		return "", errors.New("请先在当前窗口启动此版本的 Worker")
 	}
 	return "", worker.invoke(ctx, c.ID)
 }

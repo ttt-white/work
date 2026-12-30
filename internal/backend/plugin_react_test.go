@@ -63,7 +63,11 @@ func TestReactPanelTrust(t *testing.T) {
 		t.Fatal("accepted Worker approval")
 	}
 	item := s.db.Installed[m.Key]
+	if !item.trustsReact() {
+		t.Fatal("React page was not trusted by default")
+	}
 	item.Trusted = true
+	item.ReactTrustHash = ""
 	s.db.Installed[m.Key] = item
 	if _, err := call(ref, "react-instance"); err == nil {
 		t.Fatal("Worker trust authorized React")
@@ -169,8 +173,8 @@ func TestReactTrustLifetime(t *testing.T) {
 	if err := s.manageLocked(m.Key, m.Hash, "disable"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.manageLocked(m.Key, m.Hash, "enable"); err != nil || s.db.Installed[m.Key].trustsReact() {
-		t.Fatal("disable/enable retained trust", err)
+	if err := s.manageLocked(m.Key, m.Hash, "enable"); err != nil || !s.db.Installed[m.Key].trustsReact() {
+		t.Fatal("re-enable did not apply default trust", err)
 	}
 	trust()
 	if err := os.WriteFile(filepath.Join(src.Path, "page.mjs"), []byte("export default function changed() {}"), 0600); err != nil {
@@ -180,13 +184,13 @@ func TestReactTrustLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.reloadLocked(s.db.Installed[m.Key], next, tree); err != nil || s.db.Installed[m.Key].ReactTrustHash != "" {
-		t.Fatal("development reload retained trust", err)
+	if err := s.reloadLocked(s.db.Installed[m.Key], next, tree); err != nil || !s.db.Installed[m.Key].trustsReact() {
+		t.Fatal("development reload did not apply default trust", err)
 	}
 	ref = pluginTestRef(s, 1, m.Key)
 	trust()
-	if err := s.manageLocked(m.Key, ref.Hash, "rollback"); err != nil || s.db.Installed[m.Key].ReactTrustHash != "" {
-		t.Fatal("rollback retained trust", err)
+	if err := s.manageLocked(m.Key, ref.Hash, "rollback"); err != nil || !s.db.Installed[m.Key].trustsReact() {
+		t.Fatal("rollback did not apply default trust", err)
 	}
 	ref = pluginTestRef(s, 1, m.Key)
 	trust()

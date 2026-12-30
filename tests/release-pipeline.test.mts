@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { collectParts, preparedFiles, sealPart, verifyPart } from '../scripts/release/pipeline.mjs';
+import { collectParts, groups, preparedFiles, sealPart, verifyPart } from '../scripts/release/pipeline.mjs';
 import { digest } from '../scripts/release/verify.mjs';
 import { sizeReport } from '../scripts/release/size-report.mjs';
 
@@ -16,7 +16,7 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const root = join(dir, 'parts');
   const part = (kind: string) => join(root, 'work-part-' + kind);
-  for (const kind of ['common', 'darwin', 'windows', 'linux']) {
+  for (const kind of ['common', ...groups]) {
     mkdirSync(part(kind), { recursive: true });
     writeFileSync(join(part(kind), kind + '.zip'), kind);
     sealPart(part(kind), kind, source, frontend);
@@ -33,7 +33,7 @@ function fixture(t: TestContext) {
 test('跨任务汇总保持资产字节，重新生成完整摘要且不发布收据', (t) => {
   const { root, part, output } = fixture(t);
   collectParts(root, output, source);
-  for (const kind of ['common', 'darwin', 'windows', 'linux']) {
+  for (const kind of ['common', ...groups]) {
     const file = kind + '.zip';
     assert.equal(digest(join(output, file)), digest(join(part(kind), file)));
     assert(readFileSync(join(output, 'SHA256SUMS'), 'utf8').includes(digest(join(output, file)) + '  ' + file));
@@ -44,21 +44,21 @@ test('跨任务汇总保持资产字节，重新生成完整摘要且不发布�
 for (const damage of ['modified', 'missing', 'extra', 'symlink']) {
   test('拒绝收据封存后的 ' + damage + ' 文件', (t) => {
     const { part } = fixture(t);
-    const file = join(part('linux'), 'linux.zip');
+    const file = join(part('windows'), 'windows.zip');
     if (damage === 'modified') writeFileSync(file, 'changed');
     if (damage === 'missing') rmSync(file);
-    if (damage === 'extra') writeFileSync(join(part('linux'), 'source.go'), 'source');
+    if (damage === 'extra') writeFileSync(join(part('windows'), 'source.go'), 'source');
     if (damage === 'symlink') {
       rmSync(file);
       symlinkSync('/etc/hosts', file);
     }
-    assert.throws(() => verifyPart(part('linux'), 'linux', source));
+    assert.throws(() => verifyPart(part('windows'), 'windows', source));
   });
 }
 for (const field of ['source', 'version', 'frontend', 'kind', 'schema']) {
   test('拒绝不同 ' + field + ' 的产物混入', (t) => {
     const { root, output, edit } = fixture(t);
-    edit('linux', (receipt) => {
+    edit('windows', (receipt) => {
       receipt[field] = field === 'frontend' ? 'c'.repeat(64) : 'other';
     });
     assert.throws(() => collectParts(root, output, source));
@@ -68,15 +68,15 @@ for (const field of ['source', 'version', 'frontend', 'kind', 'schema']) {
 
 test('拒绝缺少、额外的分片和分片之间的重复资产名', (t) => {
   const { root, part, edit, output } = fixture(t);
-  copyFileSync(join(part('darwin'), 'darwin.zip'), join(part('linux'), 'darwin.zip'));
-  edit('linux', (r) => {
-    r.files['darwin.zip'] = digest(join(part('linux'), 'darwin.zip'));
+  copyFileSync(join(part('darwin'), 'darwin.zip'), join(part('windows'), 'darwin.zip'));
+  edit('windows', (r) => {
+    r.files['darwin.zip'] = digest(join(part('windows'), 'darwin.zip'));
   });
   assert.throws(() => collectParts(root, output, source), /Duplicate/);
-  rmSync(part('linux'), { recursive: true });
-  assert.throws(() => collectParts(root, output, source), /four/);
+  rmSync(part('windows'), { recursive: true });
+  assert.throws(() => collectParts(root, output, source), /release parts/);
   mkdirSync(part('unknown'));
-  assert.throws(() => collectParts(root, output, source), /four/);
+  assert.throws(() => collectParts(root, output, source), /release parts/);
 });
 
 test('拒绝源目录和预制 SHA256SUMS 作为发行资产', (t) => {

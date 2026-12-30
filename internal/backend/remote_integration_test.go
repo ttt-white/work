@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -64,7 +65,8 @@ func TestRemoteWorkspaceThroughRelay(t *testing.T) {
 	}
 	git("add", file)
 	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture")
-	app := &AppService{Projects: &ProjectStore{Paths: []string{base}, Current: base}, Terminals: NewTerminalManager(), Models: &ModelCatalog{Models: []Model{{Agent: "claude", Value: "fixture"}}}}
+	app := &AppService{Projects: &ProjectStore{File: filepath.Join(base, "projects.json"), Paths: []string{base}, Current: base}, Terminals: NewTerminalManager(), Models: &ModelCatalog{Models: []Model{{Agent: "claude", Value: "fixture"}}}}
+	defer StopOrchestrations(app)
 	router := newRemoteRouter(app)
 	host, err := remote.New(&memoryIdentity{}, router)
 	if err != nil {
@@ -135,9 +137,6 @@ func TestRemoteWorkspaceThroughRelay(t *testing.T) {
 	if git("show", ":"+file) != "after" {
 		t.Fatal("unexpected staged content")
 	}
-	if runtime.GOOS == "windows" {
-		return
-	}
 	t.Setenv("SHELL", "/bin/sh")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -158,7 +157,20 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 	if err = os.WriteFile(filepath.Join(bin, "claude"), []byte(fixture), 0700); err != nil {
 		t.Fatal(err)
 	}
-	term := mustRemote[TerminalStartResult](t, ctx, client, id, "terminalStart", TerminalStartRequest{WorkspacePath: project, Command: "printf 'ready\\n'; read value; printf 'reply=%s\\n' \"$value\"; read again"})
+	if runtime.GOOS == "windows" {
+		cmd := exec.CommandContext(ctx, "go", "build", "-o", filepath.Join(bin, "claude.exe"), "./testdata/remote-agent")
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build Windows AI fixture: %v: %s", err, out)
+		}
+	}
+	terminalCommand := "printf 'ready\\n'; read value; printf 'reply=%s\\n' \"$value\"; read again"
+	activeCommand := "read active"
+	if runtime.GOOS == "windows" {
+		terminalCommand = "Write-Output ready; $value=Read-Host; Write-Output ('reply='+$value); $again=Read-Host"
+		activeCommand = "$active=Read-Host"
+	}
+	term := mustRemote[TerminalStartResult](t, ctx, client, id, "terminalStart", TerminalStartRequest{WorkspacePath: project, Command: terminalCommand})
 	if app.TerminalWrite(ctx, term.ID, "oops") == nil {
 		t.Fatal("terminal crossed owner boundary")
 	}
@@ -283,7 +295,19 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 	if !replay.Done || !bytes.Contains(data, []byte("reply=live")) {
 		t.Fatalf("bad replay %q", data)
 	}
-	mustRemote[TerminalStartResult](t, ctx, client, id, "terminalStart", TerminalStartRequest{WorkspacePath: project, Command: "read active"})
+	// The same paired connection can change orchestration settings and stream
+	// a planning turn. No desktop-only control grant is installed for this peer.
+	prefs := mustRemote[OrchestrationPreferences](t, ctx, client, id, "saveOrchestrationPreferences", OrchestrationPreferences{NestedWorkerMaxDepth: 3})
+	if prefs.Revision != 1 {
+		t.Fatal(prefs)
+	}
+	discussion := OrchestrationDiscussion{Config: OrchestrationRequest{ProjectPath: project, WorkspacePath: project, SourceTab: "remote-discussion", Coordinator: WorkerTask{Agent: "claude", Model: "fixture"}}, Branch: "main", Message: "检查项目"}
+	mustRemote[any](t, ctx, client, id, "startDiscussion", "remote-discussion-123456789", discussion)
+	result, err := followTask(ctx, client, id, "remote-discussion-123456789", func(TurnUpdate) error { return nil }, nil)
+	if err != nil || result.RemoteFailure != "" || result.Proposal == nil || result.Proposal.PreviewID == "" {
+		t.Fatal(result, err)
+	}
+	mustRemote[TerminalStartResult](t, ctx, client, id, "terminalStart", TerminalStartRequest{WorkspacePath: project, Command: activeCommand})
 	if err = host.Revoke(client.Status().Self.ID); err != nil {
 		t.Fatal(err)
 	}

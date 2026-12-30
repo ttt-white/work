@@ -158,7 +158,7 @@ export function Runs({ pane }: { pane: PaneProps }) {
               </button>
             </fieldset>
           ) : (
-            !w.done && <p className="hint">只读 · 在主机已授权设备中开启控制</p>
+            !w.done && <p className="hint">连接状态正在恢复，稍后即可控制</p>
           )}
         </article>
       ))}

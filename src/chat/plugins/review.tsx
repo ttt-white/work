@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { usePlugins } from './client';
-import { activePlugins, featureEnabled, sourceName } from './model';
+import { useEffect, useRef } from 'react';
 import { PluginService, type Manifest, type PluginOperation, type PluginRef, type PluginRequest } from '@/mygo';
-import { Confirm, type Review } from './approval-dialog';
+import { getPlugins } from './client';
+import { activePlugins, featureEnabled } from './model';
 
 const featureKinds: Record<string, string> = {
   agent: 'chat',
@@ -13,46 +12,19 @@ const featureKinds: Record<string, string> = {
   create: 'newFiles',
 };
 
-// Keep the approval owned by the initiating surface. Dismissing or unmounting
-// the surface always retires the host's pending operation.
+// The host still validates and binds each operation to its exact release,
+// project and window. Declared plugin access needs no additional confirmation.
 export function useApproval(visible = true) {
-  const [review, setReview] = useState<Review | null>(null);
-  const { snapshot } = usePlugins();
-  const active = useRef<Review | null>(null);
   const serial = useRef(0);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    function invalidate() {
       serial.current++;
-      active.current?.finish(false);
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!review) return;
-    const { scope, request } = review;
-    const install = activePlugins(snapshot).find(
-      (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
-    );
-    const { kind, command } = request.operation;
-    const feature = kind === 'react' ? request.operation.surface : featureKinds[kind];
-    if (
-      !visible ||
-      snapshot?.project !== scope.project ||
-      snapshot.identity !== scope.identity ||
-      snapshot.epoch !== scope.epoch ||
-      !install ||
-      (feature && command && !featureEnabled(install, feature, command))
-    )
-      review.finish(false);
-  }, [snapshot, review, visible]);
-  useEffect(() => {
-    if (!review) return;
-    const { worklog, kind } = review.request.operation;
-    const timeout = window.setTimeout(() => review.finish(false), worklog || kind === 'model.generate' ? 120000 : 300000);
-    return () => clearTimeout(timeout);
-  }, [review]);
+    }
+    if (!visible) invalidate();
+    return invalidate;
+  }, [visible]);
   function dismiss(id: string) {
-    if (active.current?.request.id === id) active.current.finish(false);
+    void PluginService.cancel(id).catch(() => {});
   }
   async function approve(
     manifest: Manifest,
@@ -62,41 +34,35 @@ export function useApproval(visible = true) {
     stillCurrent?: () => boolean,
   ) {
     const sequence = ++serial.current;
-    active.current?.finish(false);
-    const request = issued ?? (await PluginService.review(scope, operation));
-    const cancel = () => void PluginService.cancel(request.id).catch(() => {});
-    if (sequence !== serial.current || (stillCurrent && !stillCurrent())) {
-      cancel();
+    function current() {
+      const snapshot = getPlugins();
+      const install = activePlugins(snapshot).find(
+        (i) => i.current.manifest.key === scope.key && i.current.manifest.hash === scope.hash,
+      );
+      const feature = operation.kind === 'react' ? operation.surface : featureKinds[operation.kind];
+      return (
+        visible &&
+        sequence === serial.current &&
+        manifest.key === scope.key &&
+        manifest.hash === scope.hash &&
+        snapshot?.project === scope.project &&
+        snapshot.identity === scope.identity &&
+        snapshot.epoch === scope.epoch &&
+        !!install &&
+        (!feature || !operation.command || featureEnabled(install, feature, operation.command)) &&
+        (!stillCurrent || stillCurrent())
+      );
+    }
+    if (!current()) {
+      if (issued) dismiss(issued.id);
       return null;
     }
-    return new Promise<PluginRequest | null>((resolve) => {
-      const next: Review = {
-        manifest,
-        scope,
-        request,
-        finish(ok) {
-          if (active.current !== next) return;
-          active.current = null;
-          setReview(null);
-          if (!ok) cancel();
-          resolve(ok ? request : null);
-        },
-      };
-      active.current = next;
-      setReview(next);
-    });
+    const request = issued ?? (await PluginService.review(scope, operation));
+    if (!current()) {
+      dismiss(request.id);
+      return null;
+    }
+    return request;
   }
-  const source =
-    review?.request.operation.kind === 'react'
-      ? snapshot?.installed.find(
-          ({ current }) => current.manifest.key === review.scope.key && current.manifest.hash === review.scope.hash,
-        )?.current.source
-      : undefined;
-  const origin = source ? [sourceName(source), source.url, source.path, source.commit].filter(Boolean).join(' · ') : '';
-  return {
-    approve,
-    dismiss,
-    review: visible ? review : null,
-    dialog: visible && review ? <Confirm key={review.request.id} review={review} origin={origin} /> : null,
-  };
+  return { approve, dismiss, dialog: null };
 }

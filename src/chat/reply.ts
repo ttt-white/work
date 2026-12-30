@@ -168,7 +168,6 @@ export function requestReply(
     }
   });
   if (discussion) {
-    if (isRemote) throw new Error('编排仅支持本机');
     return AppService.discussOrchestration.with({ signal })(discussion, output);
   }
   if (item.pluginRequest) {

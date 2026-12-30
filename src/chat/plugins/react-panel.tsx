@@ -75,17 +75,15 @@ export default function ReactPanel(props: Props) {
       {dialog}
       <section className="m-auto max-w-md space-y-3 text-sm leading-6 wrap-anywhere">
         <ShieldCheck className="text-primary size-7" />
-        <h2 className="text-base font-semibold">审查「{manifest.name}」的 React 界面</h2>
-        <p className="text-muted-foreground">
-          此界面将在 Work 主窗口中运行，可以访问工作台和本机接口。仅当你完全信任此版本的代码时才应加载。
-        </p>
+        <h2 className="text-base font-semibold">「{manifest.name}」的 React 界面已关闭</h2>
+        <p className="text-muted-foreground">此界面将在 Work 主窗口中运行，可以访问工作台和本机接口。点击启用后直接加载。</p>
         {error && (
           <p className="text-destructive" role="alert">
             {error}
           </p>
         )}
         <Button disabled={busy} onClick={() => void review()}>
-          审查 React 界面
+          启用 React 界面
         </Button>
       </section>
     </div>

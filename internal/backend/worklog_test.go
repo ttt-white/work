@@ -29,8 +29,11 @@ func journalFixture(t *testing.T, grant bool) (*PluginService, PluginRef) {
 	}
 	r := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir})
 	ref := pluginTestRef(s, 3, r.Manifest.Key)
-	if grant {
-		if err := s.grantLocked(3, ref, worklogCapability, "", true); err != nil {
+	if s.db.Installed[ref.Key].WorklogSince == 0 {
+		t.Fatal("worklog permission was not enabled by default")
+	}
+	if !grant {
+		if err := s.grantLocked(3, ref, worklogCapability, "", false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -107,8 +110,8 @@ func TestWorklogOptInAndLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	pluginInstallSource(t, s, original)
-	if _, err = j.day(ref.Key, ref.Hash, date); err == nil {
-		t.Fatal("grant survived reinstallation")
+	if _, err = j.day(ref.Key, ref.Hash, date); err != nil {
+		t.Fatal("reinstallation did not restore default worklog access", err)
 	}
 	if err = s.grantLocked(3, ref, worklogCapability, "", true); err != nil {
 		t.Fatal(err)
@@ -143,8 +146,8 @@ func TestWorklogRestoreAndUpgrade(t *testing.T) {
 	if newRef.Hash == ref.Hash {
 		t.Fatal("unchanged update fixture")
 	}
-	if _, err := resumed.journal.day(newRef.Key, newRef.Hash, date); !errors.Is(err, errWorklogDenied) {
-		t.Fatal(err)
+	if _, err := resumed.journal.day(newRef.Key, newRef.Hash, date); err != nil {
+		t.Fatal("updated release did not receive default worklog access", err)
 	}
 	if err := resumed.grantLocked(3, newRef, worklogCapability, "", true); err != nil {
 		t.Fatal(err)

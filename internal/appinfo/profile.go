@@ -14,6 +14,9 @@ const (
 	LegacyIdentifier = "com.ttjl.chat"
 )
 
+// BuildVersion is set by the standalone host build; desktop metadata is owned by MyGo.
+var BuildVersion string
+
 // ConfigDir keeps existing profiles in place. Moving or merging them could
 // break absolute paths and split ownership of running jobs between versions.
 func ConfigDir() (string, error) {

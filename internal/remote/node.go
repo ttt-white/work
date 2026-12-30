@@ -490,12 +490,15 @@ func (n *Node) Pair(ctx context.Context, name, link string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if p.Kind == "request" || p.Device.ID == n.identity.id {
-		return "", errLink
+	if p.Kind == "request" {
+		return "", invalidLink("这是异地申请，不能直接添加主机。请将申请带到共享主机的「导入申请」，再带回生成的授权添加主机")
+	}
+	if p.Device.ID == n.identity.id {
+		return "", invalidLink("这是本机生成的链接，请粘贴另一台电脑生成的配对链接或授权")
 	}
 	if name = strings.TrimSpace(name); name != "" {
 		if !validName(name) {
-			return "", errLink
+			return "", errors.New("服务器名称过长或包含无效字符，请修改后重试")
 		}
 		p.Device.Name = name
 	}

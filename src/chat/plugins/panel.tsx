@@ -121,7 +121,7 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
         </p>
         <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: page ? 'page' : 'panel', ...panel })}>
           <Play />
-          {install?.trusted ? '重新启动' : '审查并启动'}
+          重新启动
         </Button>
       </div>
     );

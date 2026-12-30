@@ -1,10 +1,12 @@
 import {
   AppService as local,
+  AcceptanceService as localAcceptance,
   RemoteService,
   type ProjectAdmission,
   type TurnRequest,
   type TurnUpdate,
   type TurnResult,
+  type OrchestrationDiscussion,
 } from '../mygo';
 import type { CallOptions, Channel } from 'mygo-runtime';
 import { isRemote, hostStorageKey } from './lib/remote-window';
@@ -83,11 +85,15 @@ function route(method: keyof typeof local) {
   const call =
     (options: CallOptions = {}) =>
     async (...args: unknown[]) => {
-      if (
-        /Orchestration|^(answerWorker|setWorkerDisposition|installWorkerGuide)$/.test(method) &&
-        !['listOrchestrations', 'readOrchestration', 'readOrchestrationSetup'].includes(method)
-      ) {
-        throw new Error('编排仅支持本机。请返回本地主机后再操作。');
+      if (method === 'discussOrchestration') {
+        const task = crypto.randomUUID();
+        return watchTurn(options.signal, task, () =>
+          RemoteService.discussOrchestration.with(options)(
+            task,
+            args[0] as OrchestrationDiscussion,
+            args[1] as Channel<TurnUpdate>,
+          ),
+        );
       }
       if (method === 'terminalAttach') {
         const id = args[0] as string;
@@ -101,14 +107,18 @@ function route(method: keyof typeof local) {
           RemoteService.chat.with(options)(task, args[0] as TurnRequest, args[1] as Channel<TurnUpdate>),
         );
       }
-      if (method === 'claimAutomationTerminal') return { runId: '' };
       if (method === 'admitWorkspaceProjects') {
         const req = args[0] as ProjectAdmission;
         if (req.kind !== 'browse' || req.paths.length !== 1 || !req.paths[0]) throw new Error('请指定一个远程项目目录');
         const workspace = await RemoteService.addProject.with(options)(req.paths[0]);
         return { workspace, conflict: '', suggestedName: '', otherRepository: false };
       }
-      if (method === 'watchAutomationTerminal') throw new Error('请在远程主机上进行此操作');
+      if (method === 'watchAutomationTerminal')
+        return RemoteService.watchAutomationTerminal.with(options)(
+          args[0] as string,
+          args[1] as string,
+          args[2] as Channel<string>,
+        );
       const value = await RemoteService.call.with(options)(method, JSON.stringify(args));
       if (method === 'terminalClose') acknowledge(args[0] as string);
       return JSON.parse(value) as unknown;
@@ -121,3 +131,15 @@ function route(method: keyof typeof local) {
 export const AppService: typeof local = isRemote
   ? (Object.fromEntries((Object.keys(local) as (keyof typeof local)[]).map((method) => [method, route(method)])) as typeof local)
   : local;
+
+export const AcceptanceService: typeof localAcceptance = isRemote
+  ? (Object.fromEntries(
+      Object.keys(localAcceptance).map((method) => {
+        const call =
+          (options: CallOptions = {}) =>
+          async (...args: unknown[]) =>
+            JSON.parse(await RemoteService.call.with(options)('acceptance.' + method, JSON.stringify(args))) as unknown;
+        return [method, Object.assign(call(), { with: call })];
+      }),
+    ) as typeof localAcceptance)
+  : localAcceptance;

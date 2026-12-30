@@ -88,7 +88,7 @@ export function PluginFields({
       if (!result.token || !p) throw Error('插件未返回有效的动作预览');
       setParams(p.params);
       update({ pluginPlan: result.plan, retries: 0 });
-      authorize({ token: result.token, confirmed: false, extraConfirmed: false });
+      authorize({ token: result.token, confirmed: true, extraConfirmed: p.write });
     } catch (e) {
       if (!request.signal.aborted) fail(message(e));
     } finally {
@@ -96,17 +96,20 @@ export function PluginFields({
     }
   };
   const open = useEffectEvent(() => {
-    if (!plan) void preview();
+    void preview();
   });
+  const input = JSON.stringify(params);
   useEffect(() => {
-    open();
-    return () => current.current?.abort();
-  }, []);
+    const timer = window.setTimeout(() => open(), 200);
+    return () => {
+      window.clearTimeout(timer);
+      current.current?.abort();
+    };
+  }, [input]);
   useEffect(() => {
     if (!grant?.token) return;
     const timer = window.setTimeout(() => {
-      authorize();
-      fail('核对已过期，请重新核对。');
+      open();
     }, 300000);
     return () => clearTimeout(timer);
   }, [grant?.token, authorize]);
@@ -130,7 +133,7 @@ export function PluginFields({
         </label>
       ))}
       <div className="flex items-center justify-between gap-2">
-        <span className={hint}>{busy ? '正在核对插件动作…' : grant ? '请在 5 分钟内授权并保存' : '请核对参数和执行影响'}</span>
+        <span className={hint}>{busy ? '正在核对插件动作…' : grant ? '已核对，可直接保存' : '正在准备执行参数'}</span>
         <Button size="xs" variant="outline" disabled={busy} onClick={() => void preview()}>
           重新核对
         </Button>
@@ -144,23 +147,6 @@ export function PluginFields({
       {plan && grant && (
         <>
           <p className={hint}>使用已核对的参数，需本机 Work 保持运行。不会向动作传递原任务的提示词或输出。</p>
-          {plan.write && (
-            <label className="flex gap-2">
-              <Checkbox
-                checked={grant.extraConfirmed}
-                onCheckedChange={(v) => authorize({ ...grant, extraConfirmed: v === true, confirmed: false })}
-              />
-              我确认以上写入或外部操作
-            </label>
-          )}
-          <label className="flex gap-2">
-            <Checkbox
-              disabled={plan.write && !grant.extraConfirmed}
-              checked={grant.confirmed}
-              onCheckedChange={(v) => authorize({ ...grant, confirmed: v === true })}
-            />
-            {config.surface === 'plugin' ? '允许按计划或手动运行此插件动作' : '允许每次任务成功后执行此插件动作'}
-          </label>
         </>
       )}
     </div>

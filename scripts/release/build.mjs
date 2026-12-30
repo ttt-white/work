@@ -9,10 +9,10 @@ if (!['full', 'prepare', 'platform', 'warm', 'assemble'].includes(mode) || extra
 if (['platform', 'warm'].includes(mode) ? !groups.includes(os) : os !== undefined) throw Error('Unexpected platform argument');
 if (['full', 'platform'].includes(mode) && !key?.trim()) throw Error('请提供 MYGO_UPDATER_PRIVATE_KEY，未签名的包不会发布。');
 if (mode === 'prepare') prepareRelease();
-if (mode === 'platform' || mode === 'warm') buildPlatform(os, key, { warm: mode === 'warm' });
+if (mode === 'platform' || mode === 'warm') await buildPlatform(os, key, { warm: mode === 'warm' });
 if (mode === 'assemble') assembleRelease();
 if (mode === 'full') {
   prepareRelease();
-  for (const platform of groups) buildPlatform(platform, key, { prepared: true });
+  for (const platform of groups) await buildPlatform(platform, key, { prepared: true });
   assembleRelease();
 }

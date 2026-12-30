@@ -371,7 +371,8 @@ export default function PluginCenter({ embedded = false, target }: { embedded?: 
               selected={detail?.pluginKey}
               embedded={embedded}
               updatesOnly={tab === 'updates'}
-              updateAll={live && updates.length && !handlers.busy ? () => ops.updateAll(updates) : undefined}
+              updateAll={live && (updates.length || ops.updateProgress) ? () => ops.updateAll(updates) : undefined}
+              updateProgress={ops.updateProgress}
             />
           )}
           <p className="sr-only" aria-live="polite">

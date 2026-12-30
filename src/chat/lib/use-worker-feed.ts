@@ -32,7 +32,7 @@ export function workerDetail(row: OrchestrationSummary) {
 }
 
 export async function refreshWorkerFeed() {
-  if (!isMyGo() || isRemote) return;
+  if (!isMyGo()) return;
   if (running) {
     again = true;
     return;
@@ -46,10 +46,19 @@ export async function refreshWorkerFeed() {
       again ||= batch.more && batch.cursor > cursor;
       cursor = batch.cursor;
       const tools = batch.activity ?? [];
-      if (activity.size !== tools.length || tools.some((tool) => {
-        const last = activity.get(tool.dispatchId);
-        return !last || last.state !== tool.state || last.label !== tool.label || last.detail !== tool.detail || last.startedAt !== tool.startedAt;
-      })) {
+      if (
+        activity.size !== tools.length ||
+        tools.some((tool) => {
+          const last = activity.get(tool.dispatchId);
+          return (
+            !last ||
+            last.state !== tool.state ||
+            last.label !== tool.label ||
+            last.detail !== tool.detail ||
+            last.startedAt !== tool.startedAt
+          );
+        })
+      ) {
         activity = new Map(tools.map((tool) => [tool.dispatchId, tool]));
         subscribers.forEach((notify) => notify());
       }
@@ -71,10 +80,17 @@ export async function refreshWorkerFeed() {
   }
 }
 function subscribe(notify: () => void) {
-  if (!isMyGo() || isRemote) return () => {};
+  if (!isMyGo()) return () => {};
   subscribers.add(notify);
   if (subscribers.size === 1) {
-    stop = events.orchestrationChanged.on(refreshWorkerFeed);
+    const off = events.orchestrationChanged.on(refreshWorkerFeed);
+    const timer = isRemote ? window.setInterval(() => void refreshWorkerFeed(), 2000) : undefined;
+    window.addEventListener('work:reconnected', refreshWorkerFeed);
+    stop = () => {
+      off();
+      window.clearInterval(timer);
+      window.removeEventListener('work:reconnected', refreshWorkerFeed);
+    };
     window.addEventListener('focus', refreshWorkerFeed);
     void refreshWorkerFeed();
   }
@@ -104,10 +120,19 @@ export function useWorkerReports({ updateDetails, refresh }: WorktreeCatalog) {
     .join(',');
   useEffect(() => {
     for (const row of summaries) {
-      if ((!row.completedAt && !row.coordinated) || !row.sourceTab || !actions.workerReportNeeded(row.sourceTab, row.id, row.completedAt)) continue;
+      if (
+        (!row.completedAt && !row.coordinated) ||
+        !row.sourceTab ||
+        !actions.workerReportNeeded(row.sourceTab, row.id, row.completedAt)
+      )
+        continue;
       void workerDetail(row)
         .then((run) => {
-          if (rows.some((current) => current.id === run.id && current.revision === row.revision && current.completedAt === run.completedAt))
+          if (
+            rows.some(
+              (current) => current.id === run.id && current.revision === row.revision && current.completedAt === run.completedAt,
+            )
+          )
             actions.publishWorkerReport(run);
         })
         .catch(() => {});

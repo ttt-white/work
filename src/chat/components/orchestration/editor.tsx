@@ -4,7 +4,6 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { GitBranch, LoaderCircle, Plus, Send, Trash2, WandSparkles } from 'lucide-react';
 import { NumberField } from '@/chat/ui/number-field';
-import { isRemote } from '@/chat/lib/remote-window';
 import { AGENT_ORDER } from '@/chat/data';
 import {
   planTasks,
@@ -207,8 +206,7 @@ export function OrchestrationEditor({
       setBusy(false);
     }
   };
-  const ready =
-    !isRemote && !!draft.goal.trim() && !!draft.projectPath && !!draft.workspacePath && !!project && !shell.workspaceBusy;
+  const ready = !!draft.goal.trim() && !!draft.projectPath && !!draft.workspacePath && !!project && !shell.workspaceBusy;
   const coordinatorIssue = workerModelIssue(draft.coordinator, shell.catalog);
   const missingDependency =
     draft.mode === 'graph' && shownTasks.some((task) => task.when === 'failure' && !task.dependsOn?.length);
@@ -247,17 +245,12 @@ export function OrchestrationEditor({
       <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <div className="grid min-w-0 gap-3 @min-[680px]/workers:grid-cols-[minmax(0,1fr)_252px]" inert={!!pending}>
           <div className="grid min-w-0 auto-rows-min gap-3">
-            {isRemote && (
-              <p role="alert" className="text-destructive text-sm">
-                编排只支持本机项目，请返回本地主机。
-              </p>
-            )}
             {planned && (
               <p role="status" className="text-muted-foreground text-xs">
                 已生成可编辑计划。请核对依赖、工作区和权限，确认后开始执行。
               </p>
             )}
-            {!isRemote && !draft.parentRunId && !draft.followUp && (
+            {!draft.parentRunId && !draft.followUp && (
               <>
                 <Button size="xs" variant="outline" aria-expanded={templates} onClick={() => showTemplates(!templates)}>
                   工作流模板

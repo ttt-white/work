@@ -33,7 +33,7 @@ function publishedLinks() {
     plugin: url(files.plugin),
     relay: url(files.relay),
     sums: url(files.sums),
-    installer: url('install.sh'),
+    host: url(files.host),
     date: v ? (releaseSection(readFileSync('CHANGELOG.md', 'utf8'), v)?.date ?? published?.published_at?.slice(0, 10) ?? '') : '',
   };
   for (const kind of ['desktop', 'cli'])

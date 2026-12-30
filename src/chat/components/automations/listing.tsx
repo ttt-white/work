@@ -211,7 +211,7 @@ export function TaskList({
             <p data-empty-state="all-hosts-empty" className="text-muted-foreground px-6 py-6 text-center text-[13px]">
               {isRemote ? automationHost.name + ' 上没有自动化' : '已加载的主机上没有自动化'}
             </p>
-            {!isRemote && (
+            {
               <div className="mx-auto grid max-w-2xl gap-2 px-4 pb-4 @min-[36rem]:grid-cols-2">
                 <h2 className="col-span-full px-1 pb-1 text-sm font-medium">从模板开始</h2>
                 <TemplateCards choose={create} />
@@ -220,7 +220,7 @@ export function TaskList({
                   添加新任务
                 </Button>
               </div>
-            )}
+            }
           </>
         ) : !visible.length ? (
           <p role="status" data-empty-state="search-no-match" className="text-muted-foreground px-6 py-6 text-center text-[13px]">
@@ -239,7 +239,7 @@ export function TaskList({
               <span>项目</span>
               <span>下次运行</span>
               <span>{sortButton('lastRun', '最后一次运行')}</span>
-              {!isRemote && <span className="sr-only">操作</span>}
+              {<span className="sr-only">操作</span>}
             </div>
             {groupsOrder.map((key) => {
               const tasks = groups[key];
@@ -284,7 +284,7 @@ export function TaskList({
                           }}
                           onKeyDown={(e) => {
                             if (e.target !== e.currentTarget || e.nativeEvent.isComposing) return;
-                            if (!isRemote && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+                            if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                               e.preventDefault();
                               menu(t, e.currentTarget);
                             }
@@ -293,15 +293,11 @@ export function TaskList({
                               open(t);
                             }
                           }}
-                          onContextMenu={
-                            isRemote
-                              ? undefined
-                              : (e) => {
-                                  e.preventDefault();
-                                  select(t.id);
-                                  menu(t, e.currentTarget, e.clientX, e.clientY);
-                                }
-                          }
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            select(t.id);
+                            menu(t, e.currentTarget, e.clientX, e.clientY);
+                          }}
                         >
                           <span className={cn(frozen, 'gap-2.5')}>
                             <AgentLabel compact value={c.agent} />
@@ -342,7 +338,7 @@ export function TaskList({
                                   : '—'}
                           </span>
                           <LastRun task={t} run={last.get(t.id)} now={now} />
-                          {!isRemote && (
+                          {
                             <Button
                               className="size-7 justify-self-end"
                               size="icon-sm"
@@ -357,7 +353,7 @@ export function TaskList({
                             >
                               <Ellipsis className="size-4" />
                             </Button>
-                          )}
+                          }
                         </div>
                       );
                     })}

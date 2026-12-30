@@ -89,8 +89,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
             if (c.surface === 'build' || c.surface === 'plugin')
               return (
                 !shell.workspace.recent.some((p) => p.path === c.projectPath) ||
-                (!isRemote &&
-                  !!snapshot &&
+                (!!snapshot &&
                   !(c.surface === 'plugin' ? workers : builds).some((b) => b.value === c.pluginAction && b.hash === c.pluginHash))
               );
             const agent = AGENT_ORDER.find((a) => a === c.agent);
@@ -370,7 +369,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
               {tasks.length}
             </span>
           )}
-          {isRemote && <span className="text-muted-foreground max-w-[32%] truncate text-xs">{automationHost.name} · 只读</span>}
+          {isRemote && <span className="text-muted-foreground max-w-[32%] truncate text-xs">{automationHost.name}</span>}
         </nav>
         {root ? (
           <div className="flex shrink-0 items-center gap-1.5">
@@ -425,7 +424,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
                 <span className="@max-[40rem]:hidden">流水线</span>
               </Button>
             )}
-            {!dashboard && !isRemote && (
+            {!dashboard && (
               <Button
                 size="xs"
                 className="h-7 gap-1.5 px-2 has-[>svg]:px-2 @max-[40rem]:w-7"
@@ -442,7 +441,7 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
               </Button>
             )}
           </div>
-        ) : !isRemote && task && !route.runId && !history ? (
+        ) : task && !route.runId && !history ? (
           <div className="flex shrink-0 items-center gap-2">
             <Button size="sm" variant="outline" className="@max-[38rem]:hidden" disabled={busy} onClick={() => toggle(task)}>
               {task.config.enabled ? <Pause /> : <Play />}
@@ -565,7 +564,6 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
           backLabel={history ? '执行' : dashboard ? '运行' : task?.config.name || '自动化'}
           siblings={taskRuns}
           action={
-            !isRemote &&
             task &&
             (canCancel(run, task) ? (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => cancel(run)}>

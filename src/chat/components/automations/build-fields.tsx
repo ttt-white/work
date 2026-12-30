@@ -7,7 +7,6 @@ import { useScopedRead } from '@/chat/lib/use-scoped-read';
 import type { BuildIntent } from '@/chat/plugins/client';
 import { Button } from '@/chat/ui/button';
 import { SelectField } from '@/chat/ui/select';
-import { Checkbox } from '@/chat/ui/checkbox';
 import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
 import { hint, message } from './shared';
 
@@ -117,7 +116,7 @@ export function BuildFields({
       const checked = readPlan(result.plan);
       if (!checked || checked.mode !== next || !result.token) throw new Error('无法核对流水线，请更新构建插件。');
       update({ buildPlan: result.plan, retries: 0 });
-      authorize({ token: result.token, confirmed: false, extraConfirmed: false });
+      authorize({ token: result.token, confirmed: true, extraConfirmed: checked.deploy });
     } catch (e) {
       if (!request.signal.aborted) fail(message(e));
     } finally {
@@ -125,7 +124,7 @@ export function BuildFields({
     }
   };
   const open = useEffectEvent(() => {
-    if (source) void load({ draft: source.draft }, source.mode);
+    if (selection) void load(selection, mode);
   });
   useEffect(() => {
     open();
@@ -134,8 +133,7 @@ export function BuildFields({
   useEffect(() => {
     if (!grant?.token) return;
     const timer = window.setTimeout(() => {
-      authorize();
-      fail('核对已过期，请重新核对后再授权。');
+      open();
     }, 300000);
     return () => window.clearTimeout(timer);
   }, [grant?.token, authorize]);
@@ -193,9 +191,7 @@ export function BuildFields({
       )}
       {selection && (
         <div className="flex items-center justify-between gap-2">
-          <span className={hint}>
-            {busy ? '正在核对作业和参数…' : grant ? '已核对，请在 5 分钟内授权并保存' : '保存前需核对最新配置'}
-          </span>
+          <span className={hint}>{busy ? '正在核对作业和参数…' : grant ? '已核对，可直接保存' : '保存前需核对最新配置'}</span>
           <Button size="xs" variant="outline" disabled={busy} onClick={() => void load(selection, mode)}>
             {busy ? <LoaderCircle className="animate-spin" /> : <ClipboardCheck />}重新核对
           </Button>
@@ -215,28 +211,6 @@ export function BuildFields({
               : '固定使用以上配置，常用配置的后续修改不会同步。提交结果不明时不会自动重试。'}
             {standalone ? ' 本机 Work 需保持运行，无需打开构建面板或启动智能体。' : ' 仅在原任务成功后触发，结果单独记录。'}
           </p>
-          {plan.deploy && (
-            <label className="flex items-start gap-2 leading-5">
-              <Checkbox
-                className="mt-0.5"
-                checked={grant.extraConfirmed}
-                onCheckedChange={(v) => authorize({ ...grant, extraConfirmed: v === true })}
-              />
-              我确认此次授权包含或可能包含自动部署
-            </label>
-          )}
-          <label className="flex items-start gap-2 leading-5 font-medium">
-            <Checkbox
-              className="mt-0.5"
-              checked={grant.confirmed}
-              onCheckedChange={(v) => authorize({ ...grant, confirmed: v === true })}
-            />
-            {mode === 'inspect'
-              ? '允许此任务在后台只读巡检'
-              : standalone
-                ? '允许此任务按计划或手动运行时直接提交以上构建'
-                : '允许每次任务成功后直接提交以上构建'}
-          </label>
         </>
       )}
     </div>

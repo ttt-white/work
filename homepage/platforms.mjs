@@ -2,12 +2,14 @@
 export function renderPlatforms(links) {
   return [
     ['darwin', 'macOS', 'mac', 'macOS 13 或更高版本', 'DMG', 'Apple 芯片', 'Intel'],
-    ['windows', 'Windows', 'win', 'Windows 11 · WebView2', 'EXE', 'ARM64', 'x64'],
+    ['windows', 'Windows', 'win', 'Windows 10 1809+ / 11 · WebView2', 'EXE', 'ARM64', 'x64'],
     ['linux', 'Linux', 'terminal', 'GTK 4.14+ · WebKitGTK 6.0', 'TAR.GZ', 'ARM64', 'x64'],
   ]
+    .filter(([os]) => links['desktop.' + os + '-arm64'] || links['desktop.' + os + '-amd64'])
     .map(([os, title, icon, requirements, format, arm, x64]) => {
       const rows = (kind) =>
         (os === 'darwin' ? ['arm64', 'amd64'] : ['amd64', 'arm64'])
+          .filter((arch) => links[kind + '.' + os + '-' + arch])
           .map((arch) => {
             const name = arch === 'arm64' ? arm : x64;
             const href = links[kind + '.' + os + '-' + arch];

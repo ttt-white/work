@@ -518,22 +518,23 @@ test('narrow task actions, workspace setup consent, schedule validation and disc
   assert.deepEqual(await page.evaluate(() => window.writes), [['RunAutomation', 'beta', 1, '']]);
 });
 
-test('a read-only remote window labels its scheduler and keeps run output accessible', async (t) => {
+test('a paired remote window can edit and run its scheduler without a feature grant', async (t) => {
   const page = await openPage(t, { remote: true });
   const main = page.getByRole('main', { name: '自动化' });
-  await main.getByText('Office · 只读').waitFor();
-  assert.equal(await button(main, '新建自动化').count(), 0);
-  assert.equal(await button(main, 'Alpha 每日审查 的更多操作').count(), 0);
+  await main.getByText('Office', { exact: true }).waitFor();
+  assert.equal(await button(main, '新建自动化').count(), 1);
+  assert.equal(await button(main, 'Alpha 每日审查 的更多操作').count(), 1);
   await page.getByRole('textbox', { name: '搜索自动化' }).fill('office');
   await row(page, 'alpha').click();
   await title(page, 'Alpha 每日审查');
-  assert.equal(await button(main, '立即运行').count(), 0);
-  assert.equal(await button(main, '编辑').count(), 0);
+  assert.equal(await button(main, '立即运行').count(), 1);
+  assert.equal(await button(main, '编辑').count(), 1);
   assert.ok((await main.getByText('Office', { exact: true }).count()) > 0);
   await page.locator('[data-recent-run="alpha1"]').click();
   await main.getByText('输出 1', { exact: true }).waitFor();
-  assert.equal(await button(main, '重新运行').count(), 0);
-  assert.deepEqual(await page.evaluate(() => window.writes), []);
+  await button(main, '重新运行').click();
+  await page.waitForFunction(() => window.writes.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.writes), [['RunAutomation', 'alpha', 1, 'alpha1']]);
 });
 test('运行分析跨越明细上限并导出 CSV', async (t) => {
   const page = await openPage(t, { theme: 'dark' });
@@ -546,7 +547,7 @@ test('运行分析跨越明细上限并导出 CSV', async (t) => {
   assert.equal(await page.evaluate(() => window.csv.split('\r\n').length), 169);
 });
 
-test('pipeline schedules require deployment consent, hide AI fields and preserve the reviewed snapshot', async (t) => {
+test('pipeline schedules default to authorized, hide AI fields and preserve the checked snapshot', async (t) => {
   const page = await openPage(t, { pipeline: true });
   await button(page, '新建流水线自动化').click();
   const dialog = page.getByRole('dialog');
@@ -555,16 +556,10 @@ test('pipeline schedules require deployment consent, hide AI fields and preserve
   await dialog.getByRole('combobox', { name: '常用流水线' }).click();
   await page.getByRole('option', { name: '前端日常构建' }).click();
   await dialog.getByText('feature/review', { exact: true }).waitFor();
-  const save = button(dialog, '授权并保存');
-  const consent = dialog.getByRole('checkbox', { name: /按计划或手动/ });
-  await consent.click();
-  assert.ok(await save.isDisabled());
-  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
-  assert.ok(await save.isEnabled());
+  const save = button(dialog, '创建');
+  assert.equal(await dialog.getByRole('checkbox', { name: /允许|我确认/ }).count(), 0);
+  await save.click({ trial: true });
   await button(dialog, '重新核对').click();
-  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
-  assert.ok(await save.isDisabled());
-  await consent.click();
   await save.click();
   await dialog.waitFor({ state: 'hidden' });
   const writes = await page.evaluate(() => window.writes);
@@ -580,7 +575,7 @@ test('pipeline schedules require deployment consent, hide AI fields and preserve
   await page.getByText('project_demo_main', { exact: true }).waitFor();
 });
 
-test('pipeline read-only inspection resets the consent and can be saved in a narrow editor', async (t) => {
+test('pipeline read-only inspection validates automatically and can be saved in a narrow editor', async (t) => {
   const page = await openPage(t, { theme: 'dark', pipeline: true });
   await page.setViewportSize({ width: 490, height: 715 });
   await button(page, '新建流水线自动化').click();
@@ -588,14 +583,12 @@ test('pipeline read-only inspection resets the consent and can be saved in a nar
   await dialog.getByLabel('自动化名称').fill('巡检');
   await dialog.getByRole('combobox', { name: '常用流水线' }).click();
   await page.getByRole('option', { name: '前端日常构建' }).click();
-  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
   await dialog.getByText('只读巡检', { exact: true }).click();
   await dialog.getByText('只读查询最新构建').waitFor();
   assert.equal(await dialog.getByRole('checkbox', { name: /自动部署/ }).count(), 0);
-  assert.ok(await button(dialog, '授权并保存').isDisabled());
-  await dialog.getByRole('checkbox', { name: /后台只读巡检/ }).click();
+  await button(dialog, '创建').click({ trial: true });
   assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-  await button(dialog, '授权并保存').click();
+  await button(dialog, '创建').click();
   await dialog.waitFor({ state: 'hidden' });
   const [[method, , , cfg, , , deploy]] = await page.evaluate(() => window.writes);
   assert.equal(method, 'SaveBuildAutomation');
@@ -612,9 +605,7 @@ test('pipeline action runs only after success and leaves the agent task intact',
   await page.getByRole('option', { name: /流水线构建/ }).click();
   await dialog.getByRole('combobox', { name: '常用流水线' }).click();
   await page.getByRole('option', { name: '前端日常构建' }).click();
-  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
-  await dialog.getByRole('checkbox', { name: /每次任务成功后/ }).click();
-  await button(dialog, '授权并保存').click();
+  await button(dialog, '保存更改').click();
   await dialog.waitFor({ state: 'hidden' });
   const [[method, id, , cfg]] = await page.evaluate(() => window.writes);
   assert.deepEqual(
@@ -631,45 +622,38 @@ test('pipeline panel opens only an editable draft with the selected branch', asy
   await page.frameLocator('iframe').first().getByText('添加到自动化').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByText('feature/from-panel', { exact: true }).waitFor();
-  assert.ok(await button(dialog, '授权并保存').isDisabled());
+  await button(dialog, '创建').click({ trial: true });
+  assert.equal(await dialog.getByRole('checkbox', { name: /允许|我确认/ }).count(), 0);
   assert.equal((await page.evaluate(() => window.writes)).length, 0);
 });
 
-test('generic plugin schedule edits parameters and resets consent before saving', async (t) => {
+test('generic plugin schedule automatically validates edited parameters before direct saving', async (t) => {
   const page = await openPage(t, { pipeline: 'generic' });
   await button(page, '新建插件自动化').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('自动化名称').fill('巡检');
-  const consent = dialog.getByRole('checkbox', { name: /按计划或手动/ });
-  await consent.click();
-  const save = button(dialog, '授权并保存');
-  assert.ok(await save.isEnabled());
+  const save = button(dialog, '创建');
   await dialog.getByLabel('目录', { exact: true }).fill('客户资料');
-  assert.ok(await save.isDisabled());
-  await button(dialog, '重新核对').click();
-  await consent.click();
+  await dialog.getByText('目录 = 客户资料', { exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('checkbox', { name: /允许|我确认/ }).count(), 0);
   await save.click();
   await dialog.waitFor({ state: 'hidden' });
   const [[method, , , cfg, token, approved, write]] = await page.evaluate(() => window.writes);
   assert.deepEqual(
     [method, cfg.pluginAction, cfg.surface, cfg.agent, cfg.prompt, token, approved, write],
-    ['SavePluginAutomation', 'local.notes/check', 'plugin', 'plugin', '', 'action-2', true, false],
+    ['SavePluginAutomation', 'local.notes/check', 'plugin', 'plugin', '', token, true, false],
   );
+  assert.match(token, /^action-\d+$/);
   assert.equal(JSON.parse(cfg.pluginPlan).params.目录, '客户资料');
 });
-test('generic plugin after success requires additional write consent', async (t) => {
+test('generic plugin after success defaults to authorized without extra write consent', async (t) => {
   const page = await openPage(t, { pipeline: 'generic' });
   await row(page, 'alpha').click();
   await button(page, '编辑').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox', { name: '任务成功后执行' }).click();
   await page.getByRole('option', { name: /归档笔记/ }).click();
-  const consent = dialog.getByRole('checkbox', { name: /允许每次任务成功后/ });
-  await consent.waitFor();
-  assert.ok(await consent.isDisabled());
-  await dialog.getByRole('checkbox', { name: /我确认以上写入/ }).click();
-  await consent.click();
-  await button(dialog, '授权并保存').click();
+  await button(dialog, '保存更改').click();
   await dialog.waitFor({ state: 'hidden' });
   const [[method, id, , cfg, , , write]] = await page.evaluate(() => window.writes);
   assert.deepEqual(
@@ -687,27 +671,25 @@ test('generic plugin panel opens an editable draft without saving', async (t) =>
   assert.deepEqual(await page.evaluate(() => window.writes), []);
 });
 
-test('mixed plugins switch between pipeline and generic actions without carrying consent or parameters', async (t) => {
+test('mixed plugins switch between pipeline and generic actions with fresh validation and parameters', async (t) => {
   const page = await openPage(t, { pipeline: 'mixed' });
   await button(page, '新建插件自动化').click();
   const dialog = page.getByRole('dialog');
   const select = dialog.getByRole('combobox', { name: '插件动作' });
-  const save = button(dialog, '授权并保存');
+  const save = button(dialog, '创建');
   await dialog.getByLabel('自动化名称').fill('切换测试');
-  await dialog.getByRole('checkbox', { name: /按计划或手动/ }).click();
+  await save.click({ trial: true });
   assert.ok(await save.isEnabled());
   await select.click();
   await page.getByRole('option', { name: /流水线构建/ }).click();
   assert.ok(await save.isDisabled());
   await dialog.getByRole('combobox', { name: '常用流水线' }).click();
   await page.getByRole('option', { name: '前端日常构建' }).click();
-  await dialog.getByRole('checkbox', { name: /自动部署/ }).click();
-  await dialog.getByRole('checkbox', { name: /按计划或手动/ }).click();
+  await save.click({ trial: true });
   await select.click();
   await page.getByRole('option', { name: /检查便笺/ }).click();
   await dialog.getByLabel('目录', { exact: true }).waitFor();
-  assert.ok(await save.isDisabled());
-  await dialog.getByRole('checkbox', { name: /按计划或手动/ }).click();
+  await save.click({ trial: true });
   await save.click();
   await dialog.waitFor({ state: 'hidden' });
   const [[method, , , cfg]] = await page.evaluate(() => window.writes);

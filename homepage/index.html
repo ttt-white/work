@@ -478,11 +478,11 @@
             <button data-type="cli" aria-pressed="false">命令行工具</button>
           </div>
         </div>
-        <p class="download-intro">选好你的平台，把下一个想法变成现实。支持 Apple 芯片、Intel、x64 与 ARM64。</p>
-        <div id="packages" class="grid gap-3 md:grid-cols-3 md:gap-4">{{platforms}}</div>
+        <p class="download-intro">选好你的平台，把下一个想法变成现实。提供 macOS Apple 芯片和 Windows x64 版本。</p>
+        <div id="packages" class="grid gap-3 md:grid-cols-2 md:gap-4">{{platforms}}</div>
         <p class="install-tip" data-guide="desktop">
-          macOS 版尚未经过 Apple 公证，Windows 安装包未签名。Linux 用户可将
-          <a href="{{installer}}">install.sh</a> 与压缩包放在同一目录，运行 <code>sh install.sh</code>。
+          macOS 版尚未经过 Apple 公证，Windows 安装包未签名。Windows 也可只安装
+          <a href="{{host}}">Windows x64 无界面主机</a>，通过 Mac 的远程主机向导配置配对与登录自启。
         </p>
         <p class="install-tip" data-guide="cli">
           先启动 Work 桌面应用，再将解压后的可执行文件加入 PATH。在终端运行 <code>work orchestration --help</code> 查看命令。

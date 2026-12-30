@@ -16,8 +16,8 @@ function flag(name) {
   return arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : args[i + 1];
 }
 const explicit = flag('platform') !== undefined;
-const native = () => execFileSync('go', ['env', 'GOOS', 'GOARCH'], { encoding: 'utf8' }).trim().split(/\s+/).join('/');
-const targets = (flag('platform') ?? native()).split(',').map((t) => t.trim());
+const targets = (flag('platform') ?? 'darwin/arm64,windows/amd64').split(',').map((t) => t.trim());
+if (!explicit) args.push('-platform', targets.join(','));
 const out = flag('o') || 'build';
 const enabled = (name) =>
   args.some((arg) => ['-' + name, '--' + name].some((key) => [key, key + '=true', key + '=1'].includes(arg)));
@@ -26,7 +26,8 @@ const embed = process.env.WORK_EMBED_FRONTEND === '1' || targets.some((t) => /^(
 const stored = includesWindows && !embed && process.env.WORK_WINDOWS_STORED !== '0' && !enabled('skip-installer');
 let env = {
   ...(targets.every((t) => /^(darwin|linux|windows)\//.test(t)) ? desktopGoEnv() : process.env),
-  WORK_NATIVE_BUILD: explicit ? '' : '1',
+  WORK_NATIVE_BUILD: '',
+  WORK_BUILD_TARGETS: targets.join(','),
   WORK_EMBED_FRONTEND: embed ? '1' : '',
   WORK_WINDOWS_STORED: stored ? '1' : '',
 };

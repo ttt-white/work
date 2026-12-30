@@ -1,6 +1,5 @@
 import { WorkflowSnapshot } from './workflow-snapshot';
 import { Analysis } from './analysis';
-import { isRemote } from '@/chat/lib/remote-window';
 import { RunFiles } from '@/chat/lib/conversation-files';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/chat/ui/collapsible';
 import { Fragment, useCallback, useId, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -202,9 +201,7 @@ export function TaskDetail({
           <p role="status" className="border-border bg-muted/50 rounded-md border px-3 py-2 text-sm">
             {c.surface === 'plugin' || c.surface === 'build'
               ? '项目或插件不可用，请检查插件版本和 Worker 信任后重新授权。'
-              : isRemote
-                ? '项目、工作区或智能体不可用，请在主机上检查配置。'
-                : '项目、工作区或智能体不可用，请编辑配置或刷新模型。'}
+              : '项目、工作区或智能体不可用，请编辑配置或刷新模型。'}
           </p>
         )}
         {latest && runState(latest) === 'failed' && latest.error && (
@@ -480,7 +477,6 @@ export function RunDetail({
             {d &&
             r.surface !== 'build' &&
             r.surface !== 'plugin' &&
-            !(isRemote && d.terminalId) &&
             !active &&
             !!r.workspacePath &&
             (d.terminalId || d.output || r.worktreeId || r.status === 'completed') ? (

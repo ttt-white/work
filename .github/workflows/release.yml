@@ -40,6 +40,22 @@ jobs:
           path: ${{ steps.setup.outputs.cache-paths }}
           key: ${{ steps.setup.outputs.cache-key }}
 
+  host-tests:
+    if: github.repository == 'ttt-white/work-source'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test native host IPC and full remote workspace without WebView2
+        env:
+          CGO_ENABLED: '0'
+        run: go test -count=1 -timeout=5m -run 'TestHost|TestRemoteBrowse|TestRemoteWorkspaceThroughRelay|TestWindowsConPTY' ./internal/hostcontrol ./internal/backend
+
   prepare:
     if: github.repository == 'ttt-white/work-source'
     runs-on: macos-26-intel
@@ -93,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [darwin, windows, linux]
+        os: [darwin, windows]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,7 +122,7 @@ jobs:
         with:
           name: work-prepared
           path: build/release-prepared/
-      - name: Warm both architectures without release credentials
+      - name: Warm selected architecture without release credentials
         run: node scripts/release/build.mjs warm '${{ matrix.os }}'
       - name: Save default branch cache
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -123,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [darwin, windows, linux]
+        os: [darwin, windows]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,7 +155,7 @@ jobs:
         if: matrix.os == 'windows'
         timeout-minutes: 3
         run: node scripts/release/install-nsis.mjs
-      - name: Build and check both architectures
+      - name: Build and check selected architecture
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: node scripts/release/build.mjs platform '${{ matrix.os }}'
@@ -153,7 +169,7 @@ jobs:
 
   assemble:
     if: github.ref_type == 'tag'
-    needs: [test, build]
+    needs: [test, host-tests, build]
     runs-on: macos-26-intel
     timeout-minutes: 10
     steps:

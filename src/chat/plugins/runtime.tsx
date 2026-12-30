@@ -250,8 +250,7 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
       )
         throw new Error('该功能已关闭，请在插件详情中启用');
       const ref = pluginRef(state, m);
-      const startWorker = (stillCurrent?: () => boolean) =>
-        ensureWorkerStarted(ref, install, () => approve(m, ref, { kind: 'worker' }, undefined, stillCurrent));
+      const startWorker = () => ensureWorkerStarted(ref, install);
       function openPanel(id: string, page = false) {
         const current = getPlugins();
         const live = activePlugins(current).find((i) => versionKey(i.current.manifest) === versionKey(m));
@@ -301,7 +300,7 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
           openPanel(intent.item.id, intent.kind === 'page');
           if (m.main) {
             try {
-              await startWorker(() => viewingWorker(ref));
+              await startWorker();
             } catch (error) {
               if (viewingWorker(ref)) throw error;
             }

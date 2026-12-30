@@ -1,6 +1,6 @@
 # Work 插件开发公共包
 
-Work 1.12 的常驻能力按插件统一授权，覆盖 Work 已加入及以后加入的项目；切换项目不重新授权。旧单项目授权须重新确认范围。声明 `workspace:read` 的可信 Worker 可通过 `project.roots` 取得实时项目目录，`project.linked` 仅选择检索子集；后台动作只开放前者。每次请求重新查询，不能把缓存路径当作持续授权，项目移除会中断取得过目录的进程。依赖新接口时要求 `engines.work >=1.12.0`，并用 `host.has` 检测。原生 Worker 仍是完整代码信任，不是操作系统文件沙箱。
+Work 1.12 的常驻能力按插件统一授权，覆盖 Work 已加入及以后加入的项目；切换项目不重新授权。安装、更新、回滚、重新启用和开发重载默认开启清单声明的权限，已有安装首次读取新版注册表时自动迁移，无二次确认。声明 `workspace:read` 的可信 Worker 可通过 `project.roots` 取得实时项目目录，`project.linked` 仅选择检索子集；后台动作只开放前者。每次请求重新查询，不能把缓存路径当作持续授权，项目移除会中断取得过目录的进程。依赖新接口时要求 `engines.work >=1.12.0`，并用 `host.has` 检测。原生 Worker 仍是完整代码信任，不是操作系统文件沙箱。
 
 `work-plugin` 是可独立分发的 Work 插件开发包。随包提供 React 19、shadcn/ui、Tailwind CSS v4 的示例源码、宿主接口、开发 Skill 和已构建好的「随手记」面板与独立整页。默认 iframe 示例需要 Work 插件接口 1.5，宿主 React 模式需要 1.6，声明式界面需要 1.7。修改代码使用 Node.js 24 和 pnpm，无需 Work 源码、Go 或 MyGo。
 
@@ -21,9 +21,9 @@ Work 1.12 的常驻能力按插件统一授权，覆盖 Work 已加入及以后�
 
 ## 先运行示例
 
-1. 解压 ZIP，在 Work 中打开一个本机项目。进入「插件 → 插件设置 → 开发文件夹」，添加公共包里的 `src` 目录，核对来源与权限后确认安装。
+1. 解压 ZIP，在 Work 中打开一个本机项目。进入「插件 → 插件设置 → 开发文件夹」，添加公共包里的 `src` 目录，点击安装后直接加载，默认授权并启用。
 2. 打开工作台右上角的「插件面板 → 随手记」，输入便签并保存。在左侧菜单打开「随手记」，完整编辑页显示刚才的便签。两个界面共享已保存的内容。存储按插件区分，同一插件在不同项目中共享，卸载会清空。请勿存放密钥。
-3. 在聊天输入 `/quick-note 明天核对合同`，或选中一条消息后从右键菜单选择「整理为笔记」。检查草稿后可以修改、取消或审阅发送。命令不会自动发送消息，也不会改写便签。
+3. 在聊天输入 `/quick-note 明天核对合同`，或选中一条消息后从右键菜单选择「整理为笔记」。检查草稿后可以修改、取消或直接运行。命令不会自动发送消息，也不会改写便签。
 4. 打开「插件 → 随手记 → 详情 → 插件功能」。关闭「侧栏面板」后，左侧菜单仍可打开完整笔记页。重新启用侧栏并关闭「菜单面板」，侧栏中的「打开笔记页」按钮会隐藏。关闭「整理为笔记」会同时移除斜杠命令和消息操作。
 
 ## 改成自己的插件
@@ -48,7 +48,7 @@ Work 1.12 的常驻能力按插件统一授权，覆盖 Work 已加入及以后�
 
 公共包 1.11.0 使用 `work-plugin.json` v2。`engines.work` 表示最低 Work 插件接口版本，示例使用 `">=1.5.0"`。`capabilities` 是权限名称的字符串数组。只做便签面板时，可删除 `commands` 和 `settings`，将权限缩减为 `["storage:own"]`。
 
-宿主只接受这一份 v2 清单。旧格式和混合清单无法安装。iframe 通过 `getPanelAPI()` 访问注入的 `window.work`，宿主 React 使用组件参数 `work`，主题使用 `--work-*` 变量。修改界面、权限或命令后重新构建并在 Work 中审核新版本。
+宿主只接受这一份 v2 清单。旧格式和混合清单无法安装。iframe 通过 `getPanelAPI()` 访问注入的 `window.work`，宿主 React 使用组件参数 `work`，主题使用 `--work-*` 变量。修改界面、权限或命令后重新构建并在 Work 中加载新版本。
 
 ## 声明式界面
 
@@ -98,7 +98,7 @@ Work 1.12 的常驻能力按插件统一授权，覆盖 Work 已加入及以后�
 
 ## 选择 iframe 或宿主 React
 
-新建插件时可在「菜单渲染方式」中选择。默认的 iframe 在沙箱中运行，仍可用 React 编写界面。宿主 React 直接在 Work 窗口中渲染，需要 Work 插件接口 1.6 和用户单独授权。两个入口可以采用不同模式。
+新建插件时可在「菜单渲染方式」中选择。默认的 iframe 在沙箱中运行，仍可用 React 编写界面。宿主 React 直接在 Work 窗口中渲染，需要 Work 插件接口 1.6，安装后默认信任。两个入口可以采用不同模式。
 
 要将随手记切换为右侧 iframe、左侧 React，可将下面的字段合并到 `src/work-plugin.json`。公共包已含编译好的 `notebook.react.mjs`。
 
@@ -136,7 +136,7 @@ export default function Counter({ work, visible }: ReactPanelProps) {
 }
 ```
 
-**仅为完全信任的插件启用宿主 React。** 插件可以直接访问工作台数据和本机接口，清单权限仅约束通过 SDK 发起的调用。安装、启用、信任 Worker 都不会授权 React。首次运行或调试预览时需要核实来源、版本和内容哈希。授权覆盖本机所有项目中该版本的全部 React 入口。用户可在插件详情的「权限」中撤销。更新、回滚、停用或开发目录内容变化后需要重新授权。卸载组件无法撤回已执行的操作。带原生 Worker 的插件用 `trusted-worker`，两种信任分别处理。`worklog:manage` 仍限 `sandboxed-ui`。
+**宿主 React 在安装后默认信任并直接加载，无二次确认。** 插件可以直接访问工作台数据和本机接口，清单权限仅约束通过 SDK 发起的调用。信任绑定当前内容哈希，覆盖本机所有项目中该版本的全部 React 入口。用户可在插件详情的「权限」中主动撤销，普通刷新保留撤销结果。安装、更新、回滚、重新启用和开发重载时会应用默认信任。卸载组件无法撤回已执行的操作。带原生 Worker 的插件用 `trusted-worker`；Worker 同样默认信任，已启用的插件会自动运行。`worklog:manage` 仍限 `sandboxed-ui`。
 
 ### 菜单切换与数据同步
 
@@ -214,7 +214,7 @@ Worker 的 `panels.handle` 回调可用 `context.panel.view` 判断 `panel`、`p
 
 在插件根目录首次执行 `pnpm install --frozen-lockfile`，再运行 `pnpm dev`，保持终端打开。在 Work 的「插件 → 插件设置 → 开发文件夹」添加 `src/`。修改任一入口或共享组件都会编译两个界面。也可用 `pnpm styles` 做单次编译。宿主接口由 Work 注入，直接打开 HTML 无法联调。
 
-编辑开发目录后，宿主约每 3 秒检查一次。清单校验失败时保留上个可用版本，错误见插件详情的日志。每次成功重载都会清除统一授权、工作日志授权和 Worker 信任。切换到同 ID 的另一个来源前，请先备份数据并卸载旧来源。
+编辑开发目录后，宿主约每 3 秒检查一次。清单校验失败时保留上个可用版本，错误见插件详情的日志。每次成功重载都会应用默认权限与信任，并自动恢复已启用的 Worker。切换到同 ID 的另一个来源前，请先备份数据并卸载旧来源。
 
 ## 生成插件
 
@@ -228,7 +228,7 @@ node build.mjs
 node build.mjs --project "/path/to/project"
 ```
 
-生成到项目时，`plugins/<id>/` 包含源码、Skill、测试、开发脚本和离线面板。相同内容会跳过，已有不同内容的目录会保留。市场的「审核并加载」会选择 `plugins/<id>/src/`。手动调试也应选择 `src/`，避免开发文件或依赖变化触发重新授权。
+生成到项目时，`plugins/<id>/` 包含源码、Skill、测试、开发脚本和离线面板。相同内容会跳过，已有不同内容的目录会保留。市场的「加载插件」会选择 `plugins/<id>/src/`。手动调试也应选择 `src/`，避免开发文件或依赖变化触发不必要的重载。
 
 给用户分发时只需交付 `dist/<id>/`。它只包含 `src/` 下的普通文件，跳过隐藏项和 `node_modules`。安装时在「插件 → 添加插件 → 从文件夹」选择含 `work-plugin.json` 的成品目录。保持包内相对路径，整个插件最多 2,000 项、50 MiB。分享公共包时请直接交付 ZIP，以免遗漏隐藏的 Skill 目录。
 
@@ -258,19 +258,19 @@ if (host.has('storage.set')) {
 ```
 
 - 默认面板在受限 iframe 中运行。TSX 可以导入依赖，构建会将其打包。交付的 HTML 只用相对路径引用包内文件。运行时无法加载宿主源码、CDN 或 `node_modules`。
-- `storage:own` 允许读写插件私有数据。每个值最多 256 KiB，总计 5 MiB。调用前可用 `host.has()` 检查方法是否可用。统一授权和操作确认仍由宿主检查，调用失败时应提示用户。
+- `storage:own` 允许读写插件私有数据。每个值最多 256 KiB，总计 5 MiB。调用前可用 `host.has()` 检查方法是否可用。权限声明和操作凭据仍由宿主检查，调用失败时应提示用户。
 - `{{input}}` 代表本次参数或用户选中的内容，`{{setting.instruction}}` 读取插件设置。消息操作需要 `chat:read`，发送草稿需要 `agent:launch`。使用 `{{workspace}}` 或 `{{branch}}` 要声明 `workspace:read` 并获得统一授权。
-- 示例不启动原生进程。如确实需要原生 Worker，请在清单中选择 `trusted-worker` 并指定 `main`，入口导出 `activate(work: WorkerAPI)`。Worker 拥有当前系统用户的权限，需单独审查与信任。仅声明实际需要的能力。
+- 示例不启动原生进程。如确实需要原生 Worker，请在清单中选择 `trusted-worker` 并指定 `main`，入口导出 `activate(work: WorkerAPI)`。Worker 拥有当前系统用户的权限，安装后默认信任并自动运行，无二次确认。仅声明实际需要的能力。
 
 ### 从面板打开任务草稿
 
 在当前本机项目的面板按钮点击事件中，先检查 `host.has('work.openTask')`。可用时调用 `host.call('work.openTask', { command, input, destination })`。传入本插件已声明斜杠命令的 ID、最多 64 KiB 的非空文字，以及目标 `workbench`、`orchestration` 或 `automation`。前两项需声明 `agent:launch`，自动化需声明 `automation:write`。
 
-宿主套用该命令的模板并显示可编辑的草稿。用户确认后才能新建聊天草稿、进入编排编辑器或配置自动化。返回的 `opened` 只表示已请求打开审阅窗口。面板无法读取后续编辑结果。
+宿主套用该命令的模板并显示可编辑的草稿。用户可新建聊天草稿、进入编排编辑器或配置自动化。返回的 `opened` 只表示已请求打开草稿窗口。面板无法读取后续编辑结果。
 
-### 打开宿主任务审阅框
+### 打开宿主任务草稿
 
-面板需要让用户在立即执行和保存为自动化之间选择时，先检查 `host.has('task.openDraft')`，再从可见面板的点击事件调用 `host.call('task.openDraft', { taskId, input })`。taskId 是本插件已声明的斜杠命令 ID，input 是不超过 64 KiB 的非空文本。声明 `agent:launch` 和 `automation:write` 以启用对应操作。宿主校验当前插件和本机工作区，用户可修改草稿、切换目标并逐次确认。返回值只表示已请求打开，取消不会执行任务。
+面板需要让用户在立即执行和保存为自动化之间选择时，先检查 `host.has('task.openDraft')`，再从可见面板的点击事件调用 `host.call('task.openDraft', { taskId, input })`。taskId 是本插件已声明的斜杠命令 ID，input 是不超过 64 KiB 的非空文本。声明 `agent:launch` 和 `automation:write` 以启用对应操作。宿主校验当前插件和本机工作区，用户可修改草稿、切换目标，点击运行或保存后直接执行，无二次确认。返回值只表示已请求打开，取消不会执行任务。
 
 ### 通用插件自动化（Work 插件接口 1.9.0）
 
@@ -311,9 +311,9 @@ export function activate(work) {
 面板也可以在按钮点击事件中调用 `work.host.call('work.openAutomation', { actionId: 'count', draft: { 标签: '今日记录' } })`。请先检查 `work.host.has('work.openAutomation')`。该调用仅打开当前插件动作的原生编辑器，不保存或运行任务。
 
 - 每个插件最多 32 个动作。首次预览输入为面板草稿或空对象。返回的 `params` 最多 48 个文本或布尔字段，计划最多 64 KiB。名称、影响和参数会明文保存，请勿放入密钥、原始日志或文档正文。
-- `preview` 必须无副作用。运行前宿主再用保存的 `params` 预览一次，结果须与授权快照一致。将需要固定的目标或配置标识显示在预览中，执行端也应复核。编辑器授权凭证 5 分钟内单次有效，变更插件版本后须重新授权。
+- `preview` 必须无副作用。运行前宿主再用保存的 `params` 预览一次，结果须与授权快照一致。将需要固定的目标或配置标识显示在预览中，执行端也应复核。编辑器自动校验参数并领取 5 分钟内单次有效的保存凭据，过期时自动重新校验，变更插件版本后需要重新选择动作。
 - `run` 收到 `{kind:'run', runId, plan}`，只返回 `{ok, message}` 或 `{error}`。使用简短单行结果，最多 2048 字节。后台进程不接收原任务提示词和答案。独立任务无需模型，成功后动作另记结果。本机 Work 需保持运行。
-- 有写入或外部操作时必须声明 `write: true` 并由用户另行确认。用 `runId` 处理重复投递。声明 `storage:own` 后可用 `storage.get`，写入执行阶段还可用 `storage.compareAndSet(key, expected, value)`。取消不撤回已有外部操作。Worker 以当前系统用户身份运行，读写声明不能隔离 Node.js 对文件或网络的访问。
+- 有写入或外部操作时必须声明 `write: true`。权限默认开启，保存时无需额外勾选确认。用 `runId` 处理重复投递。声明 `storage:own` 后可用 `storage.get`，写入执行阶段还可用 `storage.compareAndSet(key, expected, value)`。取消不撤回已有外部操作。Worker 以当前系统用户身份运行，读写声明不能隔离 Node.js 对文件或网络的访问。
 - 仅有沙箱面板的插件可用 `storage.receive` 接收成功结果，或用 `automation:write` 打开智能体任务草稿。自定义后台执行需要可信 Worker。已有 `worklog.summarize` 和 `build.pipeline` 保留各自的授权和执行规则。
 
 ## 给已有自动化添加成功动作
@@ -372,7 +372,7 @@ export function LatestTask() {
 }
 ```
 
-授权界面由宿主提供。每个插件的日志独立保存在本机应用数据目录。授权从确认时开始，覆盖现有和以后新增的本机项目，不扫描历史。停用、撤权和卸载后停止采集。工作日志在更新和卸载后保留，重新授权可以继续使用。用户选择成功动作后，宿主按原任务完成时的本机日期，使用该次实际选定的智能体和模型独立总结一次。失败信息单独显示在运行详情。
+权限由宿主管理，安装时默认开启。每个插件的日志独立保存在本机应用数据目录。授权从安装时开始，覆盖现有和以后新增的本机项目，不扫描历史。停用、撤权和卸载后停止采集。工作日志在更新和卸载后保留，重新授权可以继续使用。用户选择成功动作后，宿主按原任务完成时的本机日期，使用该次实际选定的智能体和模型独立总结一次。失败信息单独显示在运行详情。
 
 ```ts
 import { getPanelAPI, getWorklogAPI } from '../src/sdk.ts';
@@ -393,7 +393,7 @@ if (panel.host.has('worklog.day')) {
 | `month('YYYY-MM')`、`day('YYYY-MM-DD')` | 按本机日期读取卡片、读取当天内容。月份结果的 `warning` 可能包含存储异常提示 |
 | `edit({ date, revision, summary, notes })` | 分区更新，每个分区不超过 48 KiB。手改总结后，新生成的内容进入 `preview` |
 | `edit({ date, revision, decision })` | `accept` 采用新版并恢复自动更新，`dismiss` 丢弃预览并保留手改保护 |
-| `models()`、`generate(date, agent, model)` | 从可用模型中选择，点击生成后由 Work 的 shadcn 对话框确认日期、模型和记录数。仅发送任务标题、状态、用户需求和最终结果的必要摘录。确认期间记录变化时需要重试 |
+| `models()`、`generate(date, agent, model)` | 从可用模型中选择，点击生成后 Work 校验日期、模型和记录数并直接执行，无二次确认。仅发送任务标题、状态、用户需求和最终结果的必要摘录。提交期间记录变化时需要重试 |
 | `openSource(date, id)` | 点击后由宿主打开记录来源。面板只获得是否打开的结果，不获得文件路径或跳转参数 |
 | `exportMarkdown(date)` | 点击后弹出原生保存对话框，导出已保存内容与工作记录，不含未采用的预览 |
 | `onDidChange(listener)` | 工作记录或日志变更时通知面板重新读取。提醒刷新时应保留尚未提交的编辑 |
@@ -422,7 +422,7 @@ handler 接收 `ChatProviderInput`，返回 `ChatProviderReply`：`state` 提供
 
 ## 插件接口 1.11.0：应用服务与独立执行来源
 
-清单支持 `service: { scope: "application", protocol: 1, migrations: ["work.messages.v1"] }`，要求 `trusted-worker`、`main` 和 `engines.work >=1.11.0`。应用服务独立于项目窗口，仅在安装、启用且已信任该版本后启动。启动执行 activate 与 service.handshake；切项目、关闭窗口只释放该连接。
+清单支持 `service: { scope: "application", protocol: 1, migrations: ["work.messages.v1"] }`，要求 `trusted-worker`、`main` 和 `engines.work >=1.11.0`。应用服务独立于项目窗口，安装并启用后采用默认信任规则自动启动。启动执行 activate 与 service.handshake；切项目、关闭窗口只释放该连接。
 
 Worker 的 `work.service` 提供 `dataDirectory`、启动时 `draining`、`onDrain(reason)` 与 `status(() => ({active}))`。排空意图先持久化，再拒绝新执行，等待已有请求和执行完成。崩溃重启先核对结果和旧 requestId，排空恢复时不可触发定时。取消通过单独 cancel 包传播，连接 token 由宿主生成并绑定原窗口和请求上下文。
 
@@ -456,7 +456,7 @@ ReactPanelProps 提供公共 `ui.Chat` 与可选 `route`。受控 Chat 接收 me
 
 受信任 React 插件可调用 work.openChat，传入 WorkWorkspaceChatInput，获得 groupId/tabId 交给 ui.WorkspaceChat 渲染宿主聊天。输入包含插件私有 id、title、path，可选 branch、agent、model、effort 及最多 24 条参考消息。同一插件、工作区和 id 复用已有会话，打开仅带入参考上下文，不自动发送。WorkspaceChat 只渲染当前面板通过该调用取得的会话，不接受任意宿主 tabId。
 
-work.context 返回当前工作区 path/branch；work.chooseProject 由用户选择已登记项目；二者要求显式 workspace:read 授权。work.openSession 要求显式 chat:read 授权。声明能力本身不代表已获授权；页面、项目或信任变化后调用失效。这些 React 本地方法需 plugin.request 通道，不替代 Worker 的业务所有权检查。
+work.context 返回当前工作区 path/branch；work.chooseProject 由用户选择已登记项目；二者要求声明 workspace:read；work.openSession 要求声明 chat:read。这些权限在安装时默认开启；页面、项目或信任变化后调用失效。这些 React 本地方法需 plugin.request 通道，不替代 Worker 的业务所有权检查。
 
 ## 插件接口 1.14：独立文档目录与对话 MCP
 

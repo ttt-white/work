@@ -7,7 +7,6 @@ import {
   type Manifest,
   type PluginInstall,
   type PluginRef,
-  type PluginRequest,
   type PluginSnapshot,
   type SlashCatalog,
 } from '../../mygo';
@@ -57,8 +56,8 @@ export function getPlugins() {
   return state.snapshot;
 }
 
-// Consent covers all registered Work projects. The review still binds the
-// release and window selection, so a stale dialog cannot grant another version.
+// Access covers all registered Work projects. Restoring a revoked permission
+// still binds the release and window selection to reject stale requests.
 export async function grantPluginAccess(scope: PluginRef, capabilities: string[]) {
   const current = () => {
     const snapshot = getPlugins();
@@ -145,7 +144,7 @@ async function loadPlugins(current: number): Promise<PluginSnapshot | null> {
   }
 }
 // A page and a side panel can share a Worker, but a new installation or workspace cannot.
-type WorkerStart = { activation?: Promise<boolean> };
+type WorkerStart = { activation: Promise<boolean> };
 const workerStarts = new Map<string, WorkerStart>();
 // Loading indicators don't change the registry. Keep editor and history subscribers idle.
 const workerStartListeners = new Set<() => void>();
@@ -160,9 +159,9 @@ export function useWorkerStarting(scope: PluginRef | null) {
   const key = scope && workerKey(scope);
   return useSyncExternalStore(subscribeWorkerStarts, () => !!key && workerStarts.has(key));
 }
-async function activateWorker(scope: PluginRef, token: string) {
+async function activateWorker(scope: PluginRef) {
   try {
-    await PluginService.startWorker(scope, token);
+    await PluginService.startWorker(scope, '');
   } finally {
     // Even a failed activation may have recorded trust or briefly appeared as running.
     await refreshPlugins();
@@ -175,20 +174,16 @@ async function activateWorker(scope: PluginRef, token: string) {
   if (!live.running) throw new Error('插件未启动，请重试');
   return true;
 }
-export async function ensureWorkerStarted(scope: PluginRef, install: PluginInstall, review: () => Promise<PluginRequest | null>) {
+export async function ensureWorkerStarted(scope: PluginRef, install: PluginInstall) {
   const key = workerKey(scope);
   const activation = workerStarts.get(key)?.activation;
   if (activation) return activation;
   if (install.running) return true;
 
-  // Only activation is shared. A later approval may have retired an earlier review.
-  const start: WorkerStart = {};
+  const start: WorkerStart = { activation: activateWorker(scope) };
   workerStarts.set(key, start);
   workerStartListeners.forEach((fn) => fn());
   try {
-    const request = install.trusted ? null : await review();
-    if (!install.trusted && !request) return false;
-    start.activation = activateWorker(scope, request?.id ?? '');
     return await start.activation;
   } finally {
     if (workerStarts.get(key) === start) {

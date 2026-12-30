@@ -11,7 +11,7 @@ type Step = [title: string, instructions: ReactNode];
 const sharing: Step[] = [
   [
     '在两台电脑上打开 Work',
-    '两端安装同一版本的桌面版 Work，进入「设置 → 远程主机」。存放项目的电脑是主机，另一台是客户端。先在主机打开目标项目，确认 Git、终端和需要的 AI 工具可用。',
+    '客户端安装同一版本的桌面版 Work，进入「设置 → 远程主机」。Windows 主机可仅安装后台程序：在 Mac 点「添加主机 → Windows 无界面主机」，复制 PowerShell 命令到 Windows，核对指纹后把授权链接带回 Mac，即可配置登录自启。使用桌面版主机时，存放项目的电脑是主机，另一台是客户端。先在主机打开目标项目，确认 Git、终端和需要的 AI 工具可用。',
   ],
   [
     '在主机的「此电脑」选择连接方式',
@@ -235,7 +235,9 @@ export function RemoteConnectionGuide({ available, entry = '' }: { available: bo
         </div>
         <div className="text-muted-foreground flex items-start gap-2">
           <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-          <p>只授权自己的可信设备。远程终端和 AI 使用主机当前账户的权限，可访问项目目录以外的内容。</p>
+          <p>
+            配对后默认拥有完整工作区权限，无需额外功能授权；可浏览并添加主机账户有权访问的所有目录，使用文件、Git、终端、AI、编排与自动化。只授权自己的可信设备。
+          </p>
         </div>
         {available && (
           <div className="border-border flex flex-wrap gap-2 border-t pt-3">

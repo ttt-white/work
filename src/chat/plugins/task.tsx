@@ -13,7 +13,6 @@ import { SelectField } from '../ui/select';
 import { Textarea } from '../ui/textarea';
 import { grantPluginAccess, pluginError, refreshPlugins, type TaskIntent } from './client';
 import { activePlugins, featureEnabled, hasGrant, permissions, pluginRef } from './model';
-import { ConfirmationDetails } from './approval-dialog';
 import { useApproval } from './review';
 type ScheduleEditor = typeof import('../components/automations/editor').default;
 
@@ -45,7 +44,7 @@ export default function PluginTask({
   const [editor, showEditor] = useState<{ Component: ScheduleEditor; config: AutomationConfig }>();
   const [launched, markLaunched] = useState(false);
   const pending = useRef(false);
-  const { approve, dialog, review } = useApproval();
+  const { approve, dialog } = useApproval();
   const taskDisabled = !!install && !featureEnabled(install, 'chat', task.id);
   const invalid =
     !install ||
@@ -396,7 +395,7 @@ export default function PluginTask({
                 )}
                 {canRun && !destination && (
                   <Button disabled={disabled} onClick={launch}>
-                    审阅任务
+                    运行任务
                     <ChevronRight />
                   </Button>
                 )}
@@ -411,18 +410,16 @@ export default function PluginTask({
       open
       onOpenChange={(open) => {
         if (open) return;
-        if (review) review.finish(false);
-        else if (!busy) close();
+        if (!busy) close();
       }}
     >
       <DialogContent
         data-plugin-task=""
-        data-plugin-review={review?.request.operation.kind}
         className="plugin-security-chrome max-w-[640px] gap-3 p-4 sm:gap-4 sm:p-6"
-        showClose={!busy || !!review}
+        showClose={!busy}
         onInteractOutside={(e) => e.preventDefault()}
       >
-        {review ? <ConfirmationDetails key={review.request.id} review={review} /> : form}
+        {form}
       </DialogContent>
     </Dialog>
   );

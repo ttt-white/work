@@ -91,45 +91,40 @@ func (s *AppService) mobileRuns(w *remoteWorkspace, peer, project, id, receipt s
 	return result, nil
 }
 
-// Deliberately process-scoped. Re-pairing or restarting never restores control.
+// Tokens bind requests and stale UI snapshots to an authenticated peer. They
+// are issued automatically after pairing, never separate feature permissions.
+func (s *AppService) ensureRemoteControl(peer string) {
+	g := &s.mobile
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.grants == nil {
+		g.grants = map[string]string{}
+	}
+	if g.chatGrants == nil {
+		g.chatGrants = map[string]string{}
+	}
+	if g.grants[peer] == "" {
+		g.grants[peer] = rand.Text()
+	}
+	if g.chatGrants[peer] == "" {
+		g.chatGrants[peer] = rand.Text()
+	}
+}
+
+// Compatibility for older desktop clients. Paired devices now have full
+// workspace control; access is removed by revoking the device as a whole.
 func (r *RemoteService) MobileControl(ctx context.Context, id string, mode string) (bool, error) {
 	n, err := r.local(ctx)
 	if err != nil {
 		return false, err
 	}
-	g := &r.app.mobile
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	for _, a := range n.Status().Authorized {
 		if a.Device.ID == id && a.Expires == 0 {
-			// Conversation approvals and orchestration actions are independent
-			// delegations. Existing orchestration grants never expand in scope.
-			switch mode {
-			case "chat-read", "chat-enable", "chat-disable":
-				if mode != "chat-read" {
-					if mode == "chat-enable" {
-						if g.chatGrants == nil {
-							g.chatGrants = map[string]string{}
-						}
-						g.chatGrants[id] = rand.Text()
-					} else {
-						delete(g.chatGrants, id)
-					}
-					r.app.desktopChats.mu.Lock()
-					r.app.desktopChats.signalTasksLocked()
-					r.app.desktopChats.mu.Unlock()
-				}
-				return g.chatGrants[id] != "", nil
+			if mode == "disable" || mode == "chat-disable" {
+				return false, errors.New("已配对设备默认拥有完整工作区权限；如需取消访问，请撤销设备授权")
 			}
-			if mode == "enable" {
-				if g.grants == nil {
-					g.grants = map[string]string{}
-				}
-				g.grants[id] = rand.Text()
-			} else if mode == "disable" {
-				delete(g.grants, id)
-			}
-			return g.grants[id] != "", nil
+			r.app.ensureRemoteControl(id)
+			return true, nil
 		}
 	}
 	return false, errors.New("请先确认设备已配对")

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import mygoConfig from '../mygo.config.ts';
-import { assets, platforms, releases, sdk, version } from '../scripts/release/catalog.mjs';
+import { assets, allPlatforms, platforms, releases, sdk, version } from '../scripts/release/catalog.mjs';
 import { changes, compareVersions, releaseNotes, releaseSection } from '../scripts/release/changelog.mjs';
 
 test('仅在桌面构建中启用打包前临时签名，保留开发身份和更新公钥', async (t) => {
@@ -59,18 +59,22 @@ test('只提取选定版本，拒绝空白与重复日志', () => {
   assert.throws(() => releaseSection('## 0.1.2\n\n## 0.1.1\n- 初版', '0.1.2'), /不可留空/);
 });
 
-test('六种桌面下载、六种 CLI 及单独版本的 SDK 与发布说明一致', () => {
+test('默认只发布 Apple 芯片和 Windows x64，保留显式全平台能力', () => {
   const releaseVersion = version.includes('-beta.') ? '0.2.2' : version;
   if (releaseVersion !== version) assert.throws(() => assets(version));
   const names = assets(releaseVersion);
-  assert.equal(platforms.length, 6);
-  assert.equal(new Set([...Object.values(names.desktop), ...Object.values(names.cli)]).size, 12);
+  assert.deepEqual(
+    platforms.map((p) => p.target),
+    ['darwin-arm64', 'windows-amd64'],
+  );
+  assert.equal(allPlatforms.length, 6);
+  assert.equal(new Set([...Object.values(names.desktop), ...Object.values(names.cli)]).size, 4);
   assert.equal(names.plugin, 'work-plugin-' + sdk.version + '.zip');
   assert.equal(assets('0.1.2', '1.5.0').plugin, 'work-plugin-1.5.0.zip');
   assert.throws(() => assets('v0.1.0'));
   const notes = releaseNotes(releaseVersion);
   assert.match(notes, /临时签名（ad-hoc），未经 Apple 公证/);
-  for (const file of [...Object.values(names.desktop), names.plugin, names.relay, names.sums, 'install.sh']) {
+  for (const file of [...Object.values(names.desktop), names.plugin, names.relay, names.sums, names.host, names.hostInstaller]) {
     assert(notes.includes(releases + '/download/v' + releaseVersion + '/' + file + ')'), file);
   }
 });

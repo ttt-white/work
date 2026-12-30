@@ -158,7 +158,7 @@ func TestMobileSessionHistoryScopesAndSnapshots(t *testing.T) {
 	}
 }
 
-func TestMobileDesktopChatDelegation(t *testing.T) {
+func TestMobileDesktopChatPairedControl(t *testing.T) {
 	s := &AppService{Projects: &ProjectStore{Current: "project", Paths: []string{"project"}}}
 	r := newRemoteRouter(s)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -205,8 +205,8 @@ func TestMobileDesktopChatDelegation(t *testing.T) {
 		t.Fatal(read)
 	}
 	view := mobileCall[remoteBatch](t, r, "other", "readDesktopTurn", "project", id, 0)
-	if len(view.Updates) != 2 || view.Updates[1].Approval != nil {
-		t.Fatal("ungranted approval details", view)
+	if len(view.Updates) != 2 || view.Updates[1].Approval == nil {
+		t.Fatal("paired device lacked full chat control", view)
 	}
 	if err := r.startChat(w, "test-turn-00000001", remoteChatRequest{DesktopTurn: id, TurnRequest: req}); !errors.Is(err, errChatChanged) {
 		t.Fatal("submitted over current writer", err)

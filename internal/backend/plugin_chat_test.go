@@ -27,14 +27,10 @@ func TestPluginChatProviderIsolation(t *testing.T) {
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
 	ref := pluginTestRef(s, 7, m.Key)
 	scope := s.scope(7)
-	if _, err := s.methodsLocked(7, ref, "panels", "chat", "untrusted-chat-instance"); err == nil {
-		t.Fatal("untrusted chat registered")
+	if _, err := s.methodsLocked(7, ref, "panels", "chat", "default-chat-instance"); err != nil {
+		t.Fatal("default trust did not authorize chat", err)
 	}
-	review, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.startWorker(ctx, 7, ref, review.ID, nil); err != nil {
+	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, surface := range []string{"panels", "leftSidebar"} {

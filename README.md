@@ -10,7 +10,7 @@
 
 # Work
 
-Work 是一款多智能体开发工作台，支持 macOS、Windows 和 Linux。你可以把一个需求拆给 Codex、Claude、Pi 和 Antigravity，让它们在独立的 Git 工作树里并行开发。回到同一个窗口，查看对话、终端和文件差异，决定哪些改动可以合并。
+Work 是一款多智能体开发工作台，默认提供 macOS Apple 芯片和 Windows x64 安装包，源码保留 Linux 等平台兼容。你可以把一个需求拆给 Codex、Claude、Pi 和 Antigravity，让它们在独立的 Git 工作树里并行开发。回到同一个窗口，查看对话、终端和文件差异，决定哪些改动可以合并。
 
 [快速开始](#快速开始) · [并行开发示例](#并行开发示例) · [GitHub PR](#github-pr) · [插件](#插件) · [远程访问](#远程访问) · [源码开发](#源码开发)
 
@@ -20,11 +20,10 @@ Work 是一款多智能体开发工作台，支持 macOS、Windows 和 Linux。�
 
 在[下载中心](https://ttt-white.github.io/work/#downloads)选择系统和处理器架构。首次下载建议核对同一版本的 [SHA256SUMS](https://github.com/ttt-white/work/releases/latest/download/SHA256SUMS)。
 
-| 系统 | 如何选择 | 安装说明 |
-| --- | --- | --- |
-| macOS 13+ | 在「关于本机」查看 Apple 芯片或 Intel | 打开 DMG，将 Work 拖入「应用程序」。应用尚未经过 Apple 公证 |
-| Windows 11 | 在「设置 → 系统 → 系统信息」查看 x64 或 ARM64 | 运行 EXE 安装包。需要 WebView2，安装包尚未进行发行商签名 |
-| Linux | 运行 `uname -m`，输出 `x86_64` 时选 x64，输出 `aarch64` 时选 ARM64 | 需要 GTK 4.14+ 和 WebKitGTK 6.0。将 `install.sh` 与 TAR.GZ 包放在同一目录，运行 `sh install.sh`。也可从[发布页](https://github.com/ttt-white/work/releases/latest)获取 DEB 或 RPM |
+| 系统                  | 如何选择                             | 安装说明                                                    |
+| --------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| macOS 13+             | 在「关于本机」确认 Apple 芯片        | 打开 DMG，将 Work 拖入「应用程序」。应用尚未经过 Apple 公证 |
+| Windows 10 1809+ / 11 | 在「设置 → 系统 → 系统信息」确认 x64 | 运行 EXE 安装包。需要 WebView2，安装包尚未进行发行商签名    |
 
 ### 2. 连接智能体
 
@@ -149,10 +148,10 @@ pnpm plugin:pack       # 在 build/plugins/ 生成开发包 ZIP
 
 | 设备 | 连接方式 |
 | --- | --- |
-| 另一台电脑 | 两端安装同一版本的 Work。在「设置 → 远程主机」开启共享并配对。支持局域网直连、[自建 Linux 中继](deploy/work-relay/README.md)和自动选择 |
+| 另一台电脑 | 客户端安装同一版本的 Work；Windows 主机可只装无界面程序。在「设置 → 远程主机 → 添加主机 → Windows 无界面主机」复制 PowerShell 命令到 Windows，核对指纹后导入授权，自动配置当前用户登录自启。支持局域网直连、[自建 Linux 中继](deploy/work-relay/README.md)和自动选择 |
 | 手机浏览器 | 在中继服务器部署[手机网页与接入服务](deploy/work-mobile/README.md)，确认电脑显示「中继已连接」后生成配对链接。用手机扫码，核对两端指纹并授权。仅局域网模式不生成手机二维码 |
 
-远程终端具有主机当前用户的权限。只授权可信设备，妥善保管配对链接。经电脑授权后，手机可跟进任务、答复提问、处理审批或暂停和继续编排。在仓库运行 `./deploy/work-relay/build.sh` 可将 Linux 中继打包到 `build/remote/`。
+配对成功后默认拥有完整远程工作区权限，无需逐项开启功能授权。添加项目可浏览所有磁盘、隐藏目录或填写任意绝对路径，访问范围遵循主机运行账户的系统权限。文件、Git、终端、AI、编排和自动化均在主机执行。关闭安装终端或锁屏仍可连接；注销、休眠或关机会离线。只授权可信设备，妥善保管配对链接。经电脑授权后，手机可跟进任务、答复提问、处理审批或暂停和继续编排。在仓库运行 `./deploy/work-relay/build.sh` 可将 Linux 中继打包到 `build/remote/`。
 
 ## 本地笔记本
 
@@ -162,7 +161,7 @@ pnpm plugin:pack       # 在 build/plugins/ 生成开发包 ZIP
 
 ## 源码开发
 
-桌面端使用 [MyGo](https://mygo.run/zh/docs/getting-started)、React 19、TypeScript、Vite 和 Tailwind CSS 4。需要 [Go 1.27.5 或更高版本](go.mod)、Node.js 24+、pnpm 10+、Git 和平台对应的 WebView。macOS 自带 WKWebView，Windows 和 Linux 的运行环境见[快速开始](#快速开始)。
+桌面端使用 [MyGo](https://mygo.run/zh/docs/getting-started)、React 19、TypeScript、Vite 和 Tailwind CSS 4。需要 [Go 1.27.5 或更高版本](go.mod)、Node.js 24+、pnpm 10+、Git 和平台对应的 WebView。macOS 自带 WKWebView，Windows 需要 WebView2；Linux 源码构建需要 GTK 4.14+ 和 WebKitGTK 6.0。无界面 Windows 主机无需 WebView2，见[主机说明](scripts/host/README.md)。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -181,16 +180,16 @@ pnpm dev          # 运行桌面应用，启动 Vite 热更新
 `pnpm dev:mac` 和 `pnpm dev:desktop` 是 `pnpm dev` 的别名，`pnpm build:desktop` 是 `pnpm build` 的别名。
 
 <details>
-<summary>Windows 11 构建和验收</summary>
+<summary>Windows 10 / 11 x64 构建和验收</summary>
 
 ```powershell
 pnpm dev:windows       # 在 Windows 上启动开发模式
 pnpm build:windows     # 构建 x64 和 ARM64 安装包
 pnpm check:windows     # 检查架构、前端和安装包摘要
-pnpm test:windows      # 在对应架构的 Windows 11 上运行原生测试
+pnpm test:windows      # 在 Windows 10 1809+ / 11 x64 上运行原生测试
 ```
 
-安装包分别位于 `build/windows-amd64/` 和 `build/windows-arm64/`。交叉打包需要 `makensis`。缺少 WebView2 时安装器会提示获取运行时，静默模式返回错误码 `2`。Git 功能需要 Git for Windows。端口面板只允许停止当前窗口启动且归属明确的服务子进程。x64 优先验收，ARM64 单独验收，详见 [Windows 兼容计划](docs/windows-compatibility-plan.md)。
+默认安装包位于 `build/windows-amd64/`；`pnpm build:host` 另生成 `build/host/` 下的独立主机 ZIP。交叉打包需要 `makensis`。缺少 WebView2 时安装器会提示获取运行时，静默模式返回错误码 `2`。Git 功能需要 Git for Windows。端口面板只允许停止当前窗口启动且归属明确的服务子进程。默认仅发行 x64，详见 [Windows 兼容计划](docs/windows-compatibility-plan.md)。
 
 </details>
 

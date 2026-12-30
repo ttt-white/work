@@ -29,19 +29,15 @@ func TestPluginModelReview(t *testing.T) {
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
 	ref := pluginTestRef(s, 7, m.Key)
 	scope := s.scope(7)
-	if slices.Contains(availableMethods("panels", s.db.Installed[m.Key]), pluginModelGenerate) {
-		t.Fatal("before trust")
+	if !slices.Contains(availableMethods("panels", s.db.Installed[m.Key]), pluginModelGenerate) {
+		t.Fatal("default Worker trust did not authorize model access")
 	}
-	trust, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.startWorker(ctx, 7, ref, trust.ID, nil); err != nil {
+	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	const instance = "test-plugin-model-panel"
 	s.mu.Lock()
-	_, err = s.methodsLocked(7, ref, "panels", "chat", instance)
+	_, err := s.methodsLocked(7, ref, "panels", "chat", instance)
 	install := s.db.Installed[m.Key]
 	s.mu.Unlock()
 	if err != nil {
@@ -203,14 +199,10 @@ func TestPluginModelLinkedAndProjectSelection(t *testing.T) {
 	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(availableMethods("worker", s.db.Installed[m.Key]), pluginProjectLinked) {
-		t.Fatal("untrusted worker")
+	if !slices.Contains(availableMethods("worker", s.db.Installed[m.Key]), pluginProjectLinked) {
+		t.Fatal("default Worker trust did not authorize linked projects")
 	}
-	trust, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.startWorker(ctx, 7, ref, trust.ID, nil); err != nil {
+	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	const left = "linked-panel-1"

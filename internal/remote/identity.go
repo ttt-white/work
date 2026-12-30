@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -99,20 +100,23 @@ func parseLink(link string, now time.Time) (pairing, error) {
 	if !ok {
 		encoded, ok = strings.CutPrefix(link, "chat://pair/v1#")
 	}
-	if !ok || len(encoded) > 16384 {
-		return p, errLink
+	if !ok {
+		return p, invalidLink("链接缺少完整的 work://pair/v1# 开头，请使用主机上的「复制」按钮重新复制")
+	}
+	if len(encoded) > 16384 {
+		return p, invalidLink("链接过长，请只粘贴主机生成的完整链接")
 	}
 	data, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil || len(data) <= ed25519.SignatureSize {
-		return p, errLink
+		return p, invalidLink("链接内容不完整或包含多余字符，请使用主机上的「复制」按钮重新复制")
 	}
 	msg := data[ed25519.SignatureSize:]
 	if json.Unmarshal(msg, &p) != nil || !validID(p.Device.ID) || !validID(p.Nonce) || !validName(p.Device.Name) {
-		return p, errLink
+		return p, invalidLink("链接中的设备信息不完整，请在主机上重新生成并复制完整链接")
 	}
 	pub, _ := hex.DecodeString(p.Device.ID)
 	if !ed25519.Verify(pub, msg, data[:ed25519.SignatureSize]) {
-		return p, errLink
+		return p, invalidLink("链接内容校验失败，请重新复制主机生成的完整链接")
 	}
 	ttl := requestTTL
 	switch p.Kind {
@@ -120,20 +124,28 @@ func parseLink(link string, now time.Time) (pairing, error) {
 		ttl = inviteTTL
 	case "grant":
 		if !validID(p.For) {
-			return p, errLink
+			return p, invalidLink("授权缺少申请设备信息，请在共享主机上重新导入申请并授权")
 		}
 	case "request":
 	default:
-		return p, errLink
+		return p, invalidLink("此链接类型不受支持，请在主机上重新生成配对链接")
 	}
-	if p.Kind != "request" && (!validID(p.Proof) || p.Route.validate() != nil) {
-		return p, errLink
+	if p.Kind != "request" {
+		if !validID(p.Proof) {
+			return p, invalidLink("链接缺少主机连接凭据，请在主机上重新生成配对链接")
+		}
+		if err := p.Route.validate(); err != nil {
+			return p, invalidLink("链接中的主机连接信息不可用，请在主机确认共享设置后重新生成链接")
+		}
 	}
 	if p.Expires <= now.Unix() || p.Expires > now.Add(ttl+time.Minute).Unix() {
 		return p, errExpired
 	}
 	return p, nil
 }
+
+func invalidLink(detail string) error { return fmt.Errorf("%w：%s", errLink, detail) }
+
 func validName(s string) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= 128 && !strings.ContainsAny(s, "\x00\n\r\t")
 }

@@ -6,11 +6,10 @@ import { PluginService, type PluginSnapshot } from '../../mygo';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
-import { isRead, source } from './model';
+import { source } from './model';
 import { catalogName, catalogSourceLabel, marketEntries } from './market';
 import { gitInstallSource, repositoryInput } from './install-source';
 
-import { Permissions, Origin } from './details';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 import { PluginSDKDialog } from './sdk-dialog';
@@ -34,7 +33,7 @@ function InstallFrom({ ops }: { ops: Props['ops'] }) {
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">安装插件</DialogTitle>
         <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-          启用前不会运行任何内容
+          安装后默认授权并启用，可运行的 Worker 自动启动
         </DialogDescription>
       </DialogHeader>
       <form
@@ -122,10 +121,8 @@ function InstallFrom({ ops }: { ops: Props['ops'] }) {
             {busy ? (
               <>
                 <Loader2 className="animate-spin" />
-                正在检查…
+                正在安装…
               </>
-            ) : tab === 'git' ? (
-              '继续'
             ) : (
               '安装'
             )}
@@ -276,7 +273,7 @@ function Development({ ops, snapshot }: Props) {
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">开发文件夹</DialogTitle>
         <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-          直接从本地文件夹加载插件。更改文件后会自动重载，同时清除统一授权、React 界面和 Worker 信任。
+          直接从本地文件夹加载插件。更改文件后会自动重载，默认授予所声明的权限，React 界面与 Worker 均默认信任。
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-3">
@@ -339,16 +336,12 @@ function Development({ ops, snapshot }: Props) {
 export function MarketDialogs({ ops, snapshot }: Props) {
   const {
     mode,
-    review,
     error,
     target,
     handlers: { busy },
     show,
-    queue,
   } = ops;
   const decision = mode === 'uninstall' || mode === 'rollback';
-  const canGrant = review?.release.manifest.capabilities.some(isRead);
-  const canGrantWorklog = review?.release.manifest.capabilities.includes('worklog:manage');
   const close = () => {
     if (!busy) show(null);
   };
@@ -374,98 +367,6 @@ export function MarketDialogs({ ops, snapshot }: Props) {
           <PluginSDKDialog ops={ops} snapshot={snapshot} />
         ) : mode === 'git' || mode === 'local-path' ? (
           <InstallFrom ops={ops} />
-        ) : mode === 'updates' ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">更新插件</DialogTitle>
-              <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-                逐个审核新版本、来源和所需权限。更新后需重新授权。
-              </DialogDescription>
-            </DialogHeader>
-            <ul className="divide-border divide-y">
-              {queue.map((r) => (
-                <li className="flex justify-between gap-2 py-3 text-sm" key={r.manifest.key}>
-                  <span>{r.manifest.name}</span>
-                  <span className="text-muted-foreground">{r.manifest.version}</span>
-                </li>
-              ))}
-            </ul>
-            <ErrorLine error={error} />
-            <DialogFooter className="flex-wrap">
-              <Button variant="ghost" disabled={busy} onClick={close}>
-                取消
-              </Button>
-              <Button disabled={busy} onClick={ops.nextUpdate}>
-                {busy && <Loader2 className="animate-spin" />}审核更新
-              </Button>
-            </DialogFooter>
-          </>
-        ) : mode === 'review' && review ? (
-          <>
-            <DialogHeader>
-              <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">
-                {review.replaces ? '更新' : '安装'} {review.release.manifest.name}？
-              </DialogTitle>
-              <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-                {review.replaces && review.replaces + ' → '}
-                {review.release.manifest.version}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="border-border rounded-md border px-3 py-2.5">
-              <Origin release={review.release} />
-            </div>
-            <Permissions manifest={review.release.manifest} />
-            {canGrant && (
-              <p className="text-muted-foreground text-xs leading-5 wrap-anywhere">
-                选择「{review.replaces ? '更新' : '安装'}并授权」将为 Work
-                已加入及以后加入的全部项目开启上面标注为「统一授权」的权限。
-              </p>
-            )}
-            {canGrantWorklog && (
-              <p className="text-muted-foreground text-xs leading-5">
-                选择「{review.replaces ? '更新' : '安装'}
-                并授权工作日志」后，此版本可读写已有日志，并从现在起记录本机所有现有和新增项目的任务标题、状态、需求和结果摘录。可在插件详情中撤销。
-              </p>
-            )}
-            {review.release.source.kind === 'development' && (
-              <p className="text-muted-foreground text-xs">更改文件后会自动重载，同时清除统一授权、React 界面和 Worker 信任。</p>
-            )}
-            {review.replaces && (
-              <p className="text-muted-foreground text-xs">更新会清除统一授权、React 界面和 Worker 信任，并保留上一版本。</p>
-            )}
-            <ErrorLine error={error || review.release.manifest.problems.join('，')} />
-            <DialogFooter className="flex-wrap">
-              <Button variant="ghost" disabled={busy} onClick={close}>
-                取消
-              </Button>
-              {ops.needsReview ? (
-                <Button disabled={busy} onClick={ops.recheck}>
-                  {busy && <Loader2 className="animate-spin" />}重新检查
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    variant={canGrant || canGrantWorklog ? 'outline' : 'default'}
-                    disabled={busy || !!review.release.manifest.problems.length}
-                    onClick={() => ops.accept()}
-                  >
-                    {busy && <Loader2 className="animate-spin" />}
-                    {review.replaces ? '确认更新' : '确认安装'}
-                  </Button>
-                  {canGrant && (
-                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('project')}>
-                      {review.replaces ? '更新并授权' : '安装并授权'}
-                    </Button>
-                  )}
-                  {canGrantWorklog && (
-                    <Button disabled={busy || !!review.release.manifest.problems.length} onClick={() => ops.accept('worklog')}>
-                      {review.replaces ? '更新并授权工作日志' : '安装并授权工作日志'}
-                    </Button>
-                  )}
-                </>
-              )}
-            </DialogFooter>
-          </>
         ) : decision && target ? (
           <>
             <DialogHeader>
@@ -474,7 +375,7 @@ export function MarketDialogs({ ops, snapshot }: Props) {
               </DialogTitle>
               <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
                 {mode === 'rollback'
-                  ? '恢复到版本 ' + target.installed?.previous?.manifest.version + '。回滚后需重新授权。'
+                  ? '恢复到版本 ' + target.installed?.previous?.manifest.version + '。回滚后默认授权并自动启动。'
                   : '其设置、私有存储与统一授权也会被移除。已保存的自动化仍可独立运行。'}
               </DialogDescription>
             </DialogHeader>

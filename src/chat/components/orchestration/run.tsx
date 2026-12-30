@@ -1,4 +1,3 @@
-import { isRemote } from '@/chat/lib/remote-window';
 import { Tabs, TabsList, TabsTrigger } from '@/chat/ui/tabs';
 import { retryableLazy } from '../retryable-lazy';
 import { AttemptControls, RunOverview } from './controls';
@@ -132,7 +131,7 @@ export function WorkerRun({
   const { shell, actions } = useShell();
   const op = useOperation(refresh);
   const [page, setPage] = useState(
-    !isRemote && !run.legacy && shell.orchestration?.acceptance && shell.orchestration.runId === run.id ? 'acceptance' : 'run',
+    !run.legacy && shell.orchestration?.acceptance && shell.orchestration.runId === run.id ? 'acceptance' : 'run',
   );
   const [deleting, confirmDelete] = useState(false);
   const target = useRef<HTMLDivElement>(null);
@@ -151,7 +150,7 @@ export function WorkerRun({
   const finished = !!run.completedAt || (!!run.manual && run.workers.every((w) => !w.dispatchId || w.completedAt));
   return (
     <div data-worker-run={run.id} className="flex min-h-0 flex-1 flex-col">
-      {!isRemote && !run.legacy && (
+      {!run.legacy && (
         <Tabs value={page} onValueChange={setPage} className="px-4 pt-3">
           <TabsList aria-label="编排详情">
             <TabsTrigger value="run">执行过程</TabsTrigger>

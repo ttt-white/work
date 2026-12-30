@@ -188,7 +188,6 @@ export function CatalogCard({ entry, handlers, selected, embedded }: CardProps &
   const onOpen = () => handlers.openEntry(pluginKey);
   const failure = handlers.failedKey === pluginKey ? handlers.failure : '';
   const problems = m.problems.join('，');
-  const review = m.execution !== 'data';
   const pending = handlers.busyKey === pluginKey;
   const action = i ? (
     <InstalledActions entry={entry} handlers={handlers} embedded={embedded} />
@@ -205,19 +204,17 @@ export function CatalogCard({ entry, handlers, selected, embedded }: CardProps &
       variant="secondary"
       size="xs"
       className="h-5 rounded px-2 text-[11px]"
-      aria-label={(review ? '审核并安装 ' : '安装 ') + name}
+      aria-label={'安装 ' + name}
       disabled={handlers.busy}
-      onClick={review ? onOpen : () => handlers.inspect(release, true)}
+      onClick={() => handlers.inspect(release, true)}
     >
       {pending ? (
         <>
           <Loader2 className="animate-spin" />
           正在安装…
         </>
-      ) : failure && !review ? (
+      ) : failure ? (
         '重试'
-      ) : review ? (
-        '审核并安装'
       ) : (
         '安装'
       )}

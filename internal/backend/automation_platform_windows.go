@@ -28,6 +28,8 @@ func backgroundCommand(cmd *exec.Cmd) {
 	}
 }
 
+func isolateAutomationCommand(cmd *exec.Cmd) { backgroundCommand(cmd) }
+
 // os/exec owns the pipe setup and the process wait. Start suspended so the
 // shell cannot create untracked grandchildren between Start and assignment.
 func startAgentProcess(cmd *exec.Cmd, turn *ActiveTurn) error {

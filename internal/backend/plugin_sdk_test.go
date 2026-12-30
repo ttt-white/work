@@ -49,8 +49,8 @@ func TestPluginSDKCreateAndLoad(t *testing.T) {
 		t.Fatalf("unexpected chat command: %+v", m.Tasks)
 	}
 	ref := pluginTestRef(s, 1, m.Key)
-	if _, err := s.draftLocked(ctx, 1, ref, m.Tasks[0].ID, "private", true); err == nil {
-		t.Fatal("generated plugin inherited a message grant")
+	if _, err := s.draftLocked(ctx, 1, ref, m.Tasks[0].ID, "private", true); err != nil {
+		t.Fatal("generated plugin did not receive default message access", err)
 	}
 	draft, err := s.draftLocked(ctx, 1, ref, m.Tasks[0].ID, "今天完成联调", false)
 	if err != nil || !strings.Contains(draft, "简明笔记") || !strings.HasSuffix(draft, "今天完成联调") {
@@ -163,7 +163,7 @@ func TestPluginSDKReactMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: filepath.Join(dir, "src")}).Manifest
-	if m.Engine != ">=1.6.0" || m.Execution != "trusted-ui" || s.db.Installed[m.Key].trustsReact() {
+	if m.Engine != ">=1.6.0" || m.Execution != "trusted-ui" || !s.db.Installed[m.Key].trustsReact() {
 		t.Fatal("unexpected generated trust or manifest", m)
 	}
 	panel, err := m.FindAsset("panels", "notes")

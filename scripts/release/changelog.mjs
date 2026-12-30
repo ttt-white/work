@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { assets, home, releases, repo, stable } from './catalog.mjs';
+import { platforms, assets, home, releases, repo, stable } from './catalog.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const hasHead = () => spawnSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { stdio: 'ignore' }).status === 0;
@@ -102,30 +102,28 @@ export function releaseNotes(v) {
   if (!entry) throw Error('缺少 v' + v + ' 更新日志');
   const names = assets(v);
   const download = (text, f) => '[' + text + '](' + releases + '/download/v' + v + '/' + f + ')';
-  const row = (label, os) =>
-    '| ' +
-    label +
-    ' | ' +
-    download(os === 'darwin' ? 'Apple 芯片' : 'ARM64', names.desktop[os + '-arm64']) +
-    ' | ' +
-    download(os === 'darwin' ? 'Intel' : 'x64', names.desktop[os + '-amd64']) +
-    ' |';
   return [
     '[访问官网](' + home + ') · [命令行工具与安装说明](' + home + '#downloads) · ' + download('SHA-256 校验值', names.sums),
     '',
-    '| 桌面版 | ARM64 | x64 |',
-    '| --- | --- | --- |',
-    row('macOS', 'darwin'),
-    row('Windows', 'windows'),
-    row('Linux', 'linux'),
+    '| 桌面版 | 下载 |',
+    '| --- | --- |',
+    ...platforms.map(
+      ({ os, arch, target }) =>
+        '| ' +
+        { darwin: 'macOS', windows: 'Windows 10 / 11', linux: 'Linux' }[os] +
+        ' | ' +
+        download(os === 'darwin' && arch === 'arm64' ? 'Apple 芯片' : arch === 'amd64' ? 'x64' : 'ARM64', names.desktop[target]) +
+        ' |',
+    ),
+    '',
+    download('Windows x64 无界面主机', names.host) + ' · ' + download('主机安装脚本（由 Mac 向导生成配置）', names.hostInstaller),
     '',
     download('插件开发包', names.plugin) + ' · ' + download('Linux 中继工具包', names.relay),
     '',
-    'macOS 使用临时签名（ad-hoc），未经 Apple 公证，首次打开可能需要在系统设置中允许。Work 不再访问系统钥匙串；旧版远程设备需要重新配对，并重新设置共享或中继。Windows 安装器没有 Authenticode 签名。请在安装前核对来源和校验值。Linux 可将 [install.sh](' +
-      releases +
-      '/download/v' +
-      v +
-      '/install.sh) 与对应的 tar.gz 放在同一目录后运行 sh install.sh。',
+    'macOS 使用临时签名（ad-hoc），未经 Apple 公证，首次打开可能需要在系统设置中允许。Windows 安装器没有 Authenticode 签名；安装前请核对来源和校验值。Windows 无界面主机无需 WebView2，使用 Mac 的远程主机向导完成安装和配对。',
+    ...(platforms.some((p) => p.os === 'linux')
+      ? [download('Linux install.sh', 'install.sh') + ' 与对应 tar.gz 放在同一目录后运行 sh install.sh。']
+      : []),
     '',
     '## 更新内容',
     '',

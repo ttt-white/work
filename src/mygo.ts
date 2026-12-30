@@ -927,6 +927,14 @@ export interface Host {
   error: string;
 }
 
+export interface HostSetup {
+  command: string;
+  version: string;
+  size: number;
+  expires: number;
+  device: Device;
+}
+
 export interface Image {
   caption?: string;
   path: string;
@@ -1516,6 +1524,20 @@ export interface ReactPanelModule {
 export interface Release {
   manifest: Manifest;
   source: Source;
+}
+
+export interface RemoteDirectory {
+  path: string;
+  parent: string;
+  roots: RemoteDirectoryEntry[];
+  entries: RemoteDirectoryEntry[];
+  next: number;
+}
+
+export interface RemoteDirectoryEntry {
+  name: string;
+  path: string;
+  directory: boolean;
 }
 
 export interface RemoteTask {
@@ -2962,7 +2984,7 @@ export const AppService = {
   writeFile: bind<[string, string, string, string], void>("AppService.WriteFile", (projectPath: string, relativePath: string, expected: string, content: string) => [projectPath, relativePath, expected, content]),
 } as const;
 
-/** AcceptanceService is intentionally separate from the remote AppService RPC. */
+/** AcceptanceService is bound locally and explicitly routed for paired peers. */
 export const AcceptanceService = {
   crossReview: bind<[AcceptanceTarget, string[], ReviewPlan], void>("AcceptanceService.CrossReview", (t: AcceptanceTarget, commands: string[], plan: ReviewPlan) => [t, commands, plan]),
   decide: bind<[AcceptanceTarget, string, string], void>("AcceptanceService.Decide", (t: AcceptanceTarget, decision: string, reason: string) => [t, decision, reason]),
@@ -2983,21 +3005,31 @@ export const AcceptanceService = {
  */
 export const RemoteService = {
   addProject: bind<[string], Workspace>("RemoteService.AddProject", (path: string) => [path]),
+  browseDirectory: bind<[string, number], RemoteDirectory>("RemoteService.BrowseDirectory", (path: string, offset: number) => [path, offset]),
   call: bind<[string, string], string>("RemoteService.Call", (method: string, args: string) => [method, args]),
   cancelPair: bind<[string], void>("RemoteService.CancelPair", (kind: string) => [kind]),
   chat: bind<[string, TurnRequest, Channel<TurnUpdate>], TurnResult>("RemoteService.Chat", (task: string, req: TurnRequest, out: Channel<TurnUpdate>) => [task, req, out]),
   configure: bind<[Settings, string], void>("RemoteService.Configure", (s: Settings, token: string) => [s, token]),
   decide: bind<[string, boolean], void>("RemoteService.Decide", (id: string, allow: boolean) => [id, allow]),
+  discussOrchestration: bind<[string, OrchestrationDiscussion, Channel<TurnUpdate>], TurnResult>("RemoteService.DiscussOrchestration", (task: string, discussion: OrchestrationDiscussion, out: Channel<TurnUpdate>) => [task, discussion, out]),
   forget: bind<[string], void>("RemoteService.Forget", (id: string) => [id]),
   grant: bind<[string], string>("RemoteService.Grant", (link: string) => [link]),
   inspect: bind<[string], Approval>("RemoteService.Inspect", (link: string) => [link]),
   invite: bind<[], string>("RemoteService.Invite", () => []),
-  /** Deliberately process-scoped. Re-pairing or restarting never restores control. */
+  /**
+   * Compatibility for older desktop clients. Paired devices now have full
+   * workspace control; access is removed by revoking the device as a whole.
+   */
   mobileControl: bind<[string, string], boolean>("RemoteService.MobileControl", (id: string, mode: string) => [id, mode]),
   open: bind<[string], void>("RemoteService.Open", (id: string) => [id]),
   pair: bind<[string, string], string>("RemoteService.Pair", (name: string, link: string) => [name, link]),
   /** A status-bar poll must not create an identity or write local credentials. */
   pending: bind<[], Approval | null>("RemoteService.Pending", () => []),
+  /**
+   * PrepareHostSetup is a local MyGo binding, deliberately absent from the
+   * remote router. The relay secret is entered on Windows and never returned here.
+   */
+  prepareHostSetup: bind<[Settings], HostSetup>("RemoteService.PrepareHostSetup", (settings: Settings) => [settings]),
   reconnect: bind<[string], void>("RemoteService.Reconnect", (id: string) => [id]),
   request: bind<[], string>("RemoteService.Request", () => []),
   resumeTurn: bind<[string, Channel<TurnUpdate>], TurnResult>("RemoteService.ResumeTurn", (task: string, out: Channel<TurnUpdate>) => [task, out]),
@@ -3006,6 +3038,7 @@ export const RemoteService = {
   stopTurn: bind<[string], void>("RemoteService.StopTurn", (task: string) => [task]),
   tasks: bind<[], RemoteTask[]>("RemoteService.Tasks", () => []),
   terminalAttach: bind<[string, Channel<string>], void>("RemoteService.TerminalAttach", (task: string, out: Channel<string>) => [task, out]),
+  watchAutomationTerminal: bind<[string, string, Channel<string>], void>("RemoteService.WatchAutomationTerminal", (run: string, delivery: string, out: Channel<string>) => [run, delivery, out]),
   watchWorkspaceDirectory: bind<[string, string, Channel<WorkspaceFileEvent[]>], void>("RemoteService.WatchWorkspaceDirectory", (project: string, relative: string, out: Channel<WorkspaceFileEvent[]>) => [project, relative, out]),
   windowHost: bind<[], Host>("RemoteService.WindowHost", () => []),
 } as const;

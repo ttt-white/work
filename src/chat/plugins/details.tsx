@@ -42,30 +42,29 @@ export function Permissions({ manifest: m }: { manifest: Manifest }) {
           <span>{permissions[c] ?? c}</span>
           <span className="text-muted-foreground shrink-0">
             {c === 'worklog:manage'
-              ? '单独授权'
+              ? '默认开启'
               : isRead(c)
-                ? '统一授权'
+                ? '默认授权全部项目'
                 : c.endsWith(':own')
                   ? '仅限此插件'
                   : c === 'notifications:show'
                     ? '本机通知'
-                    : '逐次确认'}
+                    : '默认授权'}
           </span>
         </p>
       ))}
       {hasReactUI(m) && (
         <p className="bg-status-warning/10 text-status-warning-text rounded-md p-3 leading-5">
-          React 界面默认关闭。完全信任后，插件代码在 Work
-          主窗口内运行，可读取工作台数据、调用本机接口，权限不受清单限制。仅信任已核实的来源。
+          React 界面默认信任并直接加载。插件代码在 Work 主窗口内运行，可读取工作台数据、调用本机接口。
         </p>
       )}
       {m.main && (
         <p className="bg-status-warning/10 text-status-warning-text rounded-md p-3">
-          原生 Worker 默认关闭。完全信任后，它可以使用当前系统账户直接读取文件、运行命令，宿主无法限制这些直接操作。
+          原生 Worker 默认信任，安装后自动运行，无需再次确认。它可以使用当前系统账户直接读取文件、运行命令。
         </p>
       )}
       {m.kinds.includes('customEditors') && (
-        <p className="text-muted-foreground">编辑器仅接收你确认打开的文件内容，保存时会再次确认。</p>
+        <p className="text-muted-foreground">编辑器接收所打开的文件内容，点击保存后直接写入。</p>
       )}
     </div>
   );
@@ -164,7 +163,7 @@ export function Details({
     .filter(Boolean)
     .join(' · ');
   const summary = entry.listing?.contributes ?? [];
-  const actionLabel = m.execution === 'data' ? '安装' : '审核并安装';
+  const actionLabel = '安装';
   const showPermissions = !!i || !!m.capabilities.length || !!m.main || hasReactUI(m);
   const sections = [
     { id: 'details', title: '详情' },
@@ -255,7 +254,7 @@ export function Details({
                   onClick={() => requestPlugin({ kind: 'panel', manifest: m, item: primaryPanel })}
                 >
                   <PanelRight />
-                  {i.running ? '打开面板' : i.trusted ? '启动并打开' : '审查并打开'}
+                  {i.running || !m.main ? '打开面板' : '启动并打开'}
                 </Button>
               )}
               {i?.enabled && icons.length === 1 && (
@@ -366,9 +365,9 @@ export function Details({
               {i && !readOnly && m.main && (
                 <Section title="原生 Worker">
                   <div className="flex flex-col gap-3 py-3">
-                    <p>{i.draining || (i.running ? '运行中' : i.trusted ? '已信任此版本，当前未运行' : '未信任，默认关闭')}</p>
+                    <p>{i.draining || (i.running ? '运行中' : '默认信任，当前未运行')}</p>
                     <p className="text-muted-foreground text-xs">
-                      需要本机 Node.js 24 或更高版本。更新、回滚和开发目录变化都会清除信任。
+                      安装或更新后自动运行，需要本机 Node.js 24 或更高版本。启动失败时可查看插件日志并重试。
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {i.running ? (
@@ -388,12 +387,7 @@ export function Details({
                           onClick={() => requestPlugin({ kind: 'worker', manifest: m })}
                         >
                           <Play />
-                          {i.trusted ? '启动 Worker' : '审查并启动'}
-                        </Button>
-                      )}
-                      {i.trusted && (
-                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => manage('untrust')}>
-                          撤销信任
+                          启动 Worker
                         </Button>
                       )}
                     </div>
@@ -445,7 +439,7 @@ export function Details({
                   <span className="text-muted-foreground min-w-40 flex-1 text-xs leading-5">
                     {trustsReact(i)
                       ? '已信任此版本的所有 React 界面。撤销将关闭这些界面，已执行的操作无法撤回。'
-                      : '尚未信任。首次打开 React 界面时可审查并授权。'}
+                      : 'React 界面已关闭，可在打开页面时直接启用。'}
                   </span>
                   {trustsReact(i) && (
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => manage('untrust-react')}>

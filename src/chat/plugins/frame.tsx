@@ -485,8 +485,8 @@ export default function PluginFrame({
               );
           }
           if (method === 'worklog.generate') {
-            // Never pass the one-use review to the iframe. Only the trusted
-            // Work dialog can confirm the model, date and task count.
+            // Keep the one-use request in the host and execute the validated
+            // model, date and task count directly.
             if (channel.current !== port || !isVisible()) {
               await PluginService.cancel((result as PluginRequest).id);
               throw new Error('已取消生成');

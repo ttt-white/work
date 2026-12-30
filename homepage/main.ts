@@ -99,7 +99,7 @@ const ua = navigator.userAgent;
 const mobile = /Android|iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
 const os = mobile ? '' : /Macintosh/.test(ua) ? 'darwin' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) ? 'linux' : '';
 const quick = get<HTMLAnchorElement>('#quick');
-if (os) {
+if (os && document.querySelector('[data-os="' + os + '"]')) {
   const platform = get('[data-os="' + os + '"]');
   const title = get('h3', platform).textContent;
   const chooser = get<HTMLDialogElement>('#chooser');

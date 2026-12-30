@@ -97,16 +97,17 @@ type PluginSnapshot struct {
 	AutoCheck         bool              `json:"autoCheck"`
 }
 type pluginState struct {
-	IconChoiceInitialized  bool
-	WorkCatalogInitialized bool
-	Version                int
-	Installed              map[string]PluginInstall
-	Catalogs               []PluginCatalog
-	Logs                   []PluginLog
-	Selected               map[string]string
-	AutoCheck              bool
-	Checked                int64
-	Private                map[string]map[string]string
+	DefaultAccessInitialized bool
+	IconChoiceInitialized    bool
+	WorkCatalogInitialized   bool
+	Version                  int
+	Installed                map[string]PluginInstall
+	Catalogs                 []PluginCatalog
+	Logs                     []PluginLog
+	Selected                 map[string]string
+	AutoCheck                bool
+	Checked                  int64
+	Private                  map[string]map[string]string
 }
 
 const pluginRegistryVersion = 3
@@ -173,6 +174,7 @@ type PluginService struct {
 	workers                  map[string]*pluginWorker
 	revisions                map[string]uint64
 	windows                  map[int]*mygo.Window
+	startedScopes            map[int]pluginScope
 	typography               map[int]json.RawMessage
 	frames                   map[string]pluginFrame
 	logsChanged              bool
@@ -236,6 +238,7 @@ func (s *PluginService) closeWindow(id int) {
 		}
 	}
 	delete(s.windows, id)
+	delete(s.startedScopes, id)
 	for _, w := range s.workers {
 		w.mu.Lock()
 		for token, c := range w.connections {
@@ -386,6 +389,7 @@ func (s *PluginService) openLocked() error {
 			retired = append(retired, item.Previous.Manifest.Hash)
 		}
 	}
+	accessChanged := !db.DefaultAccessInitialized
 	for key, item := range db.Installed {
 		item.Running = false
 		ensurePluginSlice(&item.Grants)
@@ -412,13 +416,20 @@ func (s *PluginService) openLocked() error {
 			}
 		} else {
 			item.Current = r
+			trusted := defaultWorkerTrust(r.Manifest)
+			accessChanged = accessChanged || item.Trusted != trusted
+			item.Trusted = trusted
+			if !db.DefaultAccessInitialized {
+				item.defaultAccess()
+			}
 			if len(adaptIsolation(r, true).Manifest.Problems) > 0 {
 				item.Enabled = false
 			}
 		}
 		db.Installed[key] = item
 	}
-	if db.migrateIconChoice() || migrated || initialized || len(retired) > 0 {
+	db.DefaultAccessInitialized = true
+	if db.migrateIconChoice() || migrated || initialized || len(retired) > 0 || accessChanged {
 		if err := s.persistLocked(db); err != nil {
 			return err
 		}
@@ -433,7 +444,38 @@ func (s *PluginService) openLocked() error {
 }
 
 func freshInstall(r plugins.Release) PluginInstall {
-	return PluginInstall{Current: r, Enabled: true, Grants: []PluginGrant{}, Settings: map[string]string{}, DisabledFeatures: disabledFeatures(r.Manifest, PluginInstall{})}
+	i := PluginInstall{Current: r, Enabled: true, Settings: map[string]string{}, DisabledFeatures: disabledFeatures(r.Manifest, PluginInstall{})}
+	i.defaultAccess()
+	return i
+}
+
+// All declared access is enabled when a verified release is installed. Explicit
+// revocation remains available until the next install, update or re-enable.
+func (i *PluginInstall) defaultAccess() {
+	m := i.Current.Manifest
+	i.Trusted = defaultWorkerTrust(m)
+	i.ReactTrustHash = ""
+	i.Grants = []PluginGrant{}
+	if len(m.Problems) != 0 {
+		i.WorklogSince = 0
+		return
+	}
+	if m.Execution == "trusted-ui" || slices.ContainsFunc(m.Items, func(c plugins.Contribution) bool {
+		return c.Kind == "panels" && (c.Frame == "react" || c.LeftSidebarFrame == "react")
+	}) {
+		i.ReactTrustHash = m.Hash
+	}
+	for _, capability := range m.Capabilities {
+		if pluginGlobalCapability(capability) {
+			i.Grants = append(i.Grants, PluginGrant{Capability: capability})
+		}
+	}
+	if i.has("worklog:manage") && i.WorklogSince == 0 {
+		i.WorklogSince = time.Now().UnixMilli()
+	}
+}
+func defaultWorkerTrust(m plugins.Manifest) bool {
+	return m.Execution == "trusted-worker" && m.Main != "" && len(m.Problems) == 0
 }
 func (s *PluginService) persistLocked(db pluginState) error {
 	data, err := json.Marshal(db)
@@ -560,7 +602,16 @@ func (s *PluginService) List(ctx context.Context) (PluginSnapshot, error) {
 	}
 	s.windows[id] = mygo.CallerWindow(ctx)
 	s.resumeEditorsLocked()
-	s.pruneScopeLocked(s.scope(id))
+	scope := s.scope(id)
+	s.pruneScopeLocked(scope)
+	if previous, ok := s.startedScopes[id]; !ok || previous != scope {
+		if s.startedScopes == nil {
+			s.startedScopes = map[int]pluginScope{}
+		}
+		s.startedScopes[id] = scope
+		window := mygo.CallerWindow(ctx)
+		s.wg.Go(func() { s.restoreWindowWorkers(scope, window) })
+	}
 	return s.snapshotLocked(id), nil
 }
 func (s *PluginService) snapshotLocked(id int) PluginSnapshot {
@@ -669,25 +720,23 @@ func (s *PluginService) Install(ctx context.Context, request string, confirm boo
 	if err != nil {
 		return err
 	}
+	return s.install(ctx, id, request, confirm, mygo.CallerWindow(ctx))
+}
+func (s *PluginService) install(ctx context.Context, id int, request string, confirm bool, window *mygo.Window) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.installLocked(id, request, confirm)
+	stage := s.staged[id]
+	err := s.installLocked(id, request, confirm)
+	s.mu.Unlock()
+	if err == nil && confirm {
+		m := stage.review.Release.Manifest
+		s.startInstalledWorker(ctx, stage.scope, PluginRef{m.Key, m.Hash, stage.scope.path, stage.scope.identity, stage.scope.epoch}, window)
+	}
+	return err
 }
 func (s *PluginService) installLocked(id int, request string, confirm bool) (result error) {
 	stage, ok := s.staged[id]
 	if !ok || stage.review.ID != request {
 		return errPluginExpired
-	}
-	if confirm {
-		if w := s.workers[stage.review.Release.Manifest.Key]; w != nil && w.application && !w.drained {
-			stage.expires = time.Now().Add(24 * time.Hour)
-			s.staged[id] = stage
-			if e := stage.tree.Publish(s.versions); e != nil {
-				return e
-			}
-			delete(s.staged, id)
-			return s.beginDrainLocked(w, "update", &stage.review.Release)
-		}
 	}
 	delete(s.staged, id)
 	if !confirm {
@@ -728,6 +777,9 @@ func (s *PluginService) installLocked(id int, request string, confirm bool) (res
 	if err := stage.tree.Publish(s.versions); err != nil {
 		return err
 	}
+	if w := s.workers[key]; w != nil && w.application && !w.drained {
+		return s.beginDrainLocked(w, "update", &r)
+	}
 	next := freshInstall(r)
 	verb := "已安装 "
 	if exists {
@@ -758,12 +810,19 @@ func retainSettings(m plugins.Manifest, old map[string]string) map[string]string
 	return out
 }
 func (s *PluginService) Manage(ctx context.Context, key, hash, action string) error {
-	if _, err := s.caller(ctx); err != nil {
+	id, err := s.caller(ctx)
+	if err != nil {
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.manageLocked(key, hash, action)
+	err = s.manageLocked(key, hash, action)
+	scope := s.scope(id)
+	item := s.db.Installed[key]
+	s.mu.Unlock()
+	if err == nil && (action == "enable" || action == "rollback") {
+		s.startInstalledWorker(ctx, scope, PluginRef{key, item.Current.Manifest.Hash, scope.path, scope.identity, scope.epoch}, mygo.CallerWindow(ctx))
+	}
+	return err
 }
 func (s *PluginService) manageLocked(key, hash, action string) error {
 	if w := s.workers[key]; w != nil && w.application && !w.drained && (action == "disable" || action == "uninstall" || action == "rollback") {
@@ -798,7 +857,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 			item.WorklogSince = time.Now().UnixMilli()
 		}
 		item.Enabled = true
-		s.wg.Go(s.restoreApplicationServices)
+		item.defaultAccess()
 		message = "已启用"
 	case "disable":
 		item.Enabled = false
@@ -842,12 +901,12 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		item.Current = prev
 		item.Previous = &old
 		item.Update = nil
-		item.Trusted = false
 		item.ProjectLinks = nil
 		item.Directories = nil
 		item.ReactTrustHash = ""
 		item.Grants = []PluginGrant{}
 		item.WorklogSince = 0
+		item.defaultAccess()
 		item.Settings = retainSettings(prev.Manifest, item.Settings)
 		message = "已回滚至 " + prev.Manifest.Version
 	default:

@@ -30,7 +30,7 @@ export function WorklogConsent({ scope, name }: { scope: PluginRef; name: string
           授权后涵盖本机所有项目及今后新增的项目。从现在开始记录工作台、编排和自动化的任务标题、状态、需求和最终结果摘录，不追溯历史。
         </p>
         <p className="text-muted-foreground">
-          插件可以读写自己的既有日志。手动确认生成或配置自动化动作后，所选模型会收到当天任务摘录，不含手写补充、执行过程、代码及终端输出。
+          插件可以读写自己的既有日志。生成总结时，所选模型会收到当天任务摘录，不含手写补充、执行过程、代码及终端输出。
         </p>
         <p className="text-muted-foreground">
           在插件详情的「可访问」中可随时撤销。工作日志保存在应用本机数据目录，卸载后仍保留。

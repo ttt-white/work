@@ -142,3 +142,5 @@ VS Code 用户会自动获得:
 9. **MyGo 版本固定在 `go.mod`**（`github.com/egoist/mygo v1.0.0-beta.17`），CLI 和运行时版本为 `mygo-cli@^1.0.0-beta.17` 和 `mygo-runtime@^1.0.0-beta.17`，升级时保持同步；`pnpm exec mygo doctor` 可检查本机环境
 10. **Go 绑定方法需导出**（首字母大写），`mygo generate` 才会将其转换为前端可调用的类型安全函数；需要前端监听的事件使用 `mygo.NewEvent`
 11. **构建和发布前使用 [work-release 技能](.agents/skills/work-release/SKILL.md)**：验证实际包内容；应用及插件等发行包超过 20 MB 必须提醒用户；禁止把可选测试环境、依赖、源码、缓存或用户数据误装入主包。
+12. **默认仅打包 Apple 芯片和 Windows x64**：只构建、验证和发布 macOS Apple Silicon（`darwin-arm64`）与 Windows x64（`windows-amd64`）两个目标的单架构安装包，发行目标固定，不随执行构建的电脑改变。同一 Windows 安装包须兼容 Windows 10 和 Windows 11，无需按系统版本分别打包。不生成 Linux、macOS Intel、Windows ARM64 或 Universal 通用包；必要更新文件遵循相同范围。除非用户明确要求扩大范围，不以缺少范围外的包为由阻塞发布，也不自动触发全平台发行流程。
+13. **代码仍须保持 macOS、Windows 和 Linux 兼容**：共享代码中的路径、命令和依赖需兼顾各平台，平台专属功能应隔离实现；保留其他平台的实现与构建配置。修改涉及平台差异时进行相应检查，不能因缩小安装包发行范围而引入仅适用于本机的代码或删除其他平台支持。

@@ -191,8 +191,8 @@ func TestPluginRevocationWhileDisabled(t *testing.T) {
 	if err := s.manageLocked(ref.Key, ref.Hash, "enable"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.draftLocked(t.Context(), 1, ref, "task", "private", true); err == nil {
-		t.Fatal("grant returned after re-enable")
+	if _, err := s.draftLocked(t.Context(), 1, ref, "task", "private", true); err != nil {
+		t.Fatal("re-enable did not restore default access", err)
 	}
 }
 
@@ -203,8 +203,8 @@ func TestPluginConsent(t *testing.T) {
 	if _, err := s.List(ctx); !errors.Is(err, errPluginDesktop) {
 		t.Fatal("non-MyGo caller accepted")
 	}
-	if _, err := s.draftLocked(ctx, 1, ref, "task", "secret", true); err == nil {
-		t.Fatal("read before grant")
+	if _, err := s.draftLocked(ctx, 1, ref, "task", "secret", true); err != nil {
+		t.Fatal("message access was not granted by default", err)
 	}
 	if err := s.grantLocked(1, ref, "agent:launch", "", true); err == nil {
 		t.Fatal("persistent write consent")
@@ -414,17 +414,13 @@ func TestPluginWorker(t *testing.T) {
 	}
 	r := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: dir})
 	ref := pluginTestRef(s, 7, r.Manifest.Key)
-	if err := s.startWorker(ctx, 7, ref, "", nil); err == nil {
-		t.Fatal("untrusted start")
+	if !s.db.Installed[ref.Key].Trusted || s.workers[ref.Key] != nil {
+		t.Fatal("installed Worker should be trusted without starting")
 	}
 	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil {
 		t.Fatal(err)
 	}
-	req, err := s.reviewLocked(7, ref, PluginOperation{Kind: "worker"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.startWorker(ctx, 7, ref, req.ID, nil); err != nil {
+	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
@@ -468,8 +464,102 @@ func TestPluginWorker(t *testing.T) {
 	pluginInstallSource(t, s, r.Source)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.workers[ref.Key] != nil || s.db.Installed[ref.Key].Trusted {
-		t.Fatal("worker trust survived content change")
+	if s.workers[ref.Key] != nil || !s.db.Installed[ref.Key].Trusted {
+		t.Fatal("content change should stop the Worker and trust the new release")
+	}
+}
+
+func TestPluginWorkerDefaultTrustLifecycle(t *testing.T) {
+	s := pluginTestService(t)
+	src := reactSource(t, true)
+	m := pluginInstallSource(t, s, src).Manifest
+	check := func() {
+		t.Helper()
+		i := s.db.Installed[m.Key]
+		if !i.Trusted || !i.trustsReact() || !i.authorized("chat:read") || i.Running || s.workers[m.Key] != nil {
+			t.Fatal("expected default Worker and React trust with project access", i)
+		}
+	}
+	check()
+
+	// Existing registries adopt the default and save it for subsequent launches.
+	db := s.nextLocked()
+	i := db.Installed[m.Key]
+	i.Trusted = false
+	i.ReactTrustHash = ""
+	i.Grants = nil
+	db.DefaultAccessInitialized = false
+	db.Installed[m.Key] = i
+	if err := s.persistLocked(db); err != nil {
+		t.Fatal(err)
+	}
+	s.loaded = false
+	if err := s.openLocked(); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	data, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
+	var saved pluginState
+	if err != nil || json.Unmarshal(data, &saved) != nil || !saved.Installed[m.Key].Trusted {
+		t.Fatal("default Worker trust was not persisted", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(src.Path, "worker.mjs"), []byte("export function activate() { console.log('updated') }"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pluginInstallSource(t, s, src)
+	check()
+	if err := s.manageLocked(m.Key, s.db.Installed[m.Key].Current.Manifest.Hash, "rollback"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	next, tree, err := plugins.Inspect(t.Context(), src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.reloadLocked(s.db.Installed[m.Key], next, tree); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestPluginDefaultAccessIncludesDeclaredCapabilities(t *testing.T) {
+	capabilities := []string{
+		"chat:read", "workspace:read", "agent:read",
+		"testing:trial", "testing:web", "testing:desktop", "worklog:manage",
+	}
+	item := freshInstall(plugins.Release{Manifest: plugins.Manifest{Execution: "sandboxed-ui", Capabilities: capabilities}})
+	if !item.Enabled || item.WorklogSince == 0 {
+		t.Fatal("installation did not enable worklog access by default", item)
+	}
+	for _, capability := range capabilities[:6] {
+		if !item.authorized(capability) {
+			t.Fatal("declared capability was not enabled", capability)
+		}
+	}
+	if item.authorized("storage:own") || item.Trusted || item.ReactTrustHash != "" {
+		t.Fatal("installation received undeclared access", item)
+	}
+	invalid := item.Current
+	invalid.Manifest.Problems = []string{"invalid manifest"}
+	blocked := freshInstall(invalid)
+	if len(blocked.Grants) != 0 || blocked.WorklogSince != 0 || blocked.Trusted || blocked.ReactTrustHash != "" {
+		t.Fatal("invalid manifest received default access", blocked)
+	}
+}
+
+func TestPluginDefaultAccessRevocationSurvivesRegistryReload(t *testing.T) {
+	s := pluginTestService(t)
+	ref := installTaskFixture(t, s, 1)
+	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
+		t.Fatal(err)
+	}
+	s.loaded = false
+	if err := s.openLocked(); err != nil {
+		t.Fatal(err)
+	}
+	if s.db.Installed[ref.Key].authorized("chat:read") {
+		t.Fatal("ordinary registry reload overrode explicit revocation")
 	}
 }
 

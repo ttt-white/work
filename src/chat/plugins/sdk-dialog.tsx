@@ -98,7 +98,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
               {menuFrame === 'declarative' ? 'src/note.json' : menuFrame === 'react' ? 'ui/notebook.react.tsx' : 'ui/page.tsx'}
             </code>
             。{menuFrame === 'declarative' && '仅修改 JSON 时可直接预览。'}修改 TSX 前先运行 <code>pnpm install</code>，再用{' '}
-            <code>pnpm dev</code> 监听修改。审核后会自动重载 <code>src/</code>。
+            <code>pnpm dev</code> 监听修改。加载后会自动重载 <code>src/</code>。
           </p>
         </div>
       ) : canCreate ? (
@@ -166,7 +166,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
               {menuFrame === 'declarative'
                 ? '适合笔记、表单、清单和仪表盘。菜单使用 Work 内置组件，只需编辑 JSON。右侧面板仍使用 iframe。'
                 : menuFrame === 'react'
-                  ? '菜单可直接使用 React 和 hooks，首次运行需单独完全信任。右侧面板仍使用 iframe。'
+                  ? '菜单可直接使用 React 和 hooks，安装后默认信任。右侧面板使用 iframe。'
                   : '菜单和右侧面板都在沙箱内运行。三种渲染方式都会保留最近打开的菜单页。'}
             </p>
           </div>
@@ -192,7 +192,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
             disabled={busy}
             onClick={() => run(() => check(source('development', '', '', absoluteFilePath(folder, 'src'))))}
           >
-            审核并加载
+            加载插件
           </Button>
         ) : (
           canCreate && (

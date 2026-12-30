@@ -23,6 +23,14 @@ func TestTrialSandboxGrant(t *testing.T) {
 	s := pluginTestService(t)
 	release := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir})
 	ref := pluginTestRef(s, 3, release.Manifest.Key)
+	if !s.db.Installed[ref.Key].authorized(trialCapability) {
+		t.Fatal("trial permission was not enabled by default")
+	}
+	for _, capability := range []string{trialCapability, "chat:read"} {
+		if err := s.grantLocked(3, ref, capability, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
 	scope := s.scope(3)
 	const page = "trial-page-instance"
 	const panel = "trial-panel-instance"

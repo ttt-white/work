@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -23,6 +25,7 @@ type remoteWorkspace struct {
 	launch        sync.Mutex
 	terminals     map[string]*PTYSession
 	turns         map[string]*remoteTurn
+	deliveries    map[string]*remoteTurn
 	continuations map[string]*remoteTurn // local desktop receivers only; never a remote catalogue
 	chatSequence  uint64
 	taskRevision  uint64
@@ -38,7 +41,17 @@ type remoteRouter struct {
 
 var errRemoteUnsupported = errors.New("远程窗口不支持此操作，请在主机上进行")
 
+// Network callers receive this context only after peer authentication. A
+// remote WebView must use its pinned host and cannot operate the client's data.
+func (s *AppService) workspaceServiceContext(ctx context.Context) bool {
+	if w, ok := ctx.Value(remoteOwnerKey{}).(*remoteWorkspace); ok {
+		return w.ctx.Err() == nil && workspaceWindowID(ctx) == w.id
+	}
+	return workspaceWindowID(ctx) >= 0 && (s.remote == nil || s.remote.window(ctx) == "")
+}
+
 func newRemoteRouter(s *AppService) *remoteRouter {
+	acceptance := NewAcceptanceService(s)
 	// Only these bound method values are callable across the network. In
 	// particular, there is no generic method lookup, Secret access, local file
 	// chooser, arbitrary window navigation or configuration of remote sharing.
@@ -75,6 +88,18 @@ func newRemoteRouter(s *AppService) *remoteRouter {
 		"desktopResources": s.DesktopResources, "endResourceSessions": s.EndResourceSessions, "resolveTurnApproval": s.ResolveTurnApproval,
 		"notebookEnvironments": s.NotebookEnvironments, "startNotebookKernel": s.StartNotebookKernel, "runNotebookCell": s.RunNotebookCell, "interruptNotebookCell": s.InterruptNotebookCell, "stopNotebookKernel": s.StopNotebookKernel,
 		"readOrchestrationSetup": s.ReadOrchestrationSetup, "listOrchestrations": s.ListOrchestrations, "readOrchestration": s.ReadOrchestration,
+		"planOrchestration": s.PlanOrchestration, "startOrchestration": s.StartOrchestration, "cancelOrchestration": s.CancelOrchestration,
+		"deleteOrchestration": s.DeleteOrchestration, "answerWorker": s.AnswerWorker, "setWorkerDisposition": s.SetWorkerDisposition,
+		"saveOrchestrationPreferences": s.SaveOrchestrationPreferences, "installOrchestrationSkill": s.InstallOrchestrationSkill, "installWorkerGuide": s.InstallWorkerGuide,
+		"orchestrationUpdates": s.OrchestrationUpdates, "orchestrationEvents": s.OrchestrationEvents, "resolveOrchestrationTask": s.ResolveOrchestrationTask,
+		"guideOrchestration": s.GuideOrchestration, "sendOrchestrationMessage": s.SendOrchestrationMessage, "resolveOrchestrationGate": s.ResolveOrchestrationGate,
+		"editOrchestrationTask": s.EditOrchestrationTask, "retryOrchestrationTask": s.RetryOrchestrationTask, "holdOrchestrationTask": s.HoldOrchestrationTask,
+		"observeOrchestrationTerminal": s.ObserveOrchestrationTerminal, "sendOrchestrationKey": s.SendOrchestrationKey,
+		"previewAutomationSetup": s.PreviewAutomationSetup, "saveAutomation": s.SaveAutomation, "setAutomationEnabled": s.SetAutomationEnabled,
+		"deleteAutomation": s.DeleteAutomation, "runAutomation": s.RunAutomation, "cancelAutomationRun": s.CancelAutomationRun,
+		"claimAutomationTerminal": s.ClaimAutomationTerminal, "writeAutomationTerminal": s.WriteAutomationTerminal, "advanceAutomationTerminal": s.AdvanceAutomationTerminal,
+		"acceptance.read": acceptance.Read, "acceptance.delivery": acceptance.Delivery, "acceptance.inbox": acceptance.Inbox,
+		"acceptance.start": acceptance.Start, "acceptance.stop": acceptance.Stop, "acceptance.decide": acceptance.Decide, "acceptance.crossReview": acceptance.CrossReview,
 		"readUsage": s.ReadUsage, "readUsageStats": s.ReadUsageStats, "refreshUsageSources": s.RefreshUsageSources, "automationMetrics": s.AutomationMetrics, "listAutomations": s.ListAutomations, "readAutomationRun": s.ReadAutomationRun,
 	}}
 }
@@ -84,6 +109,7 @@ func (r *remoteRouter) owner(request context.Context, peer string) *remoteWorksp
 	if request.Err() != nil {
 		return nil
 	}
+	r.app.ensureRemoteControl(peer)
 	if old := r.owners[peer]; old != nil {
 		return old
 	}
@@ -102,6 +128,10 @@ func (r *remoteRouter) owner(request context.Context, peer string) *remoteWorksp
 	return w
 }
 func (r *remoteRouter) Detach(peer string) {
+	r.app.mobile.mu.Lock()
+	delete(r.app.mobile.grants, peer)
+	delete(r.app.mobile.chatGrants, peer)
+	r.app.mobile.mu.Unlock()
 	r.mu.Lock()
 	w := r.owners[peer]
 	delete(r.owners, peer)
@@ -132,16 +162,23 @@ func (r *remoteRouter) Handle(ctx context.Context, peer, method string, body jso
 	defer unregister()
 	var fn any
 	switch method {
+	case "browseDirectory":
+		fn = browseRemoteDirectory
 	case "addProject":
 		fn = func(ctx context.Context, path string) (Workspace, error) {
 			path = strings.TrimSpace(path)
-			if !filepath.IsAbs(path) || strings.HasPrefix(path, `\`) || strings.HasPrefix(path, "//") || !ValidDirectory(path) {
-				return Workspace{}, errors.New("请填写主机上已有的本地项目绝对路径")
+			if !filepath.IsAbs(path) || !ValidDirectory(path) {
+				return Workspace{}, errors.New("请填写远程账户可访问的目录绝对路径")
 			}
 			real, err := CanonicalPath(path)
-			if err != nil || filepath.Dir(real) == real || strings.HasPrefix(real, `\`) {
-				return Workspace{}, errors.New("无法添加此目录，请选择具体的项目文件夹")
+			if err != nil {
+				return Workspace{}, errors.New("远程账户无法访问此目录")
 			}
+			dir, err := os.Open(real)
+			if err != nil {
+				return Workspace{}, fmt.Errorf("远程账户无法读取此目录：%w", err)
+			}
+			_ = dir.Close()
 			return r.app.Projects.registerProjects(ctx, []string{real})
 		}
 	case "terminalStart":
@@ -198,6 +235,41 @@ func (r *remoteRouter) Handle(ctx context.Context, peer, method string, body jso
 		fn = w.readTaskChanges
 	case "startTurn":
 		fn = func(id string, req remoteChatRequest) error { return r.startChat(w, id, req) }
+	case "startDiscussion":
+		fn = func(id string, discussion OrchestrationDiscussion) error {
+			c := discussion.Config
+			req := TurnRequest{Path: c.WorkspacePath, Agent: c.Coordinator.Agent, Model: c.Coordinator.Model, Prompt: discussion.Message, Plan: true}
+			return w.startBufferedTurn(id, req, false, func(ctx context.Context, send func(TurnUpdate) error) (TurnResult, error) {
+				return StreamOrchestrationDiscussion(r.app, ctx, discussion, send)
+			}, r.app)
+		}
+	case "startOrchestration":
+		fn = func(ctx context.Context, req OrchestrationRequest) (OrchestrationRun, error) {
+			run, err := r.app.StartOrchestration(ctx, req)
+			if err == nil {
+				r.app.orchestration.mu.Lock()
+				if live := r.app.orchestration.live[run.ID]; live != nil {
+					stop := context.AfterFunc(w.ctx, func() { _ = r.app.CancelOrchestration(run.ID, "") })
+					context.AfterFunc(live.ctx, func() { stop() })
+				}
+				r.app.orchestration.mu.Unlock()
+			}
+			return run, err
+		}
+	case "readAutomationTerminal":
+		fn = func(ctx context.Context, id, delivery string, after uint64) (remoteBatch, error) {
+			return w.readAutomationTerminal(ctx, r.app, id, delivery, after)
+		}
+	case "stopAutomationTerminal":
+		fn = w.stopAutomationTerminal
+	case "adoptAutomationTerminal":
+		fn = func(ctx context.Context, id string) (TerminalStartResult, error) {
+			return w.adoptTerminal(r.app, func() (TerminalStartResult, error) { return r.app.AdoptAutomationTerminal(ctx, id) })
+		}
+	case "adoptOrchestrationTerminal":
+		fn = func(ctx context.Context, id, worker string) (TerminalStartResult, error) {
+			return w.adoptTerminal(r.app, func() (TerminalStartResult, error) { return r.app.AdoptOrchestrationTerminal(ctx, id, worker) })
+		}
 	case "readTurn":
 		fn = w.readTurn
 	case "stopTurn":

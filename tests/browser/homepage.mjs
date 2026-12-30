@@ -53,17 +53,10 @@ test('官网静态内容、全部架构和工具包在禁用脚本时仍可用',
     if (link.startsWith('#')) assert.equal(await page.locator(link).count(), 1, link);
     else assert(link.startsWith('https://github.com/ttt-white/work'), link);
   }
-  const files = [
-    ...Object.values(names.desktop),
-    ...Object.values(names.cli),
-    names.plugin,
-    names.relay,
-    names.sums,
-    'install.sh',
-  ];
+  const files = [...Object.values(names.desktop), ...Object.values(names.cli), names.plugin, names.relay, names.sums, names.host];
   assert.deepEqual(links.filter((link) => link.includes('/download/')).sort(), publishedVersion ? files.map(href).sort() : []);
   assert(links.includes(publishedVersion ? releases + '/tag/v' + publishedVersion : releases));
-  assert.equal(await page.locator('#packages a:visible').count(), 12);
+  assert.equal(await page.locator('#packages a:visible').count(), 4);
   assert(
     await page
       .locator('#packages a')
@@ -136,7 +129,6 @@ test('功能示意支持键盘切换，并且只展示当前能力', async (t) =
 for (const [os, title, userAgent] of [
   ['darwin', 'macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'],
   ['windows', 'Windows', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'],
-  ['linux', 'Linux', 'Mozilla/5.0 (X11; Linux x86_64)'],
 ])
   test(title + ' 快速下载与全部平台选择', async (t) => {
     const page = await open(t, { userAgent });
@@ -146,17 +138,23 @@ for (const [os, title, userAgent] of [
     const chooser = page.locator('#chooser');
     assert(await chooser.isVisible());
     const links = await chooser.locator('.options a').evaluateAll((items) => items.map((a) => a.href));
-    assert.deepEqual(links.sort(), ['arm64', 'amd64'].map((arch) => href(names.desktop[os + '-' + arch])).sort());
+    assert.deepEqual(
+      links.sort(),
+      Object.entries(names.desktop)
+        .filter(([target]) => target.startsWith(os + '-'))
+        .map(([, name]) => href(name))
+        .sort(),
+    );
     await page.keyboard.press('Escape');
     await chooser.waitFor({ state: 'hidden' });
     await page.locator('[data-type=cli]').click();
-    assert.equal(await page.locator('[data-mode=cli]:visible a').count(), 6);
+    assert.equal(await page.locator('[data-mode=cli]:visible a').count(), 2);
     assert.equal(await page.locator('[data-mode=desktop]:visible').count(), 0);
     assert(await page.locator('[data-guide=cli]').isVisible());
     await quick.click();
     await chooser.locator('a[data-close]').click();
     await page.waitForURL('**/#downloads');
-    assert.equal(await page.locator('#packages [data-mode=desktop]:visible a').count(), 6);
+    assert.equal(await page.locator('#packages [data-mode=desktop]:visible a').count(), 2);
     assert.equal(await page.locator('[data-guide=cli]').isVisible(), false);
   });
 
@@ -226,6 +224,6 @@ for (const [name, engine, width] of [
     await page.locator('#quick').tap();
     await page.waitForURL('**/#downloads');
     await page.locator('[data-type=cli]').tap();
-    assert.equal(await page.locator('[data-mode=cli]:visible a').count(), 6);
+    assert.equal(await page.locator('[data-mode=cli]:visible a').count(), 2);
   });
 }

@@ -81,11 +81,11 @@ export default function Debug({ snapshot, install }: { snapshot: PluginSnapshot;
               void action(async () => {
                 await PluginService.diagnostics(scope, true);
                 refresh((t) => t + 1);
-                return '已重新检查开发目录，内容变化时重置授权';
+                return '已重新检查开发目录，内容变化时自动授权并重启';
               })
             }
           >
-            重载开发目录（变更将重置授权）
+            重载开发目录
           </Button>
         )}
         <Button

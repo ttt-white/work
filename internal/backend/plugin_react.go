@@ -58,7 +58,7 @@ func (s *PluginService) reactPanel(ctx context.Context, id int, ref PluginRef, s
 		return ReactPanelModule{}, err
 	}
 	if !isPanelSurface(surface) || !item.trustsReact() {
-		return ReactPanelModule{}, errors.New("请先审查并信任此版本的 React 界面")
+		return ReactPanelModule{}, errors.New("此版本的 React 界面已停用，请重新启用")
 	}
 	if !item.featureEnabled(surface, entry) {
 		return ReactPanelModule{}, errPluginFeatureDisabled

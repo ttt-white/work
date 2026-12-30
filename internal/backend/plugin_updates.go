@@ -338,7 +338,7 @@ func (s *PluginService) watch() {
 				s.beginCheckLocked("")
 			}
 			for k, w := range s.workers {
-				if w.scope != s.scope(w.scope.window) {
+				if !w.application && w.scope != s.scope(w.scope.window) {
 					s.stopLocked(k)
 					s.notifyLocked()
 				}
@@ -382,22 +382,25 @@ func (s *PluginService) reloadLocked(item PluginInstall, r plugins.Release, t *p
 	if len(r.Manifest.Problems) > 0 {
 		return errors.New(strings.Join(r.Manifest.Problems, "；"))
 	}
-	// Changes never inherit React or Worker trust or project grants, even on the same semver.
+	// The new release receives default access before its Worker restarts.
 	if err := t.Publish(s.versions); err != nil {
 		return err
 	}
 	next := freshInstall(r)
+	next.Enabled = item.Enabled
 	next.Previous = &item.Current
 	next.Settings = retainSettings(r.Manifest, item.Settings)
 	next.DisabledFeatures = disabledFeatures(r.Manifest, item)
 	db := s.nextLocked()
 	db.Installed[r.Manifest.Key] = next
-	if err := s.commitLocked(db, r.Manifest.Key, "已重载开发目录，授权已重置", true); err != nil {
+	worker := s.workers[r.Manifest.Key]
+	if err := s.commitLocked(db, r.Manifest.Key, "已重载开发目录", true); err != nil {
 		s.releaseLocked(r.Manifest.Hash)
 		return err
 	}
 	if item.Previous != nil {
 		s.releaseLocked(item.Previous.Manifest.Hash)
 	}
+	s.restoreInstalledWorkerLocked(r.Manifest.Key, worker)
 	return nil
 }

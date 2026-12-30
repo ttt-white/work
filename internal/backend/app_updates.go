@@ -3,6 +3,7 @@ package backend
 import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
+	"ttjl/work/internal/appinfo"
 )
 
 // MyGo owns update scheduling, persistence, signature verification and restart.
@@ -21,6 +22,9 @@ type AppUpdateState struct {
 func appVersion() string {
 	if version := mygo.App.Version(); version != "" {
 		return version
+	}
+	if appinfo.BuildVersion != "" {
+		return appinfo.BuildVersion
 	}
 	return "dev"
 }

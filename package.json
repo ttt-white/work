@@ -13,7 +13,7 @@
     "dev:web": "vite",
     "build": "node scripts/build-desktop.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
-    "build:windows": "node scripts/build-desktop.mjs -platform windows/amd64,windows/arm64",
+    "build:windows": "node scripts/build-desktop.mjs -platform windows/amd64",
     "check:windows": "node scripts/check-windows.mjs",
     "test:windows": "node scripts/test-windows.mjs",
     "build:cli": "node scripts/build-cli.mjs",
@@ -47,7 +47,9 @@
     "release:build": "node scripts/release/build.mjs",
     "release:verify": "node scripts/release/verify.mjs",
     "ui:sync": "node scripts/sync-work-ui.mjs --write",
-    "ui:check": "node scripts/sync-work-ui.mjs"
+    "ui:check": "node scripts/sync-work-ui.mjs",
+    "build:host": "node scripts/build-host.mjs",
+    "test:host:windows": "node scripts/test-host-windows.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

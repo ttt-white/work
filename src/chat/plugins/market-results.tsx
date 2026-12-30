@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react';
 import { Button } from '../ui/button';
 import type { usePluginBrowseList } from './browse';
 import type { CatalogCardHandlers } from './cards';
@@ -13,6 +14,7 @@ type ResultsProps = {
   embedded: boolean;
   updatesOnly: boolean;
   updateAll: (() => void) | undefined;
+  updateProgress: { current: number; total: number } | null;
 };
 
 function PendingCard() {
@@ -29,7 +31,16 @@ function PendingCard() {
   );
 }
 
-export function MarketResults({ cards, handlers, browse, selected, embedded, updatesOnly, updateAll }: ResultsProps) {
+export function MarketResults({
+  cards,
+  handlers,
+  browse,
+  selected,
+  embedded,
+  updatesOnly,
+  updateAll,
+  updateProgress,
+}: ResultsProps) {
   const { installed, rows, shown, expand } = browse;
   function renderList(entries: PluginListEntry[], title: string) {
     return (
@@ -67,8 +78,9 @@ export function MarketResults({ cards, handlers, browse, selected, embedded, upd
           onOpenChange={(open) => expand('installed', open)}
           tools={
             updateAll && (
-              <Button size="xs" variant="ghost-muted" onClick={updateAll}>
-                全部更新…
+              <Button size="xs" variant="ghost-muted" onClick={updateAll} disabled={handlers.busy} aria-busy={!!updateProgress}>
+                {updateProgress && <Loader2 className="animate-spin" />}
+                {updateProgress ? `正在更新 ${updateProgress.current}/${updateProgress.total}` : '全部更新'}
               </Button>
             )
           }

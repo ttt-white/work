@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { auditDesktopArchive, reportPackageSizes } from './audit-desktop.mjs';
 import { assets, platforms, releases, stable, updates, version } from './catalog.mjs';
 import { compareVersions, releaseSection } from './changelog.mjs';
+import { auditHostArchive } from './audit-host.mjs';
+import { verifyHostManifest } from './host-manifest.mjs';
 
 const key = createPublicKey({
   key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(updates.publicKey, 'base64').toString('base64url') },
@@ -23,8 +25,11 @@ export function verifyRelease(dir = releaseDir) {
     files.plugin,
     files.relay,
     files.sums,
-    'install.sh',
+    ...(platforms.some((p) => p.os === 'linux') ? ['install.sh'] : []),
     'install.ps1',
+    files.host,
+    files.hostInstaller,
+    files.hostManifest,
   ]);
   const entry = releaseSection(readFileSync(updates.changelog, 'utf8'), version);
   assert(entry?.notes, 'Missing changelog section');
@@ -73,6 +78,8 @@ export function verifyRelease(dir = releaseDir) {
     assert(entries.includes(os === 'windows' ? 'work.exe' : 'work'), target + ' CLI');
   }
   const all = readdirSync(dir).sort();
+  auditHostArchive(path(files.host));
+  verifyHostManifest(dir);
   assert.deepEqual(all, [...expected].sort(), 'Release file list does not match expected packages');
   const lines = all
     .filter((name) => name !== files.sums)
@@ -82,8 +89,10 @@ export function verifyRelease(dir = releaseDir) {
       return digest(path(name)) + '  ' + name;
     });
   assert.equal(readFileSync(path(files.sums), 'utf8'), lines.join('\n') + '\n', 'SHA256SUMS');
-  const packages = all.filter((name) => /^(?:work-setup-|work_[0-9]|work-[0-9].*\.(?:dmg|tar\.gz|rpm)$)/.test(name));
+  const packages = all.filter((name) => /\.(zip|dmg|tar\.gz|rpm|deb|exe|delta)$/.test(name));
   console.table(reportPackageSizes(packages.map(path)));
-  console.log('Work ' + version + ' · ' + all.length + ' 个发布文件，6 份签名更新清单，校验通过');
+  console.log(
+    'Work ' + version + ' · ' + all.length + ' 个发布文件，' + platforms.length + ' 份签名更新清单及 Windows 主机包，校验通过',
+  );
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) verifyRelease(process.argv[2]);

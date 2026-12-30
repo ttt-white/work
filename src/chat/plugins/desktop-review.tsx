@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppWindow, Check, Search, ShieldCheck } from 'lucide-react';
+import { AppWindow, Search, ShieldCheck } from 'lucide-react';
 import { PluginService, type Manifest, type PluginRef } from '../../mygo';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -13,7 +13,7 @@ type Review = { ticket: string } & (
   | { review: 'select'; choices: { id: string; name: string }[] }
   | { review: 'run'; app: string; window: string; version: number; modified: boolean; steps: string[] }
 );
-type Pending = { data: Review; finish: (choice?: string) => void };
+type Pending = { data: Extract<Review, { review: 'select' }>; finish: (choice?: string) => void };
 function DesktopReview({
   pending: { data, finish },
   manifest,
@@ -24,9 +24,7 @@ function DesktopReview({
   scope: PluginRef;
 }) {
   const [query, filter] = useState('');
-  const [picked, select] = useState('');
-  const choices =
-    data.review === 'select' ? data.choices.filter((c) => c.name.toLowerCase().includes(query.toLowerCase().trim())) : [];
+  const choices = data.choices.filter((c) => c.name.toLowerCase().includes(query.toLowerCase().trim()));
   return (
     <Dialog
       open
@@ -41,7 +39,7 @@ function DesktopReview({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 pr-6 text-base font-semibold">
             <ShieldCheck className="size-4" />
-            {data.review === 'select' ? '选择测试应用' : '允许 Work 操作这个窗口？'}
+            选择测试应用
           </DialogTitle>
           <DialogDescription className="text-muted-foreground text-xs leading-5 wrap-anywhere">
             {manifest.name} · {manifest.key} · {manifest.version}
@@ -49,73 +47,40 @@ function DesktopReview({
             {scope.project}
           </DialogDescription>
         </DialogHeader>
-        {data.review === 'select' ? (
-          <>
-            <div className="relative">
-              <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" aria-hidden />
-              <Input
-                aria-label="搜索运行中的应用"
-                className="pl-9"
-                placeholder="搜索运行中的应用"
-                value={query}
-                onChange={(e) => {
-                  filter(e.target.value);
-                  select('');
-                }}
-              />
-            </div>
-            <div className="scrollbar-sleek max-h-[40dvh] space-y-1 overflow-y-auto">
-              {choices.map((c) => (
-                <Button
-                  key={c.id}
-                  variant={picked === c.id ? 'secondary' : 'ghost'}
-                  className="h-auto w-full justify-start gap-2 py-2 text-left whitespace-normal"
-                  aria-pressed={picked === c.id}
-                  onClick={() => select(c.id)}
-                >
-                  <AppWindow className="size-4" />
-                  <span className="min-w-0 flex-1 wrap-anywhere">{c.name}</span>
-                  {picked === c.id && <Check className="size-4" />}
-                </Button>
-              ))}
-              {!choices.length && <p className="text-muted-foreground p-4 text-center text-xs">没有匹配的应用</p>}
-            </div>
-            <p className="text-muted-foreground text-xs leading-5">
-              仅向插件提供选中的应用。点击读取后，插件可以看到当前窗口的标题、控件名称和静态文字。
-            </p>
-          </>
-        ) : (
-          <>
-            <div className="space-y-1 text-sm wrap-anywhere">
-              <p className="font-semibold">
-                <bdi>{data.app}</bdi>
-              </p>
-              <p>
-                <bdi>{data.window || '未命名窗口'}</bdi>
-              </p>
-            </div>
-            <div className="bg-muted scrollbar-sleek max-h-[40dvh] space-y-2 overflow-y-auto rounded-lg p-3 text-sm leading-6 wrap-anywhere">
-              <p className="text-muted-foreground text-xs">
-                {data.version ? '方案版本 ' + data.version : '本次草稿'}
-                {data.modified && ' · 含未保存修改'} · 共 {data.steps.length} 步
-              </p>
-              {data.steps.map((step, i) => (
-                <p key={i}>
-                  <bdi>{step}</bdi>
-                </p>
-              ))}
-            </div>
-            <p className="text-status-warning-text text-xs leading-5">
-              填写会覆盖内容，点击可能提交数据。复测会从头执行，停止不会撤销已完成的操作。仅本次有效，不采集截图或视频。
-            </p>
-          </>
-        )}
+        <>
+          <div className="relative">
+            <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" aria-hidden />
+            <Input
+              aria-label="搜索运行中的应用"
+              className="pl-9"
+              placeholder="搜索运行中的应用"
+              value={query}
+              onChange={(e) => {
+                filter(e.target.value);
+              }}
+            />
+          </div>
+          <div className="scrollbar-sleek max-h-[40dvh] space-y-1 overflow-y-auto">
+            {choices.map((c) => (
+              <Button
+                key={c.id}
+                variant="ghost"
+                className="h-auto w-full justify-start gap-2 py-2 text-left whitespace-normal"
+                onClick={() => finish(c.id)}
+              >
+                <AppWindow className="size-4" />
+                <span className="min-w-0 flex-1 wrap-anywhere">{c.name}</span>
+              </Button>
+            ))}
+            {!choices.length && <p className="text-muted-foreground p-4 text-center text-xs">没有匹配的应用</p>}
+          </div>
+          <p className="text-muted-foreground text-xs leading-5">
+            点击应用后直接使用。插件可以读取所选应用当前窗口的标题、控件名称和静态文字。
+          </p>
+        </>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => finish()}>
             取消
-          </Button>
-          <Button size="sm" disabled={data.review === 'select' && !picked} onClick={() => finish(picked)}>
-            {data.review === 'select' ? '选择此应用' : '确认执行一次'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -150,6 +115,10 @@ export function useDesktopReview(visible: boolean, scope: PluginRef, manifest: M
     const data = value as Review;
     if (!data?.ticket || (data.review !== 'select' && data.review !== 'run') || active.current || !current())
       throw Error('本机测试审阅已失效');
+    if (data.review === 'run' || data.choices.length === 1) {
+      const choice = data.review === 'select' ? data.choices[0]!.id : '';
+      return JSON.parse(await PluginService.resolveDesktopReview(nonce, data.ticket, choice, true)) as unknown;
+    }
     const choice = await new Promise<string | undefined>((resolve) => {
       const request: Pending = {
         data,

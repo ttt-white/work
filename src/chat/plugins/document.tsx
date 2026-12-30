@@ -189,7 +189,7 @@ export default function DocumentSurface({ file, close: onClose }: { file: Plugin
             onClick={() => void perform('create')}
           >
             <FilePlus />
-            审阅新文件
+            创建文件
           </Button>
         </footer>
         {dialog}

@@ -7,9 +7,15 @@ description: 构建、验证或发布 Work 应用、CLI、SDK 与插件包时使
 
 遵循 [docs/releasing.md](../../../docs/releasing.md) 的版本、签名和发布流程。提交 Work 必须使用 `pnpm commit`；源码仅推送私有 `work-source`，公开 `work` 只接收发行包、文档和官网静态文件。
 
+## 默认发行范围与代码兼容
+
+- 默认只构建、验证和发布 macOS Apple Silicon（`darwin-arm64`）与 Windows x64（`windows-amd64`）两个目标的单架构安装包，发行目标固定，不随执行构建的电脑改变。同一 Windows 安装包须兼容 Windows 10 和 Windows 11，无需按系统版本分别打包。必要更新文件遵循相同范围。
+- 不生成 Linux、macOS Intel、Windows ARM64 或 Universal 通用包。缺少范围外的包不能阻塞发布。只有用户明确要求时才扩大构建和发布范围。发行脚本与 CI 默认只覆盖这两个目标，并生成独立 Windows x64 无界面主机包；脚本保留通过 `WORK_RELEASE_ALL=1` 扩展平台的能力，仅在用户明确要求时使用。
+- 代码继续兼容 macOS、Windows 和 Linux：共享代码兼顾各平台的路径、命令与依赖，隔离平台专属实现，保留其他平台实现和构建配置。涉及平台差异的修改应进行相应检查，无需为此生成其他平台安装包。
+
 ## 包内容与体积
 
-- 检查最终安装包和自动更新归档，不能只看源码目录、配置或构建成功状态。运行 `pnpm release:verify`，确认六平台归档内容都通过发布资源白名单；本地单包可运行 `node scripts/release/audit-desktop.mjs darwin-arm64 包路径.tar.gz`。
+- 检查本次发行范围内的最终安装包和自动更新归档，不能只看源码目录、配置或构建成功状态。单包可运行 `node scripts/release/audit-desktop.mjs darwin-arm64 包路径.tar.gz`（目标名称及包路径替换为实际目标，Windows x64 使用 `windows-amd64`）；运行 `pnpm release:verify`，确认本次选定目标和 Windows 无界面主机包通过发布资源白名单；只有明确要求全平台发行时才设置 `WORK_RELEASE_ALL=1`。各项内容、签名、摘要和体积校验仍须覆盖 macOS ARM64 与 Windows x64 本次实际发布的文件。
 - 任一应用、CLI、SDK 或插件下载包超过 **20 MB（20,000,000 字节）**，必须在发布前向用户明确提醒，列出文件名、实际大小、相对上一正式版的变化和主要占用；最终结果也保留提醒。安装后的 `.app` 展开体积另行标注，不与压缩下载体积混淆。主包检查已接入发布脚本，其余独立发行包也必须逐项检查，不能因独立发行而省略提醒。超过阈值意味着需要说明，不自动要求用户重新批准已授权的发布。
 - 出现明显增长时，检查最终包内最大的至少五个文件，并与上一正式版的同平台、同格式包比较。不能提高阈值、跳过检查或仅用压缩掩盖误装内容。
 - 主包只包含审阅过的应用可执行文件、编译后的前端、内置 CLI、必要原生库、图标与许可证。新增打包资源时同步审阅 `scripts/release/audit-desktop.mjs` 的白名单，说明用途并验证实际产物，不放宽为整个工作区或宽泛目录。

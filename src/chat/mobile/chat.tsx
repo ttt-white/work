@@ -667,7 +667,7 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
               (!taken && running && !task.done
                 ? '正在同步电脑回复，接管不会中断本轮。'
                 : running && !task.done && !grant
-                  ? '可先写草稿，本轮结束后发送。停止或审批需在电脑的「已授权设备」开启对话控制。'
+                  ? '连接状态正在恢复，可先写草稿，恢复后即可停止或审批。'
                   : running && !task.done
                     ? '可处理本轮审批或停止任务。结束后可继续发送。'
                     : !model

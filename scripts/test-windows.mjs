@@ -8,10 +8,10 @@ import { digest } from './perf/artifacts.mjs';
 import { treeDigest } from './perf/fingerprint.mjs';
 import { report } from './perf/report.mjs';
 
-// Run with native Node and Go in each Windows 11 environment. A cross-build
+// Run with native Node and Go in each Windows 10/11 environment. A cross-build
 // or x64 emulation on ARM must not count as an ARM64 acceptance run.
-assert.equal(process.platform, 'win32', 'Run pnpm test:windows on Windows 11');
-assert.ok(Number(release().split('.')[2]) >= 22000, 'Windows 11 or newer required');
+assert.equal(process.platform, 'win32', 'Run pnpm test:windows on Windows 10/11');
+assert.ok(Number(release().split('.')[2]) >= 17763, 'Windows 10 1809+ or Windows 11 required');
 const read = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 30000 }).trim();
 const powershell = (script) =>
   read('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference='Stop'\n" + script]);

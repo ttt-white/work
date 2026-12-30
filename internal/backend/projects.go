@@ -122,8 +122,14 @@ func ProjectFingerprint(path string) string {
 }
 
 func NewProjectStore() *ProjectStore {
+	dir, _ := appinfo.ConfigDir()
+	return newProjectStore(dir, true)
+}
+
+// Explicit profiles keep the headless host independent of desktop settings.
+func newProjectStore(dir string, launchProject bool) *ProjectStore {
 	p := &ProjectStore{WorktreeStatuses: make(map[string]WorkspaceStatus)}
-	if dir, err := appinfo.ConfigDir(); err == nil {
+	if dir != "" {
 		p.File = filepath.Join(dir, "projects.json")
 		data, _ := os.ReadFile(p.File)
 		var saved SavedProjects
@@ -156,7 +162,7 @@ func NewProjectStore() *ProjectStore {
 			p.Current = saved.Current
 		}
 	}
-	if cwd, err := os.Getwd(); err == nil && len(p.Paths) < MaxRecentProjects && !slices.Contains(p.Dismissed, ProjectFingerprint(cwd)) {
+	if cwd, err := os.Getwd(); launchProject && err == nil && len(p.Paths) < MaxRecentProjects && !slices.Contains(p.Dismissed, ProjectFingerprint(cwd)) {
 		if _, err := os.Stat(filepath.Join(cwd, ".git")); err == nil && !slices.Contains(p.Paths, cwd) {
 			p.Paths = append(p.Paths, cwd)
 		}
