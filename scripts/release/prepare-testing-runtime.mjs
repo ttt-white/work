@@ -21,7 +21,7 @@ export async function prepareTestingRuntime({ descriptor = runtime, root = 'reso
     existsSync(file) && statSync(file).size === size && createHash('sha256').update(readFileSync(file)).digest('hex') === sha;
   if (valid(path)) return path;
   mkdirSync(dir, { recursive: true });
-  const temp = path + '.' + process.pid + '.tmp';
+  const temp = join(dir, '.' + name + '.' + process.pid + '.tmp.zip');
   try {
     const response = await fetcher(url);
     assert(response.ok && response.body, '无法下载固定版本的测试运行包');

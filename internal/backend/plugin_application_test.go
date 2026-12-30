@@ -62,9 +62,10 @@ func TestServiceMigrationBackupsArePublishedAsACompleteSet(t *testing.T) {
 	if string(data) != "original" {
 		t.Fatal("immutable backup changed")
 	}
-	other := *w
-	other.manifest.Key = "other.messages"
-	if _, e := s.exportLegacyService(t.Context(), &other, raw); e == nil {
+	otherManifest := w.manifest
+	otherManifest.Key = "other.messages"
+	other := &pluginWorker{manifest: otherManifest}
+	if _, e := s.exportLegacyService(t.Context(), other, raw); e == nil {
 		t.Fatal("migration owner was replaced")
 	}
 }
