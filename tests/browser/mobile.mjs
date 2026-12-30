@@ -191,8 +191,8 @@ for (const [name, engine] of Object.entries({ webkit, chromium }))
         .waitFor();
       assert.equal(await editor.inputValue(), '手机草稿');
       assert.equal(await host.act('saved'), '电脑端已修改\n');
-      page.once('dialog', (dialog) => dialog.accept());
       await button('重新读取文件').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '放弃并读取', exact: true }).click();
       await page.getByText(/已同步/).waitFor();
       await button('Git').click();
       await button('暂存 文档/说明 文件.md').click();
@@ -278,8 +278,8 @@ for (const [name, engine] of Object.entries({ webkit, chromium }))
       await button('切换项目').click();
       await button('返回').click();
       await button('管理 办公室 Mac').click();
-      page.once('dialog', (dialog) => dialog.accept());
       await button('移除主机').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '移除', exact: true }).click();
       await button('扫描二维码').waitFor();
       await button('不在电脑旁？生成异地申请').click();
       await button('生成异地申请').click();
@@ -543,12 +543,12 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       const file = page.getByLabel('文件内容');
       await file.fill('未保存文本');
       await button('切换项目').click();
-      page.once('dialog', (dialog) => dialog.dismiss());
       await originalProject.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
       await button('返回项目').click();
       assert.equal(await file.inputValue(), '未保存文本');
-      page.once('dialog', (dialog) => dialog.accept());
       await button('关闭文件').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改', exact: true }).click();
       await button('切换项目').click();
       await originalProject.click();
       await button('终端').click();
@@ -589,8 +589,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       assert.ok(!(await command.evaluate((element) => element === document.activeElement)));
       await page.setViewportSize({ width: 393, height: 852 });
       await command.blur();
-      page.once('dialog', (dialog) => dialog.accept());
       await button('结束终端').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '结束', exact: true }).click();
       await page.getByText('终端已结束', { exact: true }).waitFor();
       await sessions.selectOption(first);
       await command.fill('printf "FIRST_%s\n" "$((12*3))"');
@@ -607,8 +607,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       await button('新对话').click();
       assert.equal(await msg.inputValue(), '新对话草稿');
       await button('切换项目').click();
-      page.once('dialog', (dialog) => dialog.dismiss());
       await button('返回').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
       await button('返回项目').click();
       assert.equal(await msg.inputValue(), '新对话草稿');
       await host.act('revoke');
@@ -878,8 +878,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       await agent.waitFor();
       assert.deepEqual(await agent.locator('option').allTextContents(), ['Claude', 'Codex', 'Pi']);
       await agent.selectOption('codex');
-      page.once('dialog', (dialog) => dialog.dismiss());
       await generate.tap();
+      await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
       assert.equal(await editor.inputValue(), '手写说明');
       assert.equal(await host.read('generations'), '');
       await editor.fill('');
@@ -911,16 +911,16 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       await generate.waitFor();
       assert.ok(await confirm.isEnabled());
       await host.write('mode', 'fail');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await invoked('pi');
       await page.getByRole('alert').filter({ hasText: '生成提交信息失败' }).waitFor();
       assert.equal(await editor.inputValue(), '正在编辑的说明');
       assert.ok(await confirm.isEnabled());
       await agent.selectOption('claude');
       await host.write('mode', 'success');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await button('重新生成').waitFor();
       await invoked('claude');
       await button('重新生成').click();
@@ -928,14 +928,14 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       await invoked('claude');
       assert.equal(await editor.inputValue(), '正在编辑的说明');
       await host.write('mode', 'block');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await invoked('claude');
       await button('关闭').click();
       await open.click();
       assert.equal(await editor.inputValue(), '正在编辑的说明');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await invoked('claude');
       await context.setOffline(true);
       await page.getByText(/主机离线，重连前/).waitFor();
@@ -945,22 +945,22 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
       await page.waitForFunction(() => document.querySelector('select[aria-label="提交信息智能体"]')?.disabled === false);
       assert.equal(await editor.inputValue(), '正在编辑的说明');
       await host.write('mode', 'wait');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await invoked('claude');
       await host.act('stageExternal');
       await host.write('mode', 'success');
       await page.getByRole('alert').filter({ hasText: '仓库已发生变化' }).waitFor();
       assert.equal(await editor.inputValue(), '正在编辑的说明');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await page.getByRole('alert').filter({ hasText: '暂存区或分支已变化' }).waitFor();
       assert.equal(await host.read('generations'), calls.join('\n') + '\n');
       await button('取消暂存 README.md').click();
       await open.click();
       assert.equal(await editor.inputValue(), '正在编辑的说明');
-      page.once('dialog', (dialog) => dialog.accept());
       await generate.click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '生成并替换', exact: true }).click();
       await button('重新生成').waitFor();
       await invoked('claude');
       assert.equal(await host.act('commitSubject'), 'fixture');
@@ -1095,11 +1095,11 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
       await host.act('dropReceipt');
       await send.click();
       await button('停止核对').waitFor();
-      page.once('dialog', (dialog) => dialog.dismiss());
       await button('停止核对').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
       assert.ok(await send.isDisabled());
-      page.once('dialog', (dialog) => dialog.accept());
       await button('停止核对').click();
+      await page.getByRole('alertdialog').getByRole('button', { name: '停止核对', exact: true }).click();
       await button('停止核对').waitFor({ state: 'hidden' });
       assert.ok(await send.isEnabled());
       assert.equal(await editor.inputValue(), prompt);
@@ -1474,6 +1474,16 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
       /上次对话的问题.*先核对文件再运行检查。.*继续检查桌面修改.*正在核对电脑上的修改。电脑已完成审核。.*当前请求：phone-follow-up 请继续/s,
     );
     assert.doesNotMatch(prompt, /echo desktop-review|新对话草稿留在原处/);
+    const mirrored = JSON.parse(await host.act('mobileContinuation'));
+    assert.equal(mirrored.length, 1);
+    assert.equal(mirrored[0].tabId, 'local-tab');
+    assert.equal(mirrored[0].previousMessageId, 'reply-1');
+    assert.equal(mirrored[0].prompt, 'phone-follow-up 请继续');
+    await editor.fill('手机等待电脑时的草稿');
+    await host.act('desktopAfterMobile');
+    await page.getByText('电脑接续手机对话完成').waitFor();
+    assert.equal(await host.act('desktopResult'), 'completed');
+    assert.equal(await editor.inputValue(), '手机等待电脑时的草稿');
     await button('新对话').click();
     assert.equal(await editor.inputValue(), '新对话草稿留在原处');
     await button('对话任务').click();
@@ -1484,8 +1494,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await page.getByRole('button', { name: /电脑待确认/ }).click();
     await button('接管对话').click();
     await button('允许一次').waitFor();
-    page.once('dialog', (dialog) => dialog.accept());
     await button('停止任务').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '停止', exact: true }).click();
     assert.equal(await host.act('desktopResult'), 'interrupted');
     await page.getByText(/claude · 已停止/).waitFor();
     await host.act('revoke');
@@ -1535,8 +1545,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     assert.equal(await history.getByText('继续检查桌面修改').count(), 0);
     await history.getByText('在电脑发出下一轮问题').click();
     assert.equal(await editor.inputValue(), 'phone-follow-up 请保留我的草稿');
-    page.once('dialog', (dialog) => dialog.accept());
     await button('停止任务').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '停止', exact: true }).click();
     assert.equal(await host.act('desktopResult'), 'interrupted');
     await page.getByText(/claude · 已停止/).waitFor();
     await button('发送消息').click();
@@ -1556,8 +1566,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await page.getByText(/请检查最后一句/).waitFor();
     await button('接管对话').click();
     await button('允许一次').waitFor();
-    page.once('dialog', (dialog) => dialog.accept());
     await button('停止任务').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '停止', exact: true }).click();
     assert.equal(await host.act('desktopResult'), 'interrupted');
     await page.getByText(/claude · 已停止/).waitFor();
     assert.equal(await page.locator('[data-mobile-answer]').count(), 0);
@@ -1614,6 +1624,77 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     assert.equal(input.method, 'turn/start');
     assert.deepEqual(input.params.input, [{ type: 'text', text: '从手机继续原线程' }]);
     assert.equal(await host.act('turnCount'), '1');
+    await host.act('revoke');
+  });
+}
+
+for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
+  test('H5 ' + engineName + ' 草稿默认不落盘，开启后刷新恢复，关闭清除副本', { timeout: 120000 }, async (t) => {
+    const { host, page, button, screenshot } = await openGit(t, engineName, engine, 'seedChatHistory');
+    page.on('dialog', (dialog) => dialog.accept());
+    const editor = page.getByLabel('消息', { exact: true });
+    const reopen = async () => {
+      await page.reload();
+      await page
+        .getByRole('button', { name: /办公室 Mac/ })
+        .first()
+        .click();
+      await page
+        .getByRole('button', { name: /手机工作区/ })
+        .first()
+        .click();
+      await button('AI 对话').click();
+      await editor.waitFor();
+    };
+    await button('AI 对话').click();
+    await editor.fill('默认不保存的草稿');
+    await reopen();
+    assert.equal(await editor.inputValue(), '');
+    await button('草稿恢复').click();
+    const setting = page.getByRole('checkbox', { name: '保存文本草稿以便恢复' });
+    assert.equal(await setting.isChecked(), false);
+    await setting.check();
+    await page.getByRole('dialog', { name: '草稿恢复' }).getByRole('button', { name: '关闭', exact: true }).click();
+    await editor.fill('刷新后恢复的中文草稿🙂');
+    await page.waitForFunction(() =>
+      Object.entries(localStorage).some(
+        ([key, value]) => key.startsWith('work-mobile-drafts-v1:') && value.includes('刷新后恢复的中文草稿'),
+      ),
+    );
+    await reopen();
+    assert.equal(await editor.inputValue(), '刷新后恢复的中文草稿🙂');
+    assert.equal(await host.act('turnCount'), '0');
+    await button('草稿恢复').click();
+    assert.equal(await setting.isChecked(), true);
+    assert.equal(await page.getByLabel('草稿文本 1').inputValue(), '刷新后恢复的中文草稿🙂');
+    await page.setViewportSize({ width: 320, height: 630 });
+    await screenshot('draft-recovery');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await setting.uncheck();
+    assert.equal(
+      await page.evaluate(() => Object.values(localStorage).some((value) => value.includes('刷新后恢复的中文草稿'))),
+      false,
+    );
+    await page.getByRole('dialog', { name: '草稿恢复' }).getByRole('button', { name: '关闭', exact: true }).click();
+    assert.equal(await editor.inputValue(), '刷新后恢复的中文草稿🙂');
+    await reopen();
+    assert.equal(await editor.inputValue(), '');
+    await button('草稿恢复').click();
+    await setting.check();
+    await page.getByRole('dialog', { name: '草稿恢复' }).getByRole('button', { name: '关闭', exact: true }).click();
+    await editor.fill('移除主机时清除这份草稿');
+    await page.waitForFunction(() => Object.values(localStorage).some((value) => value.includes('移除主机时清除这份草稿')));
+    await button('切换项目').click();
+    await button('返回').click();
+    await page.getByRole('alertdialog', { name: '离开项目' }).getByRole('button', { name: '放弃并离开', exact: true }).click();
+    await page.getByRole('button', { name: '管理 办公室 Mac' }).click();
+    await button('移除主机').click();
+    await page.getByRole('alertdialog', { name: '移除主机' }).getByRole('button', { name: '移除', exact: true }).click();
+    await page.getByRole('heading', { name: '连接你的电脑' }).waitFor();
+    assert.equal(
+      await page.evaluate(() => Object.values(localStorage).some((value) => value.includes('移除主机时清除这份草稿'))),
+      false,
+    );
     await host.act('revoke');
   });
 }

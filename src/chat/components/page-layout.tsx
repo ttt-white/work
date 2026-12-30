@@ -3,8 +3,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/chat/ui/button';
 import { cn } from '@/lib/class-names';
 
-export const pageSurface =
-  'work-panel rounded-(--shell-card-radius) border border-(--work-divider) bg-clip-padding';
+export const pageSurface = 'work-panel rounded-(--shell-card-radius) border border-(--work-divider) bg-clip-padding';
 export const automationPageHeader = 'h-11 gap-2 px-(--rail-page-gutter) @max-[40rem]:px-4';
 export const pageCard = 'rounded-lg bg-(--work-field) text-foreground';
 
@@ -23,8 +22,18 @@ export function PageHeader({ className, divided = true, ...props }: ComponentPro
 
 export function ClosePageButton({ label, close }: { label: string; close: () => void }) {
   return (
-    <Button type="button" variant="ghost-muted" size="icon-sm" className="size-7" aria-label={label} tooltip={label + ' (Esc)'} tooltipSide="bottom" aria-keyshortcuts="Escape" onClick={close}>
-      <X className="size-4" />
+    <Button
+      type="button"
+      variant="ghost-muted"
+      size="icon-sm"
+      className="size-7"
+      aria-label={label}
+      tooltip={label + ' (Esc)'}
+      tooltipSide="bottom"
+      aria-keyshortcuts="Escape"
+      onClick={close}
+    >
+      <X data-icon="inline-start" />
     </Button>
   );
 }

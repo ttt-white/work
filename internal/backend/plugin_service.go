@@ -147,6 +147,8 @@ type pluginStaging struct {
 type PluginService struct {
 	backgroundWorkers        map[*pluginWorker]bool
 	actionReviews            map[string]actionReview
+	webTimed                 map[string]webOwner
+	webClockDone             chan struct{}
 	webTests                 *webRuntime
 	webReviews               map[string]webTicket
 	webProjects              map[string]webOwner
@@ -186,6 +188,9 @@ func NewPluginService(app *AppService) *PluginService {
 		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins")
 		s.versions = filepath.Join(s.root, "versions")
 		s.webTests = newWebRuntime(filepath.Join(s.root, "testing-web"))
+		s.webTimed = map[string]webOwner{}
+		s.webClockDone = make(chan struct{})
+		go func() { defer close(s.webClockDone); s.webClock() }()
 		s.webReviews = map[string]webTicket{}
 		s.webProjects = map[string]webOwner{}
 		s.webOwners = map[string]webOwner{}
@@ -270,6 +275,9 @@ func (s *PluginService) shutdown() {
 	s.flushLogsLocked()
 	clear(s.staged)
 	s.mu.Unlock()
+	if s.webClockDone != nil {
+		<-s.webClockDone
+	}
 	if s.desktopTests != nil {
 		s.desktopTests.Close()
 	}

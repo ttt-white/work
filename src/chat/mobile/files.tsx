@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import {
   ArrowUp,
   ChevronRight,
@@ -24,7 +25,13 @@ import { HideKeyboard, State, Sheet } from './ui';
 import { basename, goesToTrash, useAction } from './helpers';
 import type { PaneProps } from './workbench';
 
-type Document = { workspace: ReturnType<typeof fileScopeOf>; path: string; doc: WorkspaceDocument; text: string; hit?: WorkspaceSearchMatch };
+type Document = {
+  workspace: ReturnType<typeof fileScopeOf>;
+  path: string;
+  doc: WorkspaceDocument;
+  text: string;
+  hit?: WorkspaceSearchMatch;
+};
 export function Files({
   workspace,
   call,
@@ -73,6 +80,7 @@ export function Files({
   const [revision, setRevision] = useState(0);
   const { busy, run, notice, setError, error } = useAction();
   const path = workspace.path;
+  const confirmAction = useConfirm(call);
   const activeCall = useRef(call);
   useLayoutEffect(() => {
     activeCall.current = call;
@@ -108,7 +116,15 @@ export function Files({
   }, [folder, call, path, connected, visible, file, revision, host.generation, setError]);
   const read = (name: string, hit?: WorkspaceSearchMatch) =>
     void run(async () => {
-      if (changed && !confirm('从主机重新读取将放弃未保存的修改，确定继续？')) return;
+      if (
+        changed &&
+        !(await confirmAction('从主机重新读取将放弃未保存的修改，确定继续？', {
+          title: '重新读取文件',
+          confirmLabel: '放弃并读取',
+          destructive: true,
+        }))
+      )
+        return;
       const doc = await call('readEditorDocument', path, name, '');
       if (activeCall.current !== call) return;
       setPreview(false);
@@ -193,10 +209,22 @@ export function Files({
     void run(async () => {
       let version: string;
       try {
-        version = await call('saveEditorText', { workspace: captured.workspace, identity: captured.doc.identity ?? '' }, captured.path, captured.doc.content, captured.text);
+        version = await call(
+          'saveEditorText',
+          { workspace: captured.workspace, identity: captured.doc.identity ?? '' },
+          captured.path,
+          captured.doc.content,
+          captured.text,
+        );
       } catch (e) {
         const disk = await call('readEditorDocument', path, captured.path, '').catch(() => undefined);
-        if (e instanceof UnknownOutcome && disk?.kind === 'text' && disk.identity === captured.doc.identity && disk.content === captured.text) version = disk.version;
+        if (
+          e instanceof UnknownOutcome &&
+          disk?.kind === 'text' &&
+          disk.identity === captured.doc.identity &&
+          disk.content === captured.text
+        )
+          version = disk.version;
         else {
           if (activeCall.current === call && disk?.kind === 'text' && disk.content !== captured.doc.content)
             setConflict(disk.content);
@@ -238,8 +266,13 @@ export function Files({
     setFile(undefined);
     if (!goesToTrash(affected)) read(file.path);
   });
-  const closeFile = () => {
-    if (busy || (changed && !confirm('放弃未保存的修改？'))) return;
+  const closeFile = async () => {
+    if (
+      busy ||
+      (changed &&
+        !(await confirmAction('放弃未保存的修改？', { title: '关闭文件', confirmLabel: '放弃修改', destructive: true })))
+    )
+      return;
     dirty(false);
     setFile(undefined);
     setConflict(undefined);

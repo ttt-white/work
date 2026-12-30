@@ -27,6 +27,17 @@ import (
 //go:embed ui/components/ui/scroll-area.tsx ui/components/ui/select.tsx ui/components/ui/separator.tsx ui/components/ui/sheet.tsx
 //go:embed ui/components/ui/skeleton.tsx ui/components/ui/spinner.tsx ui/components/ui/switch.tsx ui/components/ui/textarea.tsx
 //go:embed ui/components/ui/tooltip.tsx ui/components/ui/use-ime-text-field.ts ui/components/ui/work-model-picker.tsx
+//go:embed check-work-ui.mjs
+//go:embed ui/components/ui/action-popover-anchor.ts
+//go:embed ui/components/ui/action-popover.tsx
+//go:embed ui/components/ui/button-base.tsx
+//go:embed ui/components/ui/class-names.ts
+//go:embed ui/components/ui/floating-layer.ts
+//go:embed ui/components/ui/tooltip-base.tsx
+//go:embed ui/work-ui.css
+//go:embed work-ui.json
+//go:embed ui/work-ui-interactions.css
+//go:embed ui/components/ui/page-state.tsx
 var sourceFiles embed.FS
 
 func development() fs.FS { return sourceFiles }

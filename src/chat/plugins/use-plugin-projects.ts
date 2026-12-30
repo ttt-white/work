@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react';
 import { projectNameFor } from '../lib/sidebar-projects';
 import { WorktreeCatalogContext } from '../lib/use-worktree-catalog';
-import { useShellFields } from '../store';
+import { useShellActions, useShellFields } from '../store';
 import { usePlugins } from './client';
 import { hasGrant, pendingPluginGrants, projectCapability, resolvePluginPage, type PluginPageTarget } from './model';
 import { pageKey } from './page-assets';
@@ -40,11 +40,18 @@ export const ProjectPickerContext = createContext<{
   displayName: string;
   open: (anchor?: Anchor) => void;
   setBlocked: (blocked: boolean) => void;
+  enableUpdates: () => void;
 } | null>(null);
 
-export const projectMethods = ['work.openProjectPicker', 'work.currentProject', 'work.setProjectSwitchBlocked'];
+export const projectMethods = [
+  'work.openProjectPicker',
+  'work.currentProject',
+  'work.setProjectSwitchBlocked',
+  'work.enableProjectUpdates',
+];
 
 export function usePluginProjects(target: PluginPageTarget | null) {
+  const actions = useShellActions();
   const catalog = useContext(WorktreeCatalogContext);
   const { shell } = useShellFields('workspace');
   const { snapshot } = usePlugins();
@@ -67,6 +74,7 @@ export function usePluginProjects(target: PluginPageTarget | null) {
     displayName: capability && hasGrant(install, target.scope, capability) ? name : '',
     open,
     setBlocked: (blocked: boolean) => block(blocked ? key : null),
+    enableUpdates: () => actions.enablePluginProjectUpdates(target),
   };
   // Message access is optional until the user explicitly selects a message.
   const missing = pendingPluginGrants(install).filter((cap) => cap !== 'chat:read');

@@ -1,3 +1,4 @@
+import { PageState } from '../ui/page-state';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, Copy, ExternalLink, Link, RefreshCw } from 'lucide-react';
@@ -51,20 +52,10 @@ export function LinkedFolderList({ route, onExit }: { route: Linked; onExit: () 
       }}
     >
       <header className="flex h-7 min-h-7 items-center gap-1.5 px-2">
-        <Button
-          ref={back}
-          type="button"
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label={label}
-          onClick={up}
-        >
+        <Button ref={back} type="button" variant="ghost-muted" size="icon-xs" aria-label={label} onClick={up}>
           <ArrowLeft className="size-3" />
         </Button>
-        <span
-          title={absoluteFilePath(target.root, path)}
-          className="text-foreground min-w-0 flex-1 truncate text-xs font-medium"
-        >
+        <span title={absoluteFilePath(target.root, path)} className="text-foreground min-w-0 flex-1 truncate text-xs font-medium">
           {fileName(path) || '文件'}
         </span>
         <Button
@@ -80,9 +71,17 @@ export function LinkedFolderList({ route, onExit }: { route: Linked; onExit: () 
       {entries.length ? (
         <Rows key={path} route={route} entries={entries} go={go} />
       ) : (
-        <div className="text-muted-foreground px-4 py-3 text-xs" role="status">
-          {listing.error || (listing.loading ? '正在加载…' : '此文件夹为空')}
-        </div>
+        <PageState
+          compact
+          state={listing.error ? 'error' : listing.loading ? 'loading' : 'empty'}
+          title={listing.error || (listing.loading ? '正在加载…' : '此文件夹为空')}
+        >
+          {listing.error && (
+            <Button variant="outline" size="sm" onClick={() => refresh((n) => n + 1)}>
+              重试
+            </Button>
+          )}
+        </PageState>
       )}
     </div>
   );
@@ -180,7 +179,9 @@ function Rows({ route, entries, go }: { route: Linked; entries: WorkspaceFileEnt
               style={{ top: index * rowHeight }}
               className="hover:bg-accent hover:text-foreground focus-visible:bg-accent absolute left-0 flex h-[26px] w-full items-center gap-1 rounded-sm px-2 text-left text-xs transition-colors focus-visible:ring-inset"
             >
-              {row.symlink && !row.directory ? <Link className="text-muted-foreground size-3 shrink-0" /> : (
+              {row.symlink && !row.directory ? (
+                <Link className="text-muted-foreground size-3 shrink-0" />
+              ) : (
                 <FileTypeIcon path={row.path} directory={row.directory} className="text-muted-foreground size-3.5 shrink-0" />
               )}
               <span className="truncate" ref={titleOnOverflow(name)}>
@@ -234,28 +235,13 @@ export function ConversationFileDialog({ preview }: { preview: ConversationPrevi
             {fileName(target.path)}
           </DialogTitle>
           <span className="text-muted-foreground mr-auto shrink-0 text-xs">只读</span>
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label="复制文件路径"
-            onClick={() => void copy()}
-          >
+          <Button variant="ghost-muted" size="icon-xs" aria-label="复制文件路径" onClick={() => void copy()}>
             <Copy />
           </Button>
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label="在文件管理器中显示"
-            onClick={reveal}
-          >
+          <Button variant="ghost-muted" size="icon-xs" aria-label="在文件管理器中显示" onClick={reveal}>
             <ExternalLink />
           </Button>
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label="刷新文件"
-            onClick={() => refresh((v) => v + 1)}
-          >
+          <Button variant="ghost-muted" size="icon-xs" aria-label="刷新文件" onClick={() => refresh((v) => v + 1)}>
             <RefreshCw />
           </Button>
         </header>

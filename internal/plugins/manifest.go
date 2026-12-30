@@ -318,7 +318,7 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.8.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "storage:own") {
 				return m, errors.New("流水线自动化需要 Work 插件接口 >=1.8.0、原生 Worker 和插件私有存储")
 			}
-		case "testing:trial":
+		case "testing:web", "testing:trial":
 			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 || m.Execution != "sandboxed-ui" || slices.Contains(m.Capabilities, "testing:desktop") {
 				return m, errors.New("网页试跑需要 Work 插件接口 >=1.7.0、独立沙箱面板，且不能同时申请本机应用测试权限")
 			}

@@ -1,3 +1,4 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 'use client';
 
 import * as React from 'react';
@@ -5,7 +6,8 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 import * as SelectPrimitive from 'radix-ui/select';
 import { cva, type VariantProps } from 'class-variance-authority';
 
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
+import { FloatingLayerContext, useFloatingLayer } from './floating-layer';
 
 function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
   return <SelectPrimitive.Root data-slot="select" {...props} />;
@@ -70,6 +72,7 @@ function SelectTrigger({
 }
 
 function SelectContent({
+  ref,
   className,
   children,
   position = 'popper',
@@ -81,28 +84,32 @@ function SelectContent({
 }: React.ComponentProps<typeof SelectPrimitive.Content> & {
   portalContainer?: HTMLElement | null;
 }) {
+  const layer = useFloatingLayer(ref);
   return (
-    <SelectPrimitive.Portal container={portalContainer}>
-      <SelectPrimitive.Content
-        data-slot="select-content"
-        className={cn(
-          'border-floating-border bg-floating-surface text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-md border',
-          position === 'popper' && 'w-(--radix-select-trigger-width)',
-          className,
-        )}
-        position={position}
-        align={align}
-        sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
-        {...props}
-      >
-        <SelectScrollUpButton />
-        <SelectPrimitive.Viewport className="scrollbar-sleek min-h-0 w-full scroll-my-1 overscroll-contain p-1">
-          {children}
-        </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
-      </SelectPrimitive.Content>
-    </SelectPrimitive.Portal>
+    <FloatingLayerContext value={layer.owner}>
+      <SelectPrimitive.Portal container={portalContainer}>
+        <SelectPrimitive.Content
+          ref={layer.ref}
+          data-slot="select-content"
+          className={cn(
+            'border-floating-border bg-floating-surface text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-md border',
+            position === 'popper' && 'w-(--radix-select-trigger-width)',
+            className,
+          )}
+          position={position}
+          align={align}
+          sideOffset={sideOffset}
+          collisionPadding={collisionPadding}
+          {...props}
+        >
+          <SelectScrollUpButton />
+          <SelectPrimitive.Viewport className="scrollbar-sleek min-h-0 w-full scroll-my-1 overscroll-contain p-1">
+            {children}
+          </SelectPrimitive.Viewport>
+          <SelectScrollDownButton />
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </FloatingLayerContext>
   );
 }
 

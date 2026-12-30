@@ -1,3 +1,4 @@
+import { PageState } from '../../ui/page-state';
 import { AppService } from '@/mygo';
 import { useScopedRead } from '../../lib/use-scoped-read';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -174,13 +175,7 @@ function RunTable({ runs, open, task, empty }: Pick<HistoryProps, 'runs' | 'open
             );
           })}
         </div>
-        {!runs.length &&
-          (empty ?? (
-            <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
-              <p className="text-sm font-medium">暂无运行记录</p>
-              <p className="text-muted-foreground text-xs">触发自动化后，运行记录将显示在这里。</p>
-            </div>
-          ))}
+        {!runs.length && (empty ?? <PageState compact title="暂无运行记录" description="触发自动化后，运行记录将显示在这里。" />)}
         {more && (
           <div className="flex shrink-0 justify-center px-3 py-2">
             <Button variant="outline" size="sm" onClick={loadMore}>
@@ -301,7 +296,7 @@ export function RecentRuns({ runs, open, all }: { all: () => void } & HistoryPro
         最近运行<span className="font-normal tabular-nums">{runs.length}</span>
       </h3>
       {!runs.length ? (
-        <p className="text-muted-foreground px-4 py-3 text-sm">暂无运行记录</p>
+        <PageState compact title="暂无运行记录" />
       ) : (
         <>
           <ul>

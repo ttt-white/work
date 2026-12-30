@@ -36,9 +36,8 @@ if (archiveSDK) {
   env = prepareSDKArchive(env);
 }
 if (process.platform === 'darwin' && targets.some((t) => t.startsWith('darwin/')) && flag('sign') === undefined) {
-  if (hasMacIdentity(env.WORK_MACOS_KEYCHAIN)) env.WORK_MACOS_SIGN = '1';
-  else if (env.WORK_MACOS_SIGN === '1') throw Error('缺少 Work 固定签名证书，已停止构建。');
-  else console.warn('未安装 Work 固定签名证书，本次本地构建使用临时签名。');
+  if (hasMacIdentity(env.WORK_MACOS_KEYCHAIN, { distribution: env.WORK_MACOS_RELEASE === '1' })) env.WORK_MACOS_SIGN = '1';
+  else throw Error('缺少 Work 的 Apple 代码签名证书及私钥，已停止构建。请导入证书；开发调试可使用 pnpm dev。');
 }
 // Reuse the existing dist but refresh the generated digest when switching
 // archive/embedded modes or architectures without running Vite again.

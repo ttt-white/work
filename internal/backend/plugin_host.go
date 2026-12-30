@@ -120,6 +120,11 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		Value, Input, Expected                         json.RawMessage
 	}
 	limit := 128 << 10
+	if method == "testing.assets.import" {
+		limit = 16 << 20
+	} else if strings.HasPrefix(method, "testing.assets.") {
+		limit = 2 << 20
+	}
 	if method == "plugin.request" || method == "storage.set" {
 		limit = pluginStorageValueBytes + 1024 // key and envelope
 	}
@@ -183,7 +188,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 			s.mu.Unlock()
 			return v, e
 		}
-		if i.has(trialCapability) && strings.HasPrefix(method, "testing.") {
+		if (i.has(trialCapability) || i.has(webTestingCapability)) && slices.Contains(webMethodsFor(surface, i), method) {
 			if method == "testing.trial.status" {
 				defer s.mu.Unlock()
 				return map[string]bool{"granted": i.granted(scope, trialCapability), "supported": s.webTests != nil && webRelease.available()}, nil

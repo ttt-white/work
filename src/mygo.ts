@@ -978,6 +978,30 @@ export interface McpServerEntry {
   transport: string;
 }
 
+/**
+ * These bindings are local-only and are deliberately absent from the remote
+ * method whitelist. A paired device still sees only its own task catalogue.
+ */
+export interface MobileChatContinuation {
+  failure?: string;
+  permissionMode?: string;
+  plan?: boolean;
+  id: string;
+  kind: string;
+  workspace: string;
+  branch: string;
+  agent: string;
+  model: string;
+  resume?: CodexResume;
+  prompt: string;
+  startedAt: number;
+  done: boolean;
+  tabId: string;
+  previousMessageId: string;
+  messageId: string;
+  effort: string;
+}
+
 export interface Model {
   agent: string;
   value: string;
@@ -1980,6 +2004,11 @@ export interface UsageTotals {
   cacheHitRate: number;
 }
 
+export interface WindowCloseSettings {
+  mode: string;
+  revision: number;
+}
+
 /**
  * Tool activity is a live preview keyed by dispatch. Neither arguments nor
  * tool results are fed back to the coordinator or written to the run journal.
@@ -2410,6 +2439,7 @@ export const AppService = {
    * compatibility; the desktop UI opens an embedded in-app PTY tab via TerminalStart).
    */
   continueInTerminal: bind<[ContinueInTerminalRequest], ContinueInTerminalResult>("AppService.ContinueInTerminal", (req: ContinueInTerminalRequest) => [req]),
+  controlMobileChatTurn: bind<[string, string, string], void>("AppService.ControlMobileChatTurn", (id: string, action: string, approval: string) => [id, action, approval]),
   copyPreviewImage: bind<[string], void>("AppService.CopyPreviewImage", (dataURL: string) => [dataURL]),
   copyWorkspaceItems: bind<[string, string[]], void>("AppService.CopyWorkspaceItems", (projectPath: string, paths: string[]) => [projectPath, paths]),
   createMarkdown: bind<[WorkspaceFileScope, string], MarkdownDocument>("AppService.CreateMarkdown", (scope: WorkspaceFileScope, template: string) => [scope, template]),
@@ -2445,9 +2475,11 @@ export const AppService = {
    */
   finishBlankMarkdown: bind<[string, boolean], void>("AppService.FinishBlankMarkdown", (receipt: string, discard: boolean) => [receipt, discard]),
   finishDictation: bind<[string], void>("AppService.FinishDictation", (id: string) => [id]),
+  followMobileChatTurn: bind<[string, Channel<TurnUpdate>], TurnResult>("AppService.FollowMobileChatTurn", (id: string, out: Channel<TurnUpdate>) => [id, out]),
   generateCommitMessage: bind<[string, string, CommitMessageRecipe], string>("AppService.GenerateCommitMessage", (path: string, branch: string, recipe: CommitMessageRecipe) => [path, branch, recipe]),
   getAgentCLIInstallation: bind<[string], AgentCLIInstallation>("AppService.GetAgentCLIInstallation", (id: string) => [id]),
   getAwakeStatus: bind<[], AwakeStatus>("AppService.GetAwakeStatus", () => []),
+  getWindowCloseSettings: bind<[], WindowCloseSettings>("AppService.GetWindowCloseSettings", () => []),
   gitBisectStatus: bind<[string], GitBisectState>("AppService.GitBisectStatus", (path: string) => [path]),
   gitCommitReferences: bind<[string, string], GitHistoryRef[]>("AppService.GitCommitReferences", (root: string, hash: string) => [root, hash]),
   /**
@@ -2513,6 +2545,7 @@ export const AppService = {
   markdownTemplates: bind<[string], string[]>("AppService.MarkdownTemplates", (projectPath: string) => [projectPath]),
   mcpServers: bind<[string, string], McpServerCatalog>("AppService.McpServers", (workspacePath: string, agent: string) => [workspacePath, agent]),
   mergeGitHubPull: bind<[GitHubMergeTarget, string, string, boolean], GitHubMergeResult>("AppService.MergeGitHubPull", (target: GitHubMergeTarget, method: string, checks: string, deleteBranch: boolean) => [target, method, checks, deleteBranch]),
+  mobileChatContinuations: bind<[string[]], MobileChatContinuation[]>("AppService.MobileChatContinuations", (seen: string[]) => [seen]),
   moveWorktrees: bind<[string, string[], WorkspaceStatus], WorkspaceBoard>("AppService.MoveWorktrees", (repositoryPath: string, ids: string[], status: WorkspaceStatus) => [repositoryPath, ids, status]),
   nextDictationEvent: bind<[string], DictationEvent>("AppService.NextDictationEvent", (id: string) => [id]),
   /**
@@ -2752,9 +2785,10 @@ export const AppService = {
   setGitHubProject: bind<[string, string, string, boolean], void>("AppService.SetGitHubProject", (path: string, previous: string, repository: string, notifications: boolean) => [path, previous, repository, notifications]),
   setOpenInApplications: bind<[OpenInApplication[]], OpenInApplication[]>("AppService.SetOpenInApplications", (items: OpenInApplication[]) => [items]),
   setUsagePolicy: bind<[number, string, UsagePrice, string, number], void>("AppService.SetUsagePolicy", (revision: number, model: string, price: UsagePrice, project: string, budget: number) => [revision, model, price, project, budget]),
+  setWindowCloseMode: bind<[string], WindowCloseSettings>("AppService.SetWindowCloseMode", (mode: string) => [mode]),
   /**
-   * SetWindowCloseState keeps only two flags in the main process. As in Orca,
-   * an explicit application quit already consents to stopping local work.
+   * SetWindowCloseState keeps only two renderer flags in the main process.
+   * Application quit checks running work independently of tab-close preferences.
    */
   setWindowCloseState: bind<[boolean, boolean], void>("AppService.SetWindowCloseState", (edited: boolean, checkWork: boolean) => [edited, checkWork]),
   setWorkerDisposition: bind<[string, string, string], void>("AppService.SetWorkerDisposition", (id: string, workerID: string, action: string) => [id, workerID, action]),
@@ -3014,6 +3048,7 @@ export const events = {
   workspaceNotificationClicked: event<string>("workspace-notification-clicked"),
   openInApplicationsChanged: event<boolean>("open-in-applications-changed"),
   usageChanged: event<boolean>("usage-changed"),
+  windowCloseChanged: event<WindowCloseSettings>("window-close-changed"),
   workspaceConfirmationRequested: event<WorkspaceConfirmation>("workspace-confirmation-requested"),
   workspaceConfirmationClosed: event<string>("workspace-confirmation-closed"),
   workspaceFilesDropped: event<WorkspaceDrop>("workspace-files-dropped"),

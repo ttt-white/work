@@ -35,6 +35,7 @@ export const pluginKinds: Record<string, string> = {
   vmRecipes: '虚拟机配方',
 };
 export const permissions: Record<string, string> = {
+  'testing:web': '网页自动化测试 · 管理用例、录制、执行和回放，共用本地运行环境',
   'testing:trial': '网页试跑 · 管理测试用例和回放，逐次确认后操作网页、调用测试模型或运行本机脚本',
   'testing:desktop': '管理 Work 项目的本机测试方案和脱敏记录，读取选定窗口，经逐次确认后控制该窗口',
   'worklog:manage': '记录本机所有现有和新增项目的工作，读写该插件的工作日志',
@@ -52,7 +53,7 @@ export const permissions: Record<string, string> = {
   'workspace:write': '操作工作区',
 };
 export const isRead = (name: string) =>
-  ['chat:read', 'workspace:read', 'agent:read', 'testing:desktop', 'testing:trial'].includes(name);
+  ['chat:read', 'workspace:read', 'agent:read', 'testing:desktop', 'testing:trial', 'testing:web'].includes(name);
 export const sourceName = (s: Source) => {
   if (s.kind === 'builtin') return '内置';
   if (s.kind === 'folder') return '本地目录';
@@ -249,6 +250,9 @@ export function leftSidebarPanels(snapshot: PluginSnapshot | null): RailPanel[] 
 export type PluginPageTarget = {
   panel: string;
   scope: PluginRef;
+  session?: string;
+  projectUpdates?: boolean;
+  switching?: boolean;
   route?: import('../../../packages/plugin-sdk/src/sdk').JSONValue;
 };
 

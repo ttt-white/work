@@ -806,7 +806,10 @@ func (s *AppService) TerminalResize(ctx context.Context, id string, cols uint16,
 // alone is idle. A job can be running in the background even while that
 // shell owns the foreground process group again.
 func (s *AppService) TerminalHasWork(ctx context.Context, ids []string) bool {
-	window := workspaceWindowID(ctx)
+	return s.terminalHasWork(ctx, workspaceWindowID(ctx), ids)
+}
+
+func (s *AppService) terminalHasWork(ctx context.Context, window int, ids []string) bool {
 	manager := s.ensureTerminals()
 	roots := make(map[int]bool)
 	manager.Mu.Lock()

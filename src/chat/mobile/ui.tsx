@@ -67,29 +67,44 @@ export function Sheet({
   close,
   children,
   back,
+  role,
+  descriptionId,
+  restoreFocus,
 }: {
   title: string;
   close: () => void;
   children: ReactNode;
   back?: () => void;
+  role?: 'dialog' | 'alertdialog';
+  descriptionId?: string;
+  restoreFocus?: HTMLElement | null;
 }) {
   const swipe = useSwipeBack(back ?? close);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
-    return () => dialog.close();
-  }, []);
+    dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
+    };
+  }, [restoreFocus]);
   return (
     <dialog
       {...swipe}
       aria-label={title}
+      aria-describedby={descriptionId}
+      role={role}
       ref={ref}
       className="bg-surface text-ink mx-auto mt-auto w-full max-w-lg rounded-t-3xl backdrop:bg-black/45 sm:mb-auto sm:rounded-3xl"
       style={{ maxHeight: 'calc(var(--view-height, 100dvh) - 1rem)' }}
       onCancel={(e) => {
         e.preventDefault();
         close();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) close();

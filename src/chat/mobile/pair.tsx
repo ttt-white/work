@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import { Check, Clipboard, Copy, Fingerprint, Laptop, LoaderCircle, ScanQrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Device, Status } from '../../mygo';
@@ -51,6 +52,7 @@ type PairProps = {
   connected: (id: string) => void;
 };
 export function Pair({ client, status, initial, incoming, close, connected }: PairProps) {
+  const confirmAction = useConfirm(client);
   const [screen, setScreen] = useState<PairMode | 'review' | 'waiting'>(initial);
   const [input, setInput] = useState('');
   const [view, setView] = useState<Preview>();
@@ -261,7 +263,14 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
                 className="action"
                 onClick={() =>
                   void run(async () => {
-                    if (status.requestExpires && !window.confirm('重新生成会使原申请失效。确定继续？')) return;
+                    if (
+                      status.requestExpires &&
+                      !(await confirmAction('重新生成会使原申请失效。确定继续？', {
+                        title: '重新生成申请',
+                        confirmLabel: '重新生成',
+                      }))
+                    )
+                      return;
                     setRequest(await client.request());
                   })
                 }

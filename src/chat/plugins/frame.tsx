@@ -174,6 +174,11 @@ export default function PluginFrame({
     channel.current?.postMessage({ kind: 'evt', event: 'theme', payload: designTokens(previewTheme) });
   }, [shell.theme, theme, previewTheme]);
   const { key, hash, project, epoch, identity } = scope;
+  const nextScope = useRef(scope);
+  const projectUpdates = useRef(false);
+  useLayoutEffect(() => {
+    nextScope.current = scope;
+  }, [scope]);
   const { kind, id } = item;
   const surface = page ? 'leftSidebar' : kind;
   const extensions = JSON.stringify(item.extensions);
@@ -190,6 +195,11 @@ export default function PluginFrame({
     if (!projectPage || projects?.key !== pageKey(target) || !resolvePluginPage(getPlugins(), target))
       throw new Error('当前项目已变化，请重新打开插件');
     if (method === 'work.currentProject') return projects.displayName ? { displayName: projects.displayName } : null;
+    if (method === 'work.enableProjectUpdates') {
+      projects.enableUpdates();
+      projectUpdates.current = true;
+      return;
+    }
     if (method === 'work.setProjectSwitchBlocked') {
       const blocked = (params as { blocked?: unknown } | null)?.blocked;
       if (typeof blocked !== 'boolean') throw new Error('无效的项目切换状态');
@@ -204,18 +214,22 @@ export default function PluginFrame({
   });
   const panelMethods = useEffectEvent(() => extraMethods);
   const emit = usePanelEvents(visible, (event, payload) => channel.current?.postMessage({ kind: 'evt', event, payload }));
-  const lastProjectName = useRef(projects?.displayName);
+  const projectBinding = JSON.stringify([project, epoch, identity]);
+  const lastProjectName = useRef({ name: projects?.displayName, binding: projectBinding });
   useLayoutEffect(() => {
-    if (!visible || !projects || projects.displayName === lastProjectName.current) return;
-    lastProjectName.current = projects.displayName;
-    if (ready && projectReader) emit('host.methodsChanged', {});
-  }, [ready, visible, projectReader, projects, emit]);
+    if (!visible || !projects) return;
+    const previous = lastProjectName.current;
+    lastProjectName.current = { name: projects.displayName, binding: projectBinding };
+    if (ready && projectReader && previous.binding === projectBinding && previous.name !== projects.displayName)
+      emit('host.methodsChanged', {});
+  }, [ready, visible, projectReader, projects, projectBinding, emit]);
   const desktopGranted = useDesktopGrant(scope);
   const previousAccess = useRef(trialAccess);
   useLayoutEffect(() => {
     if (previousAccess.current === trialAccess) return;
     previousAccess.current = trialAccess;
-    if (ready && manifest.capabilities.includes('testing:trial')) emit('host.methodsChanged', {});
+    if (ready && manifest.capabilities.some((value) => ['testing:trial', 'testing:web'].includes(value)))
+      emit('host.methodsChanged', {});
   }, [trialAccess, ready, manifest, emit]);
   const previousDesktopGrant = useRef(desktopGranted);
   useLayoutEffect(() => {
@@ -232,6 +246,7 @@ export default function PluginFrame({
     const began = performance.now();
     const node = frame.current;
     if (!node) return;
+    const reused = channel.current;
     const ctrl = new AbortController(),
       opts = { signal: ctrl.signal };
     const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
@@ -240,7 +255,7 @@ export default function PluginFrame({
       windowStart = 0,
       inflight = 0;
     const watchdog = window.setTimeout(() => stop('插件页面未在规定时间内连接'), 15000);
-    function stop(message?: string) {
+    function stop(message?: string, keep = false) {
       if (ctrl.signal.aborted) return;
       dismissWeb();
       clearTimeout(watchdog);
@@ -253,8 +268,11 @@ export default function PluginFrame({
         desktopInstance.current = '';
         dismissDesktop();
       }
-      channel.current?.close();
-      channel.current = null;
+      if (keep) channel.current?.postMessage({ kind: 'projectChanging' });
+      else {
+        channel.current?.close();
+        channel.current = null;
+      }
       flushing.current?.finish('插件页面已关闭');
       void PluginService.detachFrame(nonce).catch(() => {});
       if (message) {
@@ -264,7 +282,7 @@ export default function PluginFrame({
       }
     }
     async function receive(port: MessagePort, { data }: MessageEvent) {
-      if (ctrl.signal.aborted || port !== channel.current || !data || typeof data !== 'object') return;
+      if (ctrl.signal.aborted || port !== channel.current || !data || typeof data !== 'object' || data.context !== nonce) return;
       const now = performance.now();
       if (now - windowStart > 10000) {
         windowStart = now;
@@ -331,7 +349,9 @@ export default function PluginFrame({
           )
             throw new Error('请在可见的工作日志面板中操作');
           const desktop = desktopInstance.current === nonce;
-          const web = methods.includes('testing.trial.status') && method.startsWith('testing.');
+          const web =
+            (methods.includes('testing.trial.status') || methods.includes('testing.runtime.status')) &&
+            method.startsWith('testing.');
           if (web && (!node || previewTheme || document.hidden || !node.getClientRects().length))
             throw Error('请在可见的网页试跑页面操作');
           if (
@@ -480,10 +500,11 @@ export default function PluginFrame({
           }
         }
         tracePlugin(debug, '调用', method, performance.now() - now);
-        if (channel.current === port) port.postMessage({ kind: 'res', id: data.id, result });
+        if (!ctrl.signal.aborted && channel.current === port) port.postMessage({ kind: 'res', id: data.id, result });
       } catch (e) {
         tracePlugin(debug, '错误', method, performance.now() - now);
-        if (channel.current === port) port.postMessage({ kind: 'res', id: data.id, error: pluginError(e) });
+        if (!ctrl.signal.aborted && channel.current === port)
+          port.postMessage({ kind: 'res', id: data.id, error: pluginError(e) });
       } finally {
         inflight--;
       }
@@ -513,11 +534,12 @@ export default function PluginFrame({
       mark(true);
     }
     window.addEventListener('message', connect, opts);
+    if (reused) reused.onmessage = (event) => void receive(reused, event);
     const off = subscribePanel(current, id, nonce, (event, payload) => {
       if (!ctrl.signal.aborted && channel.current) emit(event, payload);
     });
     void Promise.all([
-      panelAsset(current, surface, id, ctrl.signal),
+      reused ? Promise.resolve('') : panelAsset(current, surface, id, ctrl.signal),
       PluginService.methods.with(opts)(current, surface, id, nonce),
     ])
       .then(([html, list]) => {
@@ -527,12 +549,23 @@ export default function PluginFrame({
         }
         methods = list.some((m) => m === 'model.list' || m === 'worklog.models') ? [...list, 'model.pick'] : list;
         if (page && list.includes('testing.desktop.select')) desktopInstance.current = nonce;
-        node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods(), pageState());
+        if (reused) {
+          clearTimeout(watchdog);
+          reused.postMessage({ kind: 'projectChanged', nonce, methods, state: pageState()?.getSerialized() ?? 'null' });
+        } else
+          node.srcdoc = frameHTML(html, methods, nonce, doc ? 'editor' : page ? 'page' : 'panel', panelMethods(), pageState());
       })
       .catch((e) => stop(pluginError(e)));
     return () => {
       off();
-      stop();
+      const next = nextScope.current;
+      stop(
+        undefined,
+        projectUpdates.current &&
+          (next.project !== project || next.epoch !== epoch || next.identity !== identity) &&
+          next.key === key &&
+          next.hash === hash,
+      );
     };
   }, [
     key,

@@ -33,30 +33,32 @@ type RemoteTask struct {
 	Done           bool         `json:"done"`
 }
 type remoteTurn struct {
-	owner            *remoteWorkspace
-	desktopTab       chatOwner
-	messageID        string
-	conversation     string
-	longPrompt       string
-	prior            []SessionMessagePreview
-	effort           string
-	pending          *TurnApproval
-	pendingSeq       uint64
-	stopped          bool
-	changes          []remoteTaskChange
-	changeRevision   uint64
-	changesTruncated bool
-	patchBytes       int
-	mu               sync.Mutex
-	task             RemoteTask
-	cancel           context.CancelFunc
-	updates          []TurnUpdate
-	sizes            []int
-	bytes            int
-	seq              uint64
-	changed          chan struct{}
-	result           TurnResult
-	failure          string
+	owner             *remoteWorkspace
+	desktopTab        chatOwner
+	messageID         string
+	previousMessageID string
+	chatSequence      uint64
+	conversation      string
+	longPrompt        string
+	prior             []SessionMessagePreview
+	effort            string
+	pending           *TurnApproval
+	pendingSeq        uint64
+	stopped           bool
+	changes           []remoteTaskChange
+	changeRevision    uint64
+	changesTruncated  bool
+	patchBytes        int
+	mu                sync.Mutex
+	task              RemoteTask
+	cancel            context.CancelFunc
+	updates           []TurnUpdate
+	sizes             []int
+	bytes             int
+	seq               uint64
+	changed           chan struct{}
+	result            TurnResult
+	failure           string
 }
 type remoteBatch struct {
 	Prompt  string                  `json:"Prompt,omitempty"`
@@ -97,7 +99,7 @@ func newChatTurn(owner *remoteWorkspace, id string, req TurnRequest) *remoteTurn
 
 // Only the hosting app owns these contexts. Losing a socket, closing the
 // client window or detaching a reader cannot interrupt an active turn.
-func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest, takeover bool) error {
+func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest, takeover bool, source ...*remoteTurn) error {
 	if len(id) < 16 || len(id) > 96 || strings.ContainsAny(id, "/\r\n") {
 		return errors.New("无效的任务标识")
 	}
@@ -146,10 +148,25 @@ func (w *remoteWorkspace) startTurn(app *AppService, id string, req TurnRequest,
 		ctx = context.WithValue(ctx, reservedThreadKey{}, req.Resume.ThreadID)
 	}
 	t := newChatTurn(w, id, req)
+	if len(source) != 0 && source[0] != nil {
+		previous := source[0]
+		t.desktopTab, t.conversation = previous.desktopTab, previous.conversation
+		t.previousMessageID, t.messageID = previous.messageID, "mobile-reply-"+id
+		if err := app.retainMobileContinuationLocked(t); err != nil {
+			cancel()
+			if release != nil {
+				release()
+			}
+			return err
+		}
+	}
 	t.cancel = cancel
 	w.turns[id] = t
 	w.signalTasksLocked()
 	ctx = context.WithValue(ctx, remoteChangeKey{}, t)
+	if t.desktopTab.tab != "" {
+		ctx = context.WithValue(ctx, desktopChatKey{}, t)
+	}
 	go func() {
 		defer cancel()
 		result, err := StreamTurn(app, ctx, req, t.append)

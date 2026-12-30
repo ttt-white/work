@@ -110,7 +110,12 @@ export type HostTranscript = {
   effort: string;
   resume?: CodexResume;
 };
-export type ChatRequest = TurnRequest & { desktopTurn?: string; session?: SessionRef; sessionVersion?: string };
+export type ChatRequest = TurnRequest & {
+  desktopTurn?: string;
+  parentTurn?: string;
+  session?: SessionRef;
+  sessionVersion?: string;
+};
 export const unsupported = (error: unknown) => /远程窗口不支持此操作|手机端不支持此操作/.test(message(error));
 type Methods = BuiltIn & {
   desktopChats(path: string): Promise<DesktopChats>;

@@ -1,9 +1,10 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import { useMemo } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
+import { Label } from './label';
+import { Separator } from './separator';
 
 function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>) {
   return (

@@ -22,7 +22,7 @@ Work 是一款多智能体开发工作台，支持 macOS、Windows 和 Linux。�
 
 | 系统 | 如何选择 | 安装说明 |
 | --- | --- | --- |
-| macOS 13+ | 在「关于本机」查看 Apple 芯片或 Intel | 打开 DMG，将 Work 拖入「应用程序」。应用使用自签名证书，尚未经过 Apple 公证 |
+| macOS 13+ | 在「关于本机」查看 Apple 芯片或 Intel | 打开 DMG，将 Work 拖入「应用程序」。应用尚未经过 Apple 公证 |
 | Windows 11 | 在「设置 → 系统 → 系统信息」查看 x64 或 ARM64 | 运行 EXE 安装包。需要 WebView2，安装包尚未进行发行商签名 |
 | Linux | 运行 `uname -m`，输出 `x86_64` 时选 x64，输出 `aarch64` 时选 ARM64 | 需要 GTK 4.14+ 和 WebKitGTK 6.0。将 `install.sh` 与 TAR.GZ 包放在同一目录，运行 `sh install.sh`。也可从[发布页](https://github.com/ttt-white/work/releases/latest)获取 DEB 或 RPM |
 
@@ -43,7 +43,7 @@ Work 是一款多智能体开发工作台，支持 macOS、Windows 和 Linux。�
 
 - **校验安装包**　在 macOS 运行 `shasum -a 256 文件名`，在 Linux 运行 `sha256sum 文件名`，在 Windows PowerShell 运行 `Get-FileHash 文件名 -Algorithm SHA256`。将输出与该版本的 `SHA256SUMS` 比较。
 - **更新**　在「设置 → 通用 → Work 更新」手动检查。支持自行更新的安装默认会在启动后及运行期间每天检查一次。开启自动下载并安装后，Work 会验证更新签名，下次启动使用新版本。通过系统包管理器安装的版本请从原渠道更新。
-- **macOS 钥匙串**　从临时签名版首次升级到固定自签名版时，钥匙串可能重新请求授权。确认请求来自受信任的 Work 后，可选择「始终允许」。后续使用同一证书的版本可沿用授权。
+- **macOS 钥匙串**　旧版自签名程序可能在每次更新后重新请求授权。升级到 Apple 团队签名版本时，系统仍可能要求授权一次；确认请求来自受信任的 Work 后，选择「始终允许」，后续同一团队签名的版本可沿用授权。
 - **配置与草稿**　新安装使用 `com.ttjl.work`。只有旧版 `com.ttjl.chat` 目录时，Work 会沿用其中的项目、插件和远程配置。两处同时存在时优先使用新目录，不自动合并。相同 WebView 存储空间内的旧偏好和草稿会迁移。系统可能分配新的存储空间，升级前请先保存未发送的草稿。
 - **旧版工具**　命令行工具现名为 `work`，新配对链接以 `work://pair/v1#` 开头。旧版配对链接仍可读取。
 

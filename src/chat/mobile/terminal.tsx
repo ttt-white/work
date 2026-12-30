@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as Xterm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
@@ -30,6 +31,7 @@ export default function Terminal(props: PaneProps) {
   const [prefs, setPrefs] = useState<TerminalPrefs>({ font: 13, commands: [] });
   const [tools, setTools] = useState(false);
   const [selected, setSelected] = useState('');
+  const confirmClose = useConfirm(call);
   const active = sessions.find((t) => t.id === selected) ?? sessions.find((t) => !t.done) ?? sessions[0];
   const { busy, run, notice } = useAction();
   const start = () =>
@@ -85,8 +87,14 @@ export default function Terminal(props: PaneProps) {
               aria-label="结束终端"
               className="icon text-bad"
               disabled={!connected || busy || active.done}
-              onClick={() => {
-                if (confirm('结束这个终端及其中运行的进程？'))
+              onClick={async () => {
+                if (
+                  await confirmClose('结束这个终端及其中运行的进程？', {
+                    title: '结束终端',
+                    confirmLabel: '结束',
+                    destructive: true,
+                  })
+                )
                   void run(async () => {
                     await call('terminalClose', active.id);
                     await reloadTasks(true);
@@ -139,6 +147,7 @@ function Screen({
   close: () => void;
 }) {
   const { connected, visible, call } = props;
+  const confirmReplace = useConfirm(call);
   const mount = useRef<HTMLDivElement>(null);
   const terminal = useRef<Xterm | null>(null);
   const [input, setInput] = props.draft('terminal:' + task.id);
@@ -252,8 +261,8 @@ function Screen({
           prefs={prefs}
           save={save}
           disabled={!enabled || sending}
-          insert={(value) => {
-            if (input && !confirm('替换尚未发送的命令？')) return;
+          insert={async (value) => {
+            if (input && !(await confirmReplace('替换尚未发送的命令？', { title: '替换命令', confirmLabel: '替换' }))) return;
             setInput(value);
             close();
           }}

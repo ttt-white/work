@@ -53,6 +53,8 @@ const suites = [
       'WindowsWorkerCancellation',
       'WindowsTurnOwnership',
       'WindowsShellArguments',
+      'WindowsAgentCommandLocations',
+      'WindowsNodeCommandSearchPaths',
     ],
   ],
   [
@@ -70,6 +72,7 @@ const suites = [
       'EditorDocumentFormatsAndIdentity',
     ],
   ],
+  ['internal/frontend', ['ArchiveReplacement']],
   ['internal/orchestration', ['IPCRequestAtDecoderBoundary', 'IPCDisconnectCancelsHandler']],
 ];
 const verified = [];

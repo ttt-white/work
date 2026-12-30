@@ -47,13 +47,16 @@ git push --atomic origin main refs/tags/v0.1.1
 - 完整本机构建需要 macOS、完整 Xcode、Go（版本见 `go.mod`）、Node.js、pnpm、NSIS、zip 和 unzip。执行 `pnpm install --frozen-lockfile` 后，使用安全的环境变量注入更新私钥并运行 `pnpm release:build`。产物写入 `build/releases/vX.Y.Z/`。运行 `pnpm release:verify` 可独立核对文件、版本、URL、双签名、日志及摘要，无需私钥。
 - 安装包用户可核对发布页的 `SHA256SUMS`。macOS 使用 `shasum -a 256 文件名`，Linux 使用 `sha256sum 文件名`，Windows PowerShell 使用 `Get-FileHash 文件名 -Algorithm SHA256`。
 
-### macOS 固定自签名
+### macOS 签名与钥匙串授权
 
-Work 0.1.0 和 0.1.1 的公开版采用临时签名。切换到固定签名时，macOS 可能要求再授权一次。保持应用标识 `com.ttjl.work` 和证书不变，已获「始终允许」的钥匙串项目就能跨版本识别 Work。自签名不提供 Apple 公证或 Developer ID 身份，无需将证书加入系统信任列表。
+Work 0.1.0 和 0.1.1 使用临时签名，0.2.2 和 0.3.1 改用固定自签名。固定自签名仍无法解决更新后的重复授权：macOS 的登录钥匙串会把这类程序分配到 `cdhash:` 分区，每次二进制变化都会产生不同的分区。即便应用标识、证书和 designated requirement 相同，旧授权仍不能自动覆盖新版本。此前关于固定自签名可沿用授权的说明有误。
 
-- **本机构建**　将同一份加密的 PKCS#12 备份导入登录钥匙串后，运行 `pnpm build`。脚本按[证书指纹](../scripts/release/macos-sign.mjs)选择身份。没有证书的开发者仍能使用临时签名构建。`pnpm dev` 继续沿用 MyGo 的开发身份和独立钥匙串项目。
-- **自动发布**　`work-release` 环境中的 `WORK_MACOS_CERTIFICATE_P12` 保存加密 P12 的单行 Base64，`WORK_MACOS_CERTIFICATE_PASSWORD` 保存其随机密码（64 位小写十六进制）。保管好两者的独立离线备份，切勿将它们写入仓库或日志。证书丢失时应恢复备份，重新创建同名证书会改变身份。
-- **签名校验**　CI 在临时钥匙串中导入证书，并在签名期间将它加入构建用户的钥匙串搜索列表。MyGo 打包前签署原生库、内置命令行工具和 `Work.app`，再创建 DMG 和自动更新归档。构建成功或失败后都会恢复原搜索列表并清理临时钥匙串。发布脚本会解开两种架构的 macOS 更新包，逐一验证应用签名。缺少证书或身份不匹配时会停止发布。本机可用 `codesign -d -r- /Applications/Work.app` 检查身份，两个版本的 `designated` 应包含相同的应用标识和证书指纹。
+现在使用 Apple 签发的证书和固定团队 `88VHLXZ7KV`。macOS 为这些程序使用稳定的 `teamid:` 分区；应用自身的 designated requirement 同时约束 Apple 证书链、团队和 `com.ttjl.work` 标识。由此可以在同一团队内更新和轮换证书。首次从自签名版升级时，系统仍可能要求授权一次；选择「始终允许」后，后续同团队签名的版本可沿用授权。钥匙串本身锁定时，仍需要正常解锁。修复不删除或放宽既有钥匙串条目的访问控制，也不把密钥移到明文文件。
+
+- **本机构建**　导入本团队的 Developer ID Application 证书及私钥后运行 `pnpm build`；本地验证也可使用本团队的 Apple Development 证书。脚本从证书的 OU 字段识别团队，不依赖证书名称中的括号编号，优先选择发布证书。缺少 Apple 签名身份时停止普通打包，不再静默退回自签名。`pnpm dev` 保留 MyGo 的开发身份和独立钥匙串项目。
+- **自动发布**　必须将 `work-release` 环境中的旧自签名凭据替换为本团队的 Developer ID Application 证书及私钥。`WORK_MACOS_CERTIFICATE_P12` 保存加密 P12 的单行 Base64，`WORK_MACOS_CERTIFICATE_PASSWORD` 保存其随机密码（64 位小写十六进制）。保管好两者的独立离线备份，切勿将它们写入仓库或日志。开发证书、自签名证书、其他团队的证书以及缺少私钥的证书都不能用于正式发布。证书签名与 Apple 公证是两个步骤；目前发布流程未执行公证。
+- **签名校验**　CI 在临时钥匙串中导入证书，并在签名期间将它加入构建用户的钥匙串搜索列表。MyGo 打包前签署原生库、内置命令行工具和 `Work.app`，再创建 DMG 和自动更新归档。构建成功或失败后都会恢复原搜索列表并清理临时钥匙串。发布脚本会解开两种架构的更新包，验证 Apple 发布证书链、团队、应用标识和固定的 designated requirement。缺少证书或身份不匹配时会停止发布。
+- **跨版本回归**　`node --experimental-strip-types --test tests/macos-signing.test.mts` 在 macOS 上用两个内容不同的已签名测试程序操作独立的临时钥匙串，关闭所有交互，验证第二个版本能读取第一个版本保存的测试值，同时验证同名临时签名程序仍被拒绝。它不读取或修改用户的真实密钥。未安装本团队证书时，本地运行会跳过；正式构建导入证书后必须通过这项测试。
 
 ## 官网
 

@@ -454,7 +454,41 @@ test('opening a session in another folder never commits a blank chat and preserv
   assert.equal(await input.innerText(), '只属于原文件夹的草稿');
 });
 
-test('a running chat remains archived as its thread ID arrives, and a new conversation in that tab is visible', async (t) => {
+test('sidebar archive closes every card for the session and preserves other chats across projects', async (t) => {
+  const page = await open(t);
+  for (let i = 0; i < 2; i++) {
+    await row(page, 1).locator('.orca-vault-row-hit').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '在新聊天中打开历史', exact: true }).click();
+    await page.waitForFunction(
+      (count) =>
+        [...document.querySelectorAll('[data-tab-id]')].filter((el) => el.textContent.includes('排查任务超时')).length === count,
+      i + 1,
+    );
+  }
+  const targetIds = await page
+    .locator('[data-tab-id]')
+    .filter({ hasText: '排查任务超时' })
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-tab-id')));
+  assert.equal(targetIds.length, 2);
+  await folder(page, 'beta').locator('[data-sidebar-session="codex:9"] .app-session-hit').click();
+  const other = page.locator('[data-tab-id]').filter({ hasText: '测试页面切换' });
+  await other.waitFor();
+  const entry = folder(page, 'alpha').locator('[data-sidebar-session="codex:1"]');
+  await entry.hover();
+  await entry.getByRole('button', { name: '会话操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '归档会话', exact: true }).click();
+  await entry.waitFor({ state: 'detached' });
+  for (const id of targetIds) await page.locator('[data-tab-id="' + id + '"]').waitFor({ state: 'detached' });
+  await other.waitFor();
+  await page.locator('[data-sidebar-active-path="/beta"]').waitFor();
+  await page.locator('[data-toast-undo]').click();
+  await entry.waitFor();
+  await entry.locator('.app-session-hit').click();
+  await page.locator('[data-active-group] [data-tab-id]').filter({ hasText: '排查任务超时' }).waitFor();
+  await other.waitFor();
+});
+
+test('archiving a running chat can be cancelled, then closes the card using its late thread ID', async (t) => {
   const page = await open(t);
   const input = page.locator('[data-active-group] [data-native-chat-prompt-editor]');
   const send = async (text) => {
@@ -466,8 +500,10 @@ test('a running chat remains archived as its thread ID arrives, and a new conver
     window.mygo.callWith = async (method, args, ...rest) => {
       if (method === 'AppService.Chat' && !window.finishFirstTurn) {
         await new Promise((done) => {
-          window.finishFirstTurn = () => {
+          window.resumeFirstTurn = () => {
             args[1].listener({ resume: { threadId: '01945678-1234-7000-9000-123456789012', filePath: '/test/session.jsonl' } });
+          };
+          window.finishFirstTurn = () => {
             args[1].listener({ delta: '第一轮结束' });
             done();
           };
@@ -480,18 +516,33 @@ test('a running chat remains archived as its thread ID arrives, and a new conver
   await send('等待正式编号');
   await page.waitForFunction(() => !!window.finishFirstTurn);
   const live = page.locator('[data-vault-session^="live:"]').first();
+  const tabId = await page.locator('[data-active-group] [data-tab-id]').getAttribute('data-tab-id');
+  const card = page.locator('[data-tab-id="' + tabId + '"]');
   await live.hover();
   await live.getByRole('button', { name: '归档会话' }).click();
-  await live.waitFor({ state: 'detached' });
-  await page.evaluate(() => window.finishFirstTurn());
-  await page.locator('[data-active-group]').getByText('第一轮结束', { exact: true }).waitFor();
+  const confirmation = page.locator('[data-running-close=chat]');
+  await confirmation.waitFor();
+  await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+  await card.waitFor();
+  await live.waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('work:session-archive:v1')), null);
+  await live.hover();
+  await live.getByRole('button', { name: '归档会话' }).click();
+  await confirmation.waitFor();
+  await page.evaluate(() => window.resumeFirstTurn());
+  await confirmation.getByRole('button', { name: '停止并关闭', exact: true }).click();
+  await card.waitFor({ state: 'detached' });
   await page.waitForFunction(() =>
     localStorage.getItem('work:session-archive:v1')?.includes('codex:01945678-1234-7000-9000-123456789012'),
   );
   assert.equal(await live.count(), 0);
   assert.equal(await folder(page, 'alpha').locator('[data-sidebar-agent-tab]').count(), 0);
-  await send('/new');
-  await send('同一标签里的新对话');
-  await live.getByText('同一标签里的新对话', { exact: true }).waitFor();
-  await folder(page, 'alpha').getByRole('button', { name: '同一标签里的新对话', exact: true }).waitFor();
+  await page.evaluate(() => window.finishFirstTurn());
+  await idle(page);
+  assert.equal(await card.count(), 0);
+  await folder(page, 'alpha').locator('.app-project-header-wrap').hover();
+  await page.getByRole('button', { name: '在 cps-monorepo 中新建会话', exact: true }).click();
+  await send('归档后的新对话');
+  await live.getByText('归档后的新对话', { exact: true }).waitFor();
+  await folder(page, 'alpha').getByRole('button', { name: '归档后的新对话', exact: true }).waitFor();
 });

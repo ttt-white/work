@@ -80,7 +80,17 @@ export async function callPanel(
   signal: AbortSignal,
 ) {
   const raw = JSON.stringify(params ?? {});
-  if (!raw || raw.length > (method === 'plugin.request' || method === 'storage.set' ? (256 << 10) + 1024 : 128 << 10))
+  if (
+    !raw ||
+    raw.length >
+      (method === 'testing.assets.import'
+        ? 16 << 20
+        : method.startsWith('testing.assets.')
+          ? 2 << 20
+          : method === 'plugin.request' || method === 'storage.set'
+            ? (256 << 10) + 1024
+            : 128 << 10)
+  )
     throw new Error('插件请求过大');
   // Let a focused editor's submitted write finish through immediate navigation.
   // The backend still checks the instance, grant, hash and revision before saving.
@@ -152,6 +162,7 @@ export function subscribePanel(scope: PluginRef, id: string, nonce: string, emit
         'worklog.changed',
         'project.linksChanged',
         'testing.runs.changed',
+        'testing.assets.changed',
         'workspace.changed',
         'agent.status.changed',
         'editor.typography.changed',
@@ -208,6 +219,14 @@ export function designTokens(preview?: string) {
   }
   const radius = styles.getPropertyValue('--radius').trim();
   if (radius && CSS.supports('border-radius', radius)) tokens['--work-radius'] = radius;
+  for (const [source, target, property] of [
+    ['--work-ui-form-font-size', '--work-form-font-size', 'font-size'],
+    ['--work-ui-shadow-floating', '--work-shadow-floating', 'box-shadow'],
+    ['--work-ui-duration-fast', '--work-duration-fast', 'transition-duration'],
+  ]) {
+    const value = styles.getPropertyValue(source!).trim();
+    if (value && CSS.supports(property!, value)) tokens[target!] = value;
+  }
   if (preview) {
     const dark = preview === 'dark';
     for (const k of ['background', 'card', 'popover', 'panel-surface', 'floating-surface'])

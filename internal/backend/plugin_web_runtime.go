@@ -126,7 +126,7 @@ type webRuntime struct {
 }
 
 func newWebRuntime(root string) *webRuntime {
-	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{webRelease.Pin}}
+	return &webRuntime{bins: filepath.Join(root, "runtime"), home: filepath.Join(root, "state"), pins: []string{"2329217af1f045817fd2b1c853d805dc07a5681af344577f21c78236e563a367"}}
 }
 func (r *webRuntime) stopLocked() {
 	if r.cmd == nil {
@@ -157,12 +157,12 @@ func (r *webRuntime) launch(ctx context.Context) error {
 		cmd := exec.Command(path, r.home)
 		cmd.Dir = filepath.Dir(path)
 		// Do not inherit provider keys or command-line injection environment variables.
-		for _, key := range []string{"HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "PATH", "LANG", "LC_ALL", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+		for _, key := range []string{"HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "PATH", "LANG", "LC_ALL", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SystemRoot", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "PLAYWRIGHT_BROWSERS_PATH"} {
 			if v, ok := os.LookupEnv(key); ok && v != "" {
 				cmd.Env = append(cmd.Env, key+"="+v)
 			}
 		}
-		cmd.Env = append(cmd.Env, "PLAYWRIGHT_BROWSERS_PATH="+filepath.Join(r.home, "browsers"), "PLAYWRIGHT_SKIP_BROWSER_GC=1")
+		cmd.Env = append(cmd.Env, "PLAYWRIGHT_SKIP_BROWSER_GC=1")
 		in, err := cmd.StdinPipe()
 		if err != nil {
 			continue
@@ -290,7 +290,9 @@ func (p *webPipe) roundTrip(ctx context.Context, packet webEnvelope, valid func(
 func (r *webRuntime) nextLocked(p webEnvelope) webEnvelope {
 	r.seq++
 	p.Seq = r.seq
-	p.Kind = "trial"
+	if p.Kind == "" {
+		p.Kind = "trial"
+	}
 	return p
 }
 func (r *webRuntime) exchange(ctx context.Context, p webEnvelope) (json.RawMessage, error) {

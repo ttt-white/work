@@ -45,7 +45,9 @@
     "release:prepare": "node scripts/release/changelog.mjs prepare",
     "release:notes": "node scripts/release/changelog.mjs notes",
     "release:build": "node scripts/release/build.mjs",
-    "release:verify": "node scripts/release/verify.mjs"
+    "release:verify": "node scripts/release/verify.mjs",
+    "ui:sync": "node scripts/sync-work-ui.mjs --write",
+    "ui:check": "node scripts/sync-work-ui.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

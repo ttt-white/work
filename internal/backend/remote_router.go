@@ -15,16 +15,18 @@ import (
 
 type remoteOwnerKey struct{}
 type remoteWorkspace struct {
-	id           int
-	desktop      *remoteWorkspace
-	ctx          context.Context
-	cancel       context.CancelFunc
-	mu           sync.Mutex
-	launch       sync.Mutex
-	terminals    map[string]*PTYSession
-	turns        map[string]*remoteTurn
-	taskRevision uint64
-	taskChanged  chan struct{}
+	id            int
+	desktop       *remoteWorkspace
+	ctx           context.Context
+	cancel        context.CancelFunc
+	mu            sync.Mutex
+	launch        sync.Mutex
+	terminals     map[string]*PTYSession
+	turns         map[string]*remoteTurn
+	continuations map[string]*remoteTurn // local desktop receivers only; never a remote catalogue
+	chatSequence  uint64
+	taskRevision  uint64
+	taskChanged   chan struct{}
 }
 type remoteRouter struct {
 	app     *AppService

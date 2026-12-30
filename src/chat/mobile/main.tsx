@@ -20,6 +20,7 @@ import { type connect, fingerprint, message, type Client } from './client';
 import { Pair, PairActions, type PairMode } from './pair';
 import { Header, Notice, Sheet, State } from './ui';
 import { useAction } from './helpers';
+import { ConfirmProvider, useConfirm } from './confirm';
 const Workbench = lazy(() =>
   import('./workbench').then(({ Workbench }) => ({ default: Workbench })).catch(() => ({ default: WorkspaceUnavailable })),
 );
@@ -64,6 +65,7 @@ function useViewport() {
 }
 type Connect = (progress: (value: number) => void, changed: () => void) => ReturnType<typeof connect>;
 function App({ incoming, connection }: { incoming: string; connection: Connect }) {
+  const confirmAction = useConfirm();
   const [client, setClient] = useState<Client>();
   const [status, setStatus] = useState<Status>();
   const [failure, setFailure] = useState('');
@@ -276,10 +278,24 @@ function App({ incoming, connection }: { incoming: string; connection: Connect }
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      if (!confirm('仅清除本浏览器的连接记录。请在电脑上撤销授权以停止任务。确定移除？')) return;
+                      if (
+                        !(await confirmAction(
+                          '清除本浏览器的连接记录和此主机的草稿恢复副本。请在电脑上撤销授权以停止任务。确定移除？',
+                          { title: '移除主机', confirmLabel: '移除', destructive: true },
+                        ))
+                      )
+                        return;
                       setManage(undefined);
+                      let draftError = false;
+                      try {
+                        const { mobileDraftStore } = await import('./draft-recovery');
+                        mobileDraftStore(localStorage).setEnabled(manage.device.id, false);
+                      } catch {
+                        draftError = true;
+                      }
                       await client.forget(manage.device.id);
                       await refresh(client);
+                      if (draftError) throw new Error('主机已移除，但草稿副本未能清除，请在浏览器设置中清除此网站的数据。');
                     })
                   }
                 >
@@ -339,7 +355,9 @@ function App({ incoming, connection }: { incoming: string; connection: Connect }
 export function mount(incoming: string, connection: Connect) {
   createRoot(document.getElementById('root')!).render(
     <main className="phone" style={{ transform: 'translateY(var(--view-offset, 0px))' }}>
-      <App incoming={incoming} connection={connection} />
+      <ConfirmProvider>
+        <App incoming={incoming} connection={connection} />
+      </ConfirmProvider>
     </main>,
   );
 }

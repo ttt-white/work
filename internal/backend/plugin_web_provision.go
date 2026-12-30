@@ -22,7 +22,7 @@ type webArchive struct {
 	Size                                               int64
 }
 
-var webRelease = webArchive{Name: "work-testing-darwin-arm64-fd67b7cbc2fd.zip", Target: "darwin-arm64", Pin: "fd67b7cbc2fdecaef617f0edffd043d7bb7f98e088751ae8ff0f6f0d44e353e3", SHA: "3453c412a040ffd62f709a020bff720919a3bf1e3b2dc6681661d38351faf05c", Size: 104045750, Node: "24.2.0", Playwright: "1.66.1", Midscene: "1.21.2"}
+var webRelease = webArchive{Name: "work-testing-darwin-arm64-2329217af1f0.zip", Target: "darwin-arm64", Pin: "2329217af1f045817fd2b1c853d805dc07a5681af344577f21c78236e563a367", SHA: "c89faf279297ebcea0b93b5de78cbb22f113c74231df714b25592928969878c7", Size: 100467939, Node: "24.2.0", Playwright: "1.66.1", Midscene: "1.21.2"}
 var errWebArchive = errors.New("运行包校验或安装失败，已保留原有版本。请检查文件与磁盘空间后重试")
 
 func (a webArchive) available() bool {
@@ -30,6 +30,9 @@ func (a webArchive) available() bool {
 }
 func (r *webRuntime) offlineFiles(a webArchive) []string {
 	files := []string{filepath.Join(filepath.Dir(r.bins), "incoming", a.Name)}
+	if cwd, err := os.Getwd(); err == nil {
+		files = append(files, filepath.Join(cwd, "resources", webTarget(), "work-testing", a.Name))
+	}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		if runtime.GOOS == "darwin" {
@@ -48,7 +51,7 @@ func (r *webRuntime) findArchive(a webArchive) string {
 	return ""
 }
 func (a webArchive) description() string {
-	return fmt.Sprintf("从 Work 离线包准备网页试跑组件。\n%s · %.1f MiB\nNode.js %s · Playwright %s · Midscene %s\nSHA-256 %s\n仅安装至 Work 的测试目录，不会修改全局环境。浏览器可另行准备。", a.Target, float64(a.Size)/(1<<20), a.Node, a.Playwright, a.Midscene, a.SHA)
+	return fmt.Sprintf("准备本地共享运行环境，所有测试插件共用，只需安装一次。\n%s · %.1f MiB\n最低 Node.js 24 · Playwright %s · Midscene %s\n优先使用本机达到最低版本的组件，更高版本直接使用。缺失时使用共享组件，不修改全局 npm。\nSHA-256 %s", a.Target, float64(a.Size)/(1<<20), a.Playwright, a.Midscene, a.SHA)
 }
 func unpackWebArchive(ctx context.Context, source io.ReaderAt, size int64, dir string) error {
 	zr, err := zip.NewReader(source, size)
@@ -179,7 +182,7 @@ func (r *webRuntime) request(ctx context.Context, p webEnvelope, valid func() bo
 		if r.findArchive(a) == "" {
 			return nil, errors.New("请将 " + a.Name + " 放入 Work 配置目录的 plugins/testing-web/incoming 后重试")
 		}
-		return json.Marshal(map[string]any{"approval": webReview{Title: "安装网页测试运行包", Detail: a.description(), Form: "offline"}})
+		return json.Marshal(map[string]any{"approval": webReview{Title: "准备共享运行环境", Detail: a.description(), Form: "offline"}})
 	}
 	// The source is bound to the trusted review and cannot change after approval.
 	if p.provision != "offline" {

@@ -42,6 +42,7 @@ type AppService struct {
 	orchestration     orchestrationStore
 	activity          desktopActivity
 	editorClose       editorCloseState
+	windowClose       windowCloseSettings
 	awake             *awakeController
 	DictationMu       sync.Mutex
 	DictationSessions map[string]*DictationSessionState
@@ -231,6 +232,7 @@ func Run(service *AppService) {
 			service.plugins.start()
 		}
 		// Flush standalone plugin editors before asking workbench renderers to quit.
+		service.setupWindowClose()
 		mygo.App.OnBeforeQuit(service.editorClose.beforeQuit)
 		stopWorkers = startOrchestrationService(service)
 		stopScheduler = startAutomationScheduler(service)

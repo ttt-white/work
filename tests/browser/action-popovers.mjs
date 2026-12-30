@@ -15,6 +15,16 @@ const popup = (page, title) =>
   page.locator('[data-action-popover]').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
 async function nonmodal(page, surface) {
   await surface.waitFor();
+  const appearance = await surface.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    context.fillStyle = style.backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    return { opacity: style.opacity, alpha: context.getImageData(0, 0, 1, 1).data[3] };
+  });
+  assert.deepEqual(appearance, { opacity: '1', alpha: 255 }, 'Popover must cover content beneath it');
   assert.equal(await page.locator('[data-slot="dialog-overlay"], [data-radix-dialog-overlay]').count(), 0);
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).pointerEvents), 'auto');
   try {

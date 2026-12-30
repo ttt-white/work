@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { cn } from '@/lib/class-names';
 import { ClosePageButton, pageSurface } from '../components/page-layout';
 import { useShellActions } from '../store';
@@ -11,6 +11,7 @@ import { ProjectAccess, ProjectPicker } from './project-picker';
 import { ProjectPickerContext, usePluginProjects } from './use-plugin-projects';
 
 const maxPages = 4;
+const viewKey = (target: PluginPageTarget) => target.session ?? pageKey(target);
 
 type PageProps = Extension & {
   entry: PluginPageTarget;
@@ -22,12 +23,12 @@ type PageProps = Extension & {
 // Reordering the LRU shouldn't render every background panel. Pass the stable
 // manifest and contribution separately, and bind the state once per keyed page.
 const PageContent = memo(function PageContent({ manifest, item, entry, memory, visible, setRecent }: PageProps) {
-  const [state] = useState(() => memory.forPage(entry));
+  const state = useMemo(() => memory.forPage(entry), [memory, entry]);
   function retain(connected: boolean) {
     if (connected) state.touch();
     setRecent((previous) => {
-      if (connected && previous[0] && pageKey(previous[0]) === state.key) return previous;
-      const others = previous.filter((row) => pageKey(row) !== state.key);
+      if (connected && previous[0] === entry) return previous;
+      const others = previous.filter((row) => viewKey(row) !== viewKey(entry));
       if (connected) return [entry, ...others].slice(0, maxPages);
       return others.length === previous.length ? previous : others;
     });
@@ -35,7 +36,14 @@ const PageContent = memo(function PageContent({ manifest, item, entry, memory, v
   return (
     <PluginPanel
       panel={{ manifest, item }}
-      page={{ visible, retain, state, ...(entry.route === undefined ? {} : { route: entry.route }) }}
+      page={{
+        visible,
+        retain,
+        state,
+        scope: entry.scope,
+        instance: entry.session,
+        ...(entry.route === undefined ? {} : { route: entry.route }),
+      }}
     />
   );
 });
@@ -50,13 +58,16 @@ export const PluginPages = memo(function PluginPages({ target }: { target: Plugi
   const [memory] = useState(() => new PageMemory());
   useLayoutEffect(() => memory.prune(snapshot), [snapshot, memory]);
   const root = useRef<HTMLElement>(null);
+  const [previous, setPrevious] = useState<{ target: PluginPageTarget; page: Extension } | null>(null);
+  const resolved = target && resolvePluginPage(snapshot, target);
+  if (resolved && target && previous?.target !== target) setPrevious({ target, page: resolved });
   useLayoutEffect(() => {
     root.current?.focus({ preventScroll: true });
   }, [target]);
   if (!target && !recent.length) return null;
-  const pages = new Map(recent.map((entry) => [pageKey(entry), entry]));
-  if (target) pages.set(pageKey(target), target);
-  const current = target && resolvePluginPage(snapshot, target);
+  const pages = new Map(recent.map((entry) => [viewKey(entry), entry]));
+  if (target) pages.set(viewKey(target), target);
+  const current = resolved || (target?.switching && previous?.target === target ? previous.page : undefined);
   const label = current?.item.leftSidebarTitle;
   return (
     <div

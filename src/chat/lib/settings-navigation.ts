@@ -26,7 +26,7 @@ export const TOP_ITEMS: NavItem[] = [
     id: 'general',
     label: '通用',
     keywords:
-      'general 通用 关于 Work 应用更新 版本 自动更新 自动安装 检查更新 更新日志 工作区 导航栏 自动隐藏 显示活动按钮 显示工作区板按钮 显示自动化按钮 标签页 操作确认 editor 编辑器 字体 字号 自动保存 延迟 换行符 末尾换行 自动换行 小地图 minimap 行内 Git blame 作者 diff 差异 默认差异文件树 内联 并排 空白字符 markdown 默认视图 源码 富文本 拼写检查 评审笔记',
+      'general 通用 关于 Work 关闭窗口 直接退出 后台运行 任务 二次确认 应用更新 版本 自动更新 自动安装 检查更新 更新日志 工作区 导航栏 自动隐藏 显示活动按钮 显示工作区板按钮 显示自动化按钮 标签页 操作确认 editor 编辑器 字体 字号 自动保存 延迟 换行符 末尾换行 自动换行 小地图 minimap 行内 Git blame 作者 diff 差异 默认差异文件树 内联 并排 空白字符 markdown 默认视图 源码 富文本 拼写检查 评审笔记',
     icon: Home,
   },
 ];

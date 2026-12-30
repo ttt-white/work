@@ -10,7 +10,7 @@ import { usePlugins } from './client';
 
 // Only this trusted Work component can receive a one-use ticket, private media
 // URL or model key. None are placed into the iframe port.
-type Review = { webTicket: string; review: { title: string; detail: string; form: '' | 'model' } };
+type Review = { webTicket: string; review: { title: string; detail: string; form: '' | 'login' | 'model' } };
 type Media = { webMedia: string; offsetMs: number };
 type Values = Record<string, string>;
 type Pending = { data: Review | Media; finish: (fields?: Values) => void };
@@ -46,7 +46,10 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
   const [mediaProblem, problem] = useState('');
   const review = 'webTicket' in data ? data.review : null;
   const model = review?.form === 'model';
-  const valid = !model || (!!fields['baseURL']?.trim() && !!fields['name']?.trim() && !!fields['key']?.trim());
+  const login = review?.form === 'login';
+  const valid = login
+    ? !!fields['username']?.trim() && !!fields['password']
+    : !model || (!!fields['baseURL']?.trim() && !!fields['name']?.trim() && !!fields['key']?.trim());
   function field(key: string, label: string, secret = false) {
     return (
       <div className="grid gap-1">
@@ -91,6 +94,12 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
           >
             {review.detail}
           </pre>
+        )}
+        {login && (
+          <>
+            {field('username', '账号')}
+            {field('password', '密码', true)}
+          </>
         )}
         {model && (
           <>
@@ -140,7 +149,7 @@ function WebDialog({ pending: { data, finish }, scope, manifest }: { pending: Pe
             {review ? '取消' : '关闭'}
           </Button>
           {review && (
-            <Button size="sm" disabled={!valid} onClick={() => finish(model ? fields : {})}>
+            <Button size="sm" disabled={!valid} onClick={() => finish(model || login ? fields : {})}>
               确认{review.title.replace(/^确认/, '')}
             </Button>
           )}
@@ -161,8 +170,9 @@ export function useWebReview(visible: boolean, scope: PluginRef, manifest: Manif
     snapshot?.epoch === scope.epoch &&
     snapshot.identity === scope.identity &&
     snapshot.project === scope.project &&
-    manifest.capabilities.includes('testing:trial');
-  const granted = current && hasGrant(install, scope, 'testing:trial');
+    manifest.capabilities.some((value) => ['testing:trial', 'testing:web'].includes(value));
+  const granted =
+    current && hasGrant(install, scope, manifest.capabilities.includes('testing:web') ? 'testing:web' : 'testing:trial');
   const needsWorkspace =
     current && manifest.capabilities.includes('workspace:read') && !hasGrant(install, scope, 'workspace:read');
   const dismiss = useCallback(() => active.current?.finish(), []);

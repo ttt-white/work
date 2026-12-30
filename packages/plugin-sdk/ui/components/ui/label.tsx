@@ -1,5 +1,6 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import * as React from 'react';
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
 import * as LabelPrimitive from 'radix-ui/label';
 
 function Label({ className, ...props }: React.ComponentProps<typeof LabelPrimitive.Root>) {

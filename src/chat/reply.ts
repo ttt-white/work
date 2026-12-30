@@ -175,7 +175,10 @@ export function requestReply(
     if (isRemote) throw new Error('插件任务仅限本机桌面');
     return PluginService.runTask.with({ signal })(item.pluginRequest, tabId, output);
   }
-  if (remoteTaskId) return resumeRemoteTurn(signal, remoteTaskId, output);
+  if (remoteTaskId)
+    return isRemote
+      ? resumeRemoteTurn(signal, remoteTaskId, output)
+      : AppService.followMobileChatTurn.with({ signal })(remoteTaskId, output);
   return AppService.chat.with({ signal })(
     {
       ...item.settings,

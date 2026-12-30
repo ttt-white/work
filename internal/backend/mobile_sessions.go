@@ -180,12 +180,13 @@ func (r *remoteRouter) mobileSessionDetail(ctx context.Context, w *remoteWorkspa
 type remoteChatRequest struct {
 	TurnRequest
 	DesktopTurn    string            `json:"desktopTurn,omitempty"`
+	ParentTurn     string            `json:"parentTurn,omitempty"`
 	Session        *mobileSessionRef `json:"session,omitempty"`
 	SessionVersion string            `json:"sessionVersion,omitempty"`
 }
 
 func (r *remoteRouter) startChat(w *remoteWorkspace, id string, req remoteChatRequest) error {
-	if req.DesktopTurn == "" && req.Session == nil {
+	if req.DesktopTurn == "" && req.Session == nil && req.ParentTurn == "" {
 		return w.startTurn(r.app, id, req.TurnRequest, false)
 	}
 	if ref := req.Session; ref != nil {
@@ -210,6 +211,27 @@ func (r *remoteRouter) startChat(w *remoteWorkspace, id string, req remoteChatRe
 	store := &r.app.desktopChats
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	var source *remoteTurn
+	if req.ParentTurn != "" {
+		if req.DesktopTurn != "" || req.Session != nil {
+			return errChatChanged
+		}
+		w.mu.Lock()
+		parent := w.turns[req.ParentTurn]
+		w.mu.Unlock()
+		if parent == nil {
+			return errChatChanged
+		}
+		parent.mu.Lock()
+		valid := parent.task.Done && parent.task.Workspace == req.Path && parent.task.Branch == req.Branch
+		parent.mu.Unlock()
+		if !valid {
+			return errChatChanged
+		}
+		if parent.desktopTab.tab != "" {
+			source = parent
+		}
+	}
 	if req.DesktopTurn != "" {
 		t := store.turns[req.DesktopTurn]
 		if t == nil {
@@ -221,6 +243,10 @@ func (r *remoteRouter) startChat(w *remoteWorkspace, id string, req remoteChatRe
 		if !task.Done || task.Workspace != req.Path || task.Branch != req.Branch || (req.Resume != nil && (task.Resume == nil || *task.Resume != *req.Resume)) {
 			return errChatChanged
 		}
+		source = t
+	}
+	if source != nil && (source.messageID == "" || !r.app.latestMobileSourceLocked(source)) {
+		return errChatChanged
 	}
 	if req.Resume != nil {
 		// A newly created native thread has no incoming resume handle and
@@ -234,5 +260,5 @@ func (r *remoteRouter) startChat(w *remoteWorkspace, id string, req remoteChatRe
 			}
 		}
 	}
-	return w.startTurn(r.app, id, req.TurnRequest, true)
+	return w.startTurn(r.app, id, req.TurnRequest, true, source)
 }

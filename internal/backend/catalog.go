@@ -42,13 +42,17 @@ type ModelCatalog struct {
 	Models []Model
 }
 
-// Finder launches do not normally inherit the interactive shell's PATH.
+// Desktop launches may lack the shell's PATH, or predate a CLI installation.
 func agentCommand(ctx context.Context, name, dir string, args ...string) *exec.Cmd {
 	home, _ := os.UserHomeDir()
 	path := os.Getenv("PATH")
 	bins := []string{filepath.Join(home, ".local", "bin"), filepath.Join(home, ".npm-global", "bin"), filepath.Join(home, ".volta", "bin"), filepath.Join(home, ".bun", "bin")}
 	if runtime.GOOS == "windows" {
-		for _, dir := range []struct{ env, path string }{{"APPDATA", "npm"}, {"LOCALAPPDATA", "Volta/bin"}, {"ProgramFiles", "nodejs"}, {"ProgramFiles", "PowerShell/7"}} {
+		for _, dir := range []struct{ env, path string }{
+			{"APPDATA", "npm"}, {"LOCALAPPDATA", "Volta/bin"},
+			{"LOCALAPPDATA", "Microsoft/WinGet/Links"}, {"ProgramFiles", "WinGet/Links"},
+			{"ProgramFiles", "nodejs"}, {"ProgramFiles", "PowerShell/7"},
+		} {
 			if base := os.Getenv(dir.env); filepath.IsAbs(base) {
 				bins = append(bins, filepath.Join(base, dir.path))
 			}
@@ -66,17 +70,27 @@ func agentCommand(ctx context.Context, name, dir string, args ...string) *exec.C
 	if base := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(base) {
 		bins = append(bins, filepath.Join(base, "hermes", "bin"), filepath.Join(base, "omp"))
 	}
-	binary, err := exec.LookPath(name)
-	if err != nil {
+	candidates := []string{name}
+	if filepath.Base(name) == name {
 		for _, bin := range bins {
-			if found, e := exec.LookPath(filepath.Join(bin, name)); e == nil {
-				binary = found
-				break
-			}
+			candidates = append(candidates, filepath.Join(bin, name))
 		}
 	}
-	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(binary), ".cmd") {
-		binary, args = windowsNodeCommand(binary, args)
+	var binary string
+	for _, candidate := range candidates {
+		found, err := exec.LookPath(candidate)
+		if err != nil {
+			continue
+		}
+		resolvedArgs := args
+		if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(found), ".cmd") {
+			found, resolvedArgs = windowsNodeCommand(found, args, bins)
+			if found == "" {
+				continue
+			}
+		}
+		binary, args = found, resolvedArgs
+		break
 	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	backgroundCommand(cmd)
@@ -568,7 +582,7 @@ func ListCodexForDirectory(ctx context.Context, home, cwd string) []Model {
 // arguments from a model, a path or user input into a cmd.exe command line.
 var npmEntry = regexp.MustCompile(`(?i)"%(?:~dp0|dp0%)[\\/]?([^"%\r\n]+\.[cm]?js)"\s+%\*`)
 
-func windowsNodeCommand(shim string, args []string) (string, []string) {
+func windowsNodeCommand(shim string, args, bins []string) (string, []string) {
 	f, err := os.Open(shim)
 	if err != nil {
 		return "", nil
@@ -587,6 +601,14 @@ func windowsNodeCommand(shim string, args []string) (string, []string) {
 	node, e := exec.LookPath(filepath.Join(dir, "node.exe"))
 	if e != nil {
 		node, _ = exec.LookPath("node.exe")
+	}
+	if node == "" {
+		for _, bin := range bins {
+			if found, err := exec.LookPath(filepath.Join(bin, "node.exe")); err == nil {
+				node = found
+				break
+			}
+		}
 	}
 	return node, append([]string{script}, args...)
 }

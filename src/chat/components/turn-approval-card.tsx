@@ -5,7 +5,7 @@ import type { AgentId } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
 import { AppService, type TurnApproval } from '@/mygo';
 
-export function TurnApprovalCard({ approval }: { approval: TurnApproval & { agent: AgentId } }) {
+export function TurnApprovalCard({ approval }: { approval: TurnApproval & { agent: AgentId; mobileTaskId?: string } }) {
   const detailId = useId();
   const agent = AGENT_NAMES[approval.agent];
   const [pending, setPending] = useState(false);
@@ -15,7 +15,9 @@ export function TurnApprovalCard({ approval }: { approval: TurnApproval & { agen
     setPending(true);
     setError('');
     try {
-      await AppService.resolveTurnApproval(approval.id, allow);
+      if (approval.mobileTaskId)
+        await AppService.controlMobileChatTurn(approval.mobileTaskId, allow ? 'allow' : 'deny', approval.id);
+      else await AppService.resolveTurnApproval(approval.id, allow);
     } catch (e) {
       setError(e instanceof Error ? e.message : '未能提交决定，请重试');
       setPending(false);

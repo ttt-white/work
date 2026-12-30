@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import {
   ChevronDown,
   ChevronRight,
@@ -8,6 +9,7 @@ import {
   GitPullRequest,
   Laptop,
   MessageSquare,
+  NotebookPen,
   Plus,
   RefreshCw,
   Search,
@@ -28,6 +30,8 @@ import { Chat } from './chat';
 import { useSwipeBack } from './swipe';
 import { useForeground, useTaskFeed, type TaskFeed } from './task-feed';
 import { TaskButton, TaskCenter, TaskNotification } from './task-center';
+import { useDraftRecovery } from './use-draft-recovery';
+import { CopyButton } from './patch';
 // The terminal must remain available when an already open page goes offline.
 import Terminal from './terminal';
 
@@ -127,7 +131,9 @@ export function Workbench({ client, host, online, back }: Props) {
   const [error, setError] = useState('');
   // Keep unsent text in this window only. Keyed panes can unmount on session
   // changes. Never restore a draft into a different session or project.
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const recovery = useDraftRecovery(host.device.id, workspace?.path ?? '', workspace?.branch ?? '');
+  const { drafts, setDrafts } = recovery;
+  const [showRecovery, setShowRecovery] = useState(false);
   const unsaved = Object.keys(drafts).length > 0;
   const draftPath = useRef('');
   const currentProject = useRef('');
@@ -273,10 +279,17 @@ export function Workbench({ client, host, online, back }: Props) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved]);
-  const safeToLeave = () => !unsaved || confirm('本项目有未保存的文件或尚未发送的内容。确定放弃并离开？');
+  const confirmAction = useConfirm(call);
+  const safeToLeave = async () =>
+    !unsaved ||
+    (await confirmAction('本项目有未保存的文件或尚未发送的内容。确定放弃并离开？', {
+      title: '离开项目',
+      confirmLabel: '放弃并离开',
+      destructive: true,
+    }));
   const select = (target: string, isNew = false, taskId?: string) =>
     void run(async () => {
-      if (!safeToLeave()) return;
+      if (!(await safeToLeave())) return;
       if (!connected) throw new Error('主机离线，无法切换项目');
       const seq = ++sequence.current;
       setRefreshing(false);
@@ -304,6 +317,11 @@ export function Workbench({ client, host, online, back }: Props) {
     if (next === 'terminal' || (next === 'chat' && feed.legacy)) void reloadTasks().catch((e) => setError(message(e)));
   };
   const details = workspace && open && workspace.path;
+  const draftButton = (
+    <button className="icon" aria-label="草稿恢复" onClick={() => setShowRecovery(true)}>
+      <NotebookPen size={20} />
+    </button>
+  );
   const projects = workspace?.recent.slice() ?? [];
   if (workspace?.path && !projects.some((p) => p.path === workspace.path))
     projects.unshift({ path: workspace.path, branch: workspace.branch, name: basename(workspace.path) });
@@ -398,6 +416,7 @@ export function Workbench({ client, host, online, back }: Props) {
             </span>
           </button>
           {taskButton}
+          {draftButton}
           {workspace.branch && (
             <span className="badge max-w-[37%]">
               <GitBranch size={14} />
@@ -416,11 +435,12 @@ export function Workbench({ client, host, online, back }: Props) {
       ) : (
         <Header
           title={host.device.name}
-          back={() => {
-            if (safeToLeave()) back();
+          back={async () => {
+            if (await safeToLeave()) back();
           }}
         >
           {taskButton}
+          {draftButton}
           {workspace?.path && (
             <button className="quiet" disabled={busy} onClick={() => setOpen(true)}>
               返回项目
@@ -446,6 +466,7 @@ export function Workbench({ client, host, online, back }: Props) {
       {center === undefined && <TaskNotification feed={feed} open={showTask} />}
       {connected && <Notice text={error} clear={() => setError('')} />}
       {!add && notice}
+      <Notice text={recovery.error} />
       {!details && (
         <div className="scroll flex flex-col px-4">
           {!workspace ? (
@@ -614,6 +635,51 @@ export function Workbench({ client, host, online, back }: Props) {
           busy={busy}
           error={actionError || error}
         />
+      )}
+      {showRecovery && (
+        <Sheet title="草稿恢复" close={() => setShowRecovery(false)}>
+          <label className="row gap-3">
+            <input
+              type="checkbox"
+              className="size-5 accent-current"
+              checked={recovery.enabled}
+              onChange={(event) => recovery.toggle(event.target.checked)}
+              aria-label="保存文本草稿以便恢复"
+            />
+            <span>保存文本草稿以便恢复</span>
+          </label>
+          <p className="hint mt-2">
+            开启后，聊天文本、提交说明和终端输入将保存在当前浏览器，保留 7
+            天。请仅在自己的设备上开启；关闭后清除这台主机的恢复副本。
+          </p>
+          <p className="hint mt-2">
+            重新进入原项目、分支和会话时自动恢复，不会自动发送或执行。图片和文件编辑不保存。找不到原会话时，可以在这里复制文本。
+          </p>
+          <Notice text={recovery.error} />
+          <h3 className="section">当前项目的文本草稿</h3>
+          <div className="max-h-[45dvh] space-y-3 overflow-y-auto">
+            {Object.entries(drafts)
+              .filter(([key, draft]) => key !== 'file' && draft.text)
+              .map(([key, draft], index) => (
+                <div className="bg-panel rounded-xl p-3" key={key}>
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span>
+                      {key === 'git' ? '提交说明' : key.startsWith('terminal:') ? '终端输入' : '聊天草稿'} · {index + 1}
+                    </span>
+                    <CopyButton text={draft.text} label="复制草稿" />
+                  </div>
+                  <textarea
+                    className="field mt-2 font-mono text-sm"
+                    rows={3}
+                    readOnly
+                    value={draft.text}
+                    aria-label={'草稿文本 ' + (index + 1)}
+                  />
+                </div>
+              ))}
+            {!Object.entries(drafts).some(([key, draft]) => key !== 'file' && draft.text) && <p className="hint">暂无文本草稿</p>}
+          </div>
+        </Sheet>
       )}
       {diagnose && (
         <Sheet title="连接诊断" close={() => setDiagnose(false)}>

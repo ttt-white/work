@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import { ChevronDown, LoaderCircle, RefreshCw, Sparkles, Square, Undo2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { FileChange, Workspace } from '../../mygo';
@@ -33,6 +34,7 @@ type Props = {
 export function CommitSheet({ pane, selection, assistant, setAssistant, close }: Props) {
   const { catalog, client, host, connected, call, update, draft, refresh } = pane;
   const { agent, generated } = assistant;
+  const confirmAction = useConfirm(call);
   const clearGenerated = () => {
     if (generated) setAssistant(agent ? { agent } : {});
   };
@@ -76,7 +78,15 @@ export function CommitSheet({ pane, selection, assistant, setAssistant, close }:
 
   async function generate() {
     if (!selected || disabled || pending.current) return;
-    if (summary.trim() && !last && !confirm('用 AI 生成的提交说明替换当前草稿？停止或生成失败时会保留原文。')) return;
+    if (
+      summary.trim() &&
+      !last &&
+      !(await confirmAction('用 AI 生成的提交说明替换当前草稿？停止或生成失败时会保留原文。', {
+        title: '生成提交说明',
+        confirmLabel: '生成并替换',
+      }))
+    )
+      return;
     setError('');
     const controller = new AbortController();
     const { signal } = controller;

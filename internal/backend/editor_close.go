@@ -21,14 +21,20 @@ var EditorQuitCanceled = mygo.NewEvent[bool]("editor-quit-canceled")
 // before asking the next. Check every edited window before quitting instead,
 // so cancelling the last dialog keeps even the first window's drafts intact.
 type editorCloseState struct {
-	next      int
-	pending   *mygo.Window
-	request   EditorCloseRequest
-	accepted  map[*mygo.Window]bool
-	checkWork map[*mygo.Window]bool
+	next         int
+	pending      *mygo.Window
+	request      EditorCloseRequest
+	accepted     map[*mygo.Window]bool
+	checkWork    map[*mygo.Window]bool
+	windows      map[*mygo.Window]bool
+	closeWindow  func(*mygo.Window)
+	confirmQuit  func() bool
+	checkingQuit bool
+	quitReady    bool
 }
 
 func (c *editorCloseState) cancel() {
+	c.quitReady = false
 	for w := range c.accepted {
 		_ = EditorQuitCanceled.Emit(w, true)
 	}
@@ -57,6 +63,10 @@ func (c *editorCloseState) beforeQuit(event *mygo.QuitEvent) {
 	if event.SessionEnding || event.DefaultPrevented() {
 		return
 	}
+	if c.checkingQuit {
+		event.PreventDefault()
+		return
+	}
 	if c.pending != nil {
 		event.PreventDefault()
 		c.pending.Focus()
@@ -69,12 +79,48 @@ func (c *editorCloseState) beforeQuit(event *mygo.QuitEvent) {
 			return
 		}
 	}
+	if c.confirmQuit != nil && !c.quitReady {
+		event.PreventDefault()
+		if !c.checkingQuit {
+			c.checkingQuit = true
+			go func() {
+				confirmed := c.confirmQuit()
+				mygo.RunOnMain(func() {
+					c.checkingQuit = false
+					if confirmed {
+						c.quitReady = true
+						mygo.App.Quit()
+					} else {
+						c.cancel()
+					}
+				})
+			}()
+		}
+		return
+	}
 	clear(c.accepted)
+	c.quitReady = false
 }
 
 func (c *editorCloseState) watch(w *mygo.Window) {
+	if c.windows == nil {
+		c.windows = make(map[*mygo.Window]bool)
+	}
+	c.windows[w] = true
 	w.OnClose(func(event *mygo.CloseEvent) {
 		if event.Quitting || event.DefaultPrevented() {
+			return
+		}
+		if c.closeWindow != nil {
+			event.PreventDefault()
+			if c.pending != nil {
+				c.pending.Show()
+				c.pending.Focus()
+				return
+			}
+			if !c.checkingQuit {
+				c.closeWindow(w)
+			}
 			return
 		}
 		if c.pending != nil || w.IsDocumentEdited() || c.checkWork[w] {
@@ -90,7 +136,10 @@ func (c *editorCloseState) watch(w *mygo.Window) {
 			c.cancel()
 		}
 	}
-	w.OnClosed(reset)
+	w.OnClosed(func() {
+		delete(c.windows, w)
+		reset()
+	})
 	w.Page().OnDOMReady(func() {
 		// A reloaded page cannot answer an earlier page's dialog.
 		reset()
@@ -98,8 +147,8 @@ func (c *editorCloseState) watch(w *mygo.Window) {
 	})
 }
 
-// SetWindowCloseState keeps only two flags in the main process. As in Orca,
-// an explicit application quit already consents to stopping local work.
+// SetWindowCloseState keeps only two renderer flags in the main process.
+// Application quit checks running work independently of tab-close preferences.
 func (s *AppService) SetWindowCloseState(ctx context.Context, edited, checkWork bool) {
 	w := mygo.CallerWindow(ctx)
 	if w == nil {

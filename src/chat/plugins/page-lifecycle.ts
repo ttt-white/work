@@ -3,6 +3,8 @@ import { trackPage } from './page-assets';
 import type { PageState } from './page-memory';
 
 export type PageLifecycle = {
+  instance?: string | undefined;
+  scope?: import('../../mygo').PluginRef | undefined;
   route?: import('../../../packages/plugin-sdk/src/sdk').JSONValue | undefined;
   state: PageState;
   visible: boolean;
@@ -18,7 +20,7 @@ export function usePageRetention(page: PageLifecycle | undefined, connected: boo
   const retain = useEffectEvent((keep: boolean) => page?.retain(keep));
   useLayoutEffect(() => {
     if (connected && visible) retain(true);
-  }, [connected, visible]);
+  }, [connected, visible, key]);
   useLayoutEffect(() => {
     if (!connected) return;
     return () => retain(false);

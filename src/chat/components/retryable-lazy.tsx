@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { cachedModule } from '../lib/page-loader';
 import { Button } from '../ui/button';
+import { PageState } from '../ui/page-state';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { ActionPopover } from './action-popover';
 import type { ActionPopoverAnchor } from '../lib/action-popover';
@@ -44,11 +45,12 @@ export function retryableLazy<P extends object>(
           </Suspense>
         );
       const alert = (
-        <div
-          role="alert"
-          className="bg-muted text-muted-foreground m-auto flex flex-wrap items-center justify-center gap-2 rounded-xl p-3 text-sm"
+        <PageState
+          state="error"
+          title={label + '加载失败'}
+          description="请重试加载。当前页面的其他内容仍可使用。"
+          className="m-auto max-w-sm"
         >
-          <span>{label}加载失败</span>
           <Button type="button" variant="outline" size="sm" onClick={() => this.setState({ failed: false, View: view() })}>
             重试
           </Button>
@@ -57,7 +59,7 @@ export function retryableLazy<P extends object>(
               关闭
             </Button>
           )}
-        </div>
+        </PageState>
       );
       return options.wrapError ? options.wrapError(alert, this.props) : alert;
     }

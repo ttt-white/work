@@ -28,7 +28,7 @@ const bridge = String.raw`
     return Object.freeze({dispose:()=>rows.delete(fn)});
   }
   async function emit(name,payload){await Promise.all(Array.from(listeners.get(name)||[],fn=>fn(payload)))}
-  function post(message){port.postMessage(message)}
+  function post(message){port.postMessage({...message,context:C.nonce})}
   function has(method){return C.methods.includes(method)||C.panelMethods.includes(method)}
   // A linked model can start once during the actual submit gesture. Do not
   // carry the browser's activation window over to timers or background work.
@@ -142,6 +142,21 @@ const bridge = String.raw`
     void emit('theme',{colorScheme:data.colorScheme});
   }
   port.onmessage=async({data:m})=>{
+    if(m.kind==='projectChanging'){
+      clearTimeout(stateTimer);stateTimer=0;changed=false;
+      C.methods=[];
+      for(const done of Array.from(pending.values()))done({error:'工作区项目已切换'});
+      await emit('work.projectChanging');
+      return;
+    }
+    if(m.kind==='projectChanged'){
+      C.nonce=m.nonce;C.methods=m.methods;savedState=m.state;scroll=0;
+      for(const name of subscriptions){
+        void call('events.subscribe',{event:name}).catch(()=>{});
+      }
+      await emit('work.projectChanged');
+      return;
+    }
     if(m.kind==='evt'&&m.event==='visibility.changed'){
       visible=m.payload.visible;
       if(!visible)flushState();

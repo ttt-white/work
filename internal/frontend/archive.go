@@ -35,7 +35,7 @@ type item struct {
 }
 
 func Open(path, digest string, alternatives ...string) (*Archive, error) {
-	f, err := os.Open(path)
+	f, err := openArchive(path)
 	if err != nil {
 		return nil, err
 	}

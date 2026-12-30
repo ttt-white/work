@@ -36,7 +36,11 @@ run('pnpm', ['plugin:pack']);
 run('sh', ['deploy/work-relay/build.sh']);
 run('pnpm', ['build:cli', '--all']);
 run('pnpm', ['build:web']);
-withMacKeychain(credentials, (keychain) =>
+withMacKeychain(credentials, (keychain) => {
+  const signingEnv = { ...process.env, WORK_MACOS_SIGN: '1', WORK_MACOS_RELEASE: '1', WORK_MACOS_KEYCHAIN: keychain };
+  // Run with the imported identity, rather than silently skipping the native
+  // regression in CI's earlier test step before the certificate is available.
+  run('node', ['--experimental-strip-types', '--test', 'tests/macos-signing.test.mts'], { env: signingEnv });
   run(
     'node',
     [
@@ -49,15 +53,13 @@ withMacKeychain(credentials, (keychain) =>
     ],
     {
       env: {
-        ...process.env,
+        ...signingEnv,
         WORK_WINDOWS_STORED: '0',
         MYGO_UPDATER_PRIVATE_KEY: key,
-        WORK_MACOS_SIGN: '1',
-        WORK_MACOS_KEYCHAIN: keychain,
       },
     },
-  ),
-);
+  );
+});
 run('node', ['scripts/check-windows.mjs', out]);
 for (const { target, os, arch } of platforms) {
   const folder = join(out, target);
@@ -71,8 +73,8 @@ for (const { target, os, arch } of platforms) {
     copy(folder, 'work-' + version + '-1.' + (arch === 'amd64' ? 'x86_64' : 'aarch64') + '.rpm');
   }
   if (os === 'darwin') {
-    verifyMacApp(join(folder, 'Work.app'));
-    verifyMacUpdate(join(dist, archive));
+    verifyMacApp(join(folder, 'Work.app'), { distribution: true });
+    verifyMacUpdate(join(dist, archive), { distribution: true });
     run('hdiutil', ['verify', join(folder, files.desktop[target])], { stdio: 'ignore' });
   }
   for (const delta of JSON.parse(readFileSync(join(folder, manifest), 'utf8')).deltas ?? []) {

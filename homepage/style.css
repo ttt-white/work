@@ -1,5 +1,6 @@
 @import 'tailwindcss' source(none);
 @import './scene.css';
+@import '../packages/work-ui/interactions.css';
 @source './index.html';
 @source './platforms.mjs';
 @source './main.ts';
@@ -29,6 +30,7 @@
 @layer base {
   :root {
     color-scheme: light;
+    --ring: var(--color-forest);
     background: var(--color-paper);
     scroll-padding-top: 104px;
   }
@@ -46,10 +48,10 @@
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     transition:
-      color 0.2s,
-      background-color 0.2s,
-      border-color 0.2s,
-      transform 0.2s;
+      color 0.1s,
+      background-color 0.1s,
+      border-color 0.1s,
+      transform 0.1s;
   }
   a:hover,
   button:hover,
@@ -57,7 +59,7 @@
     color: var(--color-forest);
   }
   :focus-visible {
-    outline: 2px solid #64884b;
+    outline: 2px solid var(--ring);
     outline-offset: 5px;
   }
   svg {

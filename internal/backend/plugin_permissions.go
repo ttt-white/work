@@ -96,7 +96,7 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
 		db.Installed[ref.Key] = i
 		return s.commitLocked(db, ref.Key, message, !allow)
 	}
-	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability}, capability) || !i.has(capability) {
+	if !slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability, webTestingCapability}, capability) || !i.has(capability) {
 		return errors.New("不能永久授予此权限")
 	}
 	if allow && project != "" {

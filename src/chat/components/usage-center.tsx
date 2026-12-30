@@ -9,6 +9,7 @@ import { useScopedRead } from '../lib/use-scoped-read';
 import { csvRows } from '../lib/metrics';
 import { usageGroups } from '../lib/usage';
 import { useShell } from '../store';
+import { PageState } from '../ui/page-state';
 
 const load = (signal: AbortSignal) => AppService.readUsage.with({ signal })();
 const groups = {
@@ -97,7 +98,7 @@ function Dashboard({ data, refresh }: { data: UsageLedger; refresh: () => void }
         </Button>
       </div>
       {!table.length ? (
-        <p>暂无用量记录，完成聊天后刷新查看。</p>
+        <PageState compact title="暂无用量记录" description="完成聊天后刷新查看。" />
       ) : (
         <div className="max-h-[38vh] overflow-auto">
           <table className="w-full text-right text-xs whitespace-nowrap tabular-nums">

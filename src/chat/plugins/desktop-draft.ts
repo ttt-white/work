@@ -8,7 +8,11 @@ export function desktopDraftTargets(snapshot: PluginSnapshot | null) {
   return contributions(snapshot, 'leftSidebar').flatMap(({ manifest, item }) => {
     const scope = pluginRef(snapshot, manifest);
     const install = activePlugins(snapshot).find((i) => i.current.manifest === manifest);
-    const capability = manifest.capabilities.includes('testing:trial') ? 'testing:trial' : 'testing:desktop';
+    const capability = manifest.capabilities.includes('testing:web')
+      ? 'testing:web'
+      : manifest.capabilities.includes('testing:trial')
+        ? 'testing:trial'
+        : 'testing:desktop';
     if (
       !install ||
       manifest.execution !== 'sandboxed-ui' ||

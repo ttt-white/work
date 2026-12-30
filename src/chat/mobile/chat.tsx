@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import {
   ArrowUp,
   ChevronDown,
@@ -95,15 +96,17 @@ type PendingTurn = {
 };
 export function Chat(props: PaneProps) {
   const { workspace, tasks, connected, catalog } = props;
+  const confirmPending = useConfirm(props.call);
   const { models, error: catalogError } = catalog;
   const desktop = useDesktopChats(props);
   const [source, setSource] = useState<HostChoice>();
+  const [following, setFollowing] = useState<{ conversation: string; turn: string }>();
   const [taken, setTaken] = useState(false);
   const desk = source?.kind === 'desktop' ? desktop.chats.find((row) => row.conversation === source.row.conversation) : undefined;
   const archive = source?.kind === 'session' ? source : undefined;
   const [picked, setPicked] = useState<string>();
   const [history, setHistory] = useState(false);
-  const [selected, setSelected] = useState(props.targetTask);
+  const [selected, setSelected] = useState(props.targetTask || (props.draft('chat:new')[0] ? 'new' : ''));
   const [efforts, setEfforts] = useState<Record<string, string>>({});
   const [context, setContext] = useState<Previous[]>([]);
   const turns = tasks
@@ -122,7 +125,7 @@ export function Chat(props: PaneProps) {
           pendingTurns.find((t) => t.origin === selected)?.previous ??
           turns.find((t) => !t.done) ??
           turns[0]);
-  const origin = source ? sourceKey(source) : (task?.id ?? 'new');
+  const origin = source ? sourceKey(source) : following ? 'host:' + following.conversation : (task?.id ?? 'new');
   const [draft, setDraft, version, setImages] = readDraft('chat:' + origin);
   const pending = pendingTurns.find((t) => t.origin === origin);
   const matched = pendingTurns.find(
@@ -185,6 +188,7 @@ export function Chat(props: PaneProps) {
       await props.call('startTurn', turn.id, {
         ...request,
         ...(desk ? { desktopTurn: desk.id } : {}),
+        ...(!source && task ? { parentTurn: task.id } : {}),
         ...(archive ? { session: archive.row, sessionVersion: archive.transcript.version } : {}),
       });
       update('accepted');
@@ -212,6 +216,7 @@ export function Chat(props: PaneProps) {
   const choose = useCallback((id: string) => {
     setHistory(false);
     setSource(undefined);
+    setFollowing(undefined);
     setContext([]);
     setSelected(id);
     setPicked(undefined);
@@ -219,11 +224,32 @@ export function Chat(props: PaneProps) {
   const openHost = (choice: HostChoice) => {
     setHistory(false);
     setSource(choice);
+    setFollowing(choice.kind === 'desktop' ? { conversation: choice.row.conversation, turn: choice.row.id } : undefined);
     setContext([]);
     setSelected(sourceKey(choice));
     setTaken(false);
     setPicked(undefined);
   };
+  const receiveDesktop = useEffectEvent((next: DesktopChat) => {
+    setFollowing({ conversation: next.conversation, turn: next.id });
+    setSource({ kind: 'desktop', row: next });
+    setContext([]);
+    setSelected('host:' + next.conversation);
+    setTaken(true);
+    setPicked(undefined);
+  });
+  useEffect(() => {
+    if (!following || source || pendingTurns.length) return;
+    const next = desktop.chats.find((row) => row.conversation === following.conversation && row.id !== following.turn);
+    if (!next) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) receiveDesktop(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [desktop.chats, following, source, pendingTurns.length]);
   const showHistory = () => {
     setHistory(true);
     if (connected) void props.reloadTasks().catch(() => {});
@@ -321,8 +347,13 @@ export function Chat(props: PaneProps) {
             </button>
             <button
               className="quiet"
-              onClick={() => {
-                if (confirm('停止核对不会取消主机任务。原请求可能已执行，再次发送可能重复执行。确定停止核对？'))
+              onClick={async () => {
+                if (
+                  await confirmPending('停止核对不会取消主机任务。原请求可能已执行，再次发送可能重复执行。确定停止核对？', {
+                    title: '停止核对任务',
+                    confirmLabel: '停止核对',
+                  })
+                )
                   removePending(pending.id);
               }}
             >
@@ -412,6 +443,7 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
   const canAsk = AGENT_ORDER.some((agent) => agent === model?.agent && AGENT_PERMISSION_MODES[agent].includes('ask'));
   const ask = !!model && canAsk && !plan && permission === modelKey(model);
   const { connected, call, workspace, visible } = props;
+  const confirmStop = useConfirm(JSON.stringify([workspace.path, props.host.generation, connected, task?.id, task?.done, grant]));
   const [output, setOutput] = useState(empty);
   const [localStop, setStopAccepted] = useState(false);
   const prior = output.prior ?? composer?.prior ?? [];
@@ -525,7 +557,12 @@ function Conversation({ props, task, composer }: { props: PaneProps; task: Remot
     void run(async () => {
       if (!task || !connected || stopAccepted || task.done) return;
       if (desktop) {
-        if (!grant || !canControl || !confirm('停止电脑正在执行的这一轮对话？')) return;
+        if (
+          !grant ||
+          !canControl ||
+          !(await confirmStop('停止电脑正在执行的这一轮对话？', { title: '停止对话', confirmLabel: '停止', destructive: true }))
+        )
+          return;
         await call('controlDesktopTurn', workspace.path, task.id, grant, 'stop', '');
       } else await call('stopTurn', task.id);
       setStopAccepted(true);

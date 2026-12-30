@@ -1,16 +1,17 @@
+// Generated from packages/work-ui. Edit the source, then run pnpm ui:sync.
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { CheckIcon, ChevronRightIcon, CircleIcon } from 'lucide-react';
 import * as DropdownMenuPrimitive from 'radix-ui/dropdown-menu';
 
-import { cn } from '@/lib/class-names';
+import { cn } from './class-names';
+import { FloatingLayerContext, useFloatingLayer } from './floating-layer';
 
-const MENU_SURFACE_CLASS =
-  'rounded-[12px] border border-menu-border bg-popover p-[6px] text-popover-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)]';
+const MENU_SURFACE_CLASS = 'work-menu';
 
 const ROW_BASE =
   'relative flex cursor-default items-center gap-2 rounded-md px-2.5 py-[5px] text-[13px] leading-4 font-normal outline-hidden select-none [&_svg]:pointer-events-none [&_svg]:shrink-0';
-const ROW_FOCUS = 'focus:bg-black/8 dark:focus:bg-white/14';
+const ROW_FOCUS = 'focus:bg-accent focus:text-accent-foreground';
 const ROW_DISABLED = 'data-[disabled]:pointer-events-none data-[disabled]:opacity-40';
 const ROW_ICON =
   "[&_svg:not([class*='size-'])]:size-[15px] [&_svg:not([class*='text-'])]:text-muted-foreground [&_svg]:stroke-[1.5]";
@@ -52,30 +53,47 @@ function DropdownMenuTrigger(props: React.ComponentProps<typeof DropdownMenuPrim
 }
 
 function DropdownMenuContent({
+  ref,
   className,
   sideOffset = 4,
   children,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
   // Forwarded by Radix Menu to the opening FocusScope.
   onOpenAutoFocus?: (event: Event) => void;
 }) {
+  const layer = useFloatingLayer(ref);
   return (
-    <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content
-        data-slot="dropdown-menu-content"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-        sideOffset={sideOffset}
-        className={cn(
-          'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
-          MENU_SURFACE_CLASS,
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </DropdownMenuPrimitive.Content>
-    </DropdownMenuPrimitive.Portal>
+    <FloatingLayerContext value={layer.owner}>
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          ref={layer.ref}
+          data-slot="dropdown-menu-content"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          sideOffset={sideOffset}
+          className={cn(
+            'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) min-w-[11rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
+            MENU_SURFACE_CLASS,
+            className,
+          )}
+          {...props}
+          onCloseAutoFocus={(event) => {
+            onCloseAutoFocus?.(event);
+            // Radix restores focus after the exit animation. A newer picker or
+            // editor may already own it by then. Keep the normal Esc fallback.
+            const menu = event.currentTarget;
+            if (event.defaultPrevented || !(menu instanceof HTMLElement)) return;
+            const doc = menu.ownerDocument;
+            const focused = doc.activeElement;
+            if (focused && focused !== doc.body && focused !== doc.documentElement && !menu.contains(focused))
+              event.preventDefault();
+          }}
+        >
+          {children}
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    </FloatingLayerContext>
   );
 }
 
@@ -171,7 +189,7 @@ function DropdownMenuSeparator({ className, ...props }: React.ComponentProps<typ
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      className={cn('bg-menu-separator -mx-[6px] my-[6px] h-px', className)}
+      className={cn('work-menu-separator', className)}
       {...props}
     />
   );
@@ -233,20 +251,24 @@ function DropdownMenuSubTrigger({
   );
 }
 
-function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+function DropdownMenuSubContent({ ref, className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const layer = useFloatingLayer(ref);
   return (
-    <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.SubContent
-        data-slot="dropdown-menu-sub-content"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-        className={cn(
-          'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) min-w-[min(11rem,var(--radix-dropdown-menu-content-available-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
-          MENU_SURFACE_CLASS,
-          className,
-        )}
-        {...props}
-      />
-    </DropdownMenuPrimitive.Portal>
+    <FloatingLayerContext value={layer.owner}>
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.SubContent
+          ref={layer.ref}
+          data-slot="dropdown-menu-sub-content"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          className={cn(
+            'scrollbar-sleek z-[70] max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) min-w-[min(11rem,var(--radix-dropdown-menu-content-available-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto',
+            MENU_SURFACE_CLASS,
+            className,
+          )}
+          {...props}
+        />
+      </DropdownMenuPrimitive.Portal>
+    </FloatingLayerContext>
   );
 }
 

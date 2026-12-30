@@ -105,7 +105,7 @@ export function PanelButton({
 }
 export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLifecycle }) {
   const { snapshot } = usePlugins();
-  const ref = snapshot && pluginRef(snapshot, panel.manifest);
+  const ref = page?.scope ?? (snapshot && pluginRef(snapshot, panel.manifest));
   const starting = useWorkerStarting(ref);
   if (!snapshot || !ref) return null;
   const title = (page && panel.item.leftSidebarTitle) || panel.item.title;
@@ -131,7 +131,7 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
 }
 
 export function PanelView({ scope, extension, page, lifecycle, previewTheme }: PanelRenderProps) {
-  const key = JSON.stringify([scope, extension.item.id, page]);
+  const key = lifecycle?.instance ?? JSON.stringify([scope, extension.item.id, page]);
   const title = (page && extension.item.leftSidebarTitle) || extension.item.title;
   const props = { scope, extension, page, lifecycle, previewTheme, loadingFallback: <PanelLoading label={title} /> };
   const mode = panelFrame(extension.item, page);

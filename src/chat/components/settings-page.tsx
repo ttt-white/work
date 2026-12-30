@@ -2,6 +2,7 @@ import { AgentSettings, DefaultAgentSelect } from './agent-settings';
 import { hostName, isRemote } from '../lib/remote-window';
 import { RemoteSettings } from './remote-settings';
 import { AppUpdateSettings } from './app-update-settings';
+import { WindowCloseSettings } from './window-close-settings';
 import { ClosePageButton, PageHeader, pageSurface } from './page-layout';
 import { railDestinations } from '@/chat/lib/rail-layout';
 import { Badge } from '@/chat/ui/badge';
@@ -868,6 +869,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
               </div>
             ) : activeSection === 'general' ? (
               <div className="space-y-6">
+                <WindowCloseSettings />
                 <SettingsCard title="工作区">
                   <SettingsRow
                     icon={<FolderGit2 className="size-4" />}

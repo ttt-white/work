@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,21 +15,55 @@ import (
 
 const trialCapability = "testing:trial"
 
-// The runner domain is fixed by Work. Trial plugins have no recorder,
-// schedule, account, arbitrary file, or desktop control methods.
-var webMethods = []string{
+var trialMethods = []string{
 	"testing.trial.status", "testing.assets.list", "testing.assets.save", "testing.models.select",
 	"testing.reports.list", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop",
 	"testing.replay.list", "testing.replay.image", "testing.replay.openVideo", "testing.drafts.generated", "testing.drafts.importSelection",
 	"testing.runtime.status", "testing.runtime.ensure", "testing.runtime.progress", "testing.runtime.cancel",
 }
 
-func webMethodsFor(surface string, i PluginInstall) []string {
+func trialMethodsFor(surface string, i PluginInstall) []string {
 	if !i.has(trialCapability) || i.has(desktopTestCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
 		return nil
 	}
 	if surface == "panels" {
 		return []string{"testing.trial.status", "testing.runs.get", "testing.runs.stop"}
+	}
+	if surface != "leftSidebar" {
+		return nil
+	}
+	if !i.has("chat:read") {
+		return slices.DeleteFunc(slices.Clone(trialMethods), func(m string) bool { return m == "testing.drafts.importSelection" })
+	}
+	return slices.Clone(trialMethods)
+}
+
+func webCapability(i PluginInstall) string {
+	if i.has("testing:web") {
+		return "testing:web"
+	}
+	return trialCapability
+}
+
+const webTestingCapability = "testing:web"
+
+var webMethods = []string{
+	"testing.assets.list", "testing.assets.save", "testing.assets.versions", "testing.assets.group", "testing.assets.move", "testing.assets.dataset", "testing.assets.shared", "testing.assets.environment", "testing.assets.suite", "testing.assets.delete", "testing.assets.login", "testing.assets.import", "testing.assets.settings",
+	"testing.schedule.set", "testing.models.select", "testing.models.remove", "testing.capture.start", "testing.capture.finish", "testing.jobs.get", "testing.jobs.cancel",
+	"testing.reports.list", "testing.reports.diagnose", "testing.reports.quality", "testing.runs.preview", "testing.runs.start", "testing.runs.get", "testing.runs.stop",
+	"testing.replay.list", "testing.replay.image", "testing.replay.openVideo", "testing.visual.image", "testing.visual.approve", "testing.drafts.generated", "testing.drafts.importSelection",
+	"testing.runtime.status", "testing.runtime.ensure", "testing.runtime.progress", "testing.runtime.cancel",
+}
+
+func webMethodsFor(surface string, i PluginInstall) []string {
+	if !i.has(webTestingCapability) {
+		return trialMethodsFor(surface, i)
+	}
+	if !i.has(webTestingCapability) || i.has(desktopTestCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
+		return nil
+	}
+	if surface == "panels" {
+		return []string{"testing.reports.list", "testing.runs.get", "testing.runs.stop"}
 	}
 	if surface != "leftSidebar" {
 		return nil
@@ -39,9 +75,9 @@ func webMethodsFor(surface string, i PluginInstall) []string {
 }
 
 type webOwner struct {
-	key, hash, area, entry, frame, scope string
-	project                              pluginScope
-	version                              uint64
+	key, hash, area, entry, frame, scope, kind string
+	project                                    pluginScope
+	version                                    uint64
 }
 
 func webScope(key string, i PluginInstall, project pluginScope) string {
@@ -51,10 +87,10 @@ func webScope(key string, i PluginInstall, project pluginScope) string {
 	return webDigest(data)
 }
 func (s *PluginService) webOwnerLocked(instance string, f pluginFrame, i PluginInstall) (webOwner, error) {
-	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, trialCapability) {
-		return webOwner{}, errors.New("请在页面顶部统一允许全部 Work 项目使用网页试跑。")
+	if s.webTests == nil || s.closed || f.react || f.storageField != "" || !isPanelSurface(f.surface) || !i.featureEnabled(f.surface, f.entry) || s.scope(f.scope.window) != f.scope || !i.granted(f.scope, webCapability(i)) {
+		return webOwner{}, errors.New("请在插件详情中统一授权网页自动化测试")
 	}
-	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), f.scope, s.revisions[f.key]}, nil
+	return webOwner{f.key, f.hash, f.surface, f.entry, instance, webScope(f.key, i, f.scope), strings.TrimPrefix(webCapability(i), "testing:"), f.scope, s.revisions[f.key]}, nil
 }
 func (s *PluginService) webValidLocked(o webOwner) bool {
 	f, ok := s.frames[o.frame]
@@ -82,6 +118,7 @@ type webTicket struct {
 }
 
 func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelope) (any, error) {
+	p.Kind = o.kind
 	valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return ctx.Err() == nil && s.webValidLocked(o) }
 	raw, err := s.webTests.request(ctx, p, valid)
 	if err != nil {
@@ -96,7 +133,7 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
 		Approval *webReview `json:"approval"`
 	}
 	if json.Unmarshal(raw, &value) == nil && value.Approval != nil {
-		if p.Approved || o.area != "leftSidebar" || (value.Approval.Form == "model" && p.Method != "testing.models.select") || !slices.Contains([]string{"", "model", "offline"}, value.Approval.Form) {
+		if p.Approved || o.area != "leftSidebar" || (value.Approval.Form == "model" && p.Method != "testing.models.select") || (value.Approval.Form == "login" && p.Method != "testing.assets.login") || !slices.Contains([]string{"", "model", "login", "offline", "download"}, value.Approval.Form) {
 			return nil, errPluginChanged
 		}
 		// One outstanding one-use review per frame. Neither the request body nor
@@ -108,7 +145,7 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
 		}
 		id := rand.Text()
 		form := value.Approval.Form
-		if form == "offline" {
+		if form == "offline" || form == "download" {
 			if p.Method != "testing.runtime.ensure" {
 				return nil, errPluginChanged
 			}
@@ -131,32 +168,85 @@ func (s *PluginService) webDispatch(ctx context.Context, o webOwner, p webEnvelo
 		}
 		return map[string]any{"webMedia": link, "offsetMs": min(max(options.OffsetMS, 0), int64(24*time.Hour/time.Millisecond))}, nil
 	}
-	if p.Method == "testing.assets.list" {
-		// Return only the fields consumed by the test assistant. Secrets, endpoint
-		// addresses and all unrelated project settings stay in the Work service.
-		var library struct {
-			Revision  string          `json:"revision"`
-			Selected  string          `json:"selected"`
-			Cases     json.RawMessage `json:"cases"`
-			Providers []struct {
-				ID     string `json:"id"`
-				Models []struct {
-					ID string `json:"id"`
-				} `json:"models"`
-			} `json:"providers"`
+	if o.kind == "trial" {
+		if p.Method == "testing.assets.list" {
+			// Return only the fields consumed by the test assistant. Secrets, endpoint
+			// addresses and all unrelated project settings stay in the Work service.
+			var library struct {
+				Revision  string          `json:"revision"`
+				Selected  string          `json:"selected"`
+				Cases     json.RawMessage `json:"cases"`
+				Providers []struct {
+					ID     string `json:"id"`
+					Models []struct {
+						ID string `json:"id"`
+					} `json:"models"`
+				} `json:"providers"`
+			}
+			if json.Unmarshal(raw, &library) != nil || library.Revision == "" {
+				return nil, errPluginChanged
+			}
+			return library, nil
 		}
-		if json.Unmarshal(raw, &library) != nil || library.Revision == "" {
+		if p.Method == "testing.models.select" {
+			return true, nil
+		}
+
+	}
+	if p.Method == "testing.assets.list" {
+		var data map[string]json.RawMessage
+		if json.Unmarshal(raw, &data) != nil {
 			return nil, errPluginChanged
 		}
-		return library, nil
+		delete(data, "flowSites")
+		var providers []map[string]json.RawMessage
+		if json.Unmarshal(data["providers"], &providers) == nil {
+			for _, provider := range providers {
+				delete(provider, "keyName")
+				delete(provider, "baseURL")
+				delete(provider, "icon")
+			}
+			data["providers"], _ = json.Marshal(providers)
+		}
+		var schedules []json.RawMessage
+		_ = json.Unmarshal(data["timed"], &schedules)
+		// Preview keys belong to the service. Timed settings may be displayed,
+		// but the iframe must never receive a reusable native preview key.
+		var rows []map[string]json.RawMessage
+		if json.Unmarshal(data["timed"], &rows) == nil {
+			for _, row := range rows {
+				delete(row, "previewKey")
+			}
+			data["timed"], _ = json.Marshal(rows)
+		}
+		if len(schedules) == 0 {
+			delete(s.webTimed, o.scope)
+			_ = os.Remove(s.webScheduleFile(o))
+		}
+		return data, nil
 	}
-	if p.Method == "testing.models.select" {
-		return true, nil
+	if p.Method == "testing.schedule.set" && p.Approved {
+		var opts struct{ Enabled bool }
+		if json.Unmarshal(p.Params, &opts) == nil && opts.Enabled {
+			if err := s.registerWebScheduleLocked(o); err != nil {
+				return nil, err
+			}
+		}
 	}
-	if p.Method == "testing.runs.start" || p.Method == "testing.runs.stop" {
+	var event string
+	switch p.Method {
+	case "testing.runs.start", "testing.runs.stop":
+		event = "testing.runs.changed"
+	case "testing.assets.versions", "testing.assets.backup":
+	default:
+		if strings.HasPrefix(p.Method, "testing.assets.") || strings.HasPrefix(p.Method, "testing.models.") || p.Method == "testing.schedule.set" {
+			event = "testing.assets.changed"
+		}
+	}
+	if event != "" {
 		for id, f := range s.frames {
 			if id != o.frame && f.key == o.key && f.hash == o.hash && f.scope.path == o.project.path && f.scope.identity == o.project.identity && isPanelSurface(f.surface) {
-				s.sendFrameLocked(id, "testing.runs.changed", struct{}{})
+				s.sendFrameLocked(id, event, struct{}{})
 			}
 		}
 	}
@@ -212,7 +302,7 @@ func (s *PluginService) webDetachLocked(id string) {
 	if o, ok := s.webOwners[id]; ok {
 		delete(s.webOwners, id)
 		s.wg.Go(func() {
-			_, _ = s.webTests.call(s.ctx, webEnvelope{Scope: o.scope, Frame: id, Method: "internal.detach"}, func() bool { return true }, false)
+			_, _ = s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: id, Method: "internal.detach"}, func() bool { return true }, false)
 		})
 	}
 }
@@ -225,17 +315,126 @@ func (s *PluginService) webRevokeLocked(key string) {
 		if o.key != key {
 			continue
 		}
-		if exists && i.Enabled && i.Current.Manifest.Hash == o.hash && i.granted(o.project, trialCapability) {
+		if exists && i.Enabled && i.Current.Manifest.Hash == o.hash && i.granted(o.project, webCapability(i)) {
 			continue
+		}
+		delete(s.webTimed, scope)
+		if !exists || !i.granted(o.project, webCapability(i)) {
+			_ = os.Remove(s.webScheduleFile(o))
 		}
 		delete(s.webProjects, scope)
 		s.wg.Go(func() {
-			_, _ = s.webTests.call(s.ctx, webEnvelope{Scope: scope, Frame: o.frame, Method: "internal.revoke"}, func() bool { return true }, false)
+			_, _ = s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: scope, Frame: o.frame, Method: "internal.revoke"}, func() bool { return true }, false)
 		})
 	}
 	for k, ticket := range s.webReviews {
 		if ticket.owner.key == key {
 			delete(s.webReviews, k)
+		}
+	}
+}
+
+// Remember only a hash of the already-approved plugin, scope and menu. The
+// runner owns the actual schedule, preview, duplicate check and local times.
+func (s *PluginService) webScheduleFile(o webOwner) string {
+	key := webDigest([]byte(o.scope + "\x00" + o.hash + "\x00" + o.entry))
+	return filepath.Join(filepath.Dir(s.webTests.home), "scheduled", key)
+}
+func (s *PluginService) registerWebScheduleLocked(o webOwner) error {
+	path := s.webScheduleFile(o)
+	if os.MkdirAll(filepath.Dir(path), 0700) != nil || writeAppSettings(path, []byte("{}")) != nil {
+		return errors.New("定时设置已提交，但 Work 无法保存关联，请检查存储权限，重新确认此套件")
+	}
+	s.webTimed[o.scope] = o
+	return nil
+}
+func (s *PluginService) webScheduleValidLocked(o webOwner) bool {
+	if s.closed || s.webTests == nil {
+		return false
+	}
+	i, ok := s.db.Installed[o.key]
+	if !ok || !i.Enabled || len(i.Current.Manifest.Problems) > 0 || i.Current.Manifest.Hash != o.hash || !i.featureEnabled("leftSidebar", o.entry) || !i.granted(o.project, webCapability(i)) {
+		return false
+	}
+	p := s.app.Projects
+	p.Mu.Lock()
+	listed := p.remotePath == "" && slices.Contains(p.Paths, o.project.path)
+	p.Mu.Unlock()
+	if !listed {
+		return false
+	}
+	identity, err := automationIdentity(o.project.path, o.project.path)
+	if err != nil || identity != o.project.identity {
+		return false
+	}
+	info, err := os.Lstat(s.webScheduleFile(o))
+	return err == nil && info.Mode().IsRegular()
+}
+func (s *PluginService) webScheduleTargetsLocked() []webOwner {
+	if s.closed || s.webTests == nil || !s.loaded {
+		return nil
+	}
+	// Rebuild from current grants, so neither a stale window nor the absence of
+	// a cached iframe can keep or duplicate a timer. No regular plugin is opened.
+	targets := map[string]webOwner{}
+	for key, i := range s.db.Installed {
+		if !i.Enabled || !i.authorized(webTestingCapability) || i.Current.Manifest.Execution != "sandboxed-ui" {
+			continue
+		}
+		for _, root := range s.linkedProjectsLocked(i, false) {
+			project := pluginScope{path: root.Path, identity: root.ID}
+			scope := webScope(key, i, project)
+			for _, item := range i.Current.Manifest.Items {
+				if item.Kind != "panels" || item.LeftSidebarTitle == "" {
+					continue
+				}
+				o := webOwner{kind: "web", key: key, hash: i.Current.Manifest.Hash, area: "leftSidebar", entry: item.ID, frame: "work-schedule-v1", scope: scope, project: project, version: s.revisions[key]}
+				if s.webScheduleValidLocked(o) {
+					targets[scope] = o
+					s.webProjects[scope] = o
+					break
+				}
+			}
+		}
+	}
+	s.webTimed = targets
+	result := make([]webOwner, 0, len(targets))
+	for _, o := range targets {
+		result = append(result, o)
+	}
+	return result
+}
+func (s *PluginService) webCheckSchedules() {
+	s.mu.Lock()
+	active := s.webScheduleTargetsLocked()
+	s.mu.Unlock()
+	for _, o := range active {
+		valid := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.webScheduleValidLocked(o) }
+		if !valid() {
+			continue
+		}
+		_, err := s.webTests.call(s.ctx, webEnvelope{Kind: o.kind, Scope: o.scope, Frame: o.frame, Method: "internal.tick"}, valid, true)
+		if err != nil {
+			continue
+		}
+		s.mu.Lock()
+		for id, f := range s.frames {
+			if f.key == o.key && f.hash == o.hash && f.scope.path == o.project.path && f.scope.identity == o.project.identity && isPanelSurface(f.surface) {
+				s.sendFrameLocked(id, "testing.assets.changed", struct{}{})
+			}
+		}
+		s.mu.Unlock()
+	}
+}
+func (s *PluginService) webClock() {
+	timer := time.NewTicker(20 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-timer.C:
+			s.webCheckSchedules()
 		}
 	}
 }

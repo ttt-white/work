@@ -9,7 +9,7 @@ import { assets, platforms, releases, sdk, version } from '../scripts/release/ca
 import { changes, compareVersions, releaseNotes, releaseSection } from '../scripts/release/changelog.mjs';
 import { takeMacCredentials } from '../scripts/release/macos-keychain.mjs';
 
-test('仅在固定证书构建中启用打包前签名，保留开发身份和更新公钥', async (t) => {
+test('仅在团队签名构建中启用打包前签名，保留开发身份和更新公钥', async (t) => {
   const previous = process.env.WORK_MACOS_SIGN;
   t.after(() => {
     if (previous === undefined) delete process.env.WORK_MACOS_SIGN;
@@ -90,7 +90,7 @@ test('六种桌面下载、六种 CLI 及单独版本的 SDK 与发布说明一�
   assert.equal(assets('0.1.2', '1.5.0').plugin, 'work-plugin-1.5.0.zip');
   assert.throws(() => assets('v0.1.0'));
   const notes = releaseNotes(releaseVersion);
-  assert.match(notes, /固定自签名证书，未经 Apple 公证/);
+  assert.match(notes, /Apple 签发的 Developer ID Application 证书，未经 Apple 公证/);
   for (const file of [...Object.values(names.desktop), names.plugin, names.relay, names.sums, 'install.sh']) {
     assert(notes.includes(releases + '/download/v' + releaseVersion + '/' + file + ')'), file);
   }

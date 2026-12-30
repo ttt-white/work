@@ -1,3 +1,4 @@
+import { useConfirm } from './confirm';
 import { useEffect, useState } from 'react';
 import { message, unsupported, UnknownOutcome } from './client';
 import type { PaneProps } from './workbench';
@@ -14,6 +15,7 @@ export function Runs({ pane }: { pane: PaneProps }) {
     connected,
     workspace: { path },
   } = pane;
+  const confirmAction = useConfirm(JSON.stringify([path, id, connected, data?.revision]));
   const key = 'work:mobile-receipt:v1:' + JSON.stringify([pane.host.device.id, path, id]);
   const [busy, lock] = useState(false);
   const [version, reload] = useState(0);
@@ -54,8 +56,13 @@ export function Runs({ pane }: { pane: PaneProps }) {
   }, [call, connected, id, key, path, hidden, version]);
   async function act(w: MobileWorker, action: string) {
     if (!data?.grant || busy || !connected) return;
-    if (action === 'stop' && !window.confirm('停止这个工作者？')) return;
-    if (action === 'allow' && !window.confirm('允许此工作者执行请求的操作？')) return;
+    if (
+      action === 'stop' &&
+      !(await confirmAction('停止这个工作者？', { title: '停止工作者', confirmLabel: '停止', destructive: true }))
+    )
+      return;
+    if (action === 'allow' && !(await confirmAction('允许此工作者执行请求的操作？', { title: '允许操作', confirmLabel: '允许' })))
+      return;
     lock(true);
     try {
       if (sessionStorage.getItem(key)) {

@@ -227,7 +227,7 @@ type Conversation = {
   startedAt: number;
   planning: WorkerPlanning | undefined;
   coordinatorTarget: { id: string; continueCompleted: boolean } | undefined;
-  approval: (TurnApproval & { agent: AgentId }) | null;
+  approval: (TurnApproval & { agent: AgentId; mobileTaskId?: string }) | null;
   runningPermission: PermissionMode | 'plan' | null;
   runtimeCommands: SlashCatalog | null;
   pickedSkills: PickedSkill[];
@@ -247,6 +247,7 @@ type Conversation = {
 type SessionState = Conversation & {
   hasUnreadReply?: boolean;
   remoteTaskId?: string;
+  mobileTaskId?: string;
   activeAgent: AgentId;
   selections: Record<AgentId, AgentSelection>;
   permissions: Record<AgentId, PermissionMode>;
@@ -702,6 +703,7 @@ export type ShellActions = {
   startWorkspaceChat: () => void;
   reopenClosedTab: () => void;
   closeTab: (groupId: string, tabId: string) => void;
+  closeSessionTabs: (key: string, onClosed: (key: string) => void) => void;
   closeOtherTabs: (groupId: string, keepTabId: string) => void;
   closeEditorTabs: (groupId: string) => void;
   resolveRunningTabClose: (request: RunningTabClose, confirm: boolean, skip: boolean) => void;
@@ -786,6 +788,7 @@ export type ShellActions = {
   closeSettings: () => void;
   openPluginPage: (target: PluginPageTarget) => void;
   switchPluginProject: (from: PluginPageTarget, path: string) => Promise<boolean>;
+  enablePluginProjectUpdates: (target: PluginPageTarget) => void;
   openWorklogSource: (route: {
     kind: string;
     path?: string;
@@ -1474,6 +1477,7 @@ function createChatStore() {
   type NavEntry = TabEntry | { automation: AutomationLocation } | { plugin: PluginPageTarget };
   let hydrated = !isMyGo();
   const navHistory: NavEntry[] = [];
+  const pluginPageSessions = new Map<string, string>();
   let navIndex = -1;
   let applyingNav = false;
 
@@ -2683,7 +2687,8 @@ function createChatStore() {
   }
 
   function commit() {
-    if (model.pluginPage && model.pluginPage.scope.project !== model.workspace.path) leaveRailPages();
+    if (model.pluginPage && !model.pluginPage.switching && model.pluginPage.scope.project !== model.workspace.path)
+      leaveRailPages();
     if (draftOwner && drafts.hasPending()) {
       const wb = activeWorkbench();
       if (
@@ -2909,9 +2914,14 @@ function createChatStore() {
     if (controller) {
       turnByTab.delete(tabId);
       if (isRemote) void stopRemoteTurn(controller.signal).catch((e) => shellActions.notifyToast(errorText(e)));
+      else if (session.mobileTaskId)
+        void AppService.controlMobileChatTurn(session.mobileTaskId, 'stop', '').catch((e) =>
+          shellActions.notifyToast(errorText(e)),
+        );
       controller.abort();
       if (session.codexResume) void refreshSessionHistory(undefined, true);
     }
+    delete session.mobileTaskId;
     if (session.isWorking) {
       session.isWorking = false;
       session.isStopping = false;
@@ -3271,6 +3281,53 @@ function createChatStore() {
 
   let remoteRevision = 0;
   const restoredTasks = new Set<string>();
+  let readingMobileContinuations = false;
+  let mobileContinuationsActive = false;
+  const receivedMobileContinuations = new Set<string>();
+  async function restoreMobileContinuations() {
+    if (!mobileContinuationsActive || isRemote || !isMyGo() || document.hidden || readingMobileContinuations) return;
+    readingMobileContinuations = true;
+    try {
+      const tasks = await AppService.mobileChatContinuations([...receivedMobileContinuations]);
+      if (!mobileContinuationsActive) return;
+      for (const task of tasks) {
+        const owner = findChatTabById(task.tabId);
+        const agent = AGENT_ORDER.find((value) => value === task.agent);
+        if (!owner || !agent || owner.entry.workspace.path !== task.workspace || owner.entry.workspace.branch !== task.branch)
+          continue;
+        const { session, group } = owner;
+        if (session.isWorking || session.loadingHistory || session.messages.at(-1)?.id !== task.previousMessageId) continue;
+        receivedMobileContinuations.add(task.id);
+        if (receivedMobileContinuations.size > 64)
+          receivedMobileContinuations.delete(receivedMobileContinuations.values().next().value!);
+        session.agentSessions = {};
+        if (task.resume) {
+          session.codexResume = task.resume;
+          session.sourceSessionId = 'codex:' + task.resume.threadId;
+        }
+        session.selections[agent] = { ...session.selections[agent], model: task.model };
+        const item: QueuedMessage = {
+          id: 'mobile-user-' + task.id,
+          markdown: task.prompt,
+          images: [],
+          timestamp: task.startedAt,
+          targetAgent: agent,
+          settings: {
+            model: task.model,
+            effort: task.effort,
+            fast: false,
+            permissionMode: chatPermissionMode(agent, task.permissionMode),
+            plan: !!task.plan,
+          },
+        };
+        void deliverFor({ groupId: group.id, tabId: task.tabId, session }, item, session.queue, { restored: task });
+      }
+    } catch {
+      // A read is retried on the next foreground tick. Never resend the prompt.
+    } finally {
+      readingMobileContinuations = false;
+    }
+  }
   async function restoreRemoteTasks(requested?: string) {
     if (!isRemote || !model.workspace.path) return;
     const key = model.activeKey;
@@ -4003,7 +4060,7 @@ function createChatStore() {
       consumeDraft?: boolean;
       automatic?: boolean;
       reviewNotes?: boolean;
-      restored?: RemoteTask;
+      restored?: RemoteTask & { messageId?: string };
       discussion?: OrchestrationDiscussion;
     } = {},
   ) {
@@ -4023,6 +4080,7 @@ function createChatStore() {
       return false;
     }
     stopSession(tabId, session);
+    if (restored && !isRemote) session.mobileTaskId = restored.id;
     const controller = new AbortController();
     turnByTab.set(tabId, controller);
     const agent = item.targetAgent;
@@ -4085,7 +4143,7 @@ function createChatStore() {
       ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
     };
     const assistant: ChatMessage = {
-      id: discussion ? 'orchestration-plan:' + newId() : newId(),
+      id: restored?.messageId ?? (discussion ? 'orchestration-plan:' + newId() : newId()),
       role: 'assistant',
       agent,
       ...(nextModelId ? { model: nextModelId } : {}),
@@ -4204,7 +4262,9 @@ function createChatStore() {
         (approval) => {
           if (turnByTab.get(tabId) !== controller || !isSessionAlive(tabId)) return;
           buffer.flush();
-          session.approval = approval ? { ...approval, agent } : null;
+          session.approval = approval
+            ? { ...approval, agent, ...(session.mobileTaskId ? { mobileTaskId: session.mobileTaskId } : {}) }
+            : null;
           commit();
         },
         discussion,
@@ -4284,7 +4344,7 @@ function createChatStore() {
       if (!model.agentPrefs.overrides[targetAgent(session)].enabled) syncSessionAgent(session);
       noteReply(context, false);
       const head = session.queue[0];
-      if (head && !head.failure && !session.editingQueueId && isSessionAlive(tabId)) {
+      if (head && !head.failure && !session.editingQueueId && isSessionAlive(tabId) && (!restored || isRemote)) {
         const timer = window.setTimeout(() => {
           drainTimerByTab.delete(tabId);
           if (isSessionAlive(tabId) && !sleepingChats.has(session)) drainQueueFor(context, 'automatic');
@@ -4355,6 +4415,7 @@ function createChatStore() {
       if (agent === 'codex' && session.codexResume) void refreshSessionHistory(undefined, true);
       return false;
     } finally {
+      if (session.mobileTaskId === restored?.id) delete session.mobileTaskId;
       // An interrupted turn without a receipt remains recoverable after reload.
       // Release its in-memory reference unless the queue still owns a retry.
       if (!confirmed) {
@@ -4986,6 +5047,52 @@ function createChatStore() {
       group.tabs.filter((row) => row.id !== tabId),
     );
     commit();
+  }
+
+  function closeSessionTabs(
+    key: string,
+    onClosed: (key: string) => void,
+    confirmed?: ReadonlyMap<SessionState, AbortController | undefined>,
+  ) {
+    if (model.runningTabClose || model.bulkTabClose || model.dirtyFileClose || model.pinnedTabClose) return;
+    const ids = new Set<string>();
+    let resolvedKey = key;
+    for (const identity of shellSnapshot.sessionIdentities.values())
+      if (identity.local === key && identity.source) resolvedKey = identity.source;
+    for (const [id, identity] of shellSnapshot.sessionIdentities)
+      if (identity.local === key || identity.source === resolvedKey) ids.add(id);
+    const targets = Object.values(model.entries).flatMap(({ workbench }) =>
+      allGroups(workbench.root).map((group) => ({
+        workbench,
+        group,
+        tabs: group.tabs.filter((tab): tab is ChatTabState => tab.kind === 'chat' && ids.has('live:' + tab.id)),
+      })),
+    );
+    const running = targets.flatMap(({ tabs }) => tabs.filter((tab) => tab.session.isWorking || tab.session.queue.length));
+    if (
+      model.confirmRunningClose &&
+      running.some((tab) => !confirmed?.has(tab.session) || confirmed.get(tab.session) !== turnByTab.get(tab.id))
+    ) {
+      const turns = new Map(running.map((tab) => [tab.session, turnByTab.get(tab.id)]));
+      askToStop({
+        kind: 'chat',
+        title: running.length === 1 ? tabTitle(running[0]!) : '这些会话',
+        confirm: () => closeSessionTabs(key, onClosed, turns),
+      });
+      return;
+    }
+    for (const { workbench, group, tabs } of targets) {
+      if (!tabs.length) continue;
+      for (const tab of tabs) if (tab.session.isWorking || tab.session.queue.length) stopSession(tab.id, tab.session);
+      updateGroupAfterClose(
+        workbench,
+        group,
+        group.tabs.filter((tab) => !ids.has('live:' + tab.id)),
+      );
+    }
+    const revision = model.revision;
+    onClosed(resolvedKey);
+    if (model.revision === revision) commit();
   }
 
   function updateGroupAfterClose(workbench: Workbench, group: WorkbenchGroup, remaining: WorkbenchTab[], transferred = false) {
@@ -7159,6 +7266,7 @@ function createChatStore() {
     },
     reopenClosedTab,
     closeTab: closeTabFor,
+    closeSessionTabs,
     closeOtherTabs: (groupId, tabId) => requestBulkTabClose(groupId, 'others', tabId),
     closeEditorTabs: (groupId) => requestBulkTabClose(groupId, 'editors', null),
     resolveBulkTabClose,
@@ -8017,6 +8125,9 @@ function createChatStore() {
       }
       throw new Error('原会话已关闭或无法定位，日志摘录仍保留');
     },
+    enablePluginProjectUpdates: (target) => {
+      if (model.pluginPage === target && resolvePluginPage(getPlugins(), target)) target.projectUpdates = true;
+    },
     switchPluginProject: async (from, path) => {
       const page = resolvePluginPage(getPlugins(), from);
       if (
@@ -8028,36 +8139,48 @@ function createChatStore() {
       )
         return false;
       if (path === model.workspace.path) return true;
-      // Let normal workspace selection retire the old page and its grants. Only
-      // re-open this exact release if no newer navigation overtook the switch.
-      const selection = { stillOpen: false };
-      const changed = await openProject(path, () => {
-        selection.stillOpen = model.pluginPage === from;
-      });
-      if (!changed || !selection.stillOpen || model.workspace.path !== path) return false;
-      const route = fileRouteRequest;
-      const stillCurrent = () => route === fileRouteRequest && !model.workspaceBusy && model.workspace.path === path;
-      const snapshot = await refreshPlugins();
-      if (!stillCurrent()) return false;
-      if (!snapshot || snapshot.project !== path || !snapshot.identity) {
-        notifyToast('项目已切换，未能读取新项目的插件权限，请重新打开插件。');
-        return false;
-      }
-      const scope = { ...from.scope, project: path, epoch: snapshot.epoch, identity: snapshot.identity };
-      const target = { panel: from.panel, scope };
-      const install = snapshot.installed.find((i) => i.current.manifest.key === scope.key);
-      if (!install || !resolvePluginPage(snapshot, target)) {
-        notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
-        return false;
-      }
-      shellActions.openPluginPage(target);
-      // Resume only a Worker already trusted for this exact release.
-      if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
-        void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
-          if (model.pluginPage === target) notifyToast(String(error));
+      from.switching = !!from.projectUpdates;
+      commit();
+      try {
+        // Retire the old grants through normal workspace selection. Opted-in
+        // pages keep their document while the host binds a fresh project scope.
+        const selection = { stillOpen: false };
+        const changed = await openProject(path, () => {
+          selection.stillOpen = model.pluginPage === from;
         });
+        if (!changed || !selection.stillOpen || model.workspace.path !== path) return false;
+        const route = fileRouteRequest;
+        const stillCurrent = () => route === fileRouteRequest && !model.workspaceBusy && model.workspace.path === path;
+        const snapshot = await refreshPlugins();
+        if (!stillCurrent()) return false;
+        if (!snapshot || snapshot.project !== path || !snapshot.identity) {
+          notifyToast('项目已切换，未能读取新项目的插件权限，请重新打开插件。');
+          return false;
+        }
+        const scope = { ...from.scope, project: path, epoch: snapshot.epoch, identity: snapshot.identity };
+        const target = {
+          panel: from.panel,
+          scope,
+          ...(from.projectUpdates ? { session: from.session, projectUpdates: true } : {}),
+        };
+        const install = snapshot.installed.find((i) => i.current.manifest.key === scope.key);
+        if (!install || !resolvePluginPage(snapshot, target)) {
+          notifyToast('项目已切换，原插件已更新或停用，请重新打开。');
+          return false;
+        }
+        shellActions.openPluginPage(target);
+        // Resume only a Worker already trusted for this exact release.
+        if (install.current.manifest.main && install.trusted && !install.running && model.pluginPage === target) {
+          void ensureWorkerStarted(scope, install, async () => null).catch((error) => {
+            if (model.pluginPage === target) notifyToast(String(error));
+          });
+        }
+        return true;
+      } finally {
+        delete from.switching;
+        if (model.pluginPage === from && from.scope.project !== model.workspace.path) leaveRailPages();
+        commit();
       }
-      return true;
     },
     openPluginPage: (target) =>
       leaveSettings(() => {
@@ -8065,11 +8188,24 @@ function createChatStore() {
         if (
           model.pluginPage?.panel === target.panel &&
           model.pluginPage.scope.key === target.scope.key &&
+          model.pluginPage.scope.project === target.scope.project &&
+          model.pluginPage.scope.epoch === target.scope.epoch &&
           JSON.stringify(model.pluginPage.route) === JSON.stringify(target.route)
         )
           return;
         model.settingsOpen = false;
         model.automationPage = null;
+        const pageIdentity = JSON.stringify([
+          target.scope.project,
+          target.scope.identity,
+          target.scope.epoch,
+          target.scope.key,
+          target.scope.hash,
+          target.panel,
+        ]);
+        target.session ??= pluginPageSessions.get(pageIdentity) ?? pageIdentity;
+        pluginPageSessions.set(pageIdentity, target.session);
+        if (pluginPageSessions.size > 64) pluginPageSessions.delete(pluginPageSessions.keys().next().value!);
         model.pluginPage = target;
         commit();
       }),
@@ -8369,6 +8505,7 @@ function createChatStore() {
       return tab?.kind === 'chat' ? channels(tab.session) : undefined;
     },
     initialize() {
+      mobileContinuationsActive = true;
       const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
       const onColorSchemeChange = () => {
         if (model.themeMode !== 'system') return;
@@ -8405,12 +8542,14 @@ function createChatStore() {
       void refreshModels();
       void refreshSessionHistory(undefined, false, true);
       const refresh = () => {
+        void restoreMobileContinuations();
         if (!document.hidden && !model.settingsOpen && !model.automationPage && !model.pluginPage) {
           const selected = resolveSession(activeWorkbench().activeGroupId);
           if (selected?.session.hasUnreadReply) shellActions.markAgentRead(selected.tabId, true);
         }
         void refreshFocusedWorkspace();
       };
+      const mobileContinuationsTimer = !isRemote ? window.setInterval(() => void restoreMobileContinuations(), 1000) : undefined;
       const media = window.matchMedia('(max-width: 760px)');
       let wasNarrow = media.matches;
       const compact = window.matchMedia('(max-width: 1179px)');
@@ -8567,7 +8706,7 @@ function createChatStore() {
         for (const [id, group] of pluginGroups) {
           if (group.pluginTask && !resolvePluginPage(snapshot, group.pluginTask.task.page)) detachPluginTask(id);
         }
-        if (model.pluginPage && !resolvePluginPage(snapshot, model.pluginPage)) leaveRailPages();
+        if (model.pluginPage && !model.pluginPage.switching && !resolvePluginPage(snapshot, model.pluginPage)) leaveRailPages();
         for (let i = navHistory.length - 1; i >= 0; i--) {
           const entry = navHistory[i]!;
           if ('plugin' in entry && !resolvePluginPage(snapshot, entry.plugin)) {
@@ -8578,12 +8717,14 @@ function createChatStore() {
         if (previousLength !== navHistory.length || model.pluginPage !== shellSnapshot.pluginPage) commit();
       });
       return () => {
+        mobileContinuationsActive = false;
         unsubscribePages();
         colorScheme.removeEventListener('change', onColorSchemeChange);
         remoteRevision++;
         cliCheck?.abort();
         window.clearTimeout(firstCLI);
         window.clearInterval(cliTimer);
+        window.clearInterval(mobileContinuationsTimer);
         window.removeEventListener('work:reconnected', onReconnect);
         window.removeEventListener('storage', onDraftStorage);
         window.removeEventListener('blur', flushPending);

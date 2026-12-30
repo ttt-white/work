@@ -127,6 +127,9 @@ func TestMobileBrowser(t *testing.T) {
 	write(filepath.Join(base, "claude"), `#!/bin/sh
 read -r line
 case "$line" in
+  *desktop-after-mobile*)
+    printf '%s\n' '{"type":"result","subtype":"success","result":"电脑接续手机对话完成"}'
+    exit 0;;
   *phone-follow-up*)
     printf '%s' "$line" > "$WORK_MOBILE_BROWSER_FIXTURE/phone-input"
     printf '%s\n' '{"type":"result","subtype":"success","result":"已收到手机追问"}'
@@ -382,7 +385,14 @@ printf '%s\n' '{"id":3,"result":{"turn":{"id":"t"}}}' '{"method":"item/completed
 			}
 		case "unlockChatThread":
 			releaseThread()
-		case "desktopChat", "desktopFollowUp", "desktopLong":
+		case "mobileContinuation":
+			rows, err := json.Marshal(app.MobileChatContinuations(ctx, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			emit("result", string(rows))
+			continue
+		case "desktopChat", "desktopFollowUp", "desktopLong", "desktopAfterMobile":
 			result := make(chan string, 1)
 			desktopResult = result
 			req := TurnRequest{
@@ -390,7 +400,16 @@ printf '%s\n' '{"id":3,"result":{"turn":{"id":"t"}}}' '{"method":"item/completed
 				Effort: "high", PermissionMode: permissionAsk, Prompt: "desktop-review", DisplayPrompt: "继续检查桌面修改",
 				DisplayHistory: []SessionMessagePreview{{"user", "上次对话的问题"}, {"assistant", "先核对文件再运行检查。"}},
 			}
-			if string(data) == "desktopFollowUp" {
+			if string(data) == "desktopAfterMobile" {
+				rows := app.MobileChatContinuations(ctx, nil)
+				if len(rows) == 0 {
+					t.Fatal("missing mobile continuation")
+				}
+				latest := rows[len(rows)-1]
+				req.PreviousMessageID, req.MessageID = latest.MessageID, "desktop-after-mobile-answer"
+				req.Prompt, req.DisplayPrompt = "desktop-after-mobile", "电脑接着提问"
+				req.DisplayHistory = append(req.DisplayHistory, SessionMessagePreview{"user", latest.Prompt}, SessionMessagePreview{"assistant", "已收到手机追问"})
+			} else if string(data) == "desktopFollowUp" {
 				req.PreviousMessageID, req.MessageID = req.MessageID, "reply-2"
 				req.DisplayHistory = append(req.DisplayHistory, SessionMessagePreview{"user", req.DisplayPrompt}, SessionMessagePreview{"assistant", "正在核对电脑上的修改。电脑已完成审核。"})
 				req.DisplayPrompt = "在电脑发出下一轮问题"

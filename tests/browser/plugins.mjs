@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { desktop } from './support/desktop.mjs';
 import { previewPage } from './support/preview.mjs';
 import { openWorkspace } from './support/workspace.mjs';
+import { paneMenu } from './support/panes.mjs';
 const report = sampleCatalog();
 const editors = process.env.WORK_PLUGIN_REPORT ? JSON.parse(readFileSync(process.env.WORK_PLUGIN_REPORT, 'utf8')) : null;
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -1175,7 +1176,7 @@ test('插件菜单在同一插件的页面、工作区、插件市场和历史�
   assert.deepEqual(await calls(), []);
   await menu(1).click();
   await draft.fill('第一份草稿');
-  assert.deepEqual(await draft.evaluate(() => window.work.api), { major: 1, minor: 10 });
+  assert.deepEqual(await draft.evaluate(() => window.work.api), { major: 1, minor: 13 });
   await draft.evaluate(() => window.scrollTo(0, 250));
   await menu(2).click();
   await draft.fill('第二份草稿');
@@ -1318,7 +1319,7 @@ test('React 菜单必须单独信任，hooks、草稿、滚动和事件在切换
   );
   await approveReact(page, byName);
   await page.getByText('ok · true · 0').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.reactPanelVersion), { major: 1, minor: 10 });
+  assert.deepEqual(await page.evaluate(() => window.reactPanelVersion), { major: 1, minor: 13 });
   assert.equal(await page.locator('#plugin-page iframe').count(), 0);
   assert.equal(await page.evaluate(() => 'work' in window), false);
   await byName('page 0').click();
@@ -1988,7 +1989,7 @@ test('插件面板可拖到内置导航前，隐藏再显示保持顺序，窄�
   await checkbox.click();
   await page.keyboard.press('Escape');
   assert.equal(await first.getAttribute('aria-label'), '便签');
-  await page.setViewportSize({ width: 820, height: 370 });
+  await page.setViewportSize({ width: 820, height: 320 });
   await rail.waitFor({ state: 'detached' });
   await panel.waitFor();
   await page.locator('[data-app-rail-item="more"]').click();
@@ -4809,19 +4810,20 @@ test('全部测试外观资源在工作台、xterm 和文件树应用并还原',
     const color = JSON.parse(raw).terminal.background;
     const title = packages.find((r) => r.manifest.key === id).manifest.items.find((c) => c.kind === kind && c.id === name).title;
     await select(kind, id + '/' + name);
-    await page.waitForFunction(
-      ({ color, title }) => {
-        const el = document.querySelector('[data-terminal-status="running"]');
-        return (
-          el?.style.getPropertyValue('--terminal-surface') === color &&
-          Array.from(el.querySelectorAll('button')).some((b) => b.getAttribute('aria-label') === '终端主题：' + title)
-        );
-      },
-      { color, title },
-    );
+    await page.waitForFunction((color) => {
+      const el = document.querySelector('[data-terminal-status="running"]');
+      return el?.style.getPropertyValue('--terminal-surface') === color;
+    }, color);
+    await (await paneMenu(page)).getByRole('menuitem', { name: '终端主题', exact: true }).hover();
+    await page.getByRole('menuitemradio', { name: title, exact: true, checked: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
   }
   await select('terminalThemes', '');
-  await terminal.locator('[aria-label^="终端主题：跟随应用"]').waitFor();
+  await (await paneMenu(page)).getByRole('menuitem', { name: '终端主题', exact: true }).hover();
+  await page.getByRole('menuitemradio', { name: /跟随应用/, checked: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await terminal.locator('.xterm').click({ button: 'right' });
   await page.getByRole('menuitem').filter({ hasText: '重启终端' }).click();
   await page.waitForFunction(() => window.restarted);
@@ -5141,7 +5143,7 @@ if (process.env.WORK_PLUGIN_TIMINGS) {
   }
 }
 
-async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']) {
+async function projectPicker(t, capabilities = ['workspace:read', 'storage:own'], updates = false) {
   const data = buildCenter();
   data.packages[0].manifest.capabilities = capabilities;
   data.assets['local.build-center/leftSidebar/build'] =
@@ -5149,7 +5151,9 @@ async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']
     'const guard=document.getElementById("block");guard.onclick=async()=>{const blocked=guard.textContent==="暂停切换";' +
     'await work.host.call("work.setProjectSwitchBlocked",{blocked});guard.textContent=blocked?"恢复切换":"暂停切换"};' +
     'async function current(){document.querySelector("output").textContent=JSON.stringify(await work.host.call("work.currentProject"))}' +
-    'work.on("host.methodsChanged",current);current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
+    'work.on("host.methodsChanged",current);work.on("work.projectChanged",current);' +
+    (updates ? 'work.host.call("work.enableProjectUpdates");' : '') +
+    'current();document.querySelector("button").onclick=(e)=>work.host.call("work.openProjectPicker",{anchor:e.currentTarget.getBoundingClientRect().toJSON()})</script>';
   const { page, byName } = await open(t, data);
   await page.locator('[data-app-rail-item="panel:local.build-center/build"]').click();
   const frame = page.frameLocator('#plugin-page iframe');
@@ -5158,6 +5162,26 @@ async function projectPicker(t, capabilities = ['workspace:read', 'storage:own']
   const choose = (name) => menu.getByRole('option').filter({ hasText: name }).click();
   return { page, byName, frame, menu, choose, current };
 }
+
+test('工作区原位切换保留 iframe 和文档，不重复加载页面资源', async (t) => {
+  const { page, byName, frame, choose, current } = await projectPicker(t, ['workspace:read', 'storage:own'], true);
+  await byName('允许全部 Work 项目').click();
+  await current('alpha');
+  const original = await page.locator('#plugin-page iframe').elementHandle();
+  await frame.locator('output').evaluate(() => {
+    window.originalDocument = document;
+  });
+  const assets = () => page.evaluate(() => window.calls.filter(([method]) => method === 'PluginService.Asset').length);
+  const before = await assets();
+  for (const name of ['beta', 'alpha', 'gamma']) {
+    await frame.getByRole('button', { name: '选择项目' }).click();
+    await choose(name);
+    await current(name);
+    assert.ok(await original.evaluate((node) => node.isConnected && node === document.querySelector('#plugin-page iframe')));
+    assert.ok(await frame.locator('output').evaluate(() => window.originalDocument === document));
+    assert.equal(await assets(), before);
+  }
+});
 
 test('工作区项目选择器由 Work 展示，切换后继续打开同一插件，一次统一授权覆盖项目切换', async (t) => {
   const { page, byName, frame, menu, choose, current } = await projectPicker(t);

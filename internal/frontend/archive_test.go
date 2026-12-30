@@ -134,3 +134,62 @@ func TestConcurrentCompressedEntryReads(t *testing.T) {
 		t.Fatal("cache exceeded its budget", a.used)
 	}
 }
+
+func TestArchiveReplacement(t *testing.T) {
+	for _, compressed := range []bool{false, true} {
+		t.Run(fmt.Sprint(compressed), func(t *testing.T) {
+			path, digest := compressedFixture(t, compressed)
+			old, err := Open(path, digest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer old.Close()
+			asset, err := old.Open("assets/main.js")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer asset.Close()
+
+			// Match the updater: rename the running build's resource, install the
+			// replacement, then remove the backup before the running app exits.
+			backup := filepath.Join(filepath.Dir(path), ".frontend.zip.old-123")
+			if err := os.Rename(path, backup); err != nil {
+				t.Fatalf("updater cannot move the open archive: %v", err)
+			}
+			var replacement bytes.Buffer
+			z := zip.NewWriter(&replacement)
+			w, err := z.Create("index.html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = io.WriteString(w, "updated frontend"); err != nil {
+				t.Fatal(err)
+			}
+			if err = z.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(path, replacement.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.Remove(backup); err != nil {
+				t.Fatalf("updater cannot remove the old archive: %v", err)
+			}
+			if data, err := io.ReadAll(asset); err != nil || string(data) != "const app = 'Work'" {
+				t.Fatalf("in-flight asset changed: %q, %v", data, err)
+			}
+			// This compressed entry was not read or cached before replacement.
+			if data, err := fs.ReadFile(old, "assets/worker.js"); err != nil || string(data) != "const worker = true" {
+				t.Fatalf("running build lost its assets: %q, %v", data, err)
+			}
+			nextDigest := fmt.Sprintf("%x", sha256.Sum256(replacement.Bytes()))
+			next, err := Open(path, nextDigest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer next.Close()
+			if data, err := fs.ReadFile(next, "index.html"); err != nil || string(data) != "updated frontend" {
+				t.Fatalf("new build did not get its assets: %q, %v", data, err)
+			}
+		})
+	}
+}

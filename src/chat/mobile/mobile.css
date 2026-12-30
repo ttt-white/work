@@ -1,4 +1,5 @@
 @import 'tailwindcss' source(none);
+@import '../../../packages/work-ui/interactions.css';
 @source './';
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -14,9 +15,21 @@
   --color-good: light-dark(#067447, #86efac);
   --color-bad: light-dark(#bd2a2a, #ff9090);
 }
+@theme inline {
+  --color-background: var(--color-surface);
+  --color-foreground: var(--color-ink);
+  --color-muted-foreground: var(--color-sub);
+  --color-border: var(--color-line);
+  --color-primary: var(--color-ink);
+  --color-primary-foreground: var(--color-surface);
+  --color-destructive: var(--color-bad);
+  --color-status-success: var(--color-good);
+  --color-ring: var(--color-accent);
+}
 @layer base {
   :root {
     color-scheme: light dark;
+    --ring: var(--color-accent);
     -webkit-text-size-adjust: 100%;
   }
   body {
@@ -33,9 +46,6 @@
   }
   button:active:not(:disabled) {
     @apply opacity-65;
-  }
-  :focus-visible {
-    @apply outline-none;
   }
   svg {
     @apply shrink-0;

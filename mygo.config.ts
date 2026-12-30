@@ -32,9 +32,8 @@ export default defineConfig(({ command }) => ({
   // compress the UI together with the binaries, then restore the normal ZIP.
   // The native updater reads icon.png from the deployed resources.
   resourcesExclude: [
+    '*/icon.go',
     ...(command === 'build' && !embed ? [] : ['*/frontend.zip']),
-    // Keep optional web testing runtimes separate from application packages.
-    '**/work-testing',
     // Older checkouts can still have generated CLI binaries under resources/.
     '*/bin/chat',
     '*/bin/chat.exe',

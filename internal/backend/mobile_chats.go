@@ -60,6 +60,39 @@ func (s *AppService) desktopChat(ctx context.Context, req TurnRequest, send func
 	// provider is starting and has not produced its first token.
 	_ = t.append(TurnUpdate{})
 	w.mu.Lock()
+	// Admission is shared with phone takeovers. A stale renderer cannot send
+	// with the history from before an accepted mobile continuation.
+	for _, previous := range w.continuations {
+		if previous.desktopTab != t.desktopTab || !s.latestMobileSourceLocked(previous) {
+			continue
+		}
+		previous.mu.Lock()
+		busy := !previous.task.Done
+		resume := previous.task.Resume
+		previous.mu.Unlock()
+		stale := req.PreviousMessageID != previous.messageID
+		if stale {
+			// Loading a different archive or clearing the tab deliberately
+			// starts a new conversation. Only reject an old writer of this one.
+			known := false
+			for _, row := range w.turns {
+				known = known || row.desktopTab == t.desktopTab && row.conversation == previous.conversation && row.messageID == req.PreviousMessageID
+			}
+			for _, row := range w.continuations {
+				known = known || row.desktopTab == t.desktopTab && row.conversation == previous.conversation && row.messageID == req.PreviousMessageID
+			}
+			sameThread := resume != nil && req.Resume != nil && resume.ThreadID == req.Resume.ThreadID
+			if !known && !sameThread {
+				continue
+			}
+		}
+		if busy || stale {
+			w.mu.Unlock()
+			return TurnResult{Rejection: &TurnRejection{Code: "conversation_changed", Message: "手机已继续这条对话，请等待同步后再发送"}}, nil
+		}
+	}
+	w.chatSequence++
+	t.chatSequence = w.chatSequence
 	if w.turns == nil {
 		w.turns = map[string]*remoteTurn{}
 	}
@@ -69,7 +102,7 @@ func (s *AppService) desktopChat(ctx context.Context, req TurnRequest, send func
 		if prev.task.Done {
 			// Replacing a tab with a different Vault record must never move
 			// a phone draft or an approval to the new conversation.
-			if prev.desktopTab == t.desktopTab && sameDesktopChat(prev, req) {
+			if prev.desktopTab == t.desktopTab && (sameDesktopChat(prev, req) || s.mobileContinuationMatchesLocked(prev, req)) {
 				t.conversation = prev.conversation
 				delete(w.turns, key)
 			} else if oldest == nil || oldest.task.StartedAt > prev.task.StartedAt {

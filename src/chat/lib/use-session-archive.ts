@@ -15,10 +15,14 @@ export function useSessionArchive() {
 
   const setArchived = (id: string, archive: boolean) => {
     const key = archiveKey(id, identities);
-    const save = (hide: boolean) => update((current) => changeArchive(current, key, hide));
-    const saved = save(archive);
-    const label = archive ? '会话已归档' : '会话已取消归档';
-    actions.notifyToast(saved ? label : label + '，仅本次有效', () => save(!archive));
+    const apply = (resolvedKey = key) => {
+      const save = (hide: boolean) => update((current) => changeArchive(current, resolvedKey, hide));
+      const saved = save(archive);
+      const label = archive ? '会话已归档' : '会话已取消归档';
+      actions.notifyToast(saved ? label : label + '，仅本次有效', () => save(!archive));
+    };
+    if (archive) actions.closeSessionTabs(key, apply);
+    else apply();
   };
   return { archived, setArchived };
 }

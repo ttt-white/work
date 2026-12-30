@@ -670,7 +670,7 @@ function AppFrame() {
                   <div className="app-shell-main">
                     <div className="app-shell-row">
                       <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
-                      {localPlugins() && <PluginPages key={shell.workspace.path} target={shell.pluginPage} />}
+                      {localPlugins() && <PluginPages target={shell.pluginPage} />}
                       {!shell.pluginPage && pageOpen && <RailPage catalog={catalog} />}
                       <Activity mode={pageOpen ? 'hidden' : 'visible'}>
                         <WorkspaceContent catalog={catalog} />

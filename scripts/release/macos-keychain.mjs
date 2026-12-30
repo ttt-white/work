@@ -46,7 +46,8 @@ function withSearchList(keychain, build) {
 
 export function withMacKeychain(credentials, build) {
   if (!credentials) {
-    if (!hasMacIdentity()) throw Error('未安装 Work 固定签名证书，已停止发布。');
+    if (!hasMacIdentity(undefined, { distribution: true }))
+      throw Error('未安装 Work 团队的 Developer ID Application 证书及私钥，已停止发布。');
     return build();
   }
   const dir = mkdtempSync(join(realpathSync('/tmp'), 'work-sign-'));
@@ -62,7 +63,8 @@ export function withMacKeychain(credentials, build) {
       security('import ' + file + ' -f pkcs12 -P ' + credentials.password + ' -x -T /usr/bin/codesign -k ' + keychain);
       rmSync(file);
       security('set-key-partition-list -S apple-tool:,apple: -s -k ' + pass + ' ' + keychain);
-      if (!hasMacIdentity(keychain)) throw Error('导入的证书与 Work 固定签名身份不匹配。');
+      if (!hasMacIdentity(keychain, { distribution: true }))
+        throw Error('导入的证书必须是 Work 团队的 Developer ID Application 证书，并包含私钥。');
       return withSearchList(keychain, build);
     } finally {
       security('delete-keychain ' + keychain);
