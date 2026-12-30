@@ -149,6 +149,8 @@ export function PluginFeatures({
             label: page ? '打开页面' : '打开面板',
             run: () => requestPlugin({ kind: page ? 'page' : 'panel', manifest, item }),
           };
+        } else if (kind === 'mcpServers') {
+          description = '允许应用内编程对话查询插件资料；启用后从下一轮对话生效';
         } else if (kind === 'newFiles') {
           action = {
             label: '新建文件',

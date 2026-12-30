@@ -101,7 +101,9 @@ func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entr
 	s.frames[instance] = frame
 	methods := slices.DeleteFunc(availableMethods(surface, i), func(name string) bool { return name == "chat.provider" })
 	if react {
-		methods = slices.DeleteFunc(methods, func(name string) bool { return pluginModelMethod(name) && name != "model.list" || name == pluginProjectSelect })
+		methods = slices.DeleteFunc(methods, func(name string) bool {
+			return pluginModelMethod(name) && name != "model.list" || name == pluginProjectSelect || name == pluginDirectorySelect || name == pluginDirectoryRemove
+		})
 	}
 	return methods, nil
 }

@@ -436,7 +436,7 @@ ReactPanelProps 提供公共 `ui.Chat` 与可选 `route`。受控 Chat 接收 me
 
 ## 插件接口 1.13：公共聊天动作、引用与调用上下文
 
-公共 SDK 包版本为 1.12.0，插件接口版本为 1.13.0；两者独立编号。使用下列新能力的插件应声明 `engines.work: ">=1.13.0"`。不使用这些能力的旧入口继续按实际依赖声明最低版本。
+公共 SDK 包历史版本 1.12.0 对应插件接口 1.13.0；当前包为 1.14.0。使用下列新能力的插件应声明 `engines.work: ">=1.13.0"`。不使用这些能力的旧入口继续按实际依赖声明最低版本。
 
 受控 `ui.Chat` 必须提供 `messages`、`draft`、`onDraft` 与 `onSend`。`onStop`、`onRetry(messageId)` 和 `reply` 是可选能力：没有处理回调就不显示对应入口。提供重试后，宿主先按消息状态禁用，再调用可选的 `canRetry(messageId)` 判断业务条件。消息插件的任务重试继续使用自己的业务规则，不声明通用重试。
 
@@ -457,3 +457,15 @@ ReactPanelProps 提供公共 `ui.Chat` 与可选 `route`。受控 Chat 接收 me
 受信任 React 插件可调用 work.openChat，传入 WorkWorkspaceChatInput，获得 groupId/tabId 交给 ui.WorkspaceChat 渲染宿主聊天。输入包含插件私有 id、title、path，可选 branch、agent、model、effort 及最多 24 条参考消息。同一插件、工作区和 id 复用已有会话，打开仅带入参考上下文，不自动发送。WorkspaceChat 只渲染当前面板通过该调用取得的会话，不接受任意宿主 tabId。
 
 work.context 返回当前工作区 path/branch；work.chooseProject 由用户选择已登记项目；二者要求显式 workspace:read 授权。work.openSession 要求显式 chat:read 授权。声明能力本身不代表已获授权；页面、项目或信任变化后调用失效。这些 React 本地方法需 plugin.request 通道，不替代 Worker 的业务所有权检查。
+
+## 插件接口 1.14：独立文档目录与对话 MCP
+
+公共包与插件接口均为 1.14.0，需要 Work 0.3.3。默认随手记仍使用 sandboxed-ui；可信 MCP 示例见 [examples/mcp](examples/mcp/README.md)，该目录可以独立安装。
+
+文档目录属于插件，不进入 Work 项目列表。可信 Worker 可通过 directory.list 查询 {id,name,path,available} 数组。iframe 面板在用户点击时调用 directory.select 打开原生多选目录窗口，directory.remove({id}) 移除目录；面板监听 directory.linksChanged 刷新。directory.list 不要求 workspace:read，源码读取继续沿用项目授权。最多 32 个目录，目录身份变化后不可用。更新或撤销 Worker 信任时目录授权清除，需要重新选择；运行中的已信任 Worker 可读取本机文件，目录列表不是 Node 沙箱。
+
+在清单顶层声明 mcpServers: [{id,title,panel,defaultEnabled:false,tools:[{name,description,inputSchema}]}]。要求 engines.work >=1.14.0、trusted-worker、main、service: {scope:'application',protocol:1}，panel 引用已注册面板。每组和每组工具各最多 16 个。省略 defaultEnabled 也默认关闭，用户在插件详情「功能」确认启用。
+
+Worker 固定注册 work.mcp.<服务ID>.<工具名>。TypeScript 可使用 MCPServerContribution、MCPToolContribution、MCPHandler 以及 registerMCPTools(work, server, handlers)，返回 Disposable。清单声明和注册必须匹配；处理函数自行校验参数，只读、响应取消、返回有界 JSON。宿主将工具标注为只读，最多返回 256 KiB，调用最多 45 秒；这不是通用命令执行入口。
+
+启用后，下一轮应用内 Codex、Claude、Pi、ACP 编程对话获得带插件前缀的工具。模型按问题决定是否调用。关闭功能、替换版本或撤销信任会拒绝调用并丢弃在途结果。每轮使用临时本机连接，不改全局 MCP 配置。插件仅实现业务检索和数据权限，不自行启动 MCP 进程、自动发送提示或重复实现宿主开关。

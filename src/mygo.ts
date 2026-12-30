@@ -353,6 +353,7 @@ export interface ContinueInTerminalResult {
 }
 
 export interface Contribution {
+  mcpTools?: MCPTool[];
   queryMethods?: string[];
   defaultEnabled?: boolean;
   kind: string;
@@ -932,6 +933,12 @@ export interface Image {
   sha256: string;
 }
 
+export interface MCPTool {
+  name: string;
+  description: string;
+  inputSchema: string;
+}
+
 export interface Manifest {
   service?: PluginServiceSpec;
   listing?: CatalogListing;
@@ -1287,6 +1294,17 @@ export interface PluginDiagnostics {
   problems: string[];
 }
 
+/**
+ * These directories belong to one plugin and never enter the Work project list.
+ * Identity pins prevent a replacement at the same path from inheriting a grant.
+ */
+export interface PluginDirectory {
+  id: string;
+  name: string;
+  path: string;
+  available: boolean;
+}
+
 export interface PluginDocument {
   path: string;
   data: string;
@@ -1323,6 +1341,7 @@ export interface PluginInstall {
   update?: Release;
   enabled: boolean;
   disabledFeatures?: Record<string, boolean>;
+  directories?: PluginDirectory[];
   projectLinks?: string[];
   reactTrustHash?: string;
   trusted: boolean;

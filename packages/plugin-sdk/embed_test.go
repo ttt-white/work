@@ -40,6 +40,7 @@ func unpack(t *testing.T) string {
 		"src/note.json", "src/page.html", "src/page.js", "src/page.css", "src/notebook.react.mjs", "ui/page.tsx", "ui/notebook.react.tsx", "ui/use-note.ts",
 		"src/GEIST-LICENSE.txt", "src/SHADCN-LICENSE.md", "src/THIRD-PARTY.md",
 		"tests/ui.test.mjs", "ui/panel.tsx", "ui/env.d.ts", "ui/theme.css", "ui/lib/class-names.ts", "ui/components/ui/use-ime-text-field.ts", "ui/components/ui/action-popover-anchor.ts", "ui/components/ui/class-names.ts", "ui/components/ui/floating-layer.ts",
+		"examples/mcp/README.md", "examples/mcp/work-plugin.json", "examples/mcp/notes.json", "examples/mcp/worker.mjs", "tests/mcp.test.mjs",
 	}
 	for _, name := range strings.Fields("action-popover alert badge button-base button card checkbox dialog dropdown-menu empty field input label page-state popover scroll-area select separator sheet skeleton spinner switch textarea tooltip-base tooltip work-model-picker") {
 		want = append(want, "ui/components/ui/"+name+".tsx")
@@ -60,6 +61,18 @@ func unpack(t *testing.T) string {
 		t.Fatal("archive name should track package.json", name, err)
 	}
 	return kit
+}
+
+func TestPluginSDKMCPExample(t *testing.T) {
+	kit := unpack(t)
+	release, _, err := plugins.Inspect(t.Context(), plugins.Source{Kind: "folder", Path: filepath.Join(kit, "examples", "mcp")}, nil)
+	if err != nil || len(release.Manifest.Problems) > 0 {
+		t.Fatal(release.Manifest, err)
+	}
+	server, err := release.Manifest.Find("mcpServers", "notes")
+	if err != nil || server.DefaultEnabled == nil || *server.DefaultEnabled || len(server.MCPTools) != 1 {
+		t.Fatal(server, err)
+	}
 }
 
 func TestPluginSDKArchive(t *testing.T) {

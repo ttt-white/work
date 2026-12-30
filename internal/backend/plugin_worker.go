@@ -44,6 +44,8 @@ type workerPacket struct {
 	Params, Value                                        json.RawMessage
 }
 type pluginWorker struct {
+	ready         chan struct{}
+	activationErr error
 	serviceEvents map[string]bool
 	application   bool
 	admissions    int
@@ -380,7 +382,8 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 		return err
 	}
 	wctx, cancel := context.WithCancel(s.ctx)
-	w := &pluginWorker{application: current.Manifest.Service != nil, connections: map[string]pluginConnection{}, hostRequests: map[int]context.CancelFunc{}, owner: s, scope: scope, window: window, manifest: current.Manifest, ctx: wctx, cancel: cancel, outgoing: make(chan any, 64), waiting: map[int]chan workerPacket{}, calls: make(chan struct{}, 16), limiter: rate.NewLimiter(40, 180), logLimit: rate.NewLimiter(4, 16)}
+	w := &pluginWorker{ready: make(chan struct{}), application: current.Manifest.Service != nil, connections: map[string]pluginConnection{}, hostRequests: map[int]context.CancelFunc{}, owner: s, scope: scope, window: window, manifest: current.Manifest, ctx: wctx, cancel: cancel, outgoing: make(chan any, 64), waiting: map[int]chan workerPacket{}, calls: make(chan struct{}, 16), limiter: rate.NewLimiter(40, 180), logLimit: rate.NewLimiter(4, 16)}
+	defer close(w.ready)
 	cmd := agentCommand(wctx, node, current.Directory(s.versions), "--input-type=module", "--eval", pluginBootstrap)
 	cmd.WaitDelay = 2 * time.Second
 	s.mu.Lock()
@@ -414,6 +417,7 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 	serviceInfo := s.serviceInfo(current.Manifest)
 	s.mu.Unlock()
 	_, err = w.call(ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest), "service": serviceInfo}, pluginActivationTimeout(current.Manifest))
+	w.activationErr = err
 	if err != nil {
 		w.log("初始化失败 " + err.Error())
 		cancel()

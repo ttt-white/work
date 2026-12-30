@@ -62,6 +62,14 @@ func availableMethods(surface string, i PluginInstall) []string {
 			methods = append(methods, pluginProjectLinked, pluginProjectRoots)
 		}
 	}
+	if canReadDirectories(i) {
+		if isPanelSurface(surface) {
+			methods = append(methods, pluginDirectorySelect, pluginDirectoryRemove, pluginDirectoryList)
+		}
+		if surface == "worker" {
+			methods = append(methods, pluginDirectoryList)
+		}
+	}
 	for k, cap := range pluginHostCapabilities {
 		if pluginModelMethod(k) && (!isPanelSurface(surface) || !i.Trusted || i.Current.Manifest.Execution != "trusted-worker" || k == pluginModelBegin && !i.has("storage:own")) {
 			continue
@@ -146,6 +154,9 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		if method == pluginProjectRoots && canLinkProjects(i) {
 			caller.projectFiles = true
 			return s.linkedProjectsLocked(i, false), nil
+		}
+		if method == pluginDirectoryList && canReadDirectories(i) {
+			return directoryRows(i), nil
 		}
 		if method == "storage.get" {
 			return s.dataLocked(i, method, p.Key, nil)
@@ -236,6 +247,14 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		}
 		caller.projectFiles = true
 		return s.linkedProjectsLocked(i, method == pluginProjectLinked), nil
+	}
+	if method == pluginDirectoryList {
+		defer s.mu.Unlock()
+		return directoryRows(i), nil
+	}
+	if method == pluginDirectorySelect || method == pluginDirectoryRemove {
+		s.mu.Unlock()
+		return s.directoryCall(ctx, scope, PluginRef{key, hash, scope.path, scope.identity, scope.epoch}, surface, instance, method, params)
 	}
 	cap := pluginHostCapabilities[method]
 	if cap != "" && (!i.has(cap) || strings.HasSuffix(cap, ":read") && !i.granted(scope, cap)) {

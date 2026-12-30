@@ -59,6 +59,7 @@ type PluginInstall struct {
 	Update           *plugins.Release    `json:"update,omitempty"`
 	Enabled          bool                `json:"enabled"`
 	DisabledFeatures map[string]bool     `json:"disabledFeatures,omitempty"`
+	Directories      []pluginDirectory   `json:"directories,omitempty"`
 	ProjectLinks     []string            `json:"projectLinks,omitempty"`
 	ReactTrustHash   string              `json:"reactTrustHash,omitempty"`
 	Trusted          bool                `json:"trusted"`
@@ -402,6 +403,7 @@ func (s *PluginService) openLocked() error {
 			item.Enabled = false
 			item.Trusted = false
 			item.ProjectLinks = nil
+			item.Directories = nil
 			item.ReactTrustHash = ""
 			normalizeCachedManifest(&item.Current.Manifest)
 			item.Current.Manifest.Problems = []string{"已安装文件损坏，请卸载后重新安装或回滚"}
@@ -764,7 +766,7 @@ func (s *PluginService) Manage(ctx context.Context, key, hash, action string) er
 	return s.manageLocked(key, hash, action)
 }
 func (s *PluginService) manageLocked(key, hash, action string) error {
-	if w := s.workers[key]; w != nil && w.application && !w.drained && (action == "disable" || action == "uninstall" || action == "rollback" || action == "untrust") {
+	if w := s.workers[key]; w != nil && w.application && !w.drained && (action == "disable" || action == "uninstall" || action == "rollback") {
 		if _, e := s.currentLocked(key, hash, false); e != nil {
 			return e
 		}
@@ -818,6 +820,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 	case "untrust":
 		item.Trusted = false
 		item.ProjectLinks = nil
+		item.Directories = nil
 		message = "已撤销原生 Worker 信任"
 	case "uninstall":
 		delete(db.Installed, key)
@@ -841,6 +844,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		item.Update = nil
 		item.Trusted = false
 		item.ProjectLinks = nil
+		item.Directories = nil
 		item.ReactTrustHash = ""
 		item.Grants = []PluginGrant{}
 		item.WorklogSince = 0
