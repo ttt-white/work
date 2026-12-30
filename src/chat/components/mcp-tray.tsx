@@ -39,7 +39,7 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
   const { state } = useChat();
   const { actions: shellActions } = useShell();
   const agent = state.pendingSwitch ?? state.activeAgent;
-  const { catalog, loading, busyServer, errorText, retry, handleToggle } = useMcpServers(
+  const { catalog, loading, stale, busyServer, errorText, retry, handleToggle } = useMcpServers(
     state.workspace.path,
     agent,
     state.mcpTrayOpens,
@@ -73,6 +73,7 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
     >
       <section
         aria-label="MCP 服务器"
+        aria-busy={loading || busyServer !== null}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) {
             return;
@@ -86,7 +87,7 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
           <div className="min-w-0 flex-1 truncate" ref={titleOnOverflow(!loading && errorText ? errorText : undefined)}>
             <span className="text-foreground font-medium">MCP 服务器</span>
             {loading ? (
-              <span className="text-muted-foreground">
+              <span role="status" className="text-muted-foreground">
                 {' · '}
                 <Loader2 className="mr-1 inline-block size-3 animate-spin align-[-0.125em]" />
                 正在加载…
@@ -95,13 +96,19 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
               <span role="alert" className="text-destructive">
                 {' '}
                 · {errorText}
+                {stale ? '（显示上次读取的配置）' : null}
               </span>
             ) : servers.length === 0 ? (
               <span className="text-muted-foreground"> · 当前对话未配置 MCP 服务器</span>
             ) : null}
           </div>
           {errorText && !loading ? (
-            <Button variant="plain" type="button" className="text-foreground hover:bg-accent shrink-0 rounded px-2 py-1" onClick={retry}>
+            <Button
+              variant="plain"
+              type="button"
+              className="text-foreground hover:bg-accent shrink-0 rounded px-2 py-1"
+              onClick={retry}
+            >
               重试
             </Button>
           ) : null}
@@ -117,11 +124,11 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
 
-        {!loading && servers.length > 0 && (!catalog?.reportsStatus || hasUnreported) ? (
+        {servers.length > 0 && (!catalog?.reportsStatus || hasUnreported) ? (
           <p className="border-border text-muted-foreground border-t px-3 py-1.5">{label} 不报告连接状态</p>
         ) : null}
 
-        {!loading && groups.length > 0 ? (
+        {groups.length > 0 ? (
           <div className="scrollbar-sleek border-border max-h-56 overflow-y-auto border-t py-1">
             {groups.map((group) => (
               <div key={group.source}>
@@ -150,12 +157,13 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
                           </span>
                           <span className="text-muted-foreground min-w-0 flex-1 truncate">{disabled ? '已禁用' : ''}</span>
                           {server.canToggle ? (
-                            <Button variant="plain"
+                            <Button
+                              variant="plain"
                               type="button"
                               role="switch"
                               aria-checked={server.enabled}
                               aria-label={`启用 ${server.name}`}
-                              disabled={busyServer !== null}
+                              disabled={busyServer !== null || loading || stale}
                               onClick={() => void handleToggle(server)}
                               className={cn(
                                 'focus-visible:ring-ring relative inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50',
@@ -181,7 +189,8 @@ export function NativeChatMcpTray({ onClose }: { onClose: () => void }) {
         ) : null}
 
         <div className="border-border flex h-8 items-center border-t px-3">
-          <Button variant="plain"
+          <Button
+            variant="plain"
             type="button"
             onClick={() => shellActions.openSettings('skills-mcp', null, 'skills-mcp-' + agent)}
             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex items-center gap-1 rounded-sm transition-colors outline-none focus-visible:ring-2"

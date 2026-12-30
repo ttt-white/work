@@ -17,7 +17,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { FileChange, Host, Model, RemoteTask, TurnImage, Workspace } from '../../mygo';
 import { AGENT_ORDER } from '../data';
 import { message, unsupported, type Call, type Client } from './client';
@@ -409,9 +409,10 @@ export function Workbench({ client, host, online, back }: Props) {
               </span>
               <span className="host-detail text-sub mt-0.5 flex items-center gap-1.5 text-xs">
                 <span className={`size-1.5 shrink-0 rounded-full ${connected ? 'bg-emerald-500' : 'bg-muted'}`} />
-                <span className="truncate">
+                <span className="host-name truncate">
                   {host.device.name} · {connected ? host.latency + ' ms' : '连接中'}
                 </span>
+                {workspace.branch && <span className="compact-branch hidden truncate">{workspace.branch}</span>}
               </span>
             </span>
           </button>
@@ -557,7 +558,7 @@ export function Workbench({ client, host, online, back }: Props) {
         </div>
       )}
       {!details && projects.length > 0 && (
-        <div className="bg-panel mx-4 mb-2 flex shrink-0 items-center gap-2 rounded-2xl px-3">
+        <div className="mobile-search bg-panel mx-4 mb-2 flex shrink-0 items-center gap-2 rounded-2xl px-3">
           <Search size={18} className="text-muted" />
           <input
             type="search"
@@ -592,7 +593,11 @@ export function Workbench({ client, host, online, back }: Props) {
               </section>
             );
           })}
-          <nav className="workspace-tabs grid shrink-0 grid-cols-4 border-t pt-1" aria-label="远程工作区">
+          <nav
+            className="workspace-tabs grid shrink-0 grid-cols-4 border-t pt-1"
+            style={{ '--tab-index': tabs.findIndex(([key]) => key === tab) } as CSSProperties}
+            aria-label="远程工作区"
+          >
             {tabs.map(([key, label, Icon]) => {
               const badge =
                 key === 'chat' || key === 'terminal'
@@ -662,7 +667,7 @@ export function Workbench({ client, host, online, back }: Props) {
               .filter(([key, draft]) => key !== 'file' && draft.text)
               .map(([key, draft], index) => (
                 <div className="bg-panel rounded-xl p-3" key={key}>
-                  <div className="flex items-center justify-between gap-2 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span>
                       {key === 'git' ? '提交说明' : key.startsWith('terminal:') ? '终端输入' : '聊天草稿'} · {index + 1}
                     </span>

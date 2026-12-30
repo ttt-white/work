@@ -1,4 +1,6 @@
-import type { FileChange, GitRecoveryTarget, Workspace } from '../../mygo.ts';
+import { cleanDiagnostic } from './git-recovery-context.ts';
+export { cleanDiagnostic, currentRecovery, recoveryTarget, type RecoveryContext } from './git-recovery-context.ts';
+import type { FileChange, Workspace } from '../../mygo.ts';
 import { AGENT_ORDER } from '../data.ts';
 import type { AgentId, AgentSelection } from '../types.ts';
 
@@ -55,24 +57,6 @@ export function renderRecoveryPrompt(template: string, prompt: string) {
   const rendered = template.replace(/\{\{\s*basePrompt\s*\}\}|\{\s*basePrompt\s*\}/g, () => prompt).trim();
   if (!rendered || rendered.endsWith(replyLanguage)) return rendered;
   return rendered + '\n\n' + replyLanguage;
-}
-export type RecoveryContext = { path: string; target: GitRecoveryTarget; action: RecoveryAction; prompt: string };
-export function recoveryTarget(workspace: Workspace, action: RecoveryAction): GitRecoveryTarget {
-  const { branch, detached, indexVersion, operation } = workspace;
-  return {
-    branch,
-    detached,
-    indexVersion: indexVersion ?? '',
-    operation: operation?.kind ?? '',
-    identity: operation?.identity ?? '',
-    action,
-  };
-}
-export function currentRecovery(workspace: Workspace, context: RecoveryContext) {
-  return (
-    workspace.path === context.path &&
-    JSON.stringify(recoveryTarget(workspace, context.action)) === JSON.stringify(context.target)
-  );
 }
 export type CommitFailure = { message: string; error: string; entries: FileChange[]; indexVersion: string };
 
@@ -142,15 +126,6 @@ function truncatePromptText(value: string, limit: number): string {
   return [value.slice(0, headLength), '\n[已省略 ' + omitted + ' 个字符]\n', value.slice(value.length - tailLength)].join('');
 }
 
-// Bound diagnostic processing independently of the host's stderr cap.
-export function cleanDiagnostic(text: string) {
-  const escape = String.fromCharCode(27);
-  return text
-    .replace(new RegExp(escape + '\\[[0-?]*[ -/]*[@-~]', 'g'), '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\P{Cc}\t\n]/gu, '')
-    .trim();
-}
 export function failureSummary(error: string) {
   const raw = cleanDiagnostic(error.slice(0, 65536));
   const lines = raw

@@ -1,0 +1,143 @@
+{
+  "mode": "production Chromium, local preview; 30000 files + 3750 folders; each run fresh browser context",
+  "runs": [
+    {
+      "run": 1,
+      "samples": [
+        {
+          "key": "@",
+          "frameMs": 49.299999999813735,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@"
+        },
+        {
+          "key": "f",
+          "frameMs": 46.39999999944121,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@f"
+        },
+        {
+          "key": "e",
+          "frameMs": 31.899999999441206,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@fe"
+        },
+        {
+          "key": "Escape",
+          "frameMs": 31.90000000037253,
+          "longTasks": [],
+          "options": 0,
+          "menu": false,
+          "text": "@fe"
+        },
+        {
+          "key": "a",
+          "frameMs": 32.299999999813735,
+          "longTasks": [],
+          "options": 0,
+          "menu": false,
+          "text": "@fea"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "run": 2,
+      "samples": [
+        {
+          "key": "@",
+          "frameMs": 48.90000000037253,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@"
+        },
+        {
+          "key": "f",
+          "frameMs": 47.19999999925494,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@f"
+        },
+        {
+          "key": "e",
+          "frameMs": 31.899999999441206,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@fe"
+        },
+        {
+          "key": "Escape",
+          "frameMs": 32.10000000055879,
+          "longTasks": [],
+          "options": 0,
+          "menu": false,
+          "text": "@fe"
+        },
+        {
+          "key": "a",
+          "frameMs": 32.5,
+          "longTasks": [],
+          "options": 0,
+          "menu": false,
+          "text": "@fea"
+        }
+      ],
+      "errors": []
+    },
+    {
+      "run": 3,
+      "samples": [
+        {
+          "key": "@",
+          "frameMs": 49.90000000037253,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@"
+        },
+        {
+          "key": "f",
+          "frameMs": 48.799999999813735,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@f"
+        },
+        {
+          "key": "e",
+          "frameMs": 48.59999999962747,
+          "longTasks": [],
+          "options": 20,
+          "menu": true,
+          "text": "@fe"
+        },
+        {
+          "key": "Escape",
+          "frameMs": 32.299999999813735,
+          "longTasks": [],
+          "options": 0,
+          "menu": false,
+          "text": "@fe"
+        },
+        {
+          "key": "a",
+          "frameMs": 32.39999999944121,
+          "longTasks": [],
+          "options": 0,
+          "menu": false,
+          "text": "@fea"
+        }
+      ],
+      "errors": []
+    }
+  ]
+}

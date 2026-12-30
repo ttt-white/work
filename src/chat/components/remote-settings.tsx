@@ -108,16 +108,32 @@ export function RemoteSettings() {
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const seq = useRef(0);
+  const mounted = useRef(true);
+  const pendingSave = useRef<{ draft: Settings | undefined; token: string; after: number } | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pendingSave.current = null;
+    };
+  }, []);
   const refresh = useCallback(async () => {
     const revision = ++seq.current;
     try {
       const next = await RemoteService.status();
-      if (seq.current === revision) {
+      if (mounted.current && seq.current === revision) {
         setStatus((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
         setLoadingError('');
+        const saved = pendingSave.current;
+        // A newer background read can confirm the save if it superseded the action's own refresh.
+        if (saved && revision > saved.after) {
+          pendingSave.current = null;
+          setToken((current) => (current === saved.token ? '' : current));
+          setDraft((current) => (current === saved.draft ? undefined : current));
+        }
       }
     } catch (e) {
-      if (seq.current === revision) setLoadingError(message(e));
+      if (mounted.current && seq.current === revision) setLoadingError(message(e));
     }
   }, []);
   const cancelWaiting = useCallback(() => {
@@ -202,11 +218,11 @@ export function RemoteSettings() {
     setError('');
     try {
       await action();
-      await refresh();
+      if (mounted.current) await refresh();
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(message(e));
+      if (mounted.current && !(e instanceof DOMException && e.name === 'AbortError')) setError(message(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   if (!status)
@@ -242,12 +258,11 @@ export function RemoteSettings() {
   const awaiting = status.pending;
   const approval = panel === 'approve' || panel === 'invite' ? awaiting : review;
   const current = panel === 'invite' && awaiting ? 'approve' : panel;
-  const save = async (enable: boolean) => {
-    await RemoteService.configure({ ...settings, enabled: enable }, token);
-    setToken('');
-    setDraft(undefined);
-    close();
-  };
+  const save = (enable: boolean) =>
+    run(async () => {
+      await RemoteService.configure({ ...settings, enabled: enable }, token);
+      if (mounted.current) pendingSave.current = { draft, token, after: seq.current };
+    });
   const generate = (kind: 'invite' | 'request') =>
     void run(async () => {
       const value = await RemoteService[kind]();
@@ -322,7 +337,7 @@ export function RemoteSettings() {
                 disabled={busy}
                 onChange={(next) => {
                   if (!next) show('disable');
-                  else void run(() => save(true));
+                  else void save(true);
                 }}
               />
             </div>
@@ -417,7 +432,7 @@ export function RemoteSettings() {
                 >
                   取消
                 </Button>
-                <Button size="xs" disabled={busy} onClick={() => void run(() => save(enabled))}>
+                <Button size="xs" disabled={busy} onClick={() => void save(enabled)}>
                   {enabled ? '应用并重连' : '保存设置'}
                 </Button>
               </div>

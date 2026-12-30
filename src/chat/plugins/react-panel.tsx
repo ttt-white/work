@@ -123,22 +123,33 @@ function TrustedView({ scope, extension, page, lifecycle, previewTheme }: Props)
   const emit = usePanelEvents(visible, (event, payload) => view?.api.emit(event, payload));
   const { shell, actions } = useShellFields('theme', 'workspace');
   usePageScroll(host, lifecycle, !!view);
-  const { theme } = usePluginAppearance();
+  const { theme, liquid } = usePluginAppearance();
   useLayoutEffect(() => {
     view?.api.updateMethods(extra);
   }, [view, extra]);
   useLayoutEffect(() => {
     const node = host.current;
     if (!node || !view) return;
-    const { colorScheme, tokens } = designTokens(previewTheme);
-    node.style.colorScheme = colorScheme;
-    view.root.setAttribute('class', colorScheme);
-    for (const [key, value] of Object.entries(tokens)) node.style.setProperty(key, value);
-    view.api.emit('theme', { colorScheme });
+    // Child layout effects run before the shell sets the new palette. Read it
+    // after that commit but before paint, ignoring superseded theme changes.
+    let cancelled = false;
+    let applied: string[] = [];
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const { colorScheme, tokens, material } = designTokens(previewTheme);
+      node.style.colorScheme = colorScheme;
+      view.root.setAttribute('class', colorScheme);
+      if (material) view.root.dataset['workMaterial'] = material;
+      else delete view.root.dataset['workMaterial'];
+      applied = Object.keys(tokens);
+      for (const [key, value] of Object.entries(tokens)) node.style.setProperty(key, value);
+      view.api.emit('theme', { colorScheme });
+    });
     return () => {
-      for (const key of Object.keys(tokens)) node.style.removeProperty(key);
+      cancelled = true;
+      for (const key of applied) node.style.removeProperty(key);
     };
-  }, [view, previewTheme, shell.theme, theme]);
+  }, [view, previewTheme, shell.theme, theme, liquid]);
   useEffect(() => {
     const node = host.current;
     if (!node) return;

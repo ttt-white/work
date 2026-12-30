@@ -150,11 +150,11 @@ export function ChatHistory({ pane, desktop, turns, selected, close, choose, ope
   return (
     <Sheet title="对话历史" close={close}>
       <div className="flex items-center gap-2">
-        <label className="bg-panel flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3">
+        <label className="mobile-search bg-panel flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3">
           <Search className="text-muted" size={17} />
           <input
             type="search"
-            className="min-h-11 flex-1 bg-transparent text-base outline-none! [&::-webkit-search-cancel-button]:hidden"
+            className="min-h-11 flex-1 bg-transparent text-base [&::-webkit-search-cancel-button]:hidden"
             placeholder="搜索对话或智能体"
             aria-label="搜索对话历史"
             value={filter}

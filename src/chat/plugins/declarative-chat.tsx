@@ -491,7 +491,7 @@ export default function DeclarativeChat(props: Props) {
             size="icon-toolbar"
             variant="ghost-muted"
             ref={toolsTrigger}
-            aria-label={view.title + '配置'}
+            aria-label={view.title + '资料与设置'}
             title="资料与设置"
             data-plugin-chat-settings=""
             onClick={() => setToolsOpen(true)}

@@ -121,6 +121,8 @@ test('collapsed pane headers share the title bar without overlapping the native 
   await newTab(page);
   const menu = page.getByRole('dialog', { name: '新建标签页' });
   await menu.getByRole('separator').first().waitFor();
+  assert.equal(await menu.count(), 1, '新建标签浮层只应有一个具名 dialog');
+  assert.equal(await menu.getByRole('dialog').count(), 0, '新建标签内容不应重复嵌套 dialog');
   assert.ok(
     await menu.evaluate((el) => {
       const surface = el.closest('[data-slot="popover-content"]');
@@ -256,9 +258,11 @@ for (const theme of ['light', 'dark']) {
       for (let y = bounds.top + 10; y < bounds.bottom - 10; y += 5) {
         if (!nav.contains(document.elementFromPoint(x, y))) throw new Error('Navigation obscured at y=' + y);
       }
-      return getComputedStyle(nav).backgroundColor;
+      const style = getComputedStyle(nav);
+      return { fill: style.backgroundColor, filter: style.backdropFilter || style.webkitBackdropFilter };
     });
-    assert.equal(surface, theme === 'dark' ? 'rgb(36, 36, 38)' : 'rgb(245, 245, 247)');
+    assert.equal(surface.fill, theme === 'dark' ? 'rgba(36, 46, 60, 0.78)' : 'rgba(255, 255, 255, 0.72)');
+    assert.match(surface.filter, /blur\(24px\)/);
     await finish('auto-hide');
   });
 }

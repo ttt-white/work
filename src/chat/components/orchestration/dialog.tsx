@@ -128,7 +128,9 @@ export default function OrchestrationDialog({ catalog, seed }: { catalog: Worktr
   const settings = useScopedRead(isMyGo(), setup, version, 'orchestration-setup');
   const history = useScopedRead(isMyGo() && !selected && !draft, list, version, 'orchestration-history');
   const detail = useScopedRead(isMyGo() && !!selected && !draft, load, version + ':' + tick, 'orchestration-run-' + selected);
-  const run = detail.value;
+  const [lastRun, retainRun] = useState(detail.value);
+  if (detail.value && detail.value !== lastRun) retainRun(detail.value);
+  const run = detail.value ?? (lastRun?.id === selected ? lastRun : undefined);
   const error = !isMyGo() ? '请在桌面应用中使用编排。' : draft ? settings.error : selected ? detail.error : history.error;
   useEffect(() => {
     if (!isMyGo()) return;
@@ -240,7 +242,12 @@ export default function OrchestrationDialog({ catalog, seed }: { catalog: Worktr
         {draft ? (
           <OrchestrationEditor
             autoPlan={
-              seed.autoPlan !== false && !seed.initial && !!seed.goal.trim() && seed.create && !draft.parentRunId && draft.goal === seed.goal
+              seed.autoPlan !== false &&
+              !seed.initial &&
+              !!seed.goal.trim() &&
+              seed.create &&
+              !draft.parentRunId &&
+              draft.goal === seed.goal
             }
             key={draft.requestId}
             initial={draft}

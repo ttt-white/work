@@ -238,6 +238,10 @@ test('九款紧凑文字色点主题覆盖完整界面，支持深浅切换、�
       const style = getComputedStyle(document.documentElement);
       return ['--background', '--foreground', '--sidebar', '--primary'].map((key) => style.getPropertyValue(key).trim());
     });
+  assert.equal(await group.getByRole('radio', { checked: true }).innerText(), '液态玻璃');
+  await materialResolved(page, 'liquid');
+  await group.getByRole('radio', { name: '经典', exact: true }).click();
+  await materialResolved(page, null);
   const original = await read();
   const palettes = new Set();
   for (const [name, id] of styles.slice(1)) {

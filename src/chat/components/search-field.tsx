@@ -1,10 +1,9 @@
 import { CaseSensitive, ListFilter, Loader2, Regex, Search, WholeWord, X } from 'lucide-react';
-import { useId, useState, type ComponentProps, type KeyboardEvent, type RefObject } from 'react';
+import { useId, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type RefObject } from 'react';
 import type { WorkspaceTextOptions } from '@/mygo';
 import { cn } from '@/lib/class-names';
 import { Button } from '@/chat/ui/button';
 import { Input } from '@/chat/ui/input';
-import { Collapsible, CollapsibleContent } from '@/chat/ui/collapsible';
 
 const fieldClass = 'work-search gap-1 pr-1';
 const inputClass = 'min-w-0 flex-1 rounded-none py-0 text-xs text-foreground placeholder:text-muted-foreground/75 md:text-xs';
@@ -22,6 +21,27 @@ function SearchButton({ label, ...props }: ComponentProps<typeof Button> & { lab
   return <Button variant="muted-field-icon" type="button" size="icon-xs" aria-label={label} {...props} />;
 }
 
+// The optional results list publishes its selection to one field. An arrow
+// key must not render the tree and the whole list again just to update ARIA.
+export function createSearchFeedback() {
+  let value = { activeIndex: -1, pending: false };
+  let notify: (() => void) | undefined;
+  return {
+    read: () => value,
+    subscribe(listener: () => void) {
+      notify = listener;
+      return () => {
+        notify = undefined;
+      };
+    },
+    update(activeIndex: number, pending: boolean) {
+      if (value.activeIndex === activeIndex && value.pending === pending) return;
+      value = { activeIndex, pending };
+      notify?.();
+    },
+  };
+}
+
 export function SearchField({
   resultsId,
   autoFocus,
@@ -31,7 +51,7 @@ export function SearchField({
   query,
   options,
   loading,
-  activeIndex,
+  feedback,
   edit,
   changeOptions,
   onKeyDown,
@@ -44,12 +64,13 @@ export function SearchField({
   query: string;
   options: WorkspaceTextOptions;
   loading: boolean;
-  activeIndex: number;
+  feedback: ReturnType<typeof createSearchFeedback>;
   edit: (value: string) => void;
   changeOptions: (value: WorkspaceTextOptions) => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
   const filterId = useId();
+  const { activeIndex, pending } = useSyncExternalStore(feedback.subscribe, feedback.read);
   const filters = [
     options.includePattern.trim() && `包含：${options.includePattern}`,
     options.excludePattern.trim() && `排除：${options.excludePattern}`,
@@ -71,7 +92,11 @@ export function SearchField({
         )}
         data-combined-search-field=""
       >
-        <Search className="text-muted-foreground size-3 shrink-0 opacity-80 forced-colors:opacity-100" />
+        {loading || pending ? (
+          <Loader2 aria-hidden className="text-muted-foreground size-3 shrink-0 motion-safe:animate-spin" />
+        ) : (
+          <Search aria-hidden className="text-muted-foreground size-3 shrink-0 opacity-80 forced-colors:opacity-100" />
+        )}
         <Input
           ref={inputRef}
           surface="embedded"
@@ -87,12 +112,12 @@ export function SearchField({
           placeholder="搜索"
           aria-label={fileOnly ? '搜索文件名称' : '搜索工作区文件与会话'}
           aria-expanded={activeIndex >= 0}
+          aria-busy={loading || pending}
           aria-autocomplete="list"
           aria-controls={activeIndex >= 0 ? resultsId : undefined}
           aria-activedescendant={activeIndex >= 0 ? `${resultsId}-${activeIndex}` : undefined}
           spellCheck={false}
         />
-        {loading ? <Loader2 aria-hidden className="text-muted-foreground size-3 shrink-0 animate-spin" /> : null}
         <span
           data-search-options=""
           className={cn(
@@ -144,11 +169,11 @@ export function SearchField({
           </SearchButton>
         </span>
       </div>
-      <Collapsible open={expanded}>
-        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          已启用 {filters.length} 项文件筛选
-        </span>
-        <CollapsibleContent id={filterId} animation="height">
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        已启用 {filters.length} 项文件筛选
+      </span>
+      <div id={filterId} hidden={!expanded}>
+        {expanded && (
           <div className="text-muted-foreground text-2xs flex flex-col gap-1.5 pt-1.5">
             <p>
               {fileOnly ? '筛选和匹配选项仅用于正文，不影响文件名。' : '筛选和匹配选项仅用于工作区正文，不影响文件名或会话。'}
@@ -171,8 +196,8 @@ export function SearchField({
               </label>
             ))}
           </div>
-        </CollapsibleContent>
-      </Collapsible>
+        )}
+      </div>
     </div>
   );
 }

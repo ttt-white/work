@@ -1,9 +1,6 @@
 import { retryableAction } from './retryable-lazy';
-import { ActionPopover } from './action-popover';
 import { actionPopoverAnchor, type ActionPopoverAnchor } from '@/chat/lib/action-popover';
-import { hostName, isRemote, windowsHost } from '../lib/remote-window';
-import { Input } from '../ui/input';
-import { Button } from '../ui/button';
+import { isRemote } from '../lib/remote-window';
 import { createContext, useContext, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { FolderOpen, Globe, Plus } from 'lucide-react';
 import * as Slot from 'radix-ui/slot';
@@ -18,7 +15,6 @@ import {
 import { AppService } from '@/mygo';
 import { useShell } from '@/chat/store';
 import { reviewProjects } from '@/chat/lib/project-admission';
-import { RemoteDirectoryBrowser } from './remote-directory-browser';
 
 export type ProjectEntry = { kind: 'create' | 'clone' } | ({ kind: 'browse' } & ReturnType<typeof reviewProjects>);
 type EntryAction = ProjectEntry['kind'];
@@ -88,118 +84,24 @@ export function ProjectAdmissionProvider({ catalog, children }: { catalog: Workt
     </AdmissionContext>
   );
 }
+const RemoteProjectPopover = retryableAction('打开远程项目', () => import('./remote-project-popover'), {
+  dismiss: ({ close }) => close(),
+  anchor: ({ anchor }) => anchor,
+});
 function RemoteProject({ children, selected }: { children: ReactElement; selected: ((path: string) => void) | undefined }) {
-  const { shell, actions } = useShell();
-  const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<ActionPopoverAnchor>();
-  const [path, setPath] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const choose = async (recent?: string) => {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      let target = recent;
-      if (target) {
-        if (!(await actions.openProject(target))) throw new Error('无法打开该项目，请检查主机目录或稍后重试');
-      } else {
-        const result = await actions.admitProjects(
-          { kind: 'browse', paths: [path.trim()], name: '', url: '', parent: '' },
-          new AbortController().signal,
-          () => {},
-        );
-        target = result.workspace.path;
-      }
-      if (selected) selected(target);
-      else actions.revealActiveWorkspace();
-      setOpen(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <>
       <Slot.Root
+        onPointerEnter={RemoteProjectPopover.preload}
+        onFocus={RemoteProjectPopover.preload}
         onClick={(event) => {
-          if (event.defaultPrevented) return;
-          setAnchor(actionPopoverAnchor(event.currentTarget));
-          setPath('');
-          setError('');
-          setOpen(true);
+          if (!event.defaultPrevented) setAnchor(actionPopoverAnchor(event.currentTarget));
         }}
       >
         {children}
       </Slot.Root>
-      {open && (
-        <ActionPopover
-          anchor={anchor}
-          title="打开远程项目"
-          busy={busy}
-          wide
-          onClose={() => {
-            setOpen(false);
-            setPath('');
-            setError('');
-          }}
-        >
-          <header className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold">打开远程项目</h2>
-            <p className="text-muted-foreground text-sm">
-              浏览「{hostName}」上当前账户可访问的磁盘与目录，或填写绝对路径。添加后会记入主机的最近项目。
-            </p>
-          </header>
-          <RemoteDirectoryBrowser onSelect={setPath} disabled={busy} />
-          {shell.workspace.recent.length > 0 && (
-            <div className="max-h-52 overflow-auto">
-              {shell.workspace.recent.map((p) => (
-                <Button
-                  className="w-full justify-start"
-                  variant="ghost"
-                  disabled={busy}
-                  key={p.path}
-                  onClick={() => void choose(p.path)}
-                >
-                  <FolderOpen />
-                  <span className="truncate">{p.name}</span>
-                  <span className="text-muted-foreground truncate text-xs">{p.path}</span>
-                </Button>
-              ))}
-            </div>
-          )}
-          <form
-            className="flex flex-col gap-3"
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-            }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (path.trim()) void choose();
-            }}
-          >
-            <Input
-              aria-label="主机文件夹路径"
-              autoComplete="off"
-              placeholder={windowsHost ? 'D:\\项目\\应用' : '/home/me/project'}
-              value={path}
-              disabled={busy}
-              onChange={(e) => setPath(e.target.value)}
-            />
-            {error && (
-              <p role="alert" className="text-destructive text-xs">
-                {error}
-              </p>
-            )}
-            <footer className="flex justify-end">
-              <Button type="submit" disabled={busy || !path.trim()}>
-                添加并打开
-              </Button>
-            </footer>
-          </form>
-        </ActionPopover>
-      )}
+      {anchor && <RemoteProjectPopover anchor={anchor} selected={selected} close={() => setAnchor(undefined)} />}
     </>
   );
 }

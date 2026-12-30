@@ -58,9 +58,41 @@ import { NativeChatReplyRevealsContext, useNativeChatReplyReveals } from '@/chat
 import { useChat, useShellFields, useTranscriptMessages } from '@/chat/store';
 import type { AgentId, ChatMessage, HarnessSwitchInfo, ReplyQuote, ToolDiffFile, ToolLine, ToolRun } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
+import { Checkbox } from '@/chat/ui/checkbox';
+import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogDescription, DialogFooter } from '@/chat/ui/dialog';
 import { cn } from '@/lib/class-names';
 
 const NATIVE_CHAT_TRANSCRIPT_COLUMN_CLASS = 'mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-4 px-[5px]';
+
+// A rewind can only originate from a rendered turn. Its form ships with those
+// turns so it is immediately available, including for the first context click.
+export function RewindConfirmDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent showClose={false} className="max-w-[420px]">
+        <DialogHeader>
+          <DialogTitle>回溯到此处？</DialogTitle>
+          <DialogDescription>此消息及之后的所有内容都将被丢弃。此消息会回到输入框，你可以编辑后重新发送。</DialogDescription>
+        </DialogHeader>
+        <span className="border-border/70 bg-muted/20 flex cursor-not-allowed items-start gap-3 rounded-lg border px-3 py-2.5 opacity-60">
+          <Checkbox checked={false} disabled className="mt-0.5" aria-label="同时回溯工作区文件" />
+          <span className="min-w-0 flex-1">
+            <span className="text-foreground block text-sm font-medium">同时回溯工作区文件</span>
+            <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">此消息没有已保存的文件快照。</span>
+          </span>
+        </span>
+        <DialogFooter>
+          <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+            取消
+          </Button>
+          <Button type="button" size="sm" onClick={onConfirm}>
+            回溯
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 function WorkingStatus({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
@@ -1410,7 +1442,7 @@ type TranscriptContentProps = {
   closeFind: () => void;
   findInputRef: RefObject<HTMLInputElement | null>;
   findBarRef: RefObject<HTMLDivElement | null>;
-  requestFindFocus: RefObject<boolean>;
+  requestFindFocusRef: RefObject<boolean>;
 };
 
 export default function TranscriptContent({
@@ -1419,18 +1451,18 @@ export default function TranscriptContent({
   closeFind,
   findInputRef,
   findBarRef,
-  requestFindFocus,
+  requestFindFocusRef,
 }: TranscriptContentProps) {
   const { state, actions } = useChat();
   const { findOpen, findQuery } = state;
   const scrollRef = useRef<HTMLDivElement>(null);
   const navigation = useRef<TranscriptNavigation>(null);
   useEffect(() => {
-    if (!findOpen || !requestFindFocus.current) return;
-    requestFindFocus.current = false;
+    if (!findOpen || !requestFindFocusRef.current) return;
+    requestFindFocusRef.current = false;
     findInputRef.current?.focus();
     findInputRef.current?.select();
-  }, [findOpen, findInputRef, requestFindFocus]);
+  }, [findOpen, findInputRef, requestFindFocusRef]);
   const contentRef = useRef<HTMLDivElement>(null);
   const { following: followingRef, initial } = useTranscriptPosition(
     { scrollRef, navigation },

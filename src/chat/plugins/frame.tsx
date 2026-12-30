@@ -82,7 +82,7 @@ export default function PluginFrame({
   save,
 }: Props) {
   const { shell, actions } = useShellFields('theme');
-  const { theme } = usePluginAppearance();
+  const { theme, liquid } = usePluginAppearance();
   const [error, fail] = useState('');
   const [attempt, retry] = useState(0);
   const [ready, mark] = useState(false);
@@ -172,7 +172,7 @@ export default function PluginFrame({
   );
   useEffect(() => {
     channel.current?.postMessage({ kind: 'evt', event: 'theme', payload: designTokens(previewTheme) });
-  }, [shell.theme, theme, previewTheme]);
+  }, [shell.theme, theme, previewTheme, liquid]);
   const { key, hash, project, epoch, identity } = scope;
   const nextScope = useRef(scope);
   const projectUpdates = useRef(false);

@@ -200,8 +200,6 @@ export default function NewTabMenu({ groupId, onClose }: { groupId: string; onCl
     <div
       ref={menuRef}
       className="new-tab-menu flex w-full min-w-0 flex-col"
-      role="dialog"
-      aria-label="新建标签页"
       onKeyDownCapture={(event) => {
         if (event.key === 'Escape') return;
       }}

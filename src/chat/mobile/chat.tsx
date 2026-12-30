@@ -260,7 +260,7 @@ export function Chat(props: PaneProps) {
   useImperativeHandle(props.openConversation, () => choose, [choose]);
   return (
     <>
-      <div className="pane-toolbar flex shrink-0 items-center gap-2 px-3 py-1">
+      <div className="pane-toolbar chat-toolbar flex shrink-0 items-center gap-2 px-3 py-1">
         <label className="relative flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-xl px-1 py-2">
           <span className="truncate text-sm font-medium">
             {current ? current.label || current.value : catalogError ? '模型不可用' : models ? '选择续聊模型' : '正在载入模型…'}
@@ -307,7 +307,7 @@ export function Chat(props: PaneProps) {
         )}
         <button className="quiet text-ink" aria-label="对话任务" title="对话历史" onClick={showHistory}>
           <History size={18} />
-          历史
+          <span>历史</span>
         </button>
         <button className="icon" aria-label="新对话" onClick={() => choose('new')}>
           <Plus size={21} />

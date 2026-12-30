@@ -1,0 +1,114 @@
+{
+  "generatedAt": "2026-12-30T13:25:24.430Z",
+  "revision": "d756ecffa3de3cf27bb84fb07e14eac6a68ac642",
+  "source": "4e5d0f722114a6feb2c7aec908d882e4bf786f5e8b24273b9716e9072f00cadc",
+  "dirty": true,
+  "mode": "Vite production, WebKit with simulated desktop bridge (ms)",
+  "os": "darwin",
+  "arch": "arm64",
+  "release": "27.2.0",
+  "cpu": "Apple M1 Max",
+  "cores": 10,
+  "ramMiB": 65536,
+  "node": "v26.15.1",
+  "results": [
+    {
+      "messages": 1000,
+      "feedback": {
+        "samples": 3,
+        "p50": 23,
+        "p95": 30,
+        "max": 30
+      },
+      "complete": {
+        "samples": 3,
+        "p50": 51,
+        "p95": 59,
+        "max": 59
+      },
+      "mounted": {
+        "samples": 3,
+        "p50": 14,
+        "p95": 14,
+        "max": 14
+      },
+      "writes": {
+        "samples": 3,
+        "p50": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "frameMs": {
+        "samples": 241,
+        "p50": 17,
+        "p95": 18,
+        "max": 25
+      },
+      "runs": [
+        {
+          "feedback": 23,
+          "complete": 59,
+          "peak": 14,
+          "before": 14,
+          "header": "497/500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 79,
+            "p50": 17,
+            "p95": 18,
+            "max": 25
+          }
+        },
+        {
+          "feedback": 22,
+          "complete": 49,
+          "peak": 14,
+          "before": 14,
+          "header": "497/500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 80,
+            "p50": 17,
+            "p95": 18,
+            "max": 24
+          }
+        },
+        {
+          "feedback": 30,
+          "complete": 51,
+          "peak": 14,
+          "before": 14,
+          "header": "497/500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 82,
+            "p50": 17,
+            "p95": 18,
+            "max": 22
+          }
+        }
+      ]
+    }
+  ]
+}

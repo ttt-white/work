@@ -262,5 +262,11 @@ export function designTokens(preview?: string) {
     tokens['--work-sidebar-ring'] = tokens['--work-ring']!;
     return { colorScheme: preview, tokens };
   }
-  return { colorScheme: node.classList.contains('dark') ? 'dark' : 'light', tokens };
+  const material =
+    node.dataset['workMaterial'] === 'liquid' &&
+    !node.hasAttribute('data-work-opaque') &&
+    node.dataset['workTransparency'] !== 'reduced'
+      ? 'liquid'
+      : undefined;
+  return { colorScheme: node.classList.contains('dark') ? 'dark' : 'light', tokens, material };
 }

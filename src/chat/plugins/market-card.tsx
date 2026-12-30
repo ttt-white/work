@@ -139,7 +139,7 @@ export function MarketCard({
         <p
           title={notice || description}
           className={cn(
-            'min-w-0 text-xs leading-[18px]',
+            'min-w-0 text-xs leading-normal',
             notice
               ? failure
                 ? 'text-destructive wrap-anywhere'

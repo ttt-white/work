@@ -86,7 +86,8 @@ import { activityPreferences } from './lib/activity-bar';
 import { readBranchSettings, branchSettingsKey } from '@/chat/lib/worktree-naming';
 import { diskText, withFinalNewline } from '@/chat/lib/editor-text';
 import { editorPreferences, useEditorPreferences } from '@/chat/lib/editor-preferences';
-import { cleanDiagnostic, currentRecovery, type CommitFailure, type RecoveryContext } from '@/chat/lib/git-recovery';
+import type { CommitFailure } from '@/chat/lib/git-recovery';
+import { cleanDiagnostic, currentRecovery, type RecoveryContext } from '@/chat/lib/git-recovery-context';
 import type { ResourceBinding } from '@/chat/lib/resource-manager';
 import type { TerminalHandoff } from '@/chat/lib/terminal-handoff';
 import type { ExplorerRoute, ConversationPreview, FileLinkRequest } from './lib/conversation-files';
@@ -173,7 +174,8 @@ import {
 } from '@/chat/lib/vault-view';
 import type { TabOrder } from '@/chat/lib/tab-navigation';
 import { checkedCommitVersion, stageEntries } from '@/chat/lib/git-stage';
-import { gitViewKey, gitViewTitle, type GitView } from '@/chat/lib/git-review';
+import type { GitView } from '@/chat/lib/git-review';
+import { gitViewKey, gitViewTitle } from '@/chat/lib/git-view';
 import {
   AppService,
   type PluginRef,
@@ -1031,7 +1033,7 @@ const DEFAULT_PREFERENCES: SavedPreferences = {
   voice: voicePreferences(null),
   theme: 'light',
   themeMode: 'light',
-  themeStyle: 'default',
+  themeStyle: 'liquid-glass',
   transparencyEffects: true,
   sidebarWidth: 280,
   rightSidebarWidth: 350,

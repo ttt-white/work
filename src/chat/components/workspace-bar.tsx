@@ -2,7 +2,7 @@ import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { hostName, isRemote } from '../lib/remote-window';
 import { Folder, GitBranch, Server } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import { retryableLazy } from './retryable-lazy';
 import { useChat } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
@@ -15,11 +15,6 @@ const panelWidth = 'w-[min(23rem,var(--radix-popover-content-available-width))]'
 
 const BranchMenu = workspaceMenu('分支', async () => (await import('./source-control-branch')).BranchMenu);
 const ProjectMenu = workspaceMenu('项目', async () => (await import('./recent-project-menu')).default);
-
-function preloadMenus() {
-  ProjectMenu.preload();
-  BranchMenu.preload();
-}
 
 function workspaceMenu(label: string, load: () => Promise<ComponentType<MenuProps>>) {
   const panel = (children: ReactNode, groupId?: string) => (
@@ -76,11 +71,6 @@ export function WorkspaceBar() {
   const { state } = useChat();
   const { workspace, workspaceBusy } = state;
   const [menu, setMenu] = useState<Menu | null>(null);
-  useEffect(() => {
-    if (!workspace.path || !('requestIdleCallback' in window)) return;
-    const task = window.requestIdleCallback(preloadMenus);
-    return () => window.cancelIdleCallback(task);
-  }, [workspace.path]);
   function changeMenu(name: Menu, open: boolean) {
     setMenu((active) => (open ? name : active === name ? null : active));
   }
@@ -118,8 +108,8 @@ export function WorkspaceBar() {
             type="button"
             variant="ghost"
             size="xs"
-            onPointerEnter={preloadMenus}
-            onFocus={preloadMenus}
+            onPointerEnter={ProjectMenu.preload}
+            onFocus={ProjectMenu.preload}
             disabled={workspaceBusy}
             className="aria-expanded:bg-accent aria-expanded:text-foreground h-5.5 max-w-56 min-w-0 shrink justify-start"
             aria-label={`选择项目：${project}`}
@@ -142,8 +132,8 @@ export function WorkspaceBar() {
               type="button"
               variant="ghost"
               size="xs"
-              onPointerEnter={preloadMenus}
-              onFocus={preloadMenus}
+              onPointerEnter={BranchMenu.preload}
+              onFocus={BranchMenu.preload}
               disabled={locked || workspaceBusy || !!workspace.gitWarning}
               tooltip={locked ? '请等此工作区的对话完成后再切换分支' : workspace.gitWarning || false}
               className="aria-expanded:bg-accent aria-expanded:text-foreground h-5.5 max-w-full min-w-0 shrink justify-start"

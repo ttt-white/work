@@ -214,7 +214,7 @@ export function AppRail() {
     const { id } = row;
     if (current === id) return;
     if ('panel' in row) return requestPlugin({ kind: 'page', ...row.panel });
-    if (id === 'plugins') actions.openSettings('plugins', null, railTarget);
+    if (id === 'plugins') requestPlugin({ kind: 'market' });
     else actions.openAutomations();
   };
   const chooseBody = (id: SidebarBody) => {
@@ -306,6 +306,7 @@ export function AppRail() {
       ) : null}
       <nav
         ref={rail}
+        data-work-navigation={autoHide ? 'floating' : 'docked'}
         aria-label="应用导航"
         className={cn(
           'group/rail bg-worktree-sidebar flex flex-col',

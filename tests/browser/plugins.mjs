@@ -1358,6 +1358,23 @@ test('React 菜单默认信任，hooks、草稿、滚动和事件在切换后保
     el.getRootNode().host.scrollTop = 180;
   });
   assert.equal(await scroll(), 180);
+  for (const next of ['dark', 'light']) {
+    await byName(next === 'dark' ? '切换到深色主题' : '切换到浅色主题')
+      .first()
+      .click();
+    await page.locator('html' + (next === 'dark' ? '.dark' : ':not(.dark)')).waitFor();
+    const palette = await draft.evaluate((el) => ({
+      scheme: el.getRootNode().host.style.colorScheme,
+      background: getComputedStyle(el).getPropertyValue('--work-background').trim(),
+      host: getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
+      material: el.closest('[data-work-react-root]').dataset.workMaterial,
+    }));
+    assert.equal(palette.scheme, next);
+    assert.equal(palette.background, palette.host);
+    assert.equal(palette.material, 'liquid');
+    assert.equal(await scroll(), 180);
+    assert.equal(await draft.inputValue(), '保留的内容');
+  }
   await workspaces.click();
   await page.locator('[data-work-react-root]').getByText('保留的内容 · false · 0').waitFor({ state: 'attached' });
   await page.evaluate(() => {
@@ -3459,6 +3476,33 @@ test('插件行只检查自身的目录，来源移除后不误查其他同名�
   );
 });
 
+// The built-in glass palette owns inline tokens too. Verify the restored
+// workspace and portal surfaces rather than waiting for the tokens to vanish.
+async function restoredGlass(page, mode) {
+  await page.waitForFunction((mode) => {
+    const root = document.documentElement;
+    const shell = document.querySelector('.app-layout');
+    const dark = mode === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : mode === 'dark';
+    const scheme = dark ? 'dark' : 'light';
+    return (
+      root.style.colorScheme === scheme &&
+      root.classList.contains('dark') === dark &&
+      shell?.dataset.theme === scheme &&
+      shell.dataset.themeStyle === 'liquid-glass' &&
+      [root, shell].every((node) => {
+        const style = getComputedStyle(node);
+        return (
+          node.dataset.workMaterial === 'liquid' &&
+          !node.hasAttribute('data-work-transparency') &&
+          style.getPropertyValue('--background').trim() === (dark ? '#141a23' : '#f7f9fc') &&
+          parseFloat(style.getPropertyValue('--work-material-blur')) > 0 &&
+          /,\s*0?\.\d+\)$/.test(style.getPropertyValue('--work-material-surface').trim())
+        );
+      })
+    );
+  }, mode);
+}
+
 test('插件中心直接安装、应用外观、停用和执行命令', async (t) => {
   const { page, rail, byName } = await open(t, { bundles: [sample], assets: sampleAssets });
   await rail.click();
@@ -3473,7 +3517,19 @@ test('插件中心直接安装、应用外观、停用和执行命令', async (t
   await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--background') === '#102030');
   await page.waitForFunction(() => {
     const toggle = document.querySelector('[data-plugin-details="local.sample"] [role="switch"][aria-checked="true"]');
-    return toggle && getComputedStyle(toggle).backgroundColor === 'rgb(255, 255, 255)';
+    if (!toggle) return false;
+    const swatch = document.createElement('span');
+    swatch.style.backgroundColor = 'var(--primary)';
+    toggle.append(swatch);
+    const track = getComputedStyle(swatch).backgroundColor;
+    swatch.style.backgroundColor = 'var(--primary-foreground)';
+    const thumb = getComputedStyle(swatch).backgroundColor;
+    swatch.remove();
+    return (
+      track !== thumb &&
+      getComputedStyle(toggle).backgroundColor === track &&
+      getComputedStyle(toggle.querySelector('[data-slot="switch-thumb"]')).backgroundColor === thumb
+    );
   });
   await shot(page, 'details');
   await byName('运行命令').click();
@@ -3481,7 +3537,7 @@ test('插件中心直接安装、应用外观、停用和执行命令', async (t
   await page.waitForFunction(() => window.calls.some(([m]) => m === 'PluginService.Command'));
   await page.locator('[data-plugin-details]').getByRole('switch', { name: '禁用 示例扩展' }).click();
   await page.locator('[data-plugin-details]').getByRole('switch', { name: '启用 示例扩展' }).waitFor();
-  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  await restoredGlass(page, 'light');
 });
 
 test('有更新时只显示与目标版本匹配的更新说明', async (t) => {
@@ -3828,6 +3884,7 @@ for (const theme of ['light', 'dark']) {
     for (const next of [theme === 'light' ? 'dark' : 'light', theme]) {
       await byName(next === 'dark' ? '切换到深色主题' : '切换到浅色主题').click();
       await panel.locator('html.' + next).waitFor();
+      assert.equal(await panel.locator('html').getAttribute('data-work-material'), 'liquid');
       const current = await page.locator('html').evaluate((el) => getComputedStyle(el).getPropertyValue('--background').trim());
       assert.equal(
         await panel.locator('html').evaluate((el) => getComputedStyle(el).getPropertyValue('--work-background').trim()),
@@ -4700,7 +4757,7 @@ test('已安装 Work 主题保留目录信息，使用按钮匹配当前明暗�
   await page.locator('[data-toast-undo]').click();
   await use.waitFor();
   assert.deepEqual(await page.evaluate(() => window.pluginState.selected), {});
-  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  await restoredGlass(page, 'dark');
 });
 
 test('外观设置选择已安装主题、独立终端配色并恢复内置主题', async (t) => {
@@ -4720,10 +4777,10 @@ test('外观设置选择已安装主题、独立终端配色并恢复内置主�
   await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--background') === '#ffffff');
   assert.equal(await page.evaluate(() => window.pluginState.selected.terminalThemes), 'demo.dark-theme/dimmed');
   await choose('外观模式', /^跟随系统$/);
-  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  await restoredGlass(page, 'system');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('work-shell-preferences')).themeMode), 'system');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
+  await restoredGlass(page, 'dark');
   assert.equal(await page.evaluate(() => window.pluginState.selected.themes), undefined);
   assert.equal(await page.evaluate(() => window.pluginState.selected.terminalThemes), 'demo.dark-theme/dimmed');
   await choose('终端主题', /^内置终端配色$/);
@@ -4758,7 +4815,7 @@ test('外观设置保存失败保留原主题，并允许重试', async (t) => {
   await page.evaluate(() => (window.rejectThemeSelection = false));
   await select.click();
   await page.getByRole('option', { name: '浅色', exact: true }).click();
-  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  await restoredGlass(page, 'light');
   assert.match(await select.innerText(), /浅色/);
 });
 
@@ -4834,7 +4891,7 @@ test('Work 主题切换、终端配色、文件图标及还原', async (t) => {
     .click();
   await page.getByRole('menuitem', { name: '移除…' }).click();
   await byName('移除').click();
-  await theme('');
+  await restoredGlass(page, 'light');
   await detail(page, 'minimal-icons');
   await apply('Minimal文件图标');
   await page.locator('[data-app-rail-item="workspaces"]').click();
@@ -4891,7 +4948,7 @@ test('全部测试外观资源在工作台、xterm 和文件树应用并还原',
     }, palette);
   }
   await select('themes', '');
-  await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--background'));
+  await restoredGlass(page, 'light');
   await page.evaluate(() => {
     const w = window.pluginState.installed[0];
     w.running = true;

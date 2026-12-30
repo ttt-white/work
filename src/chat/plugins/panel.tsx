@@ -13,12 +13,16 @@ import {
 import { PanelLoading } from '../ui/panel-loading';
 import { usePlugins, requestPlugin, selectPanel, useWorkerStarting } from './client';
 import { PanelIcon, PluginsIcon } from './icons';
-import { WorklogConsent } from './worklog-consent';
+import { retryableLazy } from '../components/retryable-lazy';
 import { contributionKey, panelFrame, pluginRef, versionKey, type Extension } from './model';
 import { DeclarativePanel, Frame, ReactPanel, type PanelRenderProps } from './panel-loader';
 import type { PageLifecycle } from './page-lifecycle';
 import type { useRailPanels } from './rail';
 import { cn } from '@/lib/class-names';
+
+const WorklogConsent = retryableLazy('工作记录授权', async () => ({
+  default: (await import('./worklog-consent')).WorklogConsent,
+}));
 
 export function PanelButton({
   panel,
@@ -126,7 +130,7 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
       </div>
     );
   if (panel.manifest.capabilities.includes('worklog:manage') && !install?.worklogSince)
-    return <WorklogConsent scope={ref} name={panel.manifest.name} />;
+    return <WorklogConsent scope={ref} name={panel.manifest.name} loadingFallback={loading} />;
   return <PanelView scope={ref} extension={panel} page={!!page} lifecycle={page} />;
 }
 

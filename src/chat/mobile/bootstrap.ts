@@ -1,4 +1,7 @@
 import { connect, type Client } from './client';
+import { observeTransparency } from '../lib/transparency';
+
+observeTransparency();
 
 // Load the worker and the UI concurrently. Keep the invitation in memory
 // only, and attach the React listeners once the first render is ready.

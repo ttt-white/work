@@ -47,19 +47,34 @@ function takePairLink() {
 }
 
 function useViewport() {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    let frame = 0;
+    let height = -1;
+    let offset = -1;
     const resize = () => {
-      if (!viewport || viewport.scale !== 1) return;
-      document.documentElement.style.setProperty('--view-height', viewport.height + 'px');
-      document.documentElement.style.setProperty('--view-offset', viewport.offsetTop + 'px');
+      frame = 0;
+      // iOS dispatches scroll and resize together while the keyboard moves.
+      // Read the viewport once per frame, before invalidating inherited styles.
+      if (viewport.scale !== 1) return;
+      const { height: nextHeight, offsetTop } = viewport;
+      if (nextHeight !== height) root.style.setProperty('--view-height', nextHeight + 'px');
+      if (offsetTop !== offset) root.style.setProperty('--view-offset', offsetTop + 'px');
+      height = nextHeight;
+      offset = offsetTop;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(resize);
     };
     resize();
-    viewport?.addEventListener('resize', resize);
-    viewport?.addEventListener('scroll', resize);
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
     return () => {
-      viewport?.removeEventListener('resize', resize);
-      viewport?.removeEventListener('scroll', resize);
+      if (frame) cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', schedule);
+      viewport.removeEventListener('scroll', schedule);
     };
   }, []);
 }

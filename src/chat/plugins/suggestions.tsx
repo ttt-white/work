@@ -1,12 +1,9 @@
-import { suggestSearch, usePluginSuggestions } from './suggestion-preferences';
-import { useShellActions } from '../store';
+import { usePluginSuggestions } from './suggestion-preferences';
 import { Button } from '../ui/button';
-import { localPlugins, usePlugins } from './client';
-import { railTarget } from './model';
+import { localPlugins, requestPlugin, usePlugins } from './client';
 export function PluginSuggestion({ path }: { path: string }) {
   const [prefs] = usePluginSuggestions();
   const { snapshot } = usePlugins();
-  const actions = useShellActions();
   const lower = path.toLowerCase();
   const ext = lower.match(/\.[^./]+$/)?.[0];
   if (!localPlugins() || !prefs.enabled || !snapshot || !ext) return null;
@@ -20,14 +17,7 @@ export function PluginSuggestion({ path }: { path: string }) {
     ),
   );
   return candidate ? (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => {
-        suggestSearch(ext);
-        actions.openSettings('plugins', null, railTarget);
-      }}
-    >
+    <Button variant="outline" size="sm" onClick={() => requestPlugin({ kind: 'market', search: ext })}>
       查找适用于 {ext} 的插件
     </Button>
   ) : null;

@@ -95,6 +95,170 @@ async function choose(page, pane, label, option) {
   await pane.getByRole('combobox', { name: label, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
+test('单价与预算刷新保留筛选、表单草稿和焦点，失败时禁止旧版本保存并可重试', async (t) => {
+  const { page, pane } = await openUsage(t);
+  await page.evaluate(() => {
+    const old = window.mygo.callWith;
+    window.ledgerMode = 'ready';
+    window.ledgerReads = 0;
+    window.ledgerWrites = 0;
+    window.mygo.callWith = async (method, args, opts) => {
+      if (method === 'AppService.ReadUsage') {
+        window.ledgerReads++;
+        if (window.ledgerMode === 'delay') await new Promise((resolve) => (window.finishLedger = resolve));
+        if (window.ledgerMode === 'error') throw Error('测试账本暂时不可用');
+        return {
+          version: 1,
+          revision: window.ledgerReads,
+          prices: { demo: { input: 1, output: 2, cache: 0.1 } },
+          budgets: { '/alpha': 10 },
+          records: [
+            {
+              id: 'fixture',
+              at: Date.now(),
+              agent: 'codex',
+              model: 'demo',
+              project: '/alpha',
+              task: '',
+              run: '',
+              total: 100,
+              input: 60,
+              output: 40,
+              cache: 0,
+            },
+          ],
+        };
+      }
+      if (method === 'AppService.SetUsagePolicy') {
+        window.ledgerWrites++;
+        return;
+      }
+      return old(method, args, opts);
+    };
+  });
+  await pane.getByRole('button', { name: '单价与预算', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '成本与用量', exact: true });
+  await choose(page, dialog, '用量分组', '模型');
+  await dialog.locator('summary').click();
+  const input = dialog.getByLabel('输入单价', { exact: true });
+  await input.fill('123.45');
+  await page.evaluate(() => {
+    window.ledgerInput = document.querySelector('input[name=input]');
+    window.ledgerMode = 'delay';
+  });
+  await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+  await page.waitForFunction(() => typeof window.finishLedger === 'function');
+  assert.equal(await input.inputValue(), '123.45');
+  assert.equal(await dialog.getByRole('combobox', { name: '用量分组', exact: true }).innerText(), '模型');
+  assert.equal(await dialog.getByRole('button', { name: '保存设置', exact: true }).isDisabled(), true);
+  await input.focus();
+  await page.evaluate(() => {
+    window.ledgerMode = 'ready';
+    window.finishLedger();
+  });
+  await dialog.getByRole('button', { name: '保存设置', exact: true }).waitFor({ state: 'visible' });
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('button')].find((el) => el.textContent === '保存设置')?.disabled === false &&
+      window.ledgerInput === document.activeElement,
+  );
+  assert.equal(await input.inputValue(), '123.45');
+  assert.equal(await input.evaluate((el) => el === window.ledgerInput && el === document.activeElement), true);
+  await page.evaluate(() => {
+    window.ledgerMode = 'error';
+  });
+  await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+  await dialog.getByRole('alert').filter({ hasText: '测试账本暂时不可用' }).waitFor();
+  assert.equal(await input.inputValue(), '123.45');
+  assert.equal(await dialog.getByRole('button', { name: '保存设置', exact: true }).isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.ledgerWrites), 0);
+  await page.evaluate(() => {
+    window.ledgerMode = 'ready';
+  });
+  await dialog.getByRole('button', { name: '重试', exact: true }).click();
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('button')].find((el) => el.textContent === '保存设置')?.disabled === false,
+  );
+  assert.equal(await input.inputValue(), '123.45');
+  assert.equal(await dialog.getByRole('combobox', { name: '用量分组', exact: true }).innerText(), '模型');
+});
+test('单价与预算合并其他窗口的改动，同字段冲突须明确选择后才能提交', async (t) => {
+  const { page, pane } = await openUsage(t);
+  await page.evaluate(() => {
+    const old = window.mygo.callWith;
+    window.ledgerWrites = [];
+    window.ledger = {
+      version: 1,
+      revision: 1,
+      prices: { demo: { input: 1, output: 2, cache: 0.1 } },
+      budgets: { '/alpha': 10 },
+      records: [],
+    };
+    window.mygo.callWith = async (method, args, opts) => {
+      if (method === 'AppService.ReadUsage') return structuredClone(window.ledger);
+      if (method === 'AppService.SetUsagePolicy') {
+        window.ledgerWrites.push(args);
+        const [revision, model, price, project, budget] = args;
+        if (revision !== window.ledger.revision) throw Error('设置已更新，请刷新后重试');
+        window.ledger.prices[model] = price;
+        window.ledger.budgets[project] = budget;
+        window.ledger.revision++;
+        return;
+      }
+      return old(method, args, opts);
+    };
+  });
+  await pane.getByRole('button', { name: '单价与预算', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '成本与用量', exact: true });
+  const button = (name) => dialog.getByRole('button', { name, exact: true });
+  const input = dialog.getByLabel('输入单价', { exact: true });
+  const output = dialog.getByLabel('输出单价', { exact: true });
+  const budget = dialog.getByLabel(/^月预算/);
+  await dialog.locator('summary').click();
+  await dialog.getByLabel('模型名称').fill('demo');
+  await input.fill('5');
+  await page.evaluate(() => {
+    window.ledger.budgets['/alpha'] = 20;
+    window.ledger.prices.demo.output = 4;
+    window.ledger.revision++;
+  });
+  await button('刷新').click();
+  await page.waitForFunction(() => document.querySelector('input[name=budget]').value === '20');
+  assert.equal(await input.inputValue(), '5');
+  assert.equal(await output.inputValue(), '4');
+  assert.ok(await button('保存设置').isEnabled());
+  await output.fill('6');
+  await page.evaluate(() => {
+    Object.assign(window.ledger.prices.demo, { input: 7, output: 8 });
+    window.ledger.revision++;
+  });
+  await button('刷新').click();
+  const conflict = (text) => dialog.getByRole('alert').filter({ hasText: text });
+  await conflict('输入单价已更新为 7').waitFor();
+  assert.equal(await input.inputValue(), '5');
+  assert.equal(await output.inputValue(), '6');
+  assert.ok(await button('保存设置').isDisabled());
+  await input.evaluate((el) => el.form.requestSubmit());
+  assert.deepEqual(await page.evaluate(() => window.ledgerWrites), []);
+  await conflict('输入单价已更新为 7').getByText('保留我的修改').click();
+  assert.ok(await button('保存设置').isDisabled());
+  await conflict('输出单价已更新为 8').getByText('使用新值').click();
+  assert.equal(await output.inputValue(), '8');
+  await button('保存设置').click();
+  await page.waitForFunction(() => window.ledgerWrites.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.ledgerWrites), [
+    [3, 'demo', { input: 5, output: 8, cache: 0.1 }, '/alpha', 20],
+  ]);
+  await page.evaluate(() => {
+    window.ledger.prices.demo.input = 9;
+    window.ledger.revision++;
+  });
+  await button('刷新').click();
+  await page.waitForFunction(() => document.querySelector('input[name=input]').value === '9');
+  assert.equal(await dialog.getByRole('alert').count(), 0);
+  assert.equal(await budget.inputValue(), '20');
+});
+
 test('活动入口打开用量 Tab，筛选、真实请求未知与 CSV 导出', async (t) => {
   const { page, pane } = await openUsage(t);
   await pane.getByRole('table', { name: '用量排行' }).waitFor();

@@ -13,7 +13,6 @@ import { PanelIcon, PluginsIcon } from '@/chat/plugins/icons';
 import { useRailPanels } from '@/chat/plugins/rail';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/chat/ui/dropdown-menu';
 import { preloadMarket, preloadMarketCards } from '@/chat/plugins/market-loader';
-import { railTarget } from '@/chat/plugins/model';
 import { retryableAction, retryableDialog, retryableLazy } from './retryable-lazy';
 import { ExplorerSlot } from './explorer-dock';
 import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
@@ -997,7 +996,7 @@ export function WorkspaceSidebar({ catalog }: { catalog: WorktreeCatalog }) {
             shortcut="open-plugins"
             onPointerEnter={preloadMarket}
             onFocus={preloadMarket}
-            onClick={() => actions.openSettings('plugins', null, railTarget)}
+            onClick={() => requestPlugin({ kind: 'market' })}
           >
             <PluginsIcon />
           </Button>

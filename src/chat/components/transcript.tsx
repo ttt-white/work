@@ -2,11 +2,10 @@ import { useChatExtension } from './chat-extension';
 import { AgentIcon } from './AgentIcon';
 import { projectNameFor } from '@/chat/lib/sidebar-projects';
 import { focusChatComposer } from '@/chat/lib/message-reveal';
-import { getPlugins, requestPlugin, usePlugins } from '../plugins/client';
+import { getPlugins, requestPlugin } from '../plugins/client';
 import { desktopDraft, desktopDraftTargets } from '../plugins/desktop-draft';
 import { chatCommands } from '../plugins/model';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Puzzle,
   Code2,
@@ -34,7 +33,6 @@ import { useKeyboardBindings } from '@/chat/lib/use-keyboard-bindings';
 import { useChat, useShellActions } from '@/chat/store';
 import type { ChatMessage } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
-import { Checkbox } from '@/chat/ui/checkbox';
 
 // A restored conversation should paint as soon as its local module arrives.
 // Waiting for a Suspense reveal added a full extra retry interval on WebKit.
@@ -59,7 +57,12 @@ function useTranscriptContent(active: boolean) {
       mounted = false;
     };
   }, [active, content, failed]);
-  return { TranscriptContent: content?.default, failed, retry: () => setFailed(false) };
+  return {
+    TranscriptContent: content?.default,
+    RewindConfirmDialog: content?.RewindConfirmDialog,
+    failed,
+    retry: () => setFailed(false),
+  };
 }
 
 function EmptyState() {
@@ -132,66 +135,6 @@ function EmptyState() {
   );
 }
 
-function RewindConfirmDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const cancelRefCallback = useRef(onCancel);
-  useLayoutEffect(() => {
-    cancelRefCallback.current = onCancel;
-  }, [onCancel]);
-  useEffect(() => {
-    cancelRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        cancelRefCallback.current();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onCancel();
-        }
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="native-chat-rewind-title"
-        aria-describedby="native-chat-rewind-description"
-        className="work-dialog w-full max-w-[calc(100vw-2rem)] p-4 sm:max-w-[420px]"
-      >
-        <h2 id="native-chat-rewind-title" className="text-base font-semibold">
-          回溯到此处？
-        </h2>
-        <p id="native-chat-rewind-description" className="text-muted-foreground mt-2 text-sm leading-5">
-          此消息及之后的所有内容都将被丢弃。此消息会回到输入框，你可以编辑后重新发送。
-        </p>
-        <span className="border-border/70 bg-muted/20 mt-4 flex cursor-not-allowed items-start gap-3 rounded-lg border px-3 py-2.5 opacity-60">
-          <Checkbox checked={false} disabled className="mt-0.5" aria-label="同时回溯工作区文件" />
-          <span className="min-w-0 flex-1">
-            <span className="text-foreground block text-sm font-medium">同时回溯工作区文件</span>
-            <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed">此消息没有已保存的文件快照。</span>
-          </span>
-        </span>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button ref={cancelRef} type="button" variant="outline" size="sm" onClick={onCancel}>
-            取消
-          </Button>
-          <Button type="button" size="sm" onClick={onConfirm}>
-            回溯
-          </Button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 const IS_MAC_PLATFORM = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
 const CODE_CLIPBOARD_LINE_ENDING_MAX_LENGTH = 256 * 1024;
 
@@ -240,10 +183,10 @@ export function Transcript() {
   const findInputRef = useRef<HTMLInputElement>(null);
   const findBarRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
-  const requestFindFocus = useRef(false);
+  const requestFindFocusRef = useRef(false);
   const { findOpen, messages } = state;
   const hasTranscript = messages.length > 0 || state.queue.some((item) => item.failure) || state.configWarnings.length > 0;
-  const { TranscriptContent, failed, retry } = useTranscriptContent(hasTranscript || findOpen);
+  const { TranscriptContent, RewindConfirmDialog, failed, retry } = useTranscriptContent(hasTranscript || findOpen);
   const openFind = useCallback(
     (previous: Element | null) => {
       if (findInputRef.current) {
@@ -252,7 +195,7 @@ export function Transcript() {
         return;
       }
       returnFocusRef.current = previous;
-      requestFindFocus.current = true;
+      requestFindFocusRef.current = true;
       actions.setFindOpen(true);
     },
     [actions],
@@ -262,7 +205,7 @@ export function Transcript() {
     const active = root?.ownerDocument.activeElement;
     const previous = returnFocusRef.current;
     returnFocusRef.current = null;
-    requestFindFocus.current = false;
+    requestFindFocusRef.current = false;
     actions.setFindOpen(false);
     if (!root || (active && active !== root.ownerDocument.body && !findBarRef.current?.contains(active))) return;
     if (
@@ -330,7 +273,6 @@ export function Transcript() {
     [state.isWorking, state.isStopping],
   );
 
-  const { snapshot: pluginSnapshot } = usePlugins();
   const openTranscriptMenu = (event: React.MouseEvent<HTMLElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     if (
@@ -397,6 +339,7 @@ export function Transcript() {
         },
       });
     }
+    const pluginSnapshot = getPlugins();
     const pluginText = selected.trim() || messageText;
     if (
       pluginText &&
@@ -583,7 +526,7 @@ export function Transcript() {
             closeFind={closeFind}
             findInputRef={findInputRef}
             findBarRef={findBarRef}
-            requestFindFocus={requestFindFocus}
+            requestFindFocusRef={requestFindFocusRef}
           />
         ) : failed ? (
           <Button variant="ghost" onClick={retry}>
@@ -593,7 +536,7 @@ export function Transcript() {
           <div className="min-h-0 flex-1" aria-busy="true" />
         ) : null)}
       {menu ? <ContextMenu menu={menu} onClose={closeMenu} /> : null}
-      {rewindTarget ? (
+      {rewindTarget && RewindConfirmDialog ? (
         <RewindConfirmDialog
           onCancel={() => setRewindTarget(null)}
           onConfirm={() => {

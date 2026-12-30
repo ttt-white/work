@@ -26,6 +26,7 @@ const inputs = [
   'cmd',
   'internal',
   'packages/plugin-sdk',
+  'packages/work-ui',
   'public',
   'resources',
   'scripts',

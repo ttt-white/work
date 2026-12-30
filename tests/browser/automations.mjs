@@ -242,6 +242,8 @@ function desktop({ theme, empty, pipeline }) {
         case 'ClaimAutomationTerminal':
           return { runId: '' };
         case 'AutomationMetrics':
+          if (window.blockMetrics) await new Promise((resolve) => (window.releaseMetrics = resolve));
+          if (window.failMetrics) throw new Error('暂时无法读取统计');
           return Array.from({ length: 168 }, (_, i) => ({
             id: 'r' + i,
             automationId: 'alpha',
@@ -256,6 +258,8 @@ function desktop({ theme, empty, pipeline }) {
           window.csv = args[1];
           return true;
         case 'ListAutomations':
+          if (window.failList) throw new Error('暂时无法读取自动化');
+          if (window.latestStatus) runs[0].status = window.latestStatus;
           return structuredClone({ automations: tasks, runs, warning: '' });
         case 'ReadAutomationRun':
           if (window.failRead) throw new Error('读取失败');
@@ -312,6 +316,31 @@ async function openPage(t, { theme = 'light', empty = false, remote = false, pip
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const title = (page, text) => page.getByRole('heading', { name: text, exact: true, level: 1 }).waitFor();
 const row = (page, id) => page.locator('[data-automation-row="' + id + '"]');
+
+test('自动化刷新失败保留列表和已读取输出，切换运行不串用旧输出', async (t) => {
+  const page = await openPage(t);
+  await row(page, 'alpha').waitFor();
+  const identity = await row(page, 'alpha').elementHandle();
+  await page.evaluate(() => (window.failList = true));
+  await button(page, '刷新自动化').click();
+  await page.getByText('暂时无法读取自动化', { exact: true }).waitFor();
+  assert.equal(await identity.evaluate((el) => el.isConnected), true);
+  await page.evaluate(() => (window.failList = false));
+  await button(page, '刷新自动化').click();
+  await page.getByText('暂时无法读取自动化', { exact: true }).waitFor({ state: 'hidden' });
+  await row(page, 'alpha').click();
+  await page.locator('[data-automation-all-runs]').click();
+  await page.locator('[data-run-row=alpha2]:visible').click();
+  await page.getByText('输出 2', { exact: true }).waitFor();
+  await page.evaluate(() => (window.failRead = true));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByText(/无法读取完整输出。读取失败/).waitFor();
+  assert.equal(await page.getByText('输出 2', { exact: true }).isVisible(), true);
+  await page.keyboard.press('j');
+  await title(page, '运行 #1');
+  await page.getByText(/无法读取完整输出。读取失败/).waitFor();
+  assert.equal(await page.getByText('输出 2', { exact: true }).count(), 0);
+});
 
 test('automation list, keyboard navigation, history, rerun and cancel', async (t) => {
   const page = await openPage(t);
@@ -545,6 +574,43 @@ test('运行分析跨越明细上限并导出 CSV', async (t) => {
   await panel.getByText('导出 CSV').click();
   await page.waitForFunction(() => !!window.csv);
   assert.equal(await page.evaluate(() => window.csv.split('\r\n').length), 169);
+});
+
+test('运行分析刷新和暂时失败保留对比选择与统计', async (t) => {
+  const page = await openPage(t);
+  await row(page, 'alpha').click();
+  const panel = page.getByRole('region', { name: '运行分析' });
+  await panel.getByText(/共 168 次/).waitFor();
+  const comparison = panel.getByRole('combobox', { name: '对比运行 1' });
+  await comparison.click();
+  await page
+    .getByRole('option')
+    .filter({ hasText: /^#166 ·/ })
+    .click();
+  const chosen = await comparison.innerText();
+  const identity = await panel.elementHandle();
+  await page.evaluate(() => {
+    window.latestStatus = 'completed';
+    window.blockMetrics = true;
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForFunction(() => !!window.releaseMetrics);
+  assert.equal(await identity.evaluate((el) => el.isConnected), true);
+  assert.equal(await comparison.innerText(), chosen);
+  await page.evaluate(() => {
+    window.failMetrics = true;
+    window.releaseMetrics();
+  });
+  await panel.getByRole('alert').filter({ hasText: '暂时无法读取统计' }).waitFor();
+  assert.equal(await comparison.innerText(), chosen);
+  await page.evaluate(() => {
+    window.blockMetrics = false;
+    window.failMetrics = false;
+  });
+  await panel.getByRole('button', { name: '重试' }).click();
+  await panel.getByRole('alert').filter({ hasText: '暂时无法读取统计' }).waitFor({ state: 'hidden' });
+  assert.equal(await identity.evaluate((el) => el.isConnected), true);
+  assert.equal(await comparison.innerText(), chosen);
 });
 
 test('pipeline schedules default to authorized, hide AI fields and preserve the checked snapshot', async (t) => {

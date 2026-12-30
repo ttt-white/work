@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const directory = resolve(
-  process.env.WORK_MD_BOT_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/work-md-bot/dist/work-md-bot/', import.meta.url)),
+  process.env.WORK_MD_BOT_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/文档流程助手/dist/', import.meta.url)),
 );
 export const source = readFileSync(resolve(directory, 'messages.react.js'), 'utf8');
 

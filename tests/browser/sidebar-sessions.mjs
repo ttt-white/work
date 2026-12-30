@@ -331,7 +331,7 @@ test('history uses the app selection color, releases hover actions, and keeps me
   await idle(page);
   const styles = await selected.evaluate((el) => {
     const probe = document.createElement('span');
-    probe.style.backgroundColor = 'var(--work-active)';
+    probe.style.backgroundColor = 'var(--work-selection)';
     el.append(probe);
     const active = getComputedStyle(probe).backgroundColor;
     probe.remove();

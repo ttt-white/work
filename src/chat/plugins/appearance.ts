@@ -3,6 +3,8 @@ import { PluginService, type PluginSnapshot } from '../../mygo';
 import { pluginError, usePlugins } from './client';
 import { contributionKey, contributions } from './model';
 import { builtinThemePalette, themeMaterial, type ThemeStyle } from '../lib/theme-styles';
+import { observeTransparency } from '../lib/transparency';
+import { observeControlReflection } from '../lib/control-reflection';
 import type { Theme } from '../store';
 import type { IconTheme } from './file-icons';
 import type { ITheme } from '@xterm/xterm';
@@ -14,6 +16,7 @@ export type Palette = {
 };
 type Appearance = {
   theme?: Palette | undefined;
+  liquid?: boolean;
   icons?: IconTheme | undefined;
   font?: string | undefined;
   terminal?: { colors: ITheme; mode: 'dark' | 'light'; name: string; clear: () => void } | undefined;
@@ -102,6 +105,10 @@ export function usePluginResources(
   }, [palette, base]);
   const active: Palette | undefined = palette?.base === theme ? palette : selectedTheme ? undefined : builtin;
   const material = selectedTheme ? 'none' : themeMaterial(style);
+  const [opaque, setOpaque] = useState(() => matchMedia('(prefers-reduced-transparency: reduce)').matches);
+  useLayoutEffect(() => observeTransparency(setOpaque), []);
+  const liquid = material === 'liquid' && transparencyEffects && !opaque;
+  useEffect(() => (liquid ? observeControlReflection() : undefined), [liquid]);
   useLayoutEffect(() => {
     const undo: Array<() => void> = [];
     // Floating portals live outside the application scope, so both roots need
@@ -154,11 +161,12 @@ export function usePluginResources(
   return useMemo(
     () => ({
       theme: active,
+      liquid,
       icons,
       font,
       terminal:
         terminal && selected ? { colors: terminal.terminal, mode: terminal.mode, name: selected.item.title, clear } : undefined,
     }),
-    [active, icons, font, terminal, selected, clear],
+    [active, liquid, icons, font, terminal, selected, clear],
   );
 }

@@ -41,7 +41,10 @@ export default function AutomationsPage({ catalog, route }: { catalog: WorktreeC
     tick(Date.now());
     bump((v) => v + 1);
   }, []);
-  const { value, error, loading } = useScopedRead(isMyGo(), load, version, 'automations');
+  const { value: latest, error, loading } = useScopedRead(isMyGo(), load, version, 'automations');
+  const [lastSnapshot, retainSnapshot] = useState(latest);
+  if (latest && latest !== lastSnapshot) retainSnapshot(latest);
+  const value = latest ?? lastSnapshot;
   const { dashboard, history } = route;
   const [editor, edit] = useState<EditorDraft | null>(null),
     [deletion, remove] = useState<Automation | null>(null),

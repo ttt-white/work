@@ -1,6 +1,6 @@
 import { Button } from '@/chat/ui/button';
 import { GitCommitHorizontal } from 'lucide-react';
-import { blameDetails, blameLabel } from '@/chat/lib/line-blame';
+import { blameDetails, blameLabel } from '@/chat/lib/blame-label';
 import { useLineAttribution } from '@/chat/lib/use-status-items';
 import { useShell } from '@/chat/store';
 
@@ -11,7 +11,8 @@ export function LineBlameStatus({ tabId }: { tabId: string | undefined }) {
   const { commit, stale } = state;
   const summary = blameLabel(commit);
   return (
-    <Button variant="plain"
+    <Button
+      variant="plain"
       type="button"
       title={commit ? blameDetails(commit).join('\n') + (stale ? '' : '\n点击打开该提交') : summary}
       data-line-attribution=""
@@ -21,11 +22,7 @@ export function LineBlameStatus({ tabId }: { tabId: string | undefined }) {
       aria-label={'Git blame：' + summary}
       onClick={() => {
         if (commit && !stale)
-          actions.openGitView(
-            { kind: 'commit', hash: commit.hash, subject: commit.subject },
-            'permanent',
-            shell.activeGroupId,
-          );
+          actions.openGitView({ kind: 'commit', hash: commit.hash, subject: commit.subject }, 'permanent', shell.activeGroupId);
       }}
     >
       <GitCommitHorizontal className="size-3 shrink-0" />

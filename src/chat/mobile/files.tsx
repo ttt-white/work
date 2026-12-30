@@ -383,7 +383,7 @@ export function Files({
   return (
     <>
       <form
-        className="bg-panel mx-4 mt-3 flex items-center gap-2 rounded-xl pl-3"
+        className="mobile-search bg-panel mx-4 mt-3 flex items-center gap-2 rounded-xl pl-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (query.trim() && connected)

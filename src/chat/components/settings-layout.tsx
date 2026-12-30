@@ -91,7 +91,7 @@ export function SettingsRow({
         <div className="min-w-0 flex-1">
           <div className="work-section-title wrap-anywhere">{title}</div>
           {description ? (
-            <div className="text-muted-foreground mt-0.5 text-xs leading-[18px] wrap-anywhere">{description}</div>
+            <div className="text-muted-foreground mt-0.5 text-xs leading-normal wrap-anywhere">{description}</div>
           ) : null}
         </div>
       </div>
@@ -177,7 +177,7 @@ export function SettingsDisclosure({
         <span className="min-w-0 flex-1">
           <span className="work-section-title block wrap-anywhere">{title}</span>
           {description && (
-            <span className="text-muted-foreground mt-0.5 block text-xs leading-[18px] font-normal wrap-anywhere">
+            <span className="text-muted-foreground mt-0.5 block text-xs leading-normal font-normal wrap-anywhere">
               {description}
             </span>
           )}

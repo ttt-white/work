@@ -39,7 +39,35 @@ import { ContextMenu, type ContextMenuState } from './context-menu';
 import { AddFolderDialog, copyExplorerPaths, macExplorer, useExplorerMenu } from './explorer-menu';
 import { ExplorerTree, explorerHeight, type InlineEdit } from './explorer-tree';
 import { ExplorerRoot, ExplorerToolbar } from './explorer-toolbar';
-import { WorkspaceSearch, type ExplorerSearchControl, type ExplorerSearchOpen } from './right-sidebar-search';
+import { WorkspaceSearch, type ExplorerSearchControl, type ExplorerSearchOpen } from './workspace-search';
+import { retryableLazy } from './retryable-lazy';
+
+const ExplorerResults = retryableLazy(
+  '搜索结果',
+  async () => ({
+    default: (await import('./right-sidebar-search')).SearchResults,
+  }),
+  {
+    // Keep the keyboard on the query when the retry control disappears. A
+    // later completion must not steal it back from the editor or another panel.
+    wrapError: (alert, { inputRef, explorer }) => (
+      <div
+        className="m-auto"
+        onClickCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest('button')) inputRef.current?.focus({ preventScroll: true });
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          event.stopPropagation();
+          explorer?.close();
+        }}
+      >
+        {alert}
+      </div>
+    ),
+  },
+);
 
 function activeFile(node: WorkbenchNode, id: string, changes: readonly FileChange[]): string | undefined {
   if (node.kind === 'split') return activeFile(node.first, id, changes) ?? activeFile(node.second, id, changes);
@@ -181,16 +209,14 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
   };
   const openSearch = (options?: ExplorerSearchOpen) => {
     if (inline) return;
+    ExplorerResults.preload();
     setSearchOpen(true);
     search.current?.open(options);
   };
   const closeSearch = (focus = true) => {
     search.current?.clear();
     setSearchOpen(false);
-    if (focus)
-      requestAnimationFrame(() =>
-        panel.current?.querySelector<HTMLElement>('[data-explorer-search-toggle]')?.focus({ preventScroll: true }),
-      );
+    if (focus) panel.current?.querySelector<HTMLElement>('[data-explorer-search-toggle]')?.focus({ preventScroll: true });
   };
   const find = (folder: string) => openSearch({ folder, select: true, text: true });
   const changeRoot = (dir: string) => {
@@ -527,6 +553,7 @@ function Explorer({ scope, route, subscriptions }: ExplorerProps & { subscriptio
         />
       ) : null}
       <WorkspaceSearch
+        Results={ExplorerResults}
         fallbackFiles={tree.allFiles}
         explorer={{
           control: search,

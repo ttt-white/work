@@ -13,15 +13,18 @@ export function Analysis({ id, now, latest }: { id: string; now: number; latest:
     [right, setRight] = useState(''),
     [notice, report] = useState('');
   const load = useCallback((signal: AbortSignal) => AppService.automationMetrics.with({ signal })(id), [id]);
-  const { loading, value, error } = useScopedRead(true, load, [latest?.id, latest?.status, version].join('/'), id);
-  if (error)
-    return (
-      <p role="alert">
-        {error}
-        <Button onClick={() => refresh(version + 1)}>重试</Button>
-      </p>
-    );
-  if (loading || !value) return <p role="status">正在加载统计…</p>;
+  const { loading, value: latestMetrics, error } = useScopedRead(true, load, [latest?.id, latest?.status, version].join('/'), id);
+  const [lastMetrics, retainMetrics] = useState({ id, value: latestMetrics });
+  if (latestMetrics && (lastMetrics.id !== id || lastMetrics.value !== latestMetrics))
+    retainMetrics({ id, value: latestMetrics });
+  const value = latestMetrics ?? (lastMetrics.id === id ? lastMetrics.value : undefined);
+  const failure = error ? (
+    <p role="alert">
+      {error}
+      <Button onClick={() => refresh(version + 1)}>重试</Button>
+    </p>
+  ) : null;
+  if (!value) return failure ?? <p role="status">正在加载统计…</p>;
   const a = analyzeRuns(value, now, days),
     rows = a.rows;
   const options = rows.map((r) => ({ value: r.id, label: '#' + r.number + ' · ' + (statusLabels[r.status] ?? r.status) }));
@@ -47,7 +50,7 @@ export function Analysis({ id, now, latest }: { id: string; now: number; latest:
     }
   }
   return (
-    <section className="rounded-lg border p-3 text-xs" aria-label="运行分析">
+    <section className="rounded-lg border p-3 text-xs" aria-label="运行分析" aria-busy={loading}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="mr-auto font-medium">运行分析</h3>
         <SelectField
@@ -61,6 +64,7 @@ export function Analysis({ id, now, latest }: { id: string; now: number; latest:
           导出 CSV
         </Button>
       </div>
+      {failure}
       {notice && <p role="status">{notice}</p>}
       {!rows.length ? (
         <p className="py-3">此期间暂无已结束的运行</p>

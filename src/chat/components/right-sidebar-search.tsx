@@ -1,15 +1,14 @@
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { Button } from '@/chat/ui/button';
-import { Copy, File as FileIcon, RefreshCw, Search } from 'lucide-react';
+import { Copy, File as FileIcon, Search } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
-import { folderIncludePattern, type ExplorerOptions } from '@/chat/lib/workspace-files';
 import { useExplorerNames } from '@/chat/lib/use-explorer-names';
+import { IS_MAC as mac } from '@/chat/lib/workbench-shortcuts';
 import { FileTypeIcon } from './file-type-icon';
-import type { WorkspaceTextOptions } from '@/mygo';
-import { useCallback, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AgentIcon } from '@/chat/components/AgentIcon';
 import { ContextMenu, copyTextToClipboard, type ContextMenuState } from '@/chat/components/context-menu';
-import { SearchField } from '@/chat/components/search-field';
+import { WorkspaceSearch, type SearchResultsProps } from './workspace-search';
 import {
   activeSearchIndex,
   firstContent,
@@ -26,13 +25,11 @@ import {
   virtualSearchNameIndexes,
   type SearchRow,
 } from '@/chat/lib/search-navigation';
-import { useContentSearch, initialTextOptions } from '@/chat/lib/use-content-search';
 import { useSearchReveal } from '@/chat/lib/use-search-reveal';
 import { useSessionArchive } from '@/chat/lib/use-session-archive';
 import { useShell } from '@/chat/store';
 import { cn } from '@/lib/class-names';
 
-const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
 const highlight = 'bg-search-match/30 text-foreground rounded-[2px]';
 
 function Highlighted({ value, query }: { value: string; query: string }) {
@@ -152,63 +149,40 @@ export function RightSearchPanel({ autoFocus }: { autoFocus: boolean }) {
     shell: { workspace },
   } = useShell();
   // Queries, menus and in-flight opens belong to exactly one project and ref.
-  return <WorkspaceSearch key={JSON.stringify([workspace.path, workspace.branch, workspace.detached])} autoFocus={autoFocus} />;
+  return (
+    <WorkspaceSearch
+      Results={SearchResults}
+      key={JSON.stringify([workspace.path, workspace.branch, workspace.detached])}
+      autoFocus={autoFocus}
+    />
+  );
 }
 
-export type ExplorerSearchOpen = { seed?: string; folder?: string; text?: boolean; select?: boolean };
-export type ExplorerSearchControl = { open: (options?: ExplorerSearchOpen) => void; clear: () => void; refresh: () => void };
-type ExplorerSearch = {
-  control: React.Ref<ExplorerSearchControl>;
-  scope: string;
-  root: string;
-  options: ExplorerOptions;
-  id: string;
-  open: boolean;
-  close: () => void;
-  active: (value: boolean) => void;
-  filters: (value: boolean) => void;
-  onNameContext: (path: string, x: number, y: number) => void;
-  onNameOpen: (path: string, permanent: boolean) => void;
-  onNameDrag: (event: React.DragEvent<HTMLButtonElement>, path: string) => void;
-};
-type SearchDraft = { query: string; options: WorkspaceTextOptions; text: boolean };
-const drafts = new Map<string, SearchDraft>();
-export function WorkspaceSearch({
+export function SearchResults({
   explorer,
   fallbackFiles,
-  children,
-  autoFocus = true,
-}: {
-  explorer?: ExplorerSearch;
-  fallbackFiles?: () => string[];
-  children?: React.ReactNode;
-  autoFocus?: boolean;
-}) {
+  inputRef,
+  controls,
+  feedback,
+  resultsId,
+  search,
+  options,
+  revision,
+  term,
+}: SearchResultsProps) {
   const fileOnly = !!explorer;
-  const resultsId = useId();
   const { shell, actions } = useShell();
   const { workspace } = shell;
-  const [initial] = useState(() => (explorer ? drafts.get(explorer.scope) : undefined));
-  const [query, setQuery] = useState(initial?.query ?? '');
-  const [options, setOptions] = useState(initial?.options ?? initialTextOptions);
-  const [revision, refreshListing] = useState(0);
-  const [disclosure, setDisclosure] = useState(0);
-  const requestedFocus = useRef<'select' | 'end' | 'focus' | null>(null);
-  const [focusRequest, setFocusRequest] = useState(0);
-  const textOptions = useMemo(() => (fileOnly ? { ...options, explorer: true } : options), [options, fileOnly]);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(search.active ? firstContent : null);
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const [showAll, setShowAll] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const nameList = useRef<HTMLDivElement>(null);
   const textList = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ name: 0, text: 0, height: 0 });
   const reveal = useSearchReveal();
   const { archived } = useSessionArchive();
-  const search = useContentSearch(workspace.path, textOptions, !fileOnly, initial?.text ? initial.query.trim() : '');
-  const term = query.trim();
   const bytes = new TextEncoder().encode(term).length;
   const busy = shell.workspaceBusy || shell.gitBusy;
   const nameQuery = fileOnly && options.useRegex ? term.replace(/\\([.*+?^${}()|[\]\\])/g, '$1') : term;
@@ -286,85 +260,16 @@ export function WorkspaceSearch({
     requestAnimationFrame(() => {
       if (document.hasFocus() && document.activeElement === document.body) inputRef.current?.focus({ preventScroll: true });
     });
-  }, []);
+  }, [inputRef]);
   useLayoutEffect(() => {
     if (activeIndex >= 0)
       list.current?.querySelector(`[data-search-result-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex, activeKey]);
 
-  const edit = (value: string) => {
-    reveal.cancel();
-    search.clear();
-    setQuery(value);
-    setActiveKey(null);
-    setShowAll(false);
-    setCollapsed(new Set());
-    setMenu(null);
-    if (list.current) list.current.scrollTop = 0;
-  };
-  const scope = explorer?.scope;
-  const updateActive = explorer?.active,
-    updateFilters = explorer?.filters;
-  const hasQuery = !!term;
-  const filtered = !!(
-    options.includePattern.trim() ||
-    options.excludePattern.trim() ||
-    options.caseSensitive ||
-    options.useRegex ||
-    options.wholeWord
-  );
   useLayoutEffect(() => {
-    updateActive?.(hasQuery);
-  }, [hasQuery, updateActive]);
-  useLayoutEffect(() => {
-    updateFilters?.(filtered);
-  }, [filtered, updateFilters]);
-  useLayoutEffect(() => {
-    if (!scope) return;
-    drafts.set(scope, { query, options, text: search.active });
-    if (drafts.size > 64) drafts.delete(drafts.keys().next().value!);
-  }, [scope, query, options, search.active]);
-  useLayoutEffect(() => {
-    const mode = requestedFocus.current,
-      input = inputRef.current;
-    if (!explorer?.open || !mode || !input) return;
-    input.focus({ preventScroll: true });
-    if (mode === 'select') input.select();
-    if (mode === 'end') input.setSelectionRange(input.value.length, input.value.length);
-    requestedFocus.current = null;
-  }, [explorer?.open, focusRequest, query]);
-  useImperativeHandle(explorer?.control, () => ({
-    open({ seed, folder, select, text } = {}) {
-      let value = query;
-      if (folder !== undefined) {
-        setOptions((old) => ({ ...old, includePattern: folderIncludePattern(folder) }));
-        setDisclosure((n) => n + 1);
-      }
-      if (seed !== undefined) {
-        value = text && options.useRegex ? seed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : seed;
-        edit(value);
-      }
-      if (
-        text &&
-        value.trim() &&
-        (seed !== undefined || value.trim().length >= 2) &&
-        new TextEncoder().encode(value.trim()).length <= 1024
-      ) {
-        setActiveKey(firstContent);
-        search.start(value.trim());
-      }
-      requestedFocus.current = select ? 'select' : seed !== undefined ? 'end' : 'focus';
-      setFocusRequest((n) => n + 1);
-    },
-    clear() {
-      edit('');
-    },
-    refresh() {
-      if (!term) return;
-      refreshListing((n) => n + 1);
-      if (search.active) search.start(term);
-    },
-  }));
+    feedback(activeIndex, listing.pending);
+  }, [activeIndex, listing.pending, feedback]);
+  useLayoutEffect(() => () => feedback(-1, false), [feedback]);
   const scan = () => {
     if (!canScan || loading) return;
     reveal.cancel();
@@ -435,21 +340,6 @@ export function WorkspaceSearch({
     setMenu({ x, y, label: '搜索结果菜单', items });
   };
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (query) {
-        edit('');
-        inputRef.current?.focus();
-      } else {
-        if (explorer) return explorer.close();
-        actions.setRightSidebarTab('ai-vault');
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-activity-item-id][aria-selected=true]')?.focus());
-      }
-      return;
-    }
-    if (!term || busy) return;
     const row = rows[activeIndex];
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       const rect = list.current?.querySelector(`[data-search-result-index="${activeIndex}"]`)?.getBoundingClientRect();
@@ -458,20 +348,27 @@ export function WorkspaceSearch({
         context(row, rect.left + 16, rect.top + rect.height / 2);
       }
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault();
       reveal.cancel();
       const next = rows[nextSearchResultIndex(activeIndex, event.key === 'ArrowUp' ? -1 : 1, rows.length)];
       if (next) setActiveKey(searchResultKey(next));
-    } else if (event.key === 'Enter' && !event.altKey) {
-      event.preventDefault();
-      if (event.ctrlKey || event.metaKey) {
-        if (!event.repeat && !event.shiftKey && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
-          event.stopPropagation();
-          scan();
-        }
-      } else if (row && !event.repeat) open(row);
-    }
+    } else if (row && event.key === 'Enter' && !event.altKey) open(row);
   };
+  useImperativeHandle(controls, () => ({
+    reset() {
+      reveal.cancel();
+      setActiveKey(null);
+      setShowAll(false);
+      setCollapsed(new Set());
+      setMenu(null);
+      if (list.current) list.current.scrollTop = 0;
+    },
+    cancel: reveal.cancel,
+    selectContent() {
+      reveal.cancel();
+      setActiveKey(firstContent);
+    },
+    keyDown,
+  }));
   const render = (row: SearchRow, index: number) => {
     const active = index === activeIndex;
     return (
@@ -531,183 +428,130 @@ export function WorkspaceSearch({
   const notice = 'text-2xs text-muted-foreground px-2 py-1';
   const errors = [reveal.error, search.fileError, search.historyError, listing.error].filter(Boolean);
   return (
-    <div className="orca-search-panel" data-search-panel={fileOnly ? undefined : ''}>
-      {!fileOnly ? (
-        <div className="app-right-toolbar">
-          <span className="app-right-toolbar-title">搜索</span>
-          <Button
-            variant="plain"
-            type="button"
-            className="app-right-toolbar-btn"
-            tooltip
-            aria-label="刷新索引"
-            disabled={busy || shell.sessionHistoryBusy || loading}
-            onClick={() => {
-              reveal.cancel();
-              void actions.refreshWorkspace();
-              void actions.refreshSessionHistory();
-              if (search.active) search.start(term);
-              inputRef.current?.focus();
-            }}
-          >
-            <RefreshCw className={cn((busy || shell.sessionHistoryBusy) && 'animate-spin')} />
-          </Button>
-        </div>
-      ) : null}
-      {!explorer || explorer.open ? (
-        <div id={explorer?.id}>
-          <SearchField
-            resultsId={resultsId}
-            key={disclosure}
-            onClose={explorer?.close}
-            autoFocus={autoFocus}
-            fileOnly={fileOnly}
-            inputRef={inputRef}
-            query={query}
-            options={options}
-            loading={loading || listing.pending}
-            activeIndex={activeIndex}
-            edit={edit}
-            changeOptions={(value) => {
-              reveal.cancel();
-              setOptions(value);
-            }}
-            onKeyDown={keyDown}
-          />
-        </div>
-      ) : null}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {explorer ? (
-          <div className="h-full" inert={hasQuery}>
-            {children}
+    <>
+      <div
+        ref={list}
+        data-ignore-file-explorer-keys="true"
+        className="app-right-content bg-sidebar absolute inset-0 px-1"
+        data-right-sidebar-panel-card-body=""
+        data-explorer-scroll={fileOnly ? '' : undefined}
+        id={resultsId}
+        role="listbox"
+        aria-label="搜索结果"
+        onScroll={virtual ? measureViewport : undefined}
+      >
+        {!term ? (
+          <div className="app-right-empty">
+            <Search />
+            <span>输入文件名或会话关键词。{isMyGo() ? `按 ${mac ? '⌘' : 'Ctrl+'}Enter 搜索正文和会话全文。` : ''}</span>
           </div>
-        ) : null}
-        {!fileOnly || hasQuery ? (
-          <div
-            ref={list}
-            data-ignore-file-explorer-keys="true"
-            className="app-right-content bg-sidebar absolute inset-0 px-1"
-            data-right-sidebar-panel-card-body=""
-            data-explorer-scroll={fileOnly ? '' : undefined}
-            id={resultsId}
-            role="listbox"
-            aria-label="搜索结果"
-            onScroll={virtual ? measureViewport : undefined}
-          >
-            {!term ? (
-              <div className="app-right-empty">
-                <Search />
-                <span>输入文件名或会话关键词。{isMyGo() ? `按 ${mac ? '⌘' : 'Ctrl+'}Enter 搜索正文和会话全文。` : ''}</span>
+        ) : busy ? (
+          <div className={notice} role="status">
+            正在切换工作区…
+          </div>
+        ) : (
+          <>
+            {bytes > 1024 ? (
+              <div role="status" className={notice}>
+                {bytes > 2048 ? '搜索词过长。' : '全文搜索词不能超过 1024 字节。'}
               </div>
-            ) : busy ? (
-              <div className={notice} role="status">
-                正在切换工作区…
+            ) : null}
+            {names.length ? (
+              <Heading label="文件" count={String(nameTotal) + (fileOnly && listing.truncated ? '+' : '')} />
+            ) : null}
+            {virtualizeNames ? (
+              <div ref={nameList} className="relative" role="presentation" style={{ height: names.length * nameRowHeight }}>
+                {visibleNames.map((index) => {
+                  const row = names[index];
+                  return row ? (
+                    <div
+                      key={searchResultKey(row)}
+                      role="presentation"
+                      className="absolute inset-x-0 top-0"
+                      style={{ transform: `translateY(${index * nameRowHeight}px)`, height: nameRowHeight }}
+                    >
+                      {render(row, index)}
+                    </div>
+                  ) : null;
+                })}
               </div>
             ) : (
-              <>
-                {bytes > 1024 ? (
-                  <div role="status" className={notice}>
-                    {bytes > 2048 ? '搜索词过长。' : '全文搜索词不能超过 1024 字节。'}
-                  </div>
-                ) : null}
-                {names.length ? (
-                  <Heading label="文件" count={String(nameTotal) + (fileOnly && listing.truncated ? '+' : '')} />
-                ) : null}
-                {virtualizeNames ? (
-                  <div ref={nameList} className="relative" role="presentation" style={{ height: names.length * nameRowHeight }}>
-                    {visibleNames.map((index) => {
-                      const row = names[index];
-                      return row ? (
-                        <div
-                          key={searchResultKey(row)}
-                          role="presentation"
-                          className="absolute inset-x-0 top-0"
-                          style={{ transform: `translateY(${index * nameRowHeight}px)`, height: nameRowHeight }}
-                        >
-                          {render(row, index)}
-                        </div>
-                      ) : null;
-                    })}
-                  </div>
-                ) : (
-                  names.map(render)
-                )}
-                {offer ? render({ kind: 'scan' }, names.length) : null}
-                {search.filesPending ? (
-                  <div className={notice} role="status">
-                    正在搜索工作区正文…
-                  </div>
-                ) : null}
-                {text.length ? (
-                  <Heading
-                    label="正文"
-                    count={
-                      fileOnly && (search.files?.matches.length ?? 0) >= 1000
-                        ? '1000+'
-                        : `${search.files?.matches.length}${search.files?.truncated ? '+' : ''}`
-                    }
-                  />
-                ) : null}
-                {virtualizeText ? (
-                  <div
-                    ref={textList}
-                    data-virtual-text-results=""
-                    className="relative"
-                    role="presentation"
-                    style={{ height: offsets.at(-1) }}
-                  >
-                    {visibleText.map((index) => {
-                      const row = text[index];
-                      if (!row) return null;
-                      return (
-                        <div
-                          key={searchResultKey(row)}
-                          role="presentation"
-                          className="absolute inset-x-0 top-0 flex flex-col"
-                          style={{
-                            transform: 'translateY(' + offsets[index] + 'px)',
-                            height: offsets[index + 1]! - offsets[index]!,
-                          }}
-                        >
-                          {render(row, textStart + index)}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  text.map((row, index) => render(row, textStart + index))
-                )}
-                {search.historyPending ? (
-                  <div className={notice} role="status">
-                    正在搜索会话全文…
-                  </div>
-                ) : null}
-                {sessions.length ? (
-                  <Heading
-                    label={search.history ? '会话' : '会话摘要'}
-                    count={`${sessions.length}${search.history?.truncated ? '+' : ''}`}
-                  />
-                ) : null}
-                {sessions.map((row, index) => render(row, names.length + Number(!!offer) + text.length + index))}
-                {errors.length ? (
-                  <div role="alert" className="text-destructive px-2 py-1 text-xs">
-                    {errors.join(' ')}
-                  </div>
-                ) : null}
-                {truncated ? (
-                  <div role="status" className={notice}>
-                    已达到扫描上限，仅显示部分本地结果。
-                  </div>
-                ) : null}
-                {!rows.length && !loading && !errors.length && !truncated && bytes <= 1024 ? (
-                  <div role="status" className={notice}>
-                    {namesPending ? '正在读取工作区…' : '未找到匹配结果'}
-                  </div>
-                ) : null}
-              </>
+              names.map(render)
             )}
-          </div>
-        ) : null}
+            {offer ? render({ kind: 'scan' }, names.length) : null}
+            {search.filesPending ? (
+              <div className={notice} role="status">
+                正在搜索工作区正文…
+              </div>
+            ) : null}
+            {text.length ? (
+              <Heading
+                label="正文"
+                count={
+                  fileOnly && (search.files?.matches.length ?? 0) >= 1000
+                    ? '1000+'
+                    : `${search.files?.matches.length}${search.files?.truncated ? '+' : ''}`
+                }
+              />
+            ) : null}
+            {virtualizeText ? (
+              <div
+                ref={textList}
+                data-virtual-text-results=""
+                className="relative"
+                role="presentation"
+                style={{ height: offsets.at(-1) }}
+              >
+                {visibleText.map((index) => {
+                  const row = text[index];
+                  if (!row) return null;
+                  return (
+                    <div
+                      key={searchResultKey(row)}
+                      role="presentation"
+                      className="absolute inset-x-0 top-0 flex flex-col"
+                      style={{
+                        transform: 'translateY(' + offsets[index] + 'px)',
+                        height: offsets[index + 1]! - offsets[index]!,
+                      }}
+                    >
+                      {render(row, textStart + index)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              text.map((row, index) => render(row, textStart + index))
+            )}
+            {search.historyPending ? (
+              <div className={notice} role="status">
+                正在搜索会话全文…
+              </div>
+            ) : null}
+            {sessions.length ? (
+              <Heading
+                label={search.history ? '会话' : '会话摘要'}
+                count={`${sessions.length}${search.history?.truncated ? '+' : ''}`}
+              />
+            ) : null}
+            {sessions.map((row, index) => render(row, names.length + Number(!!offer) + text.length + index))}
+            {errors.length ? (
+              <div role="alert" className="text-destructive px-2 py-1 text-xs">
+                {errors.join(' ')}
+              </div>
+            ) : null}
+            {truncated ? (
+              <div role="status" className={notice}>
+                已达到扫描上限，仅显示部分本地结果。
+              </div>
+            ) : null}
+            {!rows.length && !loading && !errors.length && !truncated && bytes <= 1024 ? (
+              <div role="status" className={notice}>
+                {namesPending ? '正在读取工作区…' : '未找到匹配结果'}
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {term && !loading
@@ -715,6 +559,6 @@ export function WorkspaceSearch({
           : ''}
       </div>
       {menu && !busy ? <ContextMenu menu={menu} onClose={closeMenu} /> : null}
-    </div>
+    </>
   );
 }

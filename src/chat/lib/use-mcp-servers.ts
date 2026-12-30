@@ -106,9 +106,10 @@ const changes = new EventTarget();
 
 export function useMcpServers(workspacePath: string, agent: AgentId, opens: number) {
   const [revision, setRevision] = useState(0);
-  const scope = useMemo(() => ({ workspacePath, agent, opens, revision }), [workspacePath, agent, opens, revision]);
+  const scope = useMemo(() => ({ workspacePath, agent }), [workspacePath, agent]);
+  const request = useMemo(() => ({ scope, opens, revision }), [scope, opens, revision]);
   const [result, setResult] = useState<{
-    scope: typeof scope;
+    request: typeof request;
     catalog?: McpServerCatalog;
     errorText?: string;
     busyServer?: string;
@@ -124,9 +125,14 @@ export function useMcpServers(workspacePath: string, agent: AgentId, opens: numb
         const catalog = isMyGo()
           ? await AppService.mcpServers.with({ signal })(scope.workspacePath, scope.agent)
           : previewCatalogFor(scope.agent);
-        if (!signal.aborted) setResult({ scope, catalog });
+        if (!signal.aborted) setResult({ request, catalog });
       } catch (error) {
-        if (!signal.aborted) setResult({ scope, errorText: error instanceof Error ? error.message : '无法读取 MCP 配置' });
+        if (!signal.aborted)
+          setResult((previous) => ({
+            request,
+            ...(previous?.request.scope === scope && previous.catalog ? { catalog: previous.catalog } : {}),
+            errorText: error instanceof Error ? error.message : '无法读取 MCP 配置',
+          }));
       }
     };
     void read();
@@ -140,23 +146,33 @@ export function useMcpServers(workspacePath: string, agent: AgentId, opens: numb
       writing.current?.abort();
       writing.current = null;
     };
-  }, [scope]);
+  }, [request, scope]);
 
-  const active = result?.scope === scope ? result : undefined;
+  const active = result?.request.scope === scope ? result : undefined;
+  const current = active?.request === request ? active : undefined;
   const catalog = active?.catalog;
   const handleToggle = async (server: McpServerEntry) => {
-    if (!catalog || !server.canToggle || server.source !== 'user' || writing.current || !catalog.servers.includes(server)) return;
+    if (
+      !current?.catalog ||
+      current.errorText ||
+      !catalog ||
+      !server.canToggle ||
+      server.source !== 'user' ||
+      writing.current ||
+      !catalog.servers.includes(server)
+    )
+      return;
     const enabled = !server.enabled;
     if (!isMyGo()) {
       const servers = catalog.servers.map((row) =>
         row === server ? { ...row, enabled, status: enabled ? 'unreported' : 'disabled' } : row,
       );
-      setResult({ scope, catalog: { ...catalog, servers } });
+      setResult({ request, catalog: { ...catalog, servers } });
       return;
     }
     const controller = new AbortController();
     writing.current = controller;
-    setResult({ scope, catalog, busyServer: server.name });
+    setResult({ request, catalog, busyServer: server.name });
     try {
       const updated = await AppService.toggleMcpServer.with({ signal: controller.signal })(
         workspacePath,
@@ -164,11 +180,11 @@ export function useMcpServers(workspacePath: string, agent: AgentId, opens: numb
         server.name,
         enabled,
       );
-      if (!controller.signal.aborted) setResult({ scope, catalog: updated });
+      if (!controller.signal.aborted) setResult({ request, catalog: updated });
       changes.dispatchEvent(new CustomEvent(agent, { detail: scope }));
     } catch (error) {
       if (!controller.signal.aborted)
-        setResult({ scope, catalog, errorText: error instanceof Error ? error.message : '切换 MCP 状态失败' });
+        setResult({ request, catalog, errorText: error instanceof Error ? error.message : '切换 MCP 状态失败' });
     } finally {
       if (writing.current === controller) writing.current = null;
     }
@@ -176,9 +192,10 @@ export function useMcpServers(workspacePath: string, agent: AgentId, opens: numb
 
   return {
     catalog,
-    loading: !active,
-    busyServer: active?.busyServer ?? null,
-    errorText: active?.errorText || catalog?.warning,
+    loading: !current,
+    stale: !!catalog && (!current || !!current.errorText),
+    busyServer: current?.busyServer ?? null,
+    errorText: current?.errorText || catalog?.warning,
     retry,
     handleToggle,
   };

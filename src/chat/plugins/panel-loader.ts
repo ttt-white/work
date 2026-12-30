@@ -1,4 +1,5 @@
 import { retryableLazy } from '../components/retryable-lazy';
+import { cachedModule } from '../lib/page-loader';
 import type { PluginRef } from '../../mygo';
 import { panelFrame, type Extension } from './model';
 import { preparePageAsset } from './page-assets';
@@ -15,8 +16,10 @@ export type PanelRenderProps = {
 export const ReactPanel = retryableLazy<PanelRenderProps>('插件 React 界面', () => import('./react-panel'));
 export const Frame = retryableLazy<PanelRenderProps>('插件面板', () => import('./frame'));
 export const DeclarativePanel = retryableLazy<PanelRenderProps>('声明式界面', () => import('./declarative-panel'));
+export const pluginPages = cachedModule(() => import('./pages'));
 
 export function preloadPluginPage(panel: Extension, trigger: HTMLElement) {
+  void pluginPages.load().catch(() => {});
   const mode = panelFrame(panel.item, true);
   if (mode === 'react') ReactPanel.preload();
   else if (mode === 'declarative') DeclarativePanel.preload();

@@ -186,6 +186,109 @@ test('本地窗口配置共享、异地授权、撤销和打开远程主机', as
   assert.ok(calls.includes('RemoteService.Open'));
   assert.ok(calls.includes('RemoteService.Revoke'));
 });
+
+test('远程设置保存期间的新编辑保留，状态刷新完成后只清除已提交的草稿', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop);
+  await page.addInitScript(() => {
+    const previous = window.mygo.callWith;
+    window.savedConfigurations = [];
+    window.holdSavedStatus = false;
+    window.mygo.callWith = async (method, args, options) => {
+      if (method === 'RemoteService.Configure') {
+        window.savedConfigurations.push(structuredClone(args));
+        await new Promise((resolve) => (window.finishConfiguration = resolve));
+      }
+      if (method === 'RemoteService.Status' && window.holdSavedStatus)
+        await new Promise((resolve) => (window.finishSavedStatus = resolve));
+      return previous(method, args, options);
+    };
+  });
+  await page.goto(url);
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=remote]').click();
+  const name = page.getByRole('textbox', { name: '设备名称', exact: true });
+  await name.fill('已提交的名称 A');
+  await page.getByRole('combobox', { name: '连接方式', exact: true }).click();
+  await page.getByRole('option', { name: '公网加密中继', exact: true }).click();
+  const token = page.getByLabel('中继密钥', { exact: true });
+  await token.fill('submitted-token-a');
+  const save = page.getByRole('button', { name: '保存设置', exact: true });
+  await save.click();
+  await page.waitForFunction(() => window.savedConfigurations.length === 1);
+  await name.fill('保存期间的新名称 B');
+  await token.fill('new-token-b');
+  await page.evaluate(() => {
+    window.holdSavedStatus = true;
+    window.finishConfiguration();
+  });
+  await page.waitForFunction(() => typeof window.finishSavedStatus === 'function');
+  assert.equal(await name.inputValue(), '保存期间的新名称 B');
+  assert.equal(await token.inputValue(), 'new-token-b');
+  await page.evaluate(() => {
+    window.holdSavedStatus = false;
+    window.finishSavedStatus();
+  });
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('button')].some((el) => el.textContent === '保存设置' && !el.disabled),
+  );
+  assert.equal(await name.inputValue(), '保存期间的新名称 B');
+  assert.equal(await token.inputValue(), 'new-token-b');
+  assert.deepEqual(await page.evaluate(() => [window.savedConfigurations[0][0].name, window.savedConfigurations[0][1]]), [
+    '已提交的名称 A',
+    'submitted-token-a',
+  ]);
+  await save.click();
+  await page.waitForFunction(() => window.savedConfigurations.length === 2);
+  await page.evaluate(() => window.finishConfiguration());
+  await save.waitFor({ state: 'detached' });
+  assert.equal(await name.inputValue(), '保存期间的新名称 B');
+  assert.equal(await token.inputValue(), '');
+  assert.deepEqual(await page.evaluate(() => [window.savedConfigurations[1][0].name, window.savedConfigurations[1][1]]), [
+    '保存期间的新名称 B',
+    'new-token-b',
+  ]);
+});
+test('保存后的状态读取被后台刷新抢占时，较新确认仍清除已保存草稿和密钥', async (t) => {
+  const { page, url } = await previewPage(t);
+  await page.addInitScript(desktop);
+  await page.addInitScript(() => {
+    const previous = window.mygo.callWith;
+    window.statusWaiters = [];
+    window.holdStatus = false;
+    window.mygo.callWith = async (method, args, options) => {
+      if (method === 'RemoteService.Status' && window.holdStatus)
+        await new Promise((resolve) => window.statusWaiters.push(resolve));
+      return previous(method, args, options);
+    };
+  });
+  await page.goto(url);
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=remote]').click();
+  const name = page.getByRole('textbox', { name: '设备名称', exact: true });
+  await name.fill('后台读取确认的名称');
+  await page.getByRole('combobox', { name: '连接方式', exact: true }).click();
+  await page.getByRole('option', { name: '公网加密中继', exact: true }).click();
+  const token = page.getByLabel('中继密钥', { exact: true });
+  await token.fill('saved-before-background-read');
+  await page.evaluate(() => {
+    window.holdStatus = true;
+  });
+  const save = page.getByRole('button', { name: '保存设置', exact: true });
+  await save.click();
+  await page.waitForFunction(() => window.statusWaiters.length === 1);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => window.statusWaiters.length === 2);
+  await page.evaluate(() => window.statusWaiters[1]());
+  await save.waitFor({ state: 'detached' });
+  assert.equal(await name.inputValue(), '后台读取确认的名称');
+  assert.equal(await token.inputValue(), '');
+  await page.evaluate(() => window.statusWaiters[0]());
+  await page.waitForFunction(() => window.calls.filter((method) => method === 'RemoteService.Status').length >= 3);
+  assert.equal(await token.inputValue(), '');
+  assert.equal(await save.count(), 0);
+});
+
 test('远程窗口只读取主机项目，断线恢复只订阅一次，不重发 AI 请求', async (t) => {
   const { page, url } = await previewPage(t);
   await page.addInitScript(desktop);

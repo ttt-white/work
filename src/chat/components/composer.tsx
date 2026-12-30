@@ -110,16 +110,25 @@ function formatFileReference(path: string): string {
   return `@"${path.replace(/"/g, '\\"')}"`;
 }
 
-function deriveMention(before: string, files: readonly string[], workspacePath: string): Autocomplete {
+function deriveMention(
+  before: string,
+  files: readonly string[],
+  workspacePath: string,
+  dismissedKey: string | null,
+): Autocomplete {
   const start = mentionTriggerStart(before);
   if (start !== -1) {
     const query = before.slice(start + 1);
-    const items = rankMentionFiles(query, files, mentionHistoryFor(workspacePath)).map<MentionItem>((path) => ({
-      kind: 'file',
-      id: `file:${path}`,
-      path,
-    }));
-    return { mode: 'mention', query, start, triggerKey: `@:${start}`, items };
+    const triggerKey = `@:${start}`;
+    const items =
+      dismissedKey === triggerKey
+        ? []
+        : rankMentionFiles(query, files, mentionHistoryFor(workspacePath)).map<MentionItem>((path) => ({
+            kind: 'file',
+            id: `file:${path}`,
+            path,
+          }));
+    return { mode: 'mention', query, start, triggerKey, items };
   }
   return { mode: 'none' };
 }
@@ -595,7 +604,7 @@ export function Composer({ fileInsertion }: { fileInsertion?: RefObject<((paths:
           ...pluginSlashRows(composerAgent, state.workspace.path, plugins, trigger, state.runtimeCommands, scan.catalog),
         ],
       };
-    return deriveMention(before, mentionCandidates, state.workspace.path);
+    return deriveMention(before, mentionCandidates, state.workspace.path, dismissedKey);
   }, [
     extension,
     recalledUnedited,
@@ -607,6 +616,7 @@ export function Composer({ fileInsertion }: { fileInsertion?: RefObject<((paths:
     before,
     mentionCandidates,
     state.workspace.path,
+    dismissedKey,
   ]);
   const triggerKey = autocomplete.mode === 'none' ? null : autocomplete.triggerKey;
   const visible = autocomplete.mode !== 'none' && dismissedKey !== autocomplete.triggerKey;

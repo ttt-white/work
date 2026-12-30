@@ -52,7 +52,8 @@ import {
   type VaultScope,
   type VaultView,
 } from '@/chat/lib/vault-view';
-import { VaultSessionList } from './vault-session-list';
+import { retryableLazy } from './retryable-lazy';
+import { PanelLoading } from '@/chat/ui/panel-loading';
 import { openKeyboardContextMenu } from '@/chat/lib/keyboard-context-menu';
 import { VaultViewMenu } from '@/chat/components/vault-view-menu';
 import { ToggleGroup, ToggleGroupItem } from '@/chat/ui/toggle-group';
@@ -64,6 +65,10 @@ import {
   DropdownMenuTrigger,
 } from '@/chat/ui/dropdown-menu';
 import { cn } from '@/lib/class-names';
+
+const VaultSessionList = retryableLazy('会话列表', async () => ({
+  default: (await import('./vault-session-list')).VaultSessionList,
+}));
 
 type VaultSort = 'newest' | 'oldest' | 'messages' | 'title';
 const SORT_LABELS: Record<VaultSort, string> = {
@@ -815,6 +820,7 @@ export function RightAiVaultPanel({ dialog }: { dialog?: VaultDialog } = {}) {
           </div>
         ) : (
           <VaultSessionList
+            loadingFallback={<PanelLoading label="会话列表" />}
             groups={grouped}
             highlighted={highlighted?.id}
             listRef={listRef}

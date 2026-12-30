@@ -27,3 +27,15 @@ test('SDK archives and receipts do not invalidate source fingerprints but editab
   writeFileSync(join(sdk, 'README.md'), 'changed kit');
   assert.notEqual(sourceDigest(root), before);
 });
+
+test('shared host controls invalidate source fingerprints before SDK synchronization', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'work-ui-fingerprint-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const shared = join(root, 'packages/work-ui');
+  mkdirSync(shared, { recursive: true });
+  const control = join(shared, 'button.tsx');
+  writeFileSync(control, 'export const Button = "before";');
+  const before = sourceDigest(root);
+  writeFileSync(control, 'export const Button = "after";');
+  assert.notEqual(sourceDigest(root), before);
+});

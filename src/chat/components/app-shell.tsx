@@ -1,16 +1,15 @@
 import { PanelButton, PluginPanel } from '../plugins/panel';
 import { PendingContext, usePendingSource } from '../lib/use-pending-activity';
-import PluginCenter from '../plugins/center';
-import { settingsPage } from '../lib/page-loader';
+import { pluginCenterPage, settingsPage } from '../lib/page-loader';
 import { retryableAction, retryableDialog, retryableLazy } from './retryable-lazy';
 import { usePlugins } from '../plugins/client';
 import { AppearanceContext, usePluginResources } from '../plugins/appearance';
 import { localPlugins } from '../plugins/client';
 import { railTarget } from '../plugins/model';
-import { PluginPages } from '../plugins/pages';
+import { pluginPages } from '../plugins/panel-loader';
 import { PluginRuntime, PluginStatus } from '../plugins/runtime';
-import { AgentCLIUpdates } from './agent-cli-updates';
-import { GitHubProvider } from './github-pulls';
+import { AgentCLIUpdates } from './agent-cli-indicator';
+import { GitHubProvider } from './github-provider';
 import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
 import { RemoteStatus } from './remote-status';
 import { isRemote, windowsDesktop } from '../lib/remote-window';
@@ -22,7 +21,6 @@ import { pageSurface } from './page-layout';
 import { useWorkerReports } from '@/chat/lib/use-worker-feed';
 import { useAutomationTerminals } from '@/chat/lib/use-automation-terminals';
 import { ReviewNotesContext, useReviewNotesState } from '@/chat/lib/use-review-notes';
-import { ClearReviewNotes } from './review-notes-menu';
 import { MarkdownCommands } from './markdown-commands';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { AwakeStatusButton } from './awake-status';
@@ -69,6 +67,9 @@ import { NativeMenuCommands } from './native-menu-commands';
 const RightAiVaultPanel = retryableLazy('历史会话', async () => ({
   default: (await import('./right-sidebar-ai-vault')).RightAiVaultPanel,
 }));
+const ClearReviewNotes = retryableDialog('清除笔记', async () => ({
+  default: (await import('./review-notes-menu')).ClearReviewNotes,
+}));
 const WorktreeDialog = retryableLazy(
   '新建工作区',
   async () => ({ default: (await import('./workspace-board-dialog')).WorktreeDialog }),
@@ -114,6 +115,14 @@ const RightSourceControlPanel = retryableLazy('源代码管理', async () => ({
 }));
 const SettingsPage = retryableLazy('设置', async () => ({ default: (await settingsPage.load()).SettingsPage }), {
   preloaded: () => settingsPage.cached?.SettingsPage,
+});
+const PluginCenter = retryableLazy('插件中心', pluginCenterPage.load, {
+  preloaded: () => pluginCenterPage.cached?.default,
+  wrapError: (alert) => <div className={pageSurface}>{alert}</div>,
+});
+const PluginPages = retryableLazy('插件页面', async () => ({ default: (await pluginPages.load()).PluginPages }), {
+  preloaded: () => pluginPages.cached?.PluginPages,
+  wrapError: (alert, { target }) => (target ? <div className={pageSurface}>{alert}</div> : null),
 });
 const WorkspaceBoardPanel = retryableLazy(
   '工作区看板',
@@ -611,7 +620,14 @@ function RailPage({ catalog }: { catalog: WorktreeCatalog }) {
     <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-clip" data-app-page-column="">
       <div className="h-(--app-header-height) shrink-0 select-none [--app-region:drag]" />
       {shell.settingsOpen && shell.settingsSection === 'plugins' && shell.settingsTarget === railTarget && localPlugins() ? (
-        <PluginCenter />
+        <PluginCenter
+          onLoadErrorClose={actions.closeSettings}
+          loadingFallback={
+            <div className={pageSurface} aria-busy="true">
+              <PanelLoading label="插件中心" />
+            </div>
+          }
+        />
       ) : shell.automationPage ? (
         <AutomationsPage
           catalog={catalog}
@@ -679,14 +695,21 @@ function AppFrame() {
                   <div className="app-shell-main">
                     <div className="app-shell-row">
                       <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
-                      {localPlugins() && <PluginPages target={shell.pluginPage} />}
+                      {/* Keep connected pages alive after first use, including their iframe and draft state. */}
+                      {localPlugins() && (shell.pluginPage || pluginPages.cached) && (
+                        <PluginPages
+                          target={shell.pluginPage}
+                          onLoadErrorClose={actions.closePluginPage}
+                          loadingFallback={shell.pluginPage ? <PanelLoading label="插件页面" /> : null}
+                        />
+                      )}
                       {!shell.pluginPage && pageOpen && <RailPage catalog={catalog} />}
                       <Activity mode={pageOpen ? 'hidden' : 'visible'}>
                         <WorkspaceContent catalog={catalog} />
                       </Activity>
                     </div>
                   </div>
-                  {!pageOpen && <ClearReviewNotes />}
+                  {!pageOpen && review.confirmation && <ClearReviewNotes onLoadErrorClose={review.dismiss} />}
                   {!pageOpen && shell.conversationPreview && (
                     <ConversationFileDialog
                       preview={shell.conversationPreview}

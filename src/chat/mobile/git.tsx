@@ -252,7 +252,7 @@ export function Git(props: PaneProps) {
                   </button>
                 </h2>
                 {kind !== 'conflict' && (
-                  <div className="-mr-2 ml-auto flex items-center gap-1">
+                  <div className="git-group-actions -mr-2 ml-auto flex items-center gap-1">
                     {kind === 'unstaged' && (
                       <button className="quiet text-bad" disabled={disabled} onClick={reviewDiscard}>
                         <Undo2 size={15} />

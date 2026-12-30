@@ -33,7 +33,7 @@ export function Header({ title, back, children }: { title: string; back?: () => 
 }
 export function State({ icon: Icon, title, children }: { icon?: LucideIcon | string; title: string; children?: ReactNode }) {
   return (
-    <div className="flex min-h-36 flex-1 flex-col items-center justify-center gap-2 px-5 py-6 text-center">
+    <div className="mobile-state flex min-h-36 flex-1 flex-col items-center justify-center gap-2 px-5 py-6 text-center">
       {typeof Icon === 'string' ? (
         <img src={Icon} className="mb-2 size-14" alt="" />
       ) : Icon ? (

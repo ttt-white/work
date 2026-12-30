@@ -58,7 +58,7 @@ export default function Terminal(props: PaneProps) {
       {active ? (
         <>
           <div className="pane-toolbar flex shrink-0 items-center gap-2 px-3 py-1">
-            <label className="relative flex min-h-11 flex-1 items-center gap-2 text-sm">
+            <label className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm">
               <SquareTerminal size={18} />
               <span className="truncate">
                 终端 {sessions.length - sessions.indexOf(active)} · {active.done ? '已结束' : when(active.startedAt)}

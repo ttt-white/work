@@ -8,14 +8,24 @@ import { defineConfig, type Plugin } from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), highlightRegistry(), monacoWorkers()],
-    worker: { format: 'es' as const, plugins: () => [highlightRegistry(), {
-      // The fallback imports the same local module in older WebViews.
-      name: 'work-worker-exports',
-      options(input) {
-        return String(input.input).includes('highlight.worker') ? { ...input, preserveEntrySignatures: 'strict' } : input;
-      },
-    } satisfies Plugin] },
-    build: { manifest: process.env.WORK_EMBED_FRONTEND !== '1' },
+    worker: {
+      format: 'es' as const,
+      plugins: () => [
+        highlightRegistry(),
+        {
+          // The fallback imports the same local module in older WebViews.
+          name: 'work-worker-exports',
+          options(input) {
+            return String(input.input).includes('highlight.worker') ? { ...input, preserveEntrySignatures: 'strict' } : input;
+          },
+        } satisfies Plugin,
+      ],
+    },
+    build: {
+      manifest: process.env.WORK_EMBED_FRONTEND !== '1',
+      // Keep agent and plugin artwork local, but load only the logos actually displayed.
+      assetsInlineLimit: (path) => (/[\\/]src[\\/]chat[\\/]icons[\\/]/.test(path) ? false : undefined),
+    },
     // A second Vite server can inherit production React from preview(). Keep lazy
     // imports on the same React instance as the running desktop renderer.
     cacheDir: process.env.NODE_ENV === 'production' ? 'node_modules/.vite/production' : 'node_modules/.vite/development',

@@ -19,7 +19,8 @@ import { Input } from '@/chat/ui/input';
 import { SelectField } from '@/chat/ui/select';
 import { cn } from '@/lib/class-names';
 import type { GitHubProject } from '@/mygo';
-import { GitHubSyncButton, PullIcon } from './github-pulls';
+import { GitHubSyncButton } from './github-pulls';
+import { PullIcon } from './github-provider';
 import { GitHubMergeButton, GitHubMergeDialog, type MergeSelection } from './github-merge';
 
 export default function GitHubDialog({

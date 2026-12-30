@@ -5,7 +5,7 @@ import { Checkbox } from '@/chat/ui/checkbox';
 import * as Dialog from '@/chat/ui/dialog-base';
 import { useRef, useState } from 'react';
 import { ClosePluginTask } from '../plugins/task-pane';
-import { RunningCloseDialog, UnsavedFileDialog } from './editor-close';
+import { RunningCloseDialog, UnsavedFileDialog } from './editor-close-dialogs';
 
 function BulkTabCloseDialog({ kind }: { kind: 'others' | 'editors' }) {
   const { actions } = useShell();

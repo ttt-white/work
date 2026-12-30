@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const pluginPath = resolve(
-  process.env.WORK_MESSAGES_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/消息/dist/work-messages/', import.meta.url)),
+  process.env.WORK_MESSAGES_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/消息/dist/', import.meta.url)),
   'messages.react.js',
 );
 export const source = existsSync(pluginPath) ? readFileSync(pluginPath, 'utf8') : '';

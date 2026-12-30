@@ -136,6 +136,8 @@ const bridge = String.raw`
     document.documentElement.classList.remove('light','dark');
     document.documentElement.classList.add(data.colorScheme);
     document.documentElement.style.colorScheme=data.colorScheme;
+    if(data.material)document.documentElement.dataset.workMaterial=data.material;
+    else delete document.documentElement.dataset.workMaterial;
     for(const key of appliedTokens)if(!(key in data.tokens))document.documentElement.style.removeProperty(key);
     appliedTokens=Object.keys(data.tokens);
     for(const [k,v] of Object.entries(data.tokens))document.documentElement.style.setProperty(k,v);

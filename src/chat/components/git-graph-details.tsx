@@ -237,7 +237,7 @@ export function GraphDetails({
           <PanelBottomClose />
         </Button>
       </div>
-      <dl className="[&>dt]:text-muted-foreground mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 text-[11px] leading-[18px] @min-[380px]/list:ml-9 @min-[380px]/list:text-xs [&>dt]:text-right">
+      <dl className="[&>dt]:text-muted-foreground mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 text-[11px] leading-relaxed @min-[380px]/list:ml-9 @min-[380px]/list:text-xs [&>dt]:text-right">
         <dt>提交</dt>
         <dd className="flex min-w-0 items-center gap-1">
           <code className="min-w-0 truncate" title={hash}>

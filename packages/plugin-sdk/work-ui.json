@@ -2,7 +2,7 @@
   "schema": 1,
   "version": "1.0.0",
   "source": "packages/work-ui",
-  "revision": "83329de11ece8238a06602f6b5abaca5ce99f87f718322a1cfcd56508773c081",
+  "revision": "8cbf615168903afe3bb0c4701ec174662e8d292deede3ef83cf7ecaea0214e50",
   "adapters": [],
   "files": {
     "ui/components/ui/action-popover-anchor.ts": "2e06aa793cc566b8f9023a0c6b9f0074fb809da50b4b1af35029589fa342f4a4",
@@ -35,7 +35,7 @@
     "ui/components/ui/tooltip.tsx": "9d8407b3797fd494d2c676c9136455f4368e77ac86bb9fe4606d01820ad63f58",
     "ui/components/ui/use-ime-text-field.ts": "ff59f2fb521be04980b07a19e980c56b99ddf81d96c626c121bd0fd6fadc4ecc",
     "ui/work-ui.css": "a765118ef0cc037222112da75c923d86f81c73ba3c9e7617051d7e3ef0295a25",
-    "ui/work-ui-interactions.css": "ba24c4c1f5b99b2cce4c201bfec6d231b75d7da1dc91b491079c2179b2c8fdf5",
+    "ui/work-ui-interactions.css": "599c7c0227220f2922eea1b14c05bc6f21719a001da14552f0f27550cfba55ee",
     "ui/lib/class-names.ts": "035725d82c7e975a93d597c6db9bc7b81c19e176a147db9f37e8fa781bb9cf5c"
   }
 }

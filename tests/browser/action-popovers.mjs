@@ -13,7 +13,7 @@ async function open(t, theme = 'light') {
 }
 const popup = (page, title) =>
   page.locator('[data-action-popover]').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
-async function nonmodal(page, surface) {
+async function nonmodal(page, surface, { reduced = false } = {}) {
   await surface.waitFor();
   const appearance = await surface.evaluate((el) => {
     const style = getComputedStyle(el);
@@ -22,9 +22,27 @@ async function nonmodal(page, surface) {
     const context = canvas.getContext('2d');
     context.fillStyle = style.backgroundColor;
     context.fillRect(0, 0, 1, 1);
-    return { opacity: style.opacity, alpha: context.getImageData(0, 0, 1, 1).data[3] };
+    return {
+      material: document.documentElement.dataset.workMaterial,
+      transparency: document.documentElement.getAttribute('data-work-transparency'),
+      opacity: style.opacity,
+      alpha: context.getImageData(0, 0, 1, 1).data[3],
+      filter: style.backdropFilter || style.webkitBackdropFilter || 'none',
+      supportsGlass:
+        (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')) &&
+        !matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)').matches,
+    };
   });
-  assert.deepEqual(appearance, { opacity: '1', alpha: 255 }, 'Popover must cover content beneath it');
+  assert.equal(appearance.material, 'liquid');
+  assert.equal(appearance.transparency, reduced ? 'reduced' : null);
+  assert.equal(appearance.opacity, '1', 'Text and controls must stay opaque');
+  if (!reduced && appearance.supportsGlass) {
+    assert.ok(appearance.alpha >= 0.6 * 255 && appearance.alpha < 255, 'Glass needs a translucent, readable fill');
+    assert.match(appearance.filter, /blur\([1-9]/);
+  } else {
+    assert.equal(appearance.alpha, 255, 'Solid popovers must cover content beneath them');
+    assert.equal(appearance.filter, 'none');
+  }
   assert.equal(await page.locator('[data-slot="dialog-overlay"], [data-radix-dialog-overlay]').count(), 0);
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).pointerEvents), 'auto');
   try {
@@ -72,6 +90,20 @@ async function imeEnter(field) {
     return event.defaultPrevented || !escaped;
   });
 }
+
+test('关闭透明效果后，液态玻璃表单使用实色背景且仍保持非模态', async (t) => {
+  const { page } = await open(t);
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=appearance]').click();
+  await page.getByRole('switch', { name: '透明效果', exact: true }).click();
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await createMenu(page);
+  const form = popup(page, '创建新项目');
+  await nonmodal(page, form, { reduced: true });
+  await form.locator('input:focus').waitFor();
+  await page.keyboard.press('Escape');
+  await form.waitFor({ state: 'detached' });
+});
 
 test('分组表单锚定项目，Esc 和外部点击丢弃草稿，保存后重命名与删除分别使用 Popover 和确认框', async (t) => {
   const { page } = await open(t);

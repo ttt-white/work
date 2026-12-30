@@ -277,15 +277,24 @@ function ChangesEditor(props: BodyProps) {
     (signal: AbortSignal) => AppService.readEditorBase.with({ signal })(projectPath, path),
     [projectPath, path],
   );
-  const result = useGitRead(true, read, shell.workspace.branchVersion);
-  if (result.error)
-    return (
-      <p role="alert" className="text-muted-foreground p-4 text-xs">
-        {result.error}
-      </p>
-    );
-  if (result.value === undefined) return <Loading />;
-  return <Source {...props} original={result.value} />;
+  const scope = JSON.stringify([projectPath, path]);
+  const result = useGitRead(true, read, shell.workspace.branchVersion, scope);
+  const [lastBase, retainBase] = useState({ scope, value: result.value });
+  if (result.value !== undefined && (lastBase.scope !== scope || lastBase.value !== result.value))
+    retainBase({ scope, value: result.value });
+  const original = result.value ?? (lastBase.scope === scope ? lastBase.value : undefined);
+  const error = result.error ? (
+    <p role="alert" className="text-muted-foreground p-4 text-xs">
+      {result.error}
+    </p>
+  ) : null;
+  if (original === undefined) return error ?? <Loading />;
+  return (
+    <>
+      {error}
+      <Source {...props} original={original} />
+    </>
+  );
 }
 function Loading() {
   return (

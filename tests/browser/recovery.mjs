@@ -10,9 +10,12 @@ const editorSelector = '[data-native-chat-dock-pinned] [data-native-chat-prompt-
 const conversationKey = 'work:conversations:v1';
 const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8'));
 function chunk(component) {
-  // Vite can share a picker chunk between several import sites.
+  // The plugin and composer both emit model-picker-*.js. File hash order
+  // is arbitrary; block the module actually requested by the workbench.
   const entry =
     manifest['src/chat/components/' + component + '.tsx'] ??
+    manifest['src/chat/' + component + '.tsx'] ??
+    manifest['index.html'].dynamicImports?.map((id) => manifest[id]).find((row) => row.name === component) ??
     Object.values(manifest).find((row) => row.file.startsWith('assets/' + component + '-'));
   assert.ok(entry, component);
   return entry.file;
@@ -160,8 +163,189 @@ test('终端主题读取被拒绝时跟随应用且终端仍能打开', async (t
   await page.getByRole('menuitemradio', { name: /跟随应用/, checked: true }).waitFor();
 });
 
+async function delayedFileSearch(t, fail = false) {
+  const { page, url, editor } = await setup(t);
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  const resource = url + chunk('right-sidebar-search');
+  let requests = 0;
+  await page.route(resource, async (route) => {
+    requests++;
+    await gate.promise;
+    if (fail && requests === 1) await route.abort();
+    else await route.continue();
+  });
+  await page.goto(url);
+  await editor.fill('保留草稿');
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.scans = [];
+    window.mygo.callWith = async (method, args, ...rest) => {
+      if (method === 'AppService.ListWorkspaceDirectory')
+        return [{ path: 'src', identity: 'src', version: '1', directory: true, symlink: false, ignored: false }];
+      if (method === 'AppService.ListExplorerFiles') return { paths: ['main.ts', 'main.go'], ignored: [], truncated: false };
+      if (method === 'AppService.SearchWorkspaceText') {
+        const [, term, options] = args;
+        window.scans.push([term, options.includePattern]);
+        return {
+          matches: [
+            {
+              kind: 'content',
+              path: 'src/view.ts',
+              line: 3,
+              column: 1,
+              preview: term,
+              previewStart: 0,
+              previewLength: term.length,
+            },
+          ],
+          truncated: false,
+        };
+      }
+      return call(method, args, ...rest);
+    };
+  });
+  await page.locator('[data-left-view=files]').click();
+  const tree = page.getByRole('tree', { name: '工作区文件' });
+  await tree.locator('[data-tree-dir=src]').waitFor();
+  await tree.evaluate((node) => {
+    window.initialTree = node;
+  });
+  const query = page.getByRole('combobox', { name: '搜索文件名称' });
+  const loading = page.getByRole('status').filter({ hasText: '正在加载搜索结果' });
+  const toggle = page.locator('[data-explorer-search-toggle]');
+  return { page, editor, tree, query, loading, toggle, release: gate.resolve, requests: () => requests, resource };
+}
+
+test('文件树搜索结果慢加载不丢首字、输入法、筛选和全文快捷键，迟到结果不抢焦点', async (t) => {
+  const { page, editor, tree, query, loading, toggle, release, requests } = await delayedFileSearch(t);
+  await tree.press('m');
+  await query.waitFor();
+  await page.keyboard.type('ain');
+  await loading.waitFor();
+  assert.equal(await query.inputValue(), 'main');
+  await query.evaluate((node) => {
+    for (const key of ['Escape', 'Enter'])
+      node.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, isComposing: true }));
+  });
+  assert.equal(await query.inputValue(), 'main');
+  await query.press('Escape');
+  await loading.waitFor({ state: 'detached' });
+  await query.press('Escape');
+  assert.equal(await toggle.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await tree.evaluate((node) => window.initialTree === node), true);
+  await tree.locator('[data-tree-dir=src]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /在文件夹中查找/ }).click();
+  assert.equal(await page.getByLabel('包含文件', { exact: true }).inputValue(), 'src/**');
+  await query.fill('main');
+  await loading.waitFor();
+  await query.evaluate((node) => {
+    window.initialInput = node;
+  });
+  await query.press('ControlOrMeta+Enter');
+  await page.waitForFunction(() => window.scans.length > 0);
+  assert.deepEqual(await page.evaluate(() => window.scans), [['main', 'src/**']]);
+  await editor.fill('继续编辑');
+  release();
+  await page.getByRole('option', { name: /src\/view\.ts/ }).waitFor();
+  await page.locator('[data-search-result-path="main.ts"]').waitFor();
+  assert.equal(await query.evaluate((node) => node === window.initialInput), true);
+  assert.equal(await editor.evaluate((node) => node === document.activeElement), true);
+  await query.press('ArrowDown');
+  assert.equal(
+    await query.getAttribute('aria-activedescendant'),
+    await page.getByRole('option', { name: /第 3 行/ }).getAttribute('id'),
+  );
+  assert.equal(requests(), 1);
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+});
+
+test('文件树搜索结果返回前关闭面板，快捷键带入的选中文字不丢失也不再打开', async (t) => {
+  const { page, editor, tree, query, loading, release, resource } = await delayedFileSearch(t);
+  await editor.fill('main');
+  await editor.evaluate((node) => window.getSelection().selectAllChildren(node));
+  await page.keyboard.press('ControlOrMeta+Shift+f');
+  await loading.waitFor();
+  assert.equal(await query.inputValue(), 'main');
+  assert.deepEqual(await query.evaluate((node) => [node.selectionStart, node.selectionEnd]), [0, 4]);
+  await query.press('Escape');
+  await query.press('Escape');
+  await editor.fill('继续编辑');
+  const loaded = page.waitForResponse(resource);
+  release();
+  await (await loaded).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await query.count(), 0);
+  assert.equal(await tree.evaluate((node) => window.initialTree === node), true);
+  assert.equal(await editor.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await editor.innerText(), '继续编辑');
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+});
+
+test('文件树搜索结果中断可原地重试，保留文字与输入焦点，清空后恢复文件树', async (t) => {
+  const { page, editor, tree, query, loading, release, requests } = await delayedFileSearch(t, true);
+  await tree.press('m');
+  await loading.waitFor();
+  release();
+  const failure = page.getByRole('alert').filter({ hasText: '搜索结果加载失败' });
+  await failure.waitFor();
+  await page.keyboard.type('ain');
+  assert.equal(await query.inputValue(), 'main');
+  await failure.getByRole('button', { name: '重试' }).press('Enter');
+  await page.locator('[data-search-result-path="main.ts"]').waitFor();
+  assert.equal(await query.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await query.inputValue(), 'main');
+  assert.equal(requests(), 2);
+  await query.press('Escape');
+  assert.equal(await query.getAttribute('aria-activedescendant'), null);
+  assert.equal(await query.getAttribute('aria-busy'), 'false');
+  assert.equal(await tree.evaluate((node) => window.initialTree === node), true);
+  assert.equal(await editor.innerText(), '保留草稿');
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+});
+
+test('插件中心慢加载保留工作区，继续输入或取消后资源到达不抢焦点', async (t) => {
+  const { page, url, editor } = await setup(t);
+  const gate = Promise.withResolvers();
+  t.after(() => gate.resolve());
+  const resource = url + chunk('plugins/center');
+  let requests = 0;
+  await page.route(resource, async (route) => {
+    requests++;
+    await gate.promise;
+    await route.continue();
+  });
+  await page.goto(url);
+  await editor.fill('保留草稿');
+  const launch = page.locator('[data-app-rail-item=plugins]');
+  const pending = page.getByRole('status', { name: '正在打开插件中心' });
+  await launch.click();
+  await pending.waitFor();
+  assert.equal(await editor.isVisible(), true);
+  assert.notEqual(await launch.getAttribute('aria-current'), 'page');
+  await page.keyboard.press('Escape');
+  await pending.waitFor({ state: 'detached' });
+  await launch.click();
+  await pending.waitFor();
+  await editor.click();
+  await pending.waitFor({ state: 'detached' });
+  await editor.fill('继续编辑');
+  const loaded = page.waitForResponse(resource);
+  gate.resolve();
+  await (await loaded).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.locator('[data-plugins-page]').count(), 0);
+  assert.equal(await editor.evaluate((node) => node === document.activeElement), true);
+  await launch.click();
+  await page.getByRole('textbox', { name: '搜索插件' }).waitFor();
+  assert.equal(requests, 1);
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  assert.equal(await editor.innerText(), '继续编辑');
+});
+
 for (const [name, component, ready] of [
   ['设置', 'settings-page', '[data-settings-page]'],
+  ['插件中心', 'plugins/center', '[data-plugins-page]'],
   ['自动化', 'automations/page', '[data-automations-page-title]'],
   ['MCP 面板', 'mcp-tray', '[data-native-chat-mcp-tray]'],
 ]) {
@@ -185,6 +369,8 @@ for (const [name, component, ready] of [
     const open = async () => {
       if (component === 'settings-page') {
         await page.locator('[data-app-rail-item=account]').click();
+      } else if (component === 'plugins/center') {
+        await page.locator('[data-app-rail-item=plugins]').click();
       } else if (component === 'mcp-tray') {
         await editor.fill('/mcp 保留草稿');
         await editor.press('Enter');

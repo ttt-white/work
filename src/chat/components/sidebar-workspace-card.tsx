@@ -2,7 +2,7 @@ import { Button } from '@/chat/ui/button';
 import { Input } from '@/chat/ui/input';
 import type { WorkspacePort } from '@/mygo';
 import { SidebarPorts } from './sidebar-ports';
-import { PullBadge } from './github-pulls';
+import { PullBadge } from './github-provider';
 import { pullForBranch } from '@/chat/lib/github-pulls';
 import { useGitHub } from '@/chat/lib/use-github';
 import type { SidebarSession } from '@/chat/lib/sidebar-sessions';

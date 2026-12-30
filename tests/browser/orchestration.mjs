@@ -168,6 +168,8 @@ function desktop({ slow, guided }) {
         case 'ListOrchestrations':
           return run ? [summary()] : [];
         case 'ReadOrchestration':
+          window.orchestrationReads = (window.orchestrationReads ?? 0) + 1;
+          if (window.failOrchestrationReads) throw new Error('暂时无法读取编排');
           return structuredClone(run);
         case 'DiscussOrchestration': {
           if (slow) await new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('cancelled'))));
@@ -382,6 +384,30 @@ async function open(t, options) {
   }
   return { page, editor, dialog };
 }
+test('编排轮询暂时失败时保留详情、草稿和焦点并自动恢复', async (t) => {
+  const { page, dialog } = await open(t);
+  await dialog.getByRole('button', { name: '确认并开始编排' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('[data-native-chat-worker-dock]').getByLabel('打开编排详情').click();
+  const run = dialog.locator('[data-worker-run]');
+  await run.waitFor();
+  const answer = run.getByLabel('答复工作者');
+  await answer.fill('轮询期间保留的答复草稿');
+  const identity = await run.elementHandle();
+  const reads = await page.evaluate(() => {
+    window.failOrchestrationReads = true;
+    return window.orchestrationReads;
+  });
+  await dialog.getByRole('alert').filter({ hasText: '暂时无法读取编排' }).waitFor();
+  assert.equal(await identity.evaluate((el) => el.isConnected), true);
+  assert.equal(await answer.inputValue(), '轮询期间保留的答复草稿');
+  assert.equal(await answer.evaluate((el) => el === document.activeElement), true);
+  await page.evaluate(() => (window.failOrchestrationReads = false));
+  await page.waitForFunction((reads) => window.orchestrationReads >= reads + 2, reads);
+  await dialog.getByRole('alert').filter({ hasText: '暂时无法读取编排' }).waitFor({ state: 'hidden' });
+  assert.equal(await identity.evaluate((el) => el.isConnected), true);
+  assert.equal(await answer.inputValue(), '轮询期间保留的答复草稿');
+});
 test('斜杠编排先生成可编辑的依赖图，只展示首期智能体，确认后才执行', async (t) => {
   const { page, editor, dialog } = await open(t);
   await dialog.getByText(/已生成可编辑计划/).waitFor();

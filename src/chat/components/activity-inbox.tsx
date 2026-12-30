@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChatActivityMark } from './chat-activity-mark';
-import { PullIcon } from './github-pulls';
+import { PullIcon } from './github-provider';
 import { isOpenPull, pullBranch, pullStatus, pullTarget, repositoryName } from '@/chat/lib/github-pulls';
 import { useGitHub } from '@/chat/lib/use-github';
 import type { GitHubReadTarget } from '@/mygo';

@@ -14,13 +14,12 @@ import { cn } from '@/lib/class-names';
 import { AGENT_NAMES } from '@/chat/data';
 import { useShell, type WorkbenchGroup } from '@/chat/store';
 import { quickCommandMatches, searchQuickCommands } from '@/chat/lib/quick-commands';
-import { WorktreeCatalogContext, type WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
+import { WorktreeCatalogContext } from '@/chat/lib/use-worktree-catalog';
 import type { QuickCommand } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
 import { Popover, PopoverContent, PopoverAnchor } from '@/chat/ui/popover';
 import { AgentIcon } from './AgentIcon';
 import { copyTextToClipboard } from './context-menu';
-import { SettingsRow } from './settings-layout';
 
 export function useProjectQuickCommands() {
   const { shell, actions } = useShell();
@@ -48,7 +47,7 @@ export function QuickCommandDialog(props: EditorProps) {
   return <CommandEditor {...props} />;
 }
 
-function RowActions({ item, edit }: { item: QuickCommand; edit: (state: Editor) => void }) {
+export function QuickCommandRowActions({ item, edit }: { item: QuickCommand; edit: (state: Editor) => void }) {
   return (
     <div
       role="group"
@@ -85,46 +84,6 @@ function RowActions({ item, edit }: { item: QuickCommand; edit: (state: Editor) 
         <Trash2 className="size-3.5" />
       </Button>
     </div>
-  );
-}
-
-export function QuickCommandSettings({ catalog }: { catalog: WorktreeCatalog }) {
-  const { shell } = useShell();
-  const [editor, edit] = useState<Editor>();
-  const project = catalog.byPath.get(shell.workspace.path)?.repository.path ?? shell.workspace.path;
-  return (
-    <>
-      {!shell.quickCommands.length && (
-        <p className="text-muted-foreground px-5 py-4 text-xs">还没有快捷命令。添加后可从窗格菜单运行。</p>
-      )}
-      {shell.quickCommands.map((item) => (
-        <SettingsRow
-          key={item.id}
-          title={item.title}
-          description={[
-            item.scope === 'global' ? '全局' : item.workspacePath,
-            item.action === 'agent-prompt'
-              ? AGENT_NAMES[item.agent]
-              : item.action === 'draft'
-                ? '聊天草稿'
-                : item.appendEnter
-                  ? '运行'
-                  : '插入',
-            item.command.slice(0, 180),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-          control={<RowActions item={item} edit={edit} />}
-        />
-      ))}
-      <div className="px-5 py-3">
-        <Button id="add-quick-command" variant="outline" size="sm" onClick={() => edit({ action: 'add' })}>
-          <Plus />
-          添加快捷命令
-        </Button>
-      </div>
-      {editor && <QuickCommandDialog current={editor} project={project} catalog={catalog} close={() => edit(undefined)} />}
-    </>
   );
 }
 
@@ -252,7 +211,7 @@ function QuickCommandList({
                 </div>
               </div>
               <div className="can-hover:opacity-0 group-hover/quick:opacity-100 focus-within:opacity-100">
-                <RowActions item={item} edit={edit} />
+                <QuickCommandRowActions item={item} edit={edit} />
               </div>
             </div>
           </div>

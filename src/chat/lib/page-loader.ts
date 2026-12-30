@@ -23,3 +23,4 @@ export function cachedModule<T>(load: () => Promise<T>) {
 }
 
 export const settingsPage = cachedModule(() => import('../components/settings-page'));
+export const pluginCenterPage = cachedModule(() => import('../plugins/center'));

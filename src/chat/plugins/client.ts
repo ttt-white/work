@@ -212,14 +212,15 @@ export type PluginIntent =
   | ({ kind: 'command' | 'panel' | 'page' } & Extension)
   | DocumentIntent
   | { kind: 'worker'; manifest: Manifest };
-let receiver: ((intent: PluginIntent) => boolean) | null = null;
-export function onPluginIntent(fn: (intent: PluginIntent) => boolean) {
+type HostIntent = PluginIntent | { kind: 'market'; search?: string };
+let receiver: ((intent: HostIntent) => boolean) | null = null;
+export function onPluginIntent(fn: (intent: HostIntent) => boolean) {
   receiver = fn;
   return () => {
     if (receiver === fn) receiver = null;
   };
 }
-export function requestPlugin(intent: PluginIntent) {
+export function requestPlugin(intent: HostIntent) {
   const accepted = localPlugins() && receiver?.(intent);
   if (
     !accepted &&

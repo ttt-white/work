@@ -370,7 +370,9 @@ export function RunDetail({
     version + ':' + poll,
     run.id,
   );
-  const d = read.value,
+  const [lastDetail, retainDetail] = useState(read.value);
+  if (read.value && read.value !== lastDetail) retainDetail(read.value);
+  const d = read.value ?? (lastDetail?.run.id === run.id ? lastDetail : undefined),
     r = d?.run ?? run,
     active = runState(r) === 'running';
   useEffect(() => {

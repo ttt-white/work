@@ -1,7 +1,7 @@
 import Image from '@tiptap/extension-image';
 import { Node as TiptapNode, type JSONContent, getSchema, decodeHtmlEntities } from '@tiptap/core';
 import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details';
-import Placeholder from '@tiptap/extension-placeholder';
+import { Placeholder } from '@tiptap/extensions/placeholder';
 import { markdownParts } from './markdown-source.ts';
 import { isList, listDelimiter, MarkdownListError, originalPositions, printList, separateList } from './markdown-lists.ts';
 import { MarkdownManager } from '@tiptap/markdown';
@@ -238,17 +238,19 @@ function plainParagraph(text: string): JSONContent {
   return { type: 'paragraph', content: [{ type: 'text', text }] };
 }
 function plainDocument(text: string): MarkdownSource | null {
-  if (!text || /[^\p{L}\p{N}\p{M} ，。！？、：；（）\n]/u.test(text) || /(?:^|\n) | (?:\n|$)|[^\n]\n[^\n]/.test(text)) return null;
+  if (!text || /[^\p{L}\p{N}\p{M} ，。！？、：；（）\n]/u.test(text) || /(?:^|\n) | (?:\n|$)|[^\n]\n[^\n]/.test(text))
+    return null;
   const blocks: OriginalBlock[] = [];
-  let prefix = '', end = 0;
+  let prefix = '',
+    end = 0;
   for (const match of text.matchAll(/[^\n]+/g)) {
     const gap = text.slice(end, match.index);
     if (!blocks.length) prefix = gap;
-    blocks.push({text:match[0],gap:blocks.length ? gap : '',node:plainParagraph(match[0])});
+    blocks.push({ text: match[0], gap: blocks.length ? gap : '', node: plainParagraph(match[0]) });
     end = match.index + match[0].length;
   }
   if (!blocks.length) return null;
-  return {prefix, suffix:text.slice(end), blocks, document:{type:'doc',content:blocks.map(b=>b.node)}};
+  return { prefix, suffix: text.slice(end), blocks, document: { type: 'doc', content: blocks.map((b) => b.node) } };
 }
 function parseBody(text: string, depth: number): MarkdownSource {
   const plain = plainDocument(text);
@@ -283,9 +285,16 @@ function parseBody(text: string, depth: number): MarkdownSource {
       // Give the list parser the same indentation on its first and later lines.
       const indent = gap.match(/[ \t]*$/)?.[0] ?? '';
       const converted = convert(indent + value, false);
-      blocks.push({ ...block, list:node, node: converted.type==='markdownLiteral' ? rawBlock(value) : converted });
-    } else if (node.type === 'paragraph' && node.children.length===1 && node.children[0]?.type==='text' && node.children[0].value===value && plainCharacters.test(value) && value.trim()===value) {
-      blocks.push({...block, node:plainParagraph(value)});
+      blocks.push({ ...block, list: node, node: converted.type === 'markdownLiteral' ? rawBlock(value) : converted });
+    } else if (
+      node.type === 'paragraph' &&
+      node.children.length === 1 &&
+      node.children[0]?.type === 'text' &&
+      node.children[0].value === value &&
+      plainCharacters.test(value) &&
+      value.trim() === value
+    ) {
+      blocks.push({ ...block, node: plainParagraph(value) });
     } else {
       blocks.push({ ...block, node: detail ?? convert(value, requiresLiteral(node)) });
     }
@@ -304,41 +313,44 @@ function lineCount(s: string) {
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) count++;
   return count;
 }
-type WrittenBlock = { body:string; gap:string; node:JSONContent; original:number|undefined; changed:boolean };
+type WrittenBlock = { body: string; gap: string; node: JSONContent; original: number | undefined; changed: boolean };
 
 // Re-read only affected list groups. A trailing space can be present while
 // typing but is not part of the Markdown paragraph on the next open.
-function listKey(node:JSONContent) {
-  const canonical=schema.nodeFromJSON(node).toJSON();
-  return JSON.stringify(canonical, (key,value) => key === 'text' && typeof value==='string' ? value.trimEnd() : value);
+function listKey(node: JSONContent) {
+  const canonical = schema.nodeFromJSON(node).toJSON();
+  return JSON.stringify(canonical, (key, value) => (key === 'text' && typeof value === 'string' ? value.trimEnd() : value));
 }
-function validateLists(rows:WrittenBlock[], prefix:string) {
-  for (let i=0; i<rows.length;) {
-    const row=rows[i]!;
-    if (!isList(row.node)) { i++; continue; }
-    const start=i;
-    let changed=false;
-    while (i<rows.length && isList(rows[i]?.node)) {
-      const current=rows[i]!;
-      changed ||= current.changed || (i>start && current.original! !== rows[i-1]!.original!+1);
+function validateLists(rows: WrittenBlock[], prefix: string) {
+  for (let i = 0; i < rows.length;) {
+    const row = rows[i]!;
+    if (!isList(row.node)) {
+      i++;
+      continue;
+    }
+    const start = i;
+    let changed = false;
+    while (i < rows.length && isList(rows[i]?.node)) {
+      const current = rows[i]!;
+      changed ||= current.changed || (i > start && current.original! !== rows[i - 1]!.original! + 1);
       i++;
     }
     if (!changed) continue;
-    const group=rows.slice(start,i);
-    let previous:string|undefined;
-    let text=(start===0 ? prefix : row.gap).match(/[ \t]*$/)?.[0]??'';
+    const group = rows.slice(start, i);
+    let previous: string | undefined;
+    let text = (start === 0 ? prefix : row.gap).match(/[ \t]*$/)?.[0] ?? '';
     for (const part of group) {
-      const delimiter=listDelimiter(part.body);
-      if (previous && previous===delimiter) {
-        const parsed=parser.parse((part.gap.match(/[ \t]*$/)?.[0]??'')+part.body).children[0];
-        if (parsed?.type!=='list') throw new MarkdownListError();
-        part.body=separateList(part.body, parsed, previous);
+      const delimiter = listDelimiter(part.body);
+      if (previous && previous === delimiter) {
+        const parsed = parser.parse((part.gap.match(/[ \t]*$/)?.[0] ?? '') + part.body).children[0];
+        if (parsed?.type !== 'list') throw new MarkdownListError();
+        part.body = separateList(part.body, parsed, previous);
       }
-      previous=listDelimiter(part.body);
-      text+=(part===row?'':part.gap)+part.body;
+      previous = listDelimiter(part.body);
+      text += (part === row ? '' : part.gap) + part.body;
     }
-    const read=parseBody(text,0).blocks;
-    if (read.length!==group.length || group.some((part,j)=>listKey(part.node)!==listKey(read[j]!.node))) {
+    const read = parseBody(text, 0).blocks;
+    if (read.length !== group.length || group.some((part, j) => listKey(part.node) !== listKey(read[j]!.node))) {
       throw new MarkdownListError();
     }
   }
@@ -350,25 +362,27 @@ export function markdownWriter(source: MarkdownSource, initial: JSONContent) {
   const keys = (initial.content ?? []).map((n) => JSON.stringify(n));
   return (doc: JSONContent) => {
     const nodes = doc.content ?? [];
-    const current=nodes.map(n=>JSON.stringify(n));
-    const origins=originalPositions(keys,current);
-    const rows=nodes.map((node,index):WrittenBlock=>{
-      const original=origins[index];
-      const block=original===undefined ? undefined : source.blocks[original];
-      const changed=!block || current[index]!==keys[original!];
-      const previous=origins[index-1];
-      const contiguous=previous!==undefined && original===previous+1;
-      const gap=index===0 ? '' : contiguous && block?.gap ? block.gap : '\n\n'+(block?.gap.match(/[ \t]*$/)?.[0]??'');
-      let body:string;
-      if (block && !changed) body=block.text;
-      else if (block?.list && isList(node)) body=printList(block.text,block.list,JSON.parse(keys[original!]!),node,printBlock);
-      else body=printBlock(node);
-      return {body,gap,node,original,changed};
+    const current = nodes.map((n) => JSON.stringify(n));
+    const origins = originalPositions(keys, current);
+    const rows = nodes.map((node, index): WrittenBlock => {
+      const original = origins[index];
+      const block = original === undefined ? undefined : source.blocks[original];
+      const changed = !block || current[index] !== keys[original!];
+      const previous = origins[index - 1];
+      const contiguous = previous !== undefined && original === previous + 1;
+      const gap = index === 0 ? '' : contiguous && block?.gap ? block.gap : '\n\n' + (block?.gap.match(/[ \t]*$/)?.[0] ?? '');
+      let body: string;
+      if (block && !changed) body = block.text;
+      else if (block?.list && isList(node))
+        body = printList(block.text, block.list, JSON.parse(keys[original!]!), node, printBlock);
+      else body = printBlock(node);
+      return { body, gap, node, original, changed };
     });
-    validateLists(rows,source.prefix);
+    validateLists(rows, source.prefix);
     const ranges: NoteRange[] = [];
-    let text = source.prefix, line = 1 + lineCount(text);
-    for (const [index, {gap,body}] of rows.entries()) {
+    let text = source.prefix,
+      line = 1 + lineCount(text);
+    for (const [index, { gap, body }] of rows.entries()) {
       if (!index && body && /^\ufeff?(?:---|\+\+\+)/.test(text) && !text.endsWith('\n')) {
         text += '\n';
         line++;

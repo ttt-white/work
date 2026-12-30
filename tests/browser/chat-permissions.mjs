@@ -141,15 +141,16 @@ async function open(t, saved = null, agentPrefs = null) {
 
 const four = ['请求批准', '接受编辑', '替我批准', '完全访问'];
 const three = ['请求批准', '替我批准', '完全访问'];
+const two = ['请求批准', '完全访问'];
 
-test('未设置权限时四个智能体直接以完全访问发送，Pi 不显示审批选项', async (t) => {
+test('未设置权限时五个智能体直接以完全访问发送，Pi 不显示审批选项', async (t) => {
   const { page, picker, changeAgent, show, enter } = await open(t);
-  for (const name of ['Claude', 'Codex', 'Antigravity', 'Pi']) {
+  for (const name of ['Claude', 'Codex', 'Antigravity', 'OpenCode', 'Pi']) {
     if (name !== 'Claude') await changeAgent(name);
     if (name === 'Pi') {
       assert.equal(await picker.count(), 0);
     } else {
-      await show(name === 'Codex' ? three : four, '完全访问');
+      await show(name === 'Codex' ? three : name === 'OpenCode' ? two : four, '完全访问');
       await page.keyboard.press('Escape');
     }
     const prompt = '默认权限 ' + name;
@@ -273,6 +274,7 @@ test('从历史记录打开新聊天使用记录所属的智能体，不继承�
   await show(four, '请求批准');
   await choose('完全访问');
   await page.getByRole('tab', { name: '智能体会话历史' }).click();
+  // The indexed local-log providers are a subset of the chat adapters.
   for (const agent of ['codex', 'antigravity', 'claude', 'pi']) {
     const row = page.locator('[data-vault-session="' + agent + '-history"]');
     await row.locator('.orca-vault-row-hit').click({ button: 'right' });
@@ -291,13 +293,14 @@ test('从历史记录打开新聊天使用记录所属的智能体，不继承�
   }
 });
 
-test('使用相同模型 ID 的四种智能体各自保留权限，旧适配器不会出现在启动列表', async (t) => {
+test('使用相同模型 ID 的五种智能体各自保留权限，旧适配器不会出现在启动列表', async (t) => {
   const { page, model, picker, changeAgent, show, choose, enter } = await open(t);
   await model.click();
   const rail = page.getByRole('tablist', { name: '智能体', exact: true });
   await rail.waitFor();
-  assert.equal(await rail.getByRole('tab').count(), 4);
-  assert.equal(await rail.getByRole('tab', { name: /Cursor|OpenCode/ }).count(), 0);
+  assert.equal(await rail.getByRole('tab').count(), 5);
+  assert.equal(await rail.getByRole('tab', { name: /Cursor/ }).count(), 0);
+  assert.equal(await rail.getByRole('tab', { name: 'OpenCode', exact: true }).count(), 1);
   await page.keyboard.press('Escape');
   await rail.waitFor({ state: 'hidden' });
   await show(four, '完全访问');
@@ -305,6 +308,9 @@ test('使用相同模型 ID 的四种智能体各自保留权限，旧适配器�
   await changeAgent('Codex');
   await show(three, '完全访问');
   await choose('替我批准');
+  await changeAgent('OpenCode');
+  await show(two, '完全访问');
+  await choose('请求批准');
   await changeAgent('Antigravity');
   await show(four, '完全访问');
   await choose('请求批准');
@@ -315,6 +321,9 @@ test('使用相同模型 ID 的四种智能体各自保留权限，旧适配器�
   await page.keyboard.press('Escape');
   await changeAgent('Claude');
   await show(four, '接受编辑');
+  await page.keyboard.press('Escape');
+  await changeAgent('OpenCode');
+  await show(two, '请求批准');
   await page.keyboard.press('Escape');
   await changeAgent('Codex');
   await show(three, '替我批准');
@@ -330,7 +339,7 @@ test('使用相同模型 ID 的四种智能体各自保留权限，旧适配器�
 test('旧窗口的授权不会迁移给其他智能体', async (t) => {
   const { page, picker, changeAgent, show, enter } = await open(t, {
     activeAgent: 'cursor',
-    pendingSwitch: 'opencode',
+    pendingSwitch: 'cursor',
     permissions: { cursor: 'full-access', opencode: 'full-access' },
     messages: [{ id: 'old', role: 'user', markdown: '保留旧记录', timestamp: Date.now() }],
   });
@@ -344,6 +353,23 @@ test('旧窗口的授权不会迁移给其他智能体', async (t) => {
   assert.equal(request.allowEdits, undefined);
   await changeAgent('Codex');
   await show(three, '请求批准');
+});
+
+test('恢复旧窗口时保留有效的 OpenCode 切换意图，权限仅取自 OpenCode 自己的记录', async (t) => {
+  const { page, show, enter } = await open(t, {
+    activeAgent: 'cursor',
+    pendingSwitch: 'opencode',
+    permissions: { cursor: 'full-access' },
+    messages: [{ id: 'old', role: 'user', markdown: '切换前的记录', timestamp: Date.now() }],
+  });
+  await show(two, '请求批准');
+  await page.keyboard.press('Escape');
+  await enter('继续使用 OpenCode');
+  await page.waitForFunction(() => window.sent.length === 1);
+  const [request] = await page.evaluate(() => window.sent);
+  assert.equal(request.agent, 'opencode');
+  assert.equal(request.permissionMode, 'ask');
+  assert.equal(request.allowEdits, undefined);
 });
 
 test('旧窗口缺少权限记录时不套用新聊天的完全访问设置', async (t) => {
@@ -370,6 +396,7 @@ test('设置页与输入框提供相同的权限，新设置仅在新聊天中�
     ['Pi', []],
     ['Claude', four],
     ['Antigravity', four],
+    ['OpenCode', two],
     ['Codex', three],
   ]) {
     await button(agent + ' 详情').click();

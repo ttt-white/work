@@ -23,7 +23,7 @@ import { IconThemeSetting } from '../plugins/icon-theme-setting';
 import { ThemeSettings } from '../plugins/theme-settings';
 import { useRailPreferences } from '@/chat/lib/use-rail-preferences';
 import { useScopedRead } from '@/chat/lib/use-scoped-read';
-import { QuickCommandSettings } from './quick-commands';
+import { QuickCommandSettings } from './quick-command-settings';
 import { scopeLabel, slashItems } from '@/chat/lib/slash-picker';
 import { AutoRenameBranchSetting } from './auto-rename-branch-setting';
 import { BranchPrefixSetting } from './branch-prefix-setting';
@@ -37,7 +37,7 @@ import { ProjectIconSettings } from './project-icon-settings';
 import { GitHubPromptSetting, GitHubSettings } from './github-settings';
 import { githubSettingsId } from '@/chat/lib/github-pulls';
 import { ProjectBadge } from './project-icon';
-import { OpenInSettings } from './workspace-open-in';
+import { OpenInSettings } from './open-in-settings';
 import { WorktreeVisibilitySettings } from './worktree-visibility';
 import type { WorktreeCatalog } from '@/chat/lib/use-worktree-catalog';
 import { Switch } from '@/chat/ui/switch';
@@ -258,21 +258,28 @@ function SkillsAndMcpPane() {
   const [version, setVersion] = useState(0);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(20);
+  const scope = JSON.stringify([shell.workspace.path, agent]);
+  const [lastSlashCatalog, setLastSlashCatalog] = useState<{ scope: string; catalog: SlashCatalog }>();
   const {
     catalog: mcpCatalog,
     errorText,
     busyServer,
     loading,
+    stale,
     handleToggle,
   } = useMcpServers(shell.workspace.path, agent, version);
   const load = useCallback(
     async (signal: AbortSignal): Promise<SlashCatalog> => {
-      if (!isMyGo()) return { agent, commands: [], skills: [] };
-      return AppService.slashCommands.with({ signal })(agent, shell.workspace.path);
+      const catalog = isMyGo()
+        ? await AppService.slashCommands.with({ signal })(agent, shell.workspace.path)
+        : { agent, commands: [], skills: [] };
+      if (!signal.aborted) setLastSlashCatalog({ scope, catalog });
+      return catalog;
     },
-    [agent, shell.workspace.path],
+    [agent, shell.workspace.path, scope],
   );
-  const { value: slashCatalog, error: slashError, loading: scanning } = useScopedRead(true, load, version);
+  const { value: readSlashCatalog, error: slashError, loading: scanning } = useScopedRead(true, load, version, scope);
+  const slashCatalog = readSlashCatalog ?? (lastSlashCatalog?.scope === scope ? lastSlashCatalog.catalog : undefined);
 
   const servers = mcpCatalog?.servers ?? [];
   const configPath = mcpCatalog?.configPath;
@@ -306,15 +313,19 @@ function SkillsAndMcpPane() {
   return (
     <Tabs
       defaultValue="mcp"
-      className="@container/catalog flex min-h-0 min-w-0 flex-1 flex-col gap-4 [@media(max-height:27rem)]:gap-2"
+      aria-busy={loading || scanning}
+      className="@container/catalog flex min-h-0 min-w-0 flex-1 flex-col gap-4 @max-[37rem]/settings:gap-2 [@media(max-height:27rem)]:gap-2"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <span role="status" className="sr-only">
+          {loading || scanning ? '正在扫描技能与 MCP 配置' : ''}
+        </span>
         <TabsList aria-label="技能与 MCP" className="grid grid-cols-2">
-          <TabsTrigger value="mcp" className="h-7 px-3">
+          <TabsTrigger value="mcp" className="h-7 px-3 @max-[37rem]/catalog:px-2">
             <Plug size={14} aria-hidden />
             MCP
           </TabsTrigger>
-          <TabsTrigger value="skills" className="h-7 px-3">
+          <TabsTrigger value="skills" className="h-7 px-3 @max-[37rem]/catalog:px-2">
             <BookOpen size={14} aria-hidden />
             技能
           </TabsTrigger>
@@ -334,12 +345,18 @@ function SkillsAndMcpPane() {
             mcpList.current?.scrollTo(0, 0);
             skillsList.current?.scrollTo(0, 0);
           }}
-          className="ml-auto max-w-full flex-wrap @max-[37rem]/catalog:order-last @max-[37rem]/catalog:ml-0 @max-[37rem]/catalog:basis-full @max-[21rem]/catalog:grid @max-[21rem]/catalog:grid-cols-2"
+          className="ml-auto max-h-[min(5rem,25vh)] max-w-full flex-wrap overflow-y-auto @max-[37rem]/catalog:order-last @max-[37rem]/catalog:ml-0 @max-[37rem]/catalog:max-h-[min(4rem,20vh)] @max-[37rem]/catalog:basis-full @max-[21rem]/catalog:grid @max-[21rem]/catalog:grid-cols-2"
         >
           {AGENT_ORDER.map((id) => (
-            <ToggleGroupItem key={id} id={'skills-mcp-' + id} value={id} className="h-7 cursor-pointer gap-1.5">
-              <AgentIcon agent={id} size={14} />
-              {AGENT_NAMES[id]}
+            <ToggleGroupItem
+              key={id}
+              id={'skills-mcp-' + id}
+              value={id}
+              title={AGENT_NAMES[id]}
+              className="h-7 max-w-full cursor-pointer gap-1.5"
+            >
+              <AgentIcon agent={id} size={14} className="shrink-0" />
+              <span className="min-w-0 truncate">{AGENT_NAMES[id]}</span>
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
@@ -347,7 +364,7 @@ function SkillsAndMcpPane() {
           variant="outline"
           size="toolbar"
           type="button"
-          disabled={busyServer !== null}
+          disabled={busyServer !== null || loading || scanning}
           onClick={() => setVersion((n) => n + 1)}
           className="@max-[37rem]/catalog:ml-auto"
         >
@@ -380,6 +397,7 @@ function SkillsAndMcpPane() {
           {errorText ? (
             <div role="alert" className="text-destructive px-3 py-3 text-xs">
               {errorText}
+              {stale && !loading ? '。显示上次读取的配置，请重新扫描后再试。' : null}
             </div>
           ) : null}
           {loading && servers.length === 0 ? (
@@ -421,7 +439,7 @@ function SkillsAndMcpPane() {
                       </span>
                       <SettingsToggle
                         checked={server.enabled}
-                        disabled={busyServer !== null}
+                        disabled={busyServer !== null || loading || stale}
                         onChange={() => void handleToggle(server)}
                         label={`切换 ${server.name}`}
                       />
@@ -467,6 +485,7 @@ function SkillsAndMcpPane() {
           {slashError ? (
             <div role="alert" className="text-destructive px-3 py-3 text-xs">
               {slashError}
+              {slashCatalog ? '。显示上次扫描的技能与命令，请重新扫描后再试。' : null}
             </div>
           ) : null}
           {!entries.length && !scanning && !slashError && (
@@ -528,6 +547,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
   const [fileLinkBehavior, setLinkBehavior] = useState<FileLinkClickBehavior>(() => getFileLinkClickBehavior());
   const bindings = useKeyboardBindings();
   const settingsSearch = useRef<HTMLInputElement>(null);
+  const settingsNav = useRef<HTMLElement>(null);
   const [search, setSearch] = useState('');
   const [scrolled, setScrolled] = useState(false);
   const [railPreferences, updateRail] = useRailPreferences();
@@ -630,11 +650,11 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
   ];
 
   return (
-    <div data-settings-page="" className="bg-sidebar flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div data-settings-page="" className="bg-sidebar @container/settings flex min-h-0 min-w-0 flex-1 overflow-hidden">
       {/* Left Settings Sidebar matching Orca SettingsSidebar */}
       <aside
         className={cn(
-          'bg-sidebar flex w-64 shrink-0 flex-col max-[760px]:w-48 max-[600px]:w-40',
+          'bg-sidebar flex w-64 max-w-[32%] shrink-0 flex-col max-[760px]:w-48 max-[600px]:w-40',
           (pluginsPage || activeSection === 'git') && [
             'max-[500px]:w-12 max-[500px]:[&_button>span.truncate]:sr-only max-[500px]:[&>nav>div>div]:sr-only',
             'max-[500px]:[&>div:first-child>button>span]:sr-only max-[500px]:[&>div:last-child]:hidden',
@@ -642,17 +662,17 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
           ],
         )}
       >
-        <div className="space-y-2 px-2 pt-1 pb-2">
+        <div className="space-y-2 px-2 pt-1 pb-2 @max-[37rem]/settings:space-y-1 @max-[37rem]/settings:pt-0">
           <Button
             variant="plain"
             type="button"
             onClick={actions.closeSettings}
-            className="text-muted-foreground hover:bg-foreground/6 hover:text-foreground inline-flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors"
+            className="text-muted-foreground hover:bg-foreground/6 hover:text-foreground inline-flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors @max-[37rem]/settings:gap-1 @max-[37rem]/settings:px-1"
           >
-            <ArrowLeft className="size-4" />
-            <span>返回应用</span>
+            <ArrowLeft className="size-4 shrink-0" />
+            <span className="min-w-0 truncate">返回应用</span>
           </Button>
-          <label className="work-search h-8">
+          <label className="work-search h-8 @max-[37rem]/settings:max-h-[48px] @max-[37rem]/settings:focus-within:relative @max-[37rem]/settings:focus-within:z-30 @max-[37rem]/settings:focus-within:w-56 @max-[37rem]/settings:focus-within:max-w-[calc(100vw-6rem)]">
             <Search className="size-3.5 shrink-0" />
             <Input
               surface="embedded"
@@ -661,6 +681,20 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
               autoFocus={!shell.settingsTarget}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
+                if (event.key === 'Escape' && search) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setSearch('');
+                } else if (event.key === 'ArrowDown' || (event.key === 'Enter' && q)) {
+                  const first = settingsNav.current?.querySelector('button');
+                  if (!first) return;
+                  event.preventDefault();
+                  first.focus();
+                  if (event.key === 'Enter') first.click();
+                }
+              }}
               placeholder="搜索设置"
               aria-label="搜索设置"
               className="text-foreground placeholder:text-muted-foreground w-full min-w-0 bg-transparent py-0 text-[12.5px] outline-none md:text-[12.5px]"
@@ -671,6 +705,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
                 type="button"
                 tooltip
                 aria-label="清除搜索"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setSearch('');
                   settingsSearch.current?.focus();
@@ -683,7 +718,12 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
           </label>
         </div>
 
-        <nav className="scrollbar-sleek flex-1 space-y-3 overflow-y-auto px-2 py-1" aria-label="设置导航">
+        <nav ref={settingsNav} className="scrollbar-sleek flex-1 space-y-3 overflow-y-auto px-2 py-1" aria-label="设置导航">
+          {q && !visibleTop.length && !visibleGroups.length && !visibleProjects.length && (
+            <p role="status" className="text-muted-foreground px-1 py-2 text-[13px] leading-normal wrap-anywhere">
+              无匹配设置
+            </p>
+          )}
           {visibleTop.length > 0 ? (
             <div className="space-y-0.5">
               {visibleTop.map((item) => {
@@ -760,7 +800,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
           ) : null}
         </nav>
 
-        <div className="border-border text-muted-foreground border-t px-3 py-2.5 text-xs">
+        <div className="border-border text-muted-foreground border-t px-3 py-2.5 text-xs @max-[37rem]/settings:px-2 @max-[37rem]/settings:text-[12px]">
           <div className="flex items-center justify-between">
             <span>本地项目数</span>
             <span className="text-foreground font-medium tabular-nums">{projects.length}</span>
@@ -815,7 +855,7 @@ export function SettingsPage({ catalog }: { catalog: WorktreeCatalog }) {
               'mx-auto w-full px-6 pt-4 max-[760px]:px-4',
               activeSection === 'agents' ? 'max-w-[960px]' : 'max-w-[784px]',
               skillsMcpPage
-                ? 'flex h-full min-h-0 flex-col gap-6 pb-4 [@media(max-height:27rem)]:gap-2 [@media(max-height:27rem)]:py-1'
+                ? 'flex h-full min-h-0 flex-col gap-6 pb-4 @max-[37rem]/settings:gap-2 @max-[37rem]/settings:px-3 @max-[37rem]/settings:py-1 [@media(max-height:27rem)]:gap-2 [@media(max-height:27rem)]:py-1'
                 : pluginsPage
                   ? 'h-full'
                   : 'space-y-6 pb-12',

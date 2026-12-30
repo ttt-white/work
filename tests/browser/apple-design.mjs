@@ -90,6 +90,27 @@ for (const theme of ['light', 'dark']) {
     });
     await input.fill('一段很长的设置查询文字');
     await assertSingleFocus(input, field);
+    await page.getByRole('status').filter({ hasText: '无匹配设置' }).waitFor();
+    const heading = await page.getByRole('heading', { name: '通用', level: 1 }).boundingBox();
+    const focusedField = await field.boundingBox();
+    assert.ok(focusedField.y + focusedField.height <= heading.y, '设置搜索展开后不遮挡内容标题');
+    const description = page.getByText('退出 Work；存在执行中的任务时，会再次确认。', { exact: true });
+    assert.equal(
+      await description.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return Number.parseFloat(style.lineHeight) >= Number.parseFloat(style.fontSize) * 1.4;
+      }),
+      true,
+    );
+    const backLabel = page.getByRole('button', { name: '返回应用', exact: true }).locator('span');
+    assert.equal(
+      await backLabel.evaluate(
+        (el) =>
+          el.getBoundingClientRect().height <= Number.parseFloat(getComputedStyle(el).lineHeight) + 1 &&
+          el.scrollWidth <= el.clientWidth,
+      ),
+      true,
+    );
     const bounds = await field.evaluate((el) => {
       const field = el.getBoundingClientRect();
       const input = el.querySelector('input').getBoundingClientRect();
@@ -97,12 +118,36 @@ for (const theme of ['light', 'dark']) {
       return { left: field.left, right: field.right, inputWidth: input.width, inputRight: input.right, buttonLeft: button.left };
     });
     assert.ok(bounds.left >= 0 && bounds.right <= 560 && bounds.inputWidth > 0 && bounds.inputRight < bounds.buttonLeft);
+    const sidebar = page.locator('[data-settings-page] aside');
+    const sidebarWidth = await sidebar.evaluate((el) => el.getBoundingClientRect().width);
+    await page.keyboard.press(process.env.WORK_PREVIEW_BROWSER === 'chromium' ? 'Tab' : 'Alt+Tab');
+    assert.equal(await clear.evaluate((el) => el === document.activeElement), true);
+    assert.equal(await field.evaluate((el) => el.getBoundingClientRect().width), bounds.right - bounds.left);
+    await sidebar.getByRole('button', { name: '返回应用', exact: true }).focus();
+    assert.ok((await field.evaluate((el) => el.getBoundingClientRect().width)) < bounds.right - bounds.left);
+    assert.equal(await sidebar.evaluate((el) => el.getBoundingClientRect().width), sidebarWidth);
+    await input.focus();
+    if (process.env.WORK_APPLE_SHOTS) {
+      await page.screenshot({
+        path: process.env.WORK_APPLE_SHOTS + '/settings-search-large-text-' + theme + '.png',
+        animations: 'disabled',
+      });
+    }
     await clear.click();
     assert.equal(await input.inputValue(), '');
     await page.evaluate(() => {
       document.documentElement.style.fontSize = '';
     });
     await page.setViewportSize({ width: 1280, height: 800 });
+    await input.fill('外观');
+    await input.press('Escape');
+    assert.equal(await input.inputValue(), '');
+    await input.fill('外观');
+    await input.press('ArrowDown');
+    await page.locator('[data-settings-nav=appearance]:focus').waitFor();
+    await input.press('Enter');
+    await page.getByRole('heading', { name: '外观', level: 1 }).waitFor();
+    await clear.click();
     await page.locator('[data-settings-nav=shortcuts]').click();
     const shortcut = page.getByRole('textbox', { name: '搜索快捷键', exact: true });
     await shortcut.focus();
@@ -236,7 +281,7 @@ test('窄窗、放大文字和减少动态效果时，任务起点仍能访问�
   );
   for (const row of bounds) {
     assert.ok(row.x >= 0 && row.right <= 390 && row.width >= 44 && row.height >= 44, JSON.stringify(row));
-    assert.equal(parseFloat(row.duration), 0.00001);
+    assert.equal(parseFloat(row.duration), 0);
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await starter.press('Enter');

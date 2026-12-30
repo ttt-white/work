@@ -150,7 +150,7 @@ export const THEME_STYLES = [
   {
     id: 'liquid-glass',
     name: '液态玻璃',
-    description: '通透浮层与细腻高光，内容保持清晰',
+    description: '半透明导航与随动高光，内容保持清晰',
     light: {
       background: '#f7f9fc',
       surface: '#ffffff',
@@ -250,6 +250,8 @@ function materialTokens(material: ThemeMaterial, mode: 'light' | 'dark', colors:
     '--work-material-highlight': dark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(255, 255, 255, 0.95)',
     ...(liquid
       ? {
+          '--destructive': dark ? '#ffa59e' : '#a82018',
+          '--destructive-fill': dark ? '#be302a' : '#bf3028',
           // Tested against the fill composited over both black and white.
           // Keep the content palette independent from translucent surfaces.
           '--work-material-muted': dark ? '#d0dceb' : '#354359',

@@ -1445,14 +1445,15 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await page.getByText('正在核对电脑上的修改。').waitFor();
     assert.equal(await page.getByLabel('推理强度').inputValue(), 'high');
     assert.equal(await host.act('turnCount'), '0');
-    await button('接管对话').click();
-    await page.getByText(/开启对话控制/).waitFor();
+    // Paired devices receive control with the connection; opening a synced
+    // conversation alone must still keep approval actions hidden.
+    await page.getByText(/等待电脑确认/).waitFor();
     assert.equal(await button('允许一次').count(), 0);
     assert.equal(await button('停止任务').count(), 0);
+    await button('接管对话').click();
     await editor.fill('phone-follow-up 请继续');
-    assert.ok(await button('发送消息').isDisabled());
-    await host.act('chat-enable');
     await button('允许一次').waitFor();
+    assert.ok(await button('停止任务').isEnabled());
     await page.getByText(/echo desktop-review/).waitFor();
     await context.setOffline(true);
     await page.getByText('写入已暂停', { exact: false }).waitFor();
@@ -1501,8 +1502,8 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await host.act('revoke');
   });
 
-  test('H5 ' + engineName + ' 跟随电脑新一轮对话、撤销控制和保留草稿', options, async (t) => {
-    const { host, page, button, screenshot } = await openGit(t, engineName, engine, 'seedChatHistory');
+  test('H5 ' + engineName + ' 跟随电脑新一轮对话、离线暂停控制和保留草稿', options, async (t) => {
+    const { host, page, button, context, screenshot } = await openGit(t, engineName, engine, 'seedChatHistory');
     const editor = page.getByLabel('消息', { exact: true });
     await page.setViewportSize({ width: 320, height: 630 });
     await host.act('desktopChat');
@@ -1517,7 +1518,6 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await page.getByText(/等待电脑确认/).waitFor();
     await button('接管对话').click();
     await editor.fill('phone-follow-up 请保留我的草稿');
-    await host.act('chat-enable');
     await host.act('dropApprovalReceipt');
     await button('允许一次').click();
     assert.equal(await host.act('desktopResult'), 'completed');
@@ -1530,13 +1530,13 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     assert.equal(await editor.inputValue(), 'phone-follow-up 请保留我的草稿');
     assert.equal(await page.getByText('继续检查桌面修改', { exact: true }).count(), 1);
     await screenshot('chat-follow');
-    await host.act('chat-disable');
-    await page.getByText(/开启对话控制/).waitFor();
+    await context.setOffline(true);
+    await page.getByText(/写入已暂停/).waitFor();
     assert.equal(await button('允许一次').count(), 0);
     assert.equal(await button('停止任务').count(), 0);
     assert.equal(await page.getByText(/echo desktop-review/).count(), 0);
     assert.ok(await button('发送消息').isDisabled());
-    await host.act('chat-enable');
+    await context.setOffline(false);
     await button('允许一次').waitFor();
     await button('对话任务').click();
     const history = page.getByRole('dialog', { name: '对话历史' });
@@ -1555,6 +1555,9 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     assert.match(prompt, /电脑已完成审核。.*在电脑发出下一轮问题.*当前请求：phone-follow-up 请保留我的草稿/s);
     assert.equal(await host.act('turnCount'), '1');
     await host.act('revoke');
+    await page.getByText(/写入已暂停/).waitFor();
+    await editor.fill('撤销设备后保留的草稿');
+    assert.ok(await button('发送消息').isDisabled());
   });
 
   test('H5 ' + engineName + ' 接管长问题，在电脑输出前停止并带原问题续聊', options, async (t) => {
@@ -1708,6 +1711,32 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     assert.equal(await model.evaluate((el) => getComputedStyle(el.parentElement).outlineStyle), 'solid');
     const editor = page.getByLabel('消息', { exact: true });
     await editor.fill('放大文字后也要保留我的草稿');
+    const navigation = page.getByRole('navigation', { name: '远程工作区' });
+    const material = (el) => {
+      const style = getComputedStyle(el);
+      return style.backdropFilter || style.webkitBackdropFilter || 'none';
+    };
+    // WebKit can report neither value for prefers-reduced-transparency. A
+    // missing signal must still allow glass on supported navigation surfaces.
+    assert.match(await navigation.evaluate(material), /blur\(/);
+    assert.match(await page.locator('.project-bar').evaluate(material), /blur\(/);
+    assert.equal(await editor.evaluate(material), 'none');
+    if (engineName === 'chromium') {
+      const session = await page.context().newCDPSession(page);
+      await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.workspace-tabs')).backdropFilter === 'none');
+      assert.equal(
+        await navigation.evaluate(
+          (el) => getComputedStyle(el).backgroundColor === getComputedStyle(document.body).backgroundColor,
+        ),
+        true,
+      );
+      await session.send('Emulation.setEmulatedMedia', { features: [] });
+      await page.waitForFunction(() =>
+        getComputedStyle(document.querySelector('.workspace-tabs')).backdropFilter.includes('blur('),
+      );
+      await session.detach();
+    }
     for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.waitForFunction(
@@ -1740,7 +1769,10 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
         action.className = 'action destructive';
         document.body.append(action);
         const destructive = getComputedStyle(action);
+        const editor = getComputedStyle(document.querySelector('.message-form textarea'));
+        const composer = getComputedStyle(document.querySelector('.message-form'));
         const result = {
+          message: ratio(editor.color, composer.backgroundColor),
           primary: ratio(primary.color, primary.backgroundColor),
           destructive: ratio(destructive.color, destructive.backgroundColor),
           body: parseFloat(getComputedStyle(document.body).fontSize),
@@ -1748,7 +1780,7 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
         action.remove();
         return result;
       });
-      assert.ok(contrast.primary >= 4.5 && contrast.destructive >= 4.5, JSON.stringify(contrast));
+      assert.ok(contrast.message >= 4.5 && contrast.primary >= 4.5 && contrast.destructive >= 4.5, JSON.stringify(contrast));
       assert.ok(contrast.body >= 17, JSON.stringify(contrast));
       const send = button('发送消息');
       const sendBox = await send.boundingBox();
@@ -1780,7 +1812,21 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     );
     const composer = await editor.boundingBox();
     assert.ok(composer && composer.y >= 0 && composer.y + composer.height <= 741, JSON.stringify(composer));
-    const navigation = page.getByRole('navigation', { name: '远程工作区' });
+    const navBounds = await navigation.boundingBox();
+    const sendBounds = await button('发送消息').boundingBox();
+    assert.ok(
+      navBounds && sendBounds && sendBounds.y + sendBounds.height <= navBounds.y,
+      JSON.stringify({ navBounds, sendBounds }),
+    );
+    assert.equal(
+      await button('发送消息').evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 5));
+      }),
+      true,
+    );
+    assert.ok((await model.boundingBox())?.width >= 44);
+    await screenshot('design-large-chat');
     assert.equal(await navigation.locator('[aria-current=page]').count(), 1);
     for (const item of await navigation.getByRole('button').all()) {
       const box = await item.boundingBox();
@@ -1788,6 +1834,7 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     }
     await button('草稿恢复').click();
     const sheet = page.getByRole('dialog', { name: '草稿恢复' });
+    assert.match(await sheet.evaluate(material), /blur\(/);
     const close = sheet.getByRole('button', { name: '关闭', exact: true });
     const before = await close.boundingBox();
     await sheet.locator('.mobile-sheet-body').evaluate((el) => {
@@ -1804,6 +1851,10 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium })) {
     await close.click();
     assert.equal(await editor.inputValue(), '放大文字后也要保留我的草稿');
     await page.emulateMedia({ contrast: 'more' });
+    await page.waitForFunction(() => {
+      const style = getComputedStyle(document.querySelector('.workspace-tabs'));
+      return matchMedia('(prefers-contrast: more)').matches && (style.backdropFilter || style.webkitBackdropFilter) === 'none';
+    });
     assert.equal(await navigation.locator('[aria-current=page]').evaluate((el) => getComputedStyle(el).outlineStyle), 'solid');
     await host.act('revoke');
   });

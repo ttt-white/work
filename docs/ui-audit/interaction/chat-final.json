@@ -1,0 +1,310 @@
+{
+  "generatedAt": "2026-12-30T15:24:06.507Z",
+  "revision": "d756ecffa3de3cf27bb84fb07e14eac6a68ac642",
+  "source": "5b26107b9b525da546ce5e79a5df2d359118b9939216997559d95591c7aba019",
+  "dirty": true,
+  "mode": "Vite production, WebKit with simulated desktop bridge (ms)",
+  "os": "darwin",
+  "arch": "arm64",
+  "release": "27.2.0",
+  "cpu": "Apple M1 Max",
+  "cores": 10,
+  "ramMiB": 65536,
+  "node": "v26.15.1",
+  "results": [
+    {
+      "messages": 100,
+      "feedback": {
+        "samples": 3,
+        "p50": 14,
+        "p95": 16,
+        "max": 16
+      },
+      "complete": {
+        "samples": 3,
+        "p50": 25,
+        "p95": 29,
+        "max": 29
+      },
+      "mounted": {
+        "samples": 3,
+        "p50": 14,
+        "p95": 14,
+        "max": 14
+      },
+      "writes": {
+        "samples": 3,
+        "p50": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "frameMs": {
+        "samples": 237,
+        "p50": 17,
+        "p95": 18,
+        "max": 26
+      },
+      "runs": [
+        {
+          "feedback": 14,
+          "complete": 21,
+          "peak": 14,
+          "before": 14,
+          "header": "47/50",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 80,
+            "p50": 17,
+            "p95": 18,
+            "max": 24
+          }
+        },
+        {
+          "feedback": 16,
+          "complete": 25,
+          "peak": 14,
+          "before": 14,
+          "header": "47/50",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 78,
+            "p50": 17,
+            "p95": 18,
+            "max": 24
+          }
+        },
+        {
+          "feedback": 7,
+          "complete": 29,
+          "peak": 14,
+          "before": 14,
+          "header": "47/50",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 79,
+            "p50": 17,
+            "p95": 18,
+            "max": 26
+          }
+        }
+      ]
+    },
+    {
+      "messages": 1000,
+      "feedback": {
+        "samples": 3,
+        "p50": 7,
+        "p95": 23,
+        "max": 23
+      },
+      "complete": {
+        "samples": 3,
+        "p50": 70,
+        "p95": 76,
+        "max": 76
+      },
+      "mounted": {
+        "samples": 3,
+        "p50": 14,
+        "p95": 14,
+        "max": 14
+      },
+      "writes": {
+        "samples": 3,
+        "p50": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "frameMs": {
+        "samples": 236,
+        "p50": 17,
+        "p95": 18,
+        "max": 31
+      },
+      "runs": [
+        {
+          "feedback": 23,
+          "complete": 70,
+          "peak": 14,
+          "before": 14,
+          "header": "497/500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 79,
+            "p50": 17,
+            "p95": 18,
+            "max": 28
+          }
+        },
+        {
+          "feedback": 7,
+          "complete": 76,
+          "peak": 14,
+          "before": 14,
+          "header": "497/500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 78,
+            "p50": 17,
+            "p95": 18,
+            "max": 31
+          }
+        },
+        {
+          "feedback": 7,
+          "complete": 55,
+          "peak": 14,
+          "before": 14,
+          "header": "497/500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 79,
+            "p50": 17,
+            "p95": 18,
+            "max": 28
+          }
+        }
+      ]
+    },
+    {
+      "messages": 5000,
+      "feedback": {
+        "samples": 3,
+        "p50": 8,
+        "p95": 31,
+        "max": 31
+      },
+      "complete": {
+        "samples": 3,
+        "p50": 259,
+        "p95": 262,
+        "max": 262
+      },
+      "mounted": {
+        "samples": 3,
+        "p50": 14,
+        "p95": 14,
+        "max": 14
+      },
+      "writes": {
+        "samples": 3,
+        "p50": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "frameMs": {
+        "samples": 239,
+        "p50": 17,
+        "p95": 18,
+        "max": 29
+      },
+      "runs": [
+        {
+          "feedback": 31,
+          "complete": 259,
+          "peak": 14,
+          "before": 14,
+          "header": "2497/2500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 82,
+            "p50": 17,
+            "p95": 18,
+            "max": 23
+          }
+        },
+        {
+          "feedback": 8,
+          "complete": 262,
+          "peak": 14,
+          "before": 14,
+          "header": "2497/2500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 1
+          },
+          "frames": {
+            "samples": 80,
+            "p50": 17,
+            "p95": 18,
+            "max": 23
+          }
+        },
+        {
+          "feedback": 7,
+          "complete": 257,
+          "peak": 14,
+          "before": 14,
+          "header": "2497/2500",
+          "writes": 1,
+          "renders": {},
+          "callbacks": {
+            "samples": 100,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "frames": {
+            "samples": 77,
+            "p50": 17,
+            "p95": 18,
+            "max": 29
+          }
+        }
+      ]
+    }
+  ]
+}
