@@ -186,6 +186,24 @@ for (const theme of ['light', 'dark'])
     const chat = page.locator('[data-plugin-renderer="declarative-chat"][data-plugin-surface="leftSidebar"]');
     const input = chat.locator('[data-native-chat-prompt-editor]');
     await input.waitFor();
+    await chat.locator('[data-plugin-chat-model-picker]').click();
+    const modelMenu = page.locator('[data-agent-launch-picker]');
+    await modelMenu.waitFor();
+    async function alignedModelMenu() {
+      await page.waitForFunction(() => {
+        const menu = document.querySelector('[data-agent-launch-picker]')?.getBoundingClientRect();
+        const button = document
+          .querySelector('[data-plugin-surface=leftSidebar] [data-plugin-chat-model-picker]')
+          ?.getBoundingClientRect();
+        return menu && button && Math.abs(menu.x - button.x) <= 1 && menu.bottom <= button.y && button.y - menu.bottom <= 12;
+      });
+    }
+    await alignedModelMenu();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await alignedModelMenu();
+    await page.keyboard.press('Escape');
+    await modelMenu.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await input.fill('中文输入法');
     await input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, keyCode: 229, bubbles: true });
     assert.equal(await page.evaluate(() => window.chatCalls.filter((c) => c.params.input?.op === 'submit').length), 0);

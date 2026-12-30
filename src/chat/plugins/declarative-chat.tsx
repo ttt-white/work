@@ -373,12 +373,7 @@ export default function DeclarativeChat(props: Props) {
     try {
       const models = (await rawCall('model.list', {})) as { agent: string; model: string }[];
       if (!current()) return;
-      const choice = await chooseModel(
-        button,
-        { ...configurationRef.current?.model, anchor: { x: 0, y: 0, width: button.clientWidth, height: button.clientHeight } },
-        models,
-        owner!.signal,
-      );
+      const choice = await chooseModel(button, { ...configurationRef.current?.model }, models, owner!.signal);
       if (choice && current()) requestConfiguration({ op: 'configure', model: choice });
     } catch (cause) {
       if (current()) setProblem(pluginError(cause));
@@ -456,7 +451,13 @@ export default function DeclarativeChat(props: Props) {
           change={(value) => void configure({ ...controls, [control.id]: value })}
         />
       ))}
-      <Button size="toolbar" variant="ghost-muted" className="max-w-44" onClick={(event) => void pickModel(event.currentTarget)}>
+      <Button
+        size="toolbar"
+        variant="ghost-muted"
+        className="max-w-44"
+        data-plugin-chat-model-picker=""
+        onClick={(event) => void pickModel(event.currentTarget)}
+      >
         <span className="truncate">{configuration?.modelLabel ?? '选择模型'}</span>
       </Button>
       {configuration?.model && (

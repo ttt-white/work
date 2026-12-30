@@ -31,12 +31,14 @@ export function usePluginModelPicker(visible: boolean) {
     const anchor =
       frame instanceof HTMLIFrameElement
         ? projectAnchor(frame, params)
-        : rect &&
-            [rect.x, rect.y, rect.width, rect.height].every((v) => typeof v === 'number' && Number.isFinite(v)) &&
-            rect.width! > 0 &&
-            rect.height! > 0
-          ? { getBoundingClientRect: () => new DOMRect(rect.x, rect.y, rect.width, rect.height) }
-          : undefined;
+        : rect === undefined
+          ? frame
+          : rect &&
+              [rect.x, rect.y, rect.width, rect.height].every((v) => typeof v === 'number' && Number.isFinite(v)) &&
+              rect.width! > 0 &&
+              rect.height! > 0
+            ? { getBoundingClientRect: () => new DOMRect(rect.x, rect.y, rect.width, rect.height) }
+            : undefined;
     if (!anchor) throw new Error('模型选择按钮的位置无效，请重新打开面板');
     const input = (params ?? {}) as Partial<Choice>;
     const allowed = models.filter((m) => AGENT_ORDER.some((a) => a === m.agent));
