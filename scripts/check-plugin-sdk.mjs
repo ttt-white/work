@@ -7,7 +7,7 @@ const { values } = parseArgs({ options: { 'plugin-repo': { type: 'string' }, wri
 const root = fileURLToPath(new URL('../', import.meta.url));
 const plugins = resolve(values['plugin-repo'] ?? process.env.WORK_PLUGIN_REPO ?? resolve(root, '../../插件'));
 const canonical = await readFile(resolve(root, 'packages/plugin-sdk/src/sdk.ts'));
-for (const target of ['work-plugin/src/sdk.ts', '消息/src/sdk.ts']) {
+for (const target of ['work-plugin/src/sdk.ts', '消息/src/sdk.ts', 'work-md-bot/src/sdk.ts']) {
   const path = resolve(plugins, target);
   if (values.write) await writeFile(path, canonical);
   else if (!(await readFile(path)).equals(canonical)) throw new Error('公共 SDK 不一致：' + path + '；使用 --write 从宿主同步');

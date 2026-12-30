@@ -2,7 +2,7 @@
   "schema": 1,
   "version": "1.0.0",
   "source": "packages/work-ui",
-  "revision": "f6069735d62617f28bcb4af6b58cf399c498e723cc439eba9f2d53dc5b3e992b",
+  "revision": "8b504ea516de1244a419cf23aace7b7ef2a03e71303f6fe53a871830835a6251",
   "adapters": [],
   "files": {
     "ui/components/ui/action-popover-anchor.ts": "2e06aa793cc566b8f9023a0c6b9f0074fb809da50b4b1af35029589fa342f4a4",
@@ -24,7 +24,7 @@
     "ui/components/ui/page-state.tsx": "312fabc94f27a266451388b745195c3029b6160c8a1212f3100dd334e8251391",
     "ui/components/ui/popover.tsx": "eea65346578fae65c287143fba52d7d003ce186a4a11ede8ef11b47c069a406a",
     "ui/components/ui/scroll-area.tsx": "d26b28f3388f0bd07be74426d8a0dd681d042b3c8ab517956e2f1beb7e0ed32b",
-    "ui/components/ui/select.tsx": "ed9bbf5c920046d17eed0cbaafa8f79198c1f6536c53f7ac3a53ceb43f7049f8",
+    "ui/components/ui/select.tsx": "5204efcd4f42581541f46b0ff2dadc62783f16ae217120f82836257935bc5904",
     "ui/components/ui/separator.tsx": "7e33786c9e9b4fda30accfa378dd1e54fbf573e48e4349cf7e036fa4fa177993",
     "ui/components/ui/sheet.tsx": "7dfbac34c15d6b34e4e5dd1597b2daaa833369a7fc44272195e4d3da630bbca8",
     "ui/components/ui/skeleton.tsx": "75c0fc41876986bf82d1a1e6d3dd943b404aa7d83006aa87bd2865c5a196cee3",

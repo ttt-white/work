@@ -14,6 +14,12 @@ import (
 )
 
 func (s *AppService) resolveWorkerTask(t *WorkerTask) error {
+	if err := validateVerification(t.Verification); err != nil {
+		return err
+	}
+	if t.Verification != nil && len(t.Verification.Commands) > 0 && !t.AllowEdits {
+		return errors.New("命令验收需要在计划中明确授予编辑权限")
+	}
 	if !orchestration.Agent(t.Agent) {
 		return errors.New("编排仅支持 Pi、Claude、Codex 和 Antigravity")
 	}
@@ -206,7 +212,7 @@ func (s *AppService) prepareWorkerTasks(ctx context.Context, c *OrchestrationReq
 		if t.When == "failure" && len(t.DependsOn) == 0 {
 			return errors.New("失败处理步骤需要前置任务")
 		}
-		if t.When != "" && t.When != "always" && t.When != "failure" {
+		if t.When != "" && t.When != "always" && t.When != "failure" && t.When != "any_success" {
 			return errors.New("未知的工作流执行条件")
 		}
 		if t.When != "" && c.Mode != "graph" {
@@ -243,8 +249,14 @@ func (s *AppService) prepareWorkerTasks(ctx context.Context, c *OrchestrationReq
 		c.Coordinator.AllowEdits = false
 		c.Coordinator.ReviewEdits = false
 		c.Coordinator.NativeApproval = false
+		c.Coordinator.Verification = nil
+		c.Coordinator.RecoveryOf = nil
+		c.Coordinator.When = ""
 	}
 	if err := validateGraph(c.Tasks); err != nil {
+		return err
+	}
+	if err := validateRecoveryTasks(*c); err != nil {
 		return err
 	}
 	for i, task := range c.Tasks {

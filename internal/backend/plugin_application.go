@@ -287,6 +287,16 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 		w.serviceEvents[p.Event] = true
 		w.mu.Unlock()
 		return true, nil
+	case "execution.verification.read", "execution.verification.decide", "execution.verification.retry":
+		var p VerificationOperation
+		if e := decode(&p); e != nil {
+			return nil, e
+		}
+		action := strings.TrimPrefix(method, "execution.verification.")
+		if action != "read" && (scope.window < 0 || executionWindow(ctx) == nil) {
+			return nil, errPluginDesktop
+		}
+		return s.app.executionVerification(ctx, w.manifest.Key, action, p)
 	case "execution.delivery":
 		var p ExecutionTaskRef
 		if e := decode(&p); e != nil {

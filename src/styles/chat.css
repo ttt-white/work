@@ -69,7 +69,7 @@
   --card-foreground: #0a0a0a;
   --popover: #fff;
   --popover-foreground: #0a0a0a;
-  --floating-surface: rgba(255, 255, 255, 0.82);
+  --floating-surface: var(--popover);
   --dialog-surface: color-mix(in srgb, var(--background) 96%, transparent);
   --panel-surface: #fff;
   --floating-border-default: rgb(0 0 0 / 0.14);
@@ -126,7 +126,7 @@
   --card-foreground: #f0f0f0;
   --popover: #171717;
   --popover-foreground: #f0f0f0;
-  --floating-surface: rgba(0, 0, 0, 0.72);
+  --floating-surface: var(--popover);
   --dialog-surface: rgba(23, 23, 23, 0.96);
   --panel-surface: rgb(31 31 35);
   --floating-border-default: rgb(255 255 255 / 0.14);
@@ -994,7 +994,7 @@
   --input: #e5e5e5;
   --ring: #a1a1a1;
   --destructive: #e40014;
-  --floating-surface: rgb(255 255 255 / 82%);
+  --floating-surface: var(--popover);
   --dialog-surface: rgb(255 255 255 / 96%);
   --floating-border: var(--floating-border-default);
   --menu-separator: var(--menu-separator-default);
@@ -1019,7 +1019,7 @@
   --input: rgb(255 255 255 / var(--dark-input-opacity));
   --ring: #737373;
   --destructive: #ff6568;
-  --floating-surface: rgb(0 0 0 / 72%);
+  --floating-surface: var(--popover);
   --dialog-surface: rgb(23 23 23 / 96%);
 }
 

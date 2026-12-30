@@ -69,9 +69,18 @@ export function Exchange({
   const [answer, edit] = useState('');
   const pending = waiting && !entry.answeredAt;
   return (
-    <div className={cn('border-transparent bg-(--work-field) space-y-2 rounded-lg border p-3', pending && 'border-amber-500/40')}>
-      <p className="text-muted-foreground text-xs font-medium">{entry.kind === 'tool' ? '智能体请求批准操作' : entry.kind === 'edit' ? '文件编辑权限' : '工作者提问'}</p>
-      <p className={cn('text-sm wrap-anywhere whitespace-pre-wrap select-text', entry.kind === 'tool' && 'bg-background max-h-40 overflow-auto rounded-md p-2 font-mono text-xs')}>{entry.question}</p>
+    <div className={cn('space-y-2 rounded-lg border border-transparent bg-(--work-field) p-3', pending && 'border-amber-500/40')}>
+      <p className="text-muted-foreground text-xs font-medium">
+        {entry.kind === 'tool' ? '智能体请求批准操作' : entry.kind === 'edit' ? '文件编辑权限' : '工作者提问'}
+      </p>
+      <p
+        className={cn(
+          'text-sm wrap-anywhere whitespace-pre-wrap select-text',
+          entry.kind === 'tool' && 'bg-background max-h-40 overflow-auto rounded-md p-2 font-mono text-xs',
+        )}
+      >
+        {entry.question}
+      </p>
       {pending ? (
         <>
           <Textarea
@@ -122,7 +131,9 @@ export function WorkerRun({
 }) {
   const { shell, actions } = useShell();
   const op = useOperation(refresh);
-  const [page, setPage] = useState(!isRemote && !run.legacy && shell.orchestration?.acceptance && shell.orchestration.runId === run.id ? 'acceptance' : 'run');
+  const [page, setPage] = useState(
+    !isRemote && !run.legacy && shell.orchestration?.acceptance && shell.orchestration.runId === run.id ? 'acceptance' : 'run',
+  );
   const [deleting, confirmDelete] = useState(false);
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -148,7 +159,9 @@ export function WorkerRun({
           </TabsList>
         </Tabs>
       )}
-      {page === 'acceptance' && <Acceptance run={run} initialTask={initialTask} edit={edit} loadingFallback={<p className={hint}>正在加载验收…</p>} />}
+      {page === 'acceptance' && (
+        <Acceptance run={run} initialTask={initialTask} edit={edit} loadingFallback={<p className={hint}>正在加载验收…</p>} />
+      )}
       <div hidden={page !== 'run'} className="scrollbar-sleek min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         <header className="space-y-2">
           <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
@@ -167,7 +180,7 @@ export function WorkerRun({
         <RunOverview run={run} refresh={refresh} />
         <CommandLog run={run} />
         {run.summary && (
-          <div className="bg-(--work-field) space-y-2 rounded-lg p-3">
+          <div className="space-y-2 rounded-lg bg-(--work-field) p-3">
             <p className="text-sm font-medium">协调者汇总</p>
             <RunFiles value={{ kind: 'orchestration', runId: run.id, repository: run.config.projectPath, blocked: deleting }}>
               <ChatMarkdown content={run.summary} streaming={!finished} workspacePath={run.config.workspacePath} />
@@ -184,7 +197,7 @@ export function WorkerRun({
               key={w.id + ':' + w.closedAt}
               ref={selected ? target : undefined}
               defaultOpen={selected || !w.closedAt}
-              className={cn('bg-(--work-field) min-w-0 rounded-lg', selected && 'ring-primary/35 scroll-mt-4 ring-2')}
+              className={cn('min-w-0 rounded-lg bg-(--work-field)', selected && 'ring-primary/35 scroll-mt-4 ring-2')}
             >
               <CollapsibleTrigger variant="summary" className="px-3 py-3">
                 <span className="text-foreground flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
@@ -193,7 +206,23 @@ export function WorkerRun({
                   <AgentLabel value={task.agent || '待分配'} />
                   {w.closedAt > 0 && <span className="text-muted-foreground text-xs">已关闭</span>}
                 </span>
-                <WorkerStatus status={run.tasks?.[i]?.held && w.status==='queued'?'paused':w.status} />
+                {w.verification && (
+                  <span className="text-muted-foreground text-xs">
+                    验收：
+                    {(
+                      {
+                        pending: '等待检查',
+                        running: '检查中',
+                        waiting_human: '等待人工验收',
+                        passed: '通过',
+                        failed: '失败',
+                        interrupted: '中断',
+                        stale: '交付已变化',
+                      } as Record<string, string>
+                    )[w.verification.status] ?? w.verification.status}
+                  </span>
+                )}
+                <WorkerStatus status={run.tasks?.[i]?.held && w.status === 'queued' ? 'paused' : w.status} />
               </CollapsibleTrigger>
               <CollapsibleContent className="space-y-3 px-3 pb-3">
                 <div className="text-muted-foreground text-xs break-all select-text">
@@ -335,7 +364,7 @@ export function WorkerRun({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={()=>edit(replanOrchestration(run,shell.orchestration?.sourceTab ?? ''))}
+                onClick={() => edit(replanOrchestration(run, shell.orchestration?.sourceTab ?? ''))}
               >
                 <RotateCcw />
                 重新编排

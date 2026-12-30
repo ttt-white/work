@@ -1,11 +1,11 @@
 {
-  "name": "work-testing-darwin-arm64-36c8b1ba4eb1.zip",
+  "name": "work-testing-darwin-arm64-71f9d317a5aa.zip",
   "target": "darwin-arm64",
-  "pin": "36c8b1ba4eb1e03500073ef14c3a89d349adc27ec0fc7c2e31b6d91cddae56c9",
-  "sha": "03a2691537dbd6e176f3c529a67ee4416b9dfcce18ab7eb7b9a644bb7c2ccaf4",
-  "size": 100458953,
-  "node": "24.2.0",
+  "pin": "71f9d317a5aacf9e33c33184370c6f9c1d45dd3b7d5b7dea9471c211e01aa265",
+  "sha": "93071dc57a97381a234b19d867b171c26fde7c795b52e1f150a09b50fbaab7d3",
+  "size": 13672544,
+  "node": null,
   "playwright": "1.66.1",
   "midscene": "1.21.2",
-  "url": "https://github.com/ttt-white/work-plugin/releases/download/testing-runtime-v0.1.0/work-testing-darwin-arm64-36c8b1ba4eb1.zip"
+  "url": "https://github.com/ttt-white/work-plugin/releases/download/testing-runtime-v0.1.1/work-testing-darwin-arm64-71f9d317a5aa.zip"
 }

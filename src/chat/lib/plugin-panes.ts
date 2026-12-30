@@ -45,6 +45,8 @@ export function allocatePluginPane(
 }
 
 export const pluginTaskState: Record<string, string> = {
+  verifying: '执行结束 · 等待验收',
+  verification_failed: '验收失败',
   starting: '启动中',
   pausing: '正在暂停',
   draft: '待确认',

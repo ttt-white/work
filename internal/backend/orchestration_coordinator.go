@@ -269,7 +269,7 @@ func (r *OrchestrationRun) approved(t WorkerTask, task OrchestrationTask) bool {
 		if grant.TargetIdentity == "" || grant.TargetIdentity != task.TargetIdentity || grant.Branch != task.Branch {
 			continue
 		}
-		if g.Agent == t.Agent && g.Surface == t.Surface && g.ProjectPath == t.ProjectPath && g.WorkspacePath == t.WorkspacePath && g.NewWorktree == t.NewWorktree && g.ChildWorktree == t.ChildWorktree && g.BaseBranch == t.BaseBranch && g.SetupHash == t.SetupHash && (!t.AllowEdits || g.AllowEdits) && (!t.ReviewEdits || g.ReviewEdits) && (!t.NativeApproval || g.NativeApproval) && g.Model == t.Model && g.Effort == t.Effort && g.Fast == t.Fast {
+		if slices.Equal(g.RecoveryOf, t.RecoveryOf) && sameTaskVerification(g.Verification, t.Verification) && g.Agent == t.Agent && g.Surface == t.Surface && g.ProjectPath == t.ProjectPath && g.WorkspacePath == t.WorkspacePath && g.NewWorktree == t.NewWorktree && g.ChildWorktree == t.ChildWorktree && g.BaseBranch == t.BaseBranch && g.SetupHash == t.SetupHash && (!t.AllowEdits || g.AllowEdits) && (!t.ReviewEdits || g.ReviewEdits) && (!t.NativeApproval || g.NativeApproval) && g.Model == t.Model && g.Effort == t.Effort && g.Fast == t.Fast {
 			return true
 		}
 	}
@@ -303,6 +303,15 @@ func (s *AppService) applyDecision(ctx context.Context, r *OrchestrationRun, d c
 	return validateGraph(r.Config.Tasks)
 }
 func (s *AppService) changeTask(ctx context.Context, r *OrchestrationRun, id string, t WorkerTask, user bool) error {
+	for _, spec := range r.Config.Tasks {
+		if len(spec.RecoveryOf) > 0 || spec.Verification != nil {
+			return errors.New("包含验收或恢复汇合的图需要重新预览，不支持运行中改图")
+		}
+	}
+	if len(t.RecoveryOf) > 0 || t.Verification != nil {
+		return errors.New("验收与恢复汇合必须在完整计划中确认")
+	}
+
 	if r.CompletedAt != 0 || r.Legacy {
 		return errors.New("运行已结束或为旧版记录")
 	}

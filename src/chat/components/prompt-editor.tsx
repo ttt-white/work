@@ -127,6 +127,7 @@ export function PromptEditor({
     shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: {
+        'data-slot': 'prompt-editor',
         'data-native-chat-prompt-editor': 'true',
         role: 'textbox',
         'aria-multiline': 'true',

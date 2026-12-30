@@ -498,6 +498,7 @@ export interface ExecutionScope {
 }
 
 export interface ExecutionTaskBinding {
+  verification?: VerificationRecord;
   profileId: string;
   originSeq?: number;
   requiresWeb?: boolean;
@@ -1214,6 +1215,7 @@ export interface OrchestrationUpdates {
 }
 
 export interface OrchestrationWorker {
+  verification?: VerificationRecord;
   executionWants?: string;
   editGranted?: boolean;
   attached?: boolean;
@@ -1781,6 +1783,13 @@ export interface TaskCommand {
   template: string;
 }
 
+/** Verification is an opt-in execution contract, independent of worker_done. */
+export interface TaskVerification {
+  artifacts?: VerificationArtifact[];
+  commands?: VerificationCommand[];
+  manual?: boolean;
+}
+
 export interface TerminalFileCandidate {
   path: string;
   repoRoot: boolean;
@@ -2023,6 +2032,48 @@ export interface UsageTotals {
   cacheHitRate: number;
 }
 
+export interface VerificationArtifact {
+  path: string;
+  nonempty?: boolean;
+  format?: string;
+}
+
+export interface VerificationAttempt {
+  version: string;
+  revision: number;
+  status: string;
+  evidence: VerificationEvidence[];
+  reason: string;
+}
+
+export interface VerificationCommand {
+  argv: string[];
+  timeoutSeconds: number;
+}
+
+export interface VerificationEvidence {
+  check: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface VerificationReceipt {
+  at: number;
+  requestId: string;
+  fingerprint: string;
+}
+
+export interface VerificationRecord {
+  history?: VerificationAttempt[];
+  dispatchId: string;
+  version: string;
+  revision: number;
+  status: string;
+  evidence: VerificationEvidence[];
+  receipts?: VerificationReceipt[];
+  reason?: string;
+}
+
 export interface WindowCloseSettings {
   mode: string;
   revision: number;
@@ -2041,6 +2092,7 @@ export interface WorkerActivity {
 }
 
 export interface WorkerDispatch {
+  verification?: VerificationRecord;
   executionFiles?: ExecutionFile[];
   executionWebSuccess?: boolean;
   executionToolsTruncated?: boolean;
@@ -2118,6 +2170,8 @@ export interface WorkerMessage {
 }
 
 export interface WorkerTask {
+  recoveryOf?: number[];
+  verification?: TaskVerification;
   when?: string;
   nativeApproval?: boolean;
   comment?: string;

@@ -63,6 +63,62 @@ const unlocked = (page) =>
   page.evaluate(() => !document.body.style.pointerEvents && !document.body.hasAttribute('data-scroll-locked'));
 
 for (const prefix of ['宿主', '插件']) {
+  test(prefix + '选择弹层背景不透底，短选项完整显示，长名称在可用宽度内省略', async (t) => {
+    const page = await open(t);
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((theme) => document.documentElement.classList.toggle('dark', theme === 'dark'), theme);
+      for (const width of [1280, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of ['关闭窗口时', '长名称']) {
+          const trigger = page.getByRole('combobox', { name: prefix + name, exact: true });
+          const anchor = await trigger.boundingBox();
+          await trigger.click();
+          const popup = page.locator('[data-slot=select-content]');
+          await popup.waitFor();
+          const appearance = await popup.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const context = document.createElement('canvas').getContext('2d');
+            context.fillStyle = style.backgroundColor;
+            context.fillRect(0, 0, 1, 1);
+            return { opacity: style.opacity, alpha: context.getImageData(0, 0, 1, 1).data[3] };
+          });
+          assert.deepEqual(appearance, { opacity: '1', alpha: 255 }, prefix + '/' + theme + ': 弹层应完全遮盖底部控件');
+          const box = await popup.boundingBox();
+          assert.ok(box.width >= anchor.width - 1, '菜单至少与触发按钮等宽');
+          assert.ok(box.x >= 7 && box.x + box.width <= width - 7, '菜单应保持在窗口内');
+          const labels = await popup
+            .getByRole('option')
+            .locator('.truncate')
+            .evaluateAll((elements) =>
+              elements.map((el) => ({
+                text: el.textContent,
+                clipped: el.scrollWidth > el.clientWidth + 1,
+                ellipsis: getComputedStyle(el).textOverflow,
+              })),
+            );
+          if (name === '关闭窗口时') {
+            assert.deepEqual(
+              labels.map(({ text, clipped }) => ({ text, clipped })),
+              [
+                { text: '直接退出', clipped: false },
+                { text: '后台运行', clipped: false },
+              ],
+            );
+            assert.ok(box.width > anchor.width, '短菜单应为完整文字和勾选图标扩展宽度');
+          } else {
+            assert.equal(labels[0].clipped, true);
+            assert.equal(labels[0].ellipsis, 'ellipsis');
+            assert.equal(labels[1].clipped, false);
+            assert.equal(await popup.getByRole('option').first().getAttribute('title'), labels[0].text);
+            assert.ok(box.width <= 385, '长名称应限制菜单宽度');
+          }
+          await page.keyboard.press('Escape');
+          await popup.waitFor({ state: 'hidden' });
+        }
+      }
+    }
+  });
+
   test(prefix + '共享弹层首次与重复展开及时响应，多级菜单保持鼠标与键盘操作', async (t) => {
     const page = await open(t);
     const group = page.getByRole('region', { name: prefix, exact: true });

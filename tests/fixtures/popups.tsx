@@ -77,6 +77,24 @@ function Controls({ plugin = false, prefix }: { plugin?: boolean; prefix: string
         </P.PopoverContent>
       </P.Popover>
       <S.SelectField label={prefix + '选择框'} value={value} change={select} options={choices} />
+      <div className="flex flex-wrap gap-2">
+        <S.SelectField
+          label={prefix + '关闭窗口时'}
+          value="background"
+          change={() => {}}
+          size="sm"
+          density="compact"
+          className="w-auto"
+          options={{ quit: '直接退出', background: '后台运行' }}
+        />
+        <S.SelectField
+          label={prefix + '长名称'}
+          value="long"
+          change={() => {}}
+          className="w-24"
+          options={{ long: '很长的项目名称'.repeat(24), short: '短名称' }}
+        />
+      </div>
       {!plugin && (
         <SearchPicker
           label={prefix + '搜索选择'}

@@ -33,34 +33,35 @@ type ExecutionTaskRef struct {
 	DispatchID string `json:"dispatchId"`
 }
 type ExecutionTaskBinding struct {
-	ProfileID   string           `json:"profileId"`
-	OriginSeq   int64            `json:"originSeq,omitempty"`
-	RequiresWeb bool             `json:"requiresWeb,omitempty"`
-	Target      *ExecutionScope  `json:"target,omitempty"`
-	Saving      bool             `json:"saving,omitempty"`
-	Ref         ExecutionTaskRef `json:"ref"`
-	CreatedAt   int64            `json:"createdAt"`
-	CompletedAt int64            `json:"completedAt"`
-	TopicID     string           `json:"topicId"`
-	Goal        string           `json:"goal"`
-	Scope       ExecutionScope   `json:"scope"`
-	Scheduled   bool             `json:"scheduled"`
-	Owner       bool             `json:"owner"`
-	Unclaimed   bool             `json:"unclaimed"`
-	Ready       bool             `json:"ready"`
-	Held        bool             `json:"held"`
-	Pauseable   bool             `json:"pauseable"`
-	Status      string           `json:"status"`
-	Index       int              `json:"index"`
-	Total       int              `json:"total"`
-	Name        string           `json:"name"`
-	Agent       string           `json:"agent"`
-	Model       string           `json:"model"`
-	Prompt      string           `json:"prompt"`
-	DependsOn   []int            `json:"dependsOn"`
-	Permission  string           `json:"permission"`
-	Error       string           `json:"error"`
-	Revision    int              `json:"revision"`
+	Verification *VerificationRecord `json:"verification,omitempty"`
+	ProfileID    string              `json:"profileId"`
+	OriginSeq    int64               `json:"originSeq,omitempty"`
+	RequiresWeb  bool                `json:"requiresWeb,omitempty"`
+	Target       *ExecutionScope     `json:"target,omitempty"`
+	Saving       bool                `json:"saving,omitempty"`
+	Ref          ExecutionTaskRef    `json:"ref"`
+	CreatedAt    int64               `json:"createdAt"`
+	CompletedAt  int64               `json:"completedAt"`
+	TopicID      string              `json:"topicId"`
+	Goal         string              `json:"goal"`
+	Scope        ExecutionScope      `json:"scope"`
+	Scheduled    bool                `json:"scheduled"`
+	Owner        bool                `json:"owner"`
+	Unclaimed    bool                `json:"unclaimed"`
+	Ready        bool                `json:"ready"`
+	Held         bool                `json:"held"`
+	Pauseable    bool                `json:"pauseable"`
+	Status       string              `json:"status"`
+	Index        int                 `json:"index"`
+	Total        int                 `json:"total"`
+	Name         string              `json:"name"`
+	Agent        string              `json:"agent"`
+	Model        string              `json:"model"`
+	Prompt       string              `json:"prompt"`
+	DependsOn    []int               `json:"dependsOn"`
+	Permission   string              `json:"permission"`
+	Error        string              `json:"error"`
+	Revision     int                 `json:"revision"`
 }
 type ExecutionTool struct {
 	ID      string `json:"id"`
@@ -326,6 +327,20 @@ func (o *orchestrationStore) executionTasksLocked(window int, topic string, trac
 			if w.Status == "queued" && task.Status != "ready" {
 				status = task.Status
 			}
+			completedAt := w.CompletedAt
+			if spec.Verification != nil && w.Status == "completed" {
+				done, failed := r.verificationState(i)
+				if !done {
+					status = "verifying"
+					completedAt = 0
+				} else if failed {
+					status = "verification_failed"
+				}
+			}
+			if r.Status == "cancelled" && r.CompletedAt > 0 && spec.Verification != nil && w.Status == "completed" {
+				status = "cancelled"
+				completedAt = r.CompletedAt
+			}
 			title := spec.Title
 			if title == "" {
 				title = spec.Agent
@@ -340,11 +355,12 @@ func (o *orchestrationStore) executionTasksLocked(window int, topic string, trac
 				target = &checkout
 			}
 			out = append(out, ExecutionTaskBinding{
-				ProfileID: profile,
-				Ref:       ExecutionTaskRef{r.ID, task.ID, w.DispatchID},
-				TopicID:   r.Execution.TopicID, Goal: workerText(r.Config.Goal, 280), Scope: r.Execution.Scope, Target: target,
+				Verification: cloneVerification(w.Verification),
+				ProfileID:    profile,
+				Ref:          ExecutionTaskRef{r.ID, task.ID, w.DispatchID},
+				TopicID:      r.Execution.TopicID, Goal: workerText(r.Config.Goal, 280), Scope: r.Execution.Scope, Target: target,
 				Scheduled: r.Execution.Scheduled, OriginSeq: r.Execution.OriginSeq, RequiresWeb: r.executionChecksWeb(i),
-				CreatedAt: r.CreatedAt, CompletedAt: w.CompletedAt, Revision: r.Revision,
+				CreatedAt: r.CreatedAt, CompletedAt: completedAt, Revision: r.Revision,
 				Saving: o.dirty[r.ID], Owner: owner, Unclaimed: live != nil && live.executionWindow == nil && !r.Execution.Scheduled,
 				Ready: offered[w.DispatchID], Held: task.Held, Pauseable: pauseable, Status: status,
 				Index: i, Total: len(r.Workers), Name: title, Agent: spec.Agent, Model: spec.Model,
@@ -635,6 +651,8 @@ func (b *ExecutionService) ControlTask(ctx context.Context, c ExecutionControl) 
 		o.touchExecutionRun(r)
 		o.signal()
 		return nil
+	case "stopRun":
+		return s.cancelRunLocked(r, "")
 	case "stop":
 		return s.cancelRunLocked(r, w.ID)
 	case "defer":

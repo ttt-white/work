@@ -141,6 +141,23 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 		}
 	}
 	changed := legacy
+	verificationPending := false
+	for i := range r.Workers {
+		w := &r.Workers[i]
+		if r.Config.Tasks[i].Verification == nil {
+			continue
+		}
+		if w.Verification != nil && w.Verification.Status == "running" {
+			w.Verification.Status = "interrupted"
+			w.Verification.Revision++
+			changed = true
+		}
+		if r.CompletedAt == 0 && w.Status == "completed" {
+			if done, _ := r.verificationState(i); !done {
+				verificationPending = true
+			}
+		}
+	}
 	queuedExecution := false
 	for i := range r.Workers {
 		w := &r.Workers[i]
@@ -212,11 +229,32 @@ func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
 			changed = true
 		}
 	}
-	if r.CompletedAt == 0 && !r.Manual && !queuedExecution {
+	for i := range r.Workers {
+		if r.CompletedAt == 0 && r.Config.Tasks[i].Verification != nil && r.Workers[i].Status == "completed" {
+			if done, _ := r.verificationState(i); !done {
+				verificationPending = true
+			}
+		}
+	}
+	if verificationPending {
+		r.CompletedAt = 0
+		r.Status = "waiting"
+		changed = true
+	}
+	if r.CompletedAt == 0 && !r.Manual && !queuedExecution && !verificationPending {
 		r.CompletedAt = now
 		r.Status = "failed"
 		r.Error = "应用在执行期间退出，未自动重发。请核对结果后重新运行。"
-		if !legacy && !slices.ContainsFunc(r.Workers, func(w OrchestrationWorker) bool { return w.Status != "completed" }) {
+		hasRecovery := slices.ContainsFunc(r.Config.Tasks, func(t WorkerTask) bool { return len(t.RecoveryOf) > 0 })
+		allPassed := true
+		for i, w := range r.Workers {
+			done, failed := r.verificationState(i)
+			if w.Status != "completed" || !done || failed {
+				allPassed = false
+				break
+			}
+		}
+		if !legacy && (!hasRecovery && allPassed || hasRecovery && r.recoveredGraphSuccessful()) {
 			r.Status = "completed"
 			r.Error = ""
 			r.Warning = "已从持久化回执恢复工作者结果，未重新调用协调者。"

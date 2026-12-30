@@ -21,27 +21,28 @@ type OrchestrationTask struct {
 	Held           bool   `json:"held,omitempty"`
 }
 type WorkerDispatch struct {
-	ExecutionFiles          []ExecutionFile `json:"executionFiles,omitempty"`
-	ExecutionWebSuccess     bool            `json:"executionWebSuccess,omitempty"`
-	ExecutionToolsTruncated bool            `json:"executionToolsTruncated,omitempty"`
-	ExecutionTools          []ExecutionTool `json:"executionTools,omitempty"`
-	ExecutionTranscript     []string        `json:"executionTranscript,omitempty"`
-	ForQuestion             string          `json:"forQuestion,omitempty"`
-	TerminalOutput          string          `json:"terminalOutput,omitempty"`
-	ID                      string          `json:"id"`
-	TaskID                  string          `json:"taskId"`
-	WorkerID                string          `json:"workerId"`
-	Agent                   string          `json:"agent"`
-	Surface                 string          `json:"surface"`
-	Status                  string          `json:"status"`
-	Attempt                 int             `json:"attempt"`
-	StartedAt               int64           `json:"startedAt"`
-	CompletedAt             int64           `json:"completedAt"`
-	Result                  string          `json:"result"`
-	Error                   string          `json:"error"`
-	StopReason              string          `json:"stopReason"`
-	TerminalID              string          `json:"terminalId"`
-	SessionID               string          `json:"sessionId"`
+	Verification            *VerificationRecord `json:"verification,omitempty"`
+	ExecutionFiles          []ExecutionFile     `json:"executionFiles,omitempty"`
+	ExecutionWebSuccess     bool                `json:"executionWebSuccess,omitempty"`
+	ExecutionToolsTruncated bool                `json:"executionToolsTruncated,omitempty"`
+	ExecutionTools          []ExecutionTool     `json:"executionTools,omitempty"`
+	ExecutionTranscript     []string            `json:"executionTranscript,omitempty"`
+	ForQuestion             string              `json:"forQuestion,omitempty"`
+	TerminalOutput          string              `json:"terminalOutput,omitempty"`
+	ID                      string              `json:"id"`
+	TaskID                  string              `json:"taskId"`
+	WorkerID                string              `json:"workerId"`
+	Agent                   string              `json:"agent"`
+	Surface                 string              `json:"surface"`
+	Status                  string              `json:"status"`
+	Attempt                 int                 `json:"attempt"`
+	StartedAt               int64               `json:"startedAt"`
+	CompletedAt             int64               `json:"completedAt"`
+	Result                  string              `json:"result"`
+	Error                   string              `json:"error"`
+	StopReason              string              `json:"stopReason"`
+	TerminalID              string              `json:"terminalId"`
+	SessionID               string              `json:"sessionId"`
 }
 type WorkerMessage struct {
 	ExecutionWants string `json:"executionWants,omitempty"`
@@ -83,27 +84,29 @@ type WorkerGate struct {
 	ResolvedAt   int64              `json:"resolvedAt"`
 }
 type WorkerTask struct {
-	When           string `json:"when,omitempty"`
-	NativeApproval bool   `json:"nativeApproval,omitempty"`
-	Comment        string `json:"comment,omitempty"`
-	Title          string `json:"title,omitempty"`
-	Surface        string `json:"surface,omitempty"`
-	ProjectPath    string `json:"projectPath,omitempty"`
-	WorkspacePath  string `json:"workspacePath,omitempty"`
-	NewWorktree    bool   `json:"newWorktree,omitempty"`
-	ChildWorktree  bool   `json:"childWorktree,omitempty"`
-	BaseBranch     string `json:"baseBranch,omitempty"`
-	SetupHash      string `json:"setupHash,omitempty"`
-	WorktreeName   string `json:"worktreeName,omitempty"`
-	ParentID       string `json:"parentId,omitempty"`
-	Prompt         string `json:"prompt"`
-	Agent          string `json:"agent"`
-	Model          string `json:"model"`
-	Effort         string `json:"effort"`
-	Fast           bool   `json:"fast"`
-	AllowEdits     bool   `json:"allowEdits"`
-	ReviewEdits    bool   `json:"reviewEdits"`
-	DependsOn      []int  `json:"dependsOn"`
+	RecoveryOf     []int             `json:"recoveryOf,omitempty"`
+	Verification   *TaskVerification `json:"verification,omitempty"`
+	When           string            `json:"when,omitempty"`
+	NativeApproval bool              `json:"nativeApproval,omitempty"`
+	Comment        string            `json:"comment,omitempty"`
+	Title          string            `json:"title,omitempty"`
+	Surface        string            `json:"surface,omitempty"`
+	ProjectPath    string            `json:"projectPath,omitempty"`
+	WorkspacePath  string            `json:"workspacePath,omitempty"`
+	NewWorktree    bool              `json:"newWorktree,omitempty"`
+	ChildWorktree  bool              `json:"childWorktree,omitempty"`
+	BaseBranch     string            `json:"baseBranch,omitempty"`
+	SetupHash      string            `json:"setupHash,omitempty"`
+	WorktreeName   string            `json:"worktreeName,omitempty"`
+	ParentID       string            `json:"parentId,omitempty"`
+	Prompt         string            `json:"prompt"`
+	Agent          string            `json:"agent"`
+	Model          string            `json:"model"`
+	Effort         string            `json:"effort"`
+	Fast           bool              `json:"fast"`
+	AllowEdits     bool              `json:"allowEdits"`
+	ReviewEdits    bool              `json:"reviewEdits"`
+	DependsOn      []int             `json:"dependsOn"`
 }
 
 func (t WorkerTask) needsExclusiveAccess() bool {
@@ -158,43 +161,44 @@ type WorkerExchange struct {
 	AnsweredAt        int64              `json:"answeredAt"`
 }
 type OrchestrationWorker struct {
-	ExecutionWants string           `json:"executionWants,omitempty"`
-	EditGranted    bool             `json:"editGranted,omitempty"`
-	Attached       bool             `json:"attached,omitempty"`
-	Inject         bool             `json:"inject,omitempty"`
-	TaskID         string           `json:"taskId,omitempty"`
-	DispatchID     string           `json:"dispatchId,omitempty"`
-	Attempt        int              `json:"attempt,omitempty"`
-	Failures       int              `json:"failures,omitempty"`
-	Outcome        string           `json:"outcome,omitempty"`
-	StopReason     string           `json:"stopReason,omitempty"`
-	Note           string           `json:"note,omitempty"`
-	SessionID      string           `json:"sessionId,omitempty"`
-	Thread         *CodexResume     `json:"thread,omitempty"`
-	SessionMode    string           `json:"sessionMode,omitempty"`
-	TerminalID     string           `json:"terminalId,omitempty"`
-	Owned          bool             `json:"owned,omitempty"`
-	TakenOver      bool             `json:"takenOver,omitempty"`
-	ResourceState  string           `json:"resourceState,omitempty"`
-	Setup          *AutomationCheck `json:"setup,omitempty"`
-	ID             string           `json:"id"`
-	Status         string           `json:"status"`
-	WorkspacePath  string           `json:"workspacePath"`
-	WorktreeID     string           `json:"worktreeId"`
-	WorktreeParent string           `json:"worktreeParent,omitempty"`
-	Branch         string           `json:"branch"`
-	Identity       string           `json:"identity"`
-	StartedAt      int64            `json:"startedAt"`
-	CompletedAt    int64            `json:"completedAt"`
-	ReleaseAt      int64            `json:"releaseAt"`
-	ClosedAt       int64            `json:"closedAt"`
-	KeepOpen       bool             `json:"keepOpen"`
-	Output         string           `json:"output"`
-	Error          string           `json:"error"`
-	Warning        string           `json:"warning"`
-	Tokens         int              `json:"tokens"`
-	Truncated      bool             `json:"truncated"`
-	Exchanges      []WorkerExchange `json:"exchanges"`
+	Verification   *VerificationRecord `json:"verification,omitempty"`
+	ExecutionWants string              `json:"executionWants,omitempty"`
+	EditGranted    bool                `json:"editGranted,omitempty"`
+	Attached       bool                `json:"attached,omitempty"`
+	Inject         bool                `json:"inject,omitempty"`
+	TaskID         string              `json:"taskId,omitempty"`
+	DispatchID     string              `json:"dispatchId,omitempty"`
+	Attempt        int                 `json:"attempt,omitempty"`
+	Failures       int                 `json:"failures,omitempty"`
+	Outcome        string              `json:"outcome,omitempty"`
+	StopReason     string              `json:"stopReason,omitempty"`
+	Note           string              `json:"note,omitempty"`
+	SessionID      string              `json:"sessionId,omitempty"`
+	Thread         *CodexResume        `json:"thread,omitempty"`
+	SessionMode    string              `json:"sessionMode,omitempty"`
+	TerminalID     string              `json:"terminalId,omitempty"`
+	Owned          bool                `json:"owned,omitempty"`
+	TakenOver      bool                `json:"takenOver,omitempty"`
+	ResourceState  string              `json:"resourceState,omitempty"`
+	Setup          *AutomationCheck    `json:"setup,omitempty"`
+	ID             string              `json:"id"`
+	Status         string              `json:"status"`
+	WorkspacePath  string              `json:"workspacePath"`
+	WorktreeID     string              `json:"worktreeId"`
+	WorktreeParent string              `json:"worktreeParent,omitempty"`
+	Branch         string              `json:"branch"`
+	Identity       string              `json:"identity"`
+	StartedAt      int64               `json:"startedAt"`
+	CompletedAt    int64               `json:"completedAt"`
+	ReleaseAt      int64               `json:"releaseAt"`
+	ClosedAt       int64               `json:"closedAt"`
+	KeepOpen       bool                `json:"keepOpen"`
+	Output         string              `json:"output"`
+	Error          string              `json:"error"`
+	Warning        string              `json:"warning"`
+	Tokens         int                 `json:"tokens"`
+	Truncated      bool                `json:"truncated"`
+	Exchanges      []WorkerExchange    `json:"exchanges"`
 }
 
 // Resetting tasks preserves compact provenance but no prompts or transcripts.
@@ -292,12 +296,15 @@ func (r OrchestrationRun) snapshot() OrchestrationRun {
 	r.Tasks = slices.Clone(r.Tasks)
 	r.Dispatches = slices.Clone(r.Dispatches)
 	for i := range r.Dispatches {
+		r.Dispatches[i].Verification = cloneVerification(r.Dispatches[i].Verification)
 		r.Dispatches[i].ExecutionFiles = slices.Clone(r.Dispatches[i].ExecutionFiles)
 		r.Dispatches[i].ExecutionTools = slices.Clone(r.Dispatches[i].ExecutionTools)
 		r.Dispatches[i].ExecutionTranscript = slices.Clone(r.Dispatches[i].ExecutionTranscript)
 	}
 	r.Grants = slices.Clone(r.Grants)
 	for i := range r.Grants {
+		r.Grants[i].Spec.Verification = cloneVerification(r.Grants[i].Spec.Verification)
+		r.Grants[i].Spec.RecoveryOf = slices.Clone(r.Grants[i].Spec.RecoveryOf)
 		r.Grants[i].Spec.DependsOn = slices.Clone(r.Grants[i].Spec.DependsOn)
 	}
 	r.Gates = slices.Clone(r.Gates)
@@ -306,6 +313,8 @@ func (r OrchestrationRun) snapshot() OrchestrationRun {
 		g.Options = slices.Clone(g.Options)
 		if g.Previous != nil {
 			t := *g.Previous
+			t.Verification = cloneVerification(t.Verification)
+			t.RecoveryOf = slices.Clone(t.RecoveryOf)
 			t.DependsOn = slices.Clone(t.DependsOn)
 			g.Previous = &t
 		}
@@ -315,6 +324,8 @@ func (r OrchestrationRun) snapshot() OrchestrationRun {
 		}
 		if g.Proposal != nil {
 			t := *g.Proposal
+			t.Verification = cloneVerification(t.Verification)
+			t.RecoveryOf = slices.Clone(t.RecoveryOf)
 			t.DependsOn = slices.Clone(t.DependsOn)
 			g.Proposal = &t
 		}
@@ -322,6 +333,7 @@ func (r OrchestrationRun) snapshot() OrchestrationRun {
 	r.Messages = slices.Clone(r.Messages)
 	r.Workers = append([]OrchestrationWorker{}, r.Workers...)
 	for i := range r.Workers {
+		r.Workers[i].Verification = cloneVerification(r.Workers[i].Verification)
 		if r.Workers[i].Thread != nil {
 			v := *r.Workers[i].Thread
 			r.Workers[i].Thread = &v
@@ -340,6 +352,8 @@ func (r OrchestrationRun) snapshot() OrchestrationRun {
 func cloneWorkerTasks(tasks []WorkerTask) []WorkerTask {
 	rows := append([]WorkerTask{}, tasks...)
 	for i := range rows {
+		rows[i].Verification = cloneVerification(rows[i].Verification)
+		rows[i].RecoveryOf = slices.Clone(rows[i].RecoveryOf)
 		rows[i].DependsOn = append([]int{}, rows[i].DependsOn...)
 	}
 	return rows

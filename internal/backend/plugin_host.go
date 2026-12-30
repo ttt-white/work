@@ -23,6 +23,7 @@ const (
 // Keep the capability table shared by host.has and dispatch. A method the host
 // doesn't implement is unavailable even to a fully trusted Worker.
 var pluginHostCapabilities = map[string]string{
+	"execution.verification.read": "agent:launch", "execution.verification.decide": "agent:launch", "execution.verification.retry": "agent:launch",
 	"service.presentation": "storage:own", "execution.sessions": "chat:read", "service.paths": "storage:own", "service.badge": "storage:own", "service.subscribe": "storage:own", "execution.delivery": "agent:launch", "service.migrate": "storage:own",
 	"execution.changes": "agent:launch", "execution.catalog": "agent:launch", "execution.scope": "agent:launch", "execution.resolve": "agent:launch", "execution.prepare": "agent:launch", "execution.start": "agent:launch", "execution.generate": "agent:launch", "execution.tasks": "agent:launch", "execution.topicTasks": "agent:launch", "execution.history": "agent:launch", "execution.ready": "agent:launch", "execution.feed": "agent:launch", "execution.control": "agent:launch", "execution.snapshots": "agent:launch", "execution.snapshot": "agent:launch", "execution.retryCandidates": "agent:launch", "execution.retryReadonly": "agent:launch", "plugins.queries": "agent:launch", "plugins.query": "agent:launch",
 

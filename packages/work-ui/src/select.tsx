@@ -91,8 +91,10 @@ function SelectContent({
           ref={layer.ref}
           data-slot="select-content"
           className={cn(
-            'border-floating-border bg-floating-surface text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-md border',
-            position === 'popper' && 'w-(--radix-select-trigger-width)',
+            'border-floating-border bg-popover text-popover-foreground shadow-floating relative z-[70] flex max-h-[min(240px,var(--radix-select-content-available-height))] max-w-(--radix-select-content-available-width) min-w-0 origin-(--radix-select-content-transform-origin) flex-col overflow-hidden rounded-md border',
+            // Leave room for the label and checkmark; only truncate at the width limit.
+            position === 'popper' &&
+              'w-max max-w-[min(24rem,var(--radix-select-content-available-width))] min-w-[min(var(--radix-select-trigger-width),var(--radix-select-content-available-width))]',
             className,
           )}
           position={position}

@@ -60,14 +60,26 @@ func (r *OrchestrationRun) blocked(id string) bool {
 func (r *OrchestrationRun) dependencies(i int) (ready, failed bool) {
 	ready = true
 	task := r.Config.Tasks[i]
+	if task.When == "any_success" {
+		anyPassed := false
+		for _, dep := range task.DependsOn {
+			done, failed := r.verificationState(dep)
+			if !done {
+				return false, false
+			}
+			if !failed && r.Workers[dep].Status == "completed" {
+				anyPassed = true
+			}
+		}
+		return anyPassed, !anyPassed
+	}
 	if task.When == "always" || task.When == "failure" {
 		anyFailed := false
 		for _, dep := range task.DependsOn {
-			w := r.Workers[dep]
-			if w.CompletedAt == 0 {
+			if done, _ := r.verificationState(dep); !done {
 				return false, false
 			}
-			if w.Status == "failed" {
+			if _, failed := r.verificationState(dep); failed && (r.Workers[dep].Status == "failed" || r.Workers[dep].Status == "completed" && r.Config.Tasks[dep].Verification != nil) {
 				anyFailed = true
 			}
 		}
@@ -75,10 +87,11 @@ func (r *OrchestrationRun) dependencies(i int) (ready, failed bool) {
 	}
 	for _, dep := range task.DependsOn {
 		w := r.Workers[dep]
-		if w.CompletedAt > 0 && w.Status != "completed" {
+		done, failed := r.verificationState(dep)
+		if failed {
 			return false, true
 		}
-		if w.Status != "completed" {
+		if !done || w.Status != "completed" {
 			ready = false
 		}
 	}
@@ -105,7 +118,12 @@ func (r *OrchestrationRun) readyTasks() (ready []int, changed bool) {
 					if r.Config.Tasks[i].When == "failure" {
 						reason = "前置任务未失败，跳过异常处理"
 					}
-					r.markStopped(i, "skipped", reason)
+					stopStatus := "skipped"
+					if r.Config.Tasks[i].When == "any_success" && !r.recoveryIdle(i) {
+						stopStatus = "failed"
+						reason = "所有候选尝试均未通过，恢复流程已耗尽"
+					}
+					r.markStopped(i, stopStatus, reason)
 					changed = true
 					again = true
 					continue
@@ -131,7 +149,9 @@ func (r *OrchestrationRun) readyTasks() (ready []int, changed bool) {
 	return
 }
 func (s *AppService) scheduleLocked(r *OrchestrationRun) {
- if r.Execution!=nil && r.Execution.PluginKey=="legacy.messages" {return}
+	if r.Execution != nil && r.Execution.PluginKey == "legacy.messages" {
+		return
+	}
 
 	o := &s.orchestration
 	if r.Legacy || r.CompletedAt != 0 {
@@ -164,6 +184,7 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 		}
 		return
 	}
+	s.scheduleVerificationLocked(r)
 	ready, changed := r.readyTasks()
 	// Reserve all newly ready manual dispatches in the same durable commit.
 	// Only ConfirmPaneReady may turn them into running workers.
@@ -224,7 +245,7 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 			return
 		}
 	}
-	if len(live.workers) > 0 || live.coordinating {
+	if len(live.workers) > 0 || live.coordinating || r.verificationWaiting() {
 		return
 	}
 	if r.Manual {
@@ -241,7 +262,7 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 	}
 	status := "completed"
 	for i, w := range r.Workers {
-		if w.Status == "skipped" && r.Config.Tasks[i].When == "failure" {
+		if r.recoveryHandled(i) || w.Status == "skipped" && (r.Config.Tasks[i].When == "failure" || r.Config.Tasks[i].When == "any_success") {
 			continue
 		}
 		if w.CompletedAt == 0 {
@@ -251,7 +272,9 @@ func (s *AppService) scheduleLocked(r *OrchestrationRun) {
 			}
 			return
 		}
-		if w.Status == "failed" || w.Status == "unconfirmed" || w.Status == "paused" {
+		if _, failed := r.verificationState(i); failed && r.Config.Tasks[i].Verification != nil && w.Status == "completed" {
+			status = "failed"
+		} else if w.Status == "failed" || w.Status == "unconfirmed" || w.Status == "paused" {
 			status = "failed"
 		} else if w.Status != "completed" && status == "completed" {
 			status = "cancelled"
@@ -359,6 +382,19 @@ func (o *orchestrationStore) workspaceBusy(r *OrchestrationRun, i int) bool {
 		identity = r.Workers[i].Identity
 		if path == "" {
 			return false
+		}
+	}
+	for _, other := range o.runs {
+		for j, w := range other.Workers {
+			if other.ID == r.ID && i == j {
+				continue
+			}
+			if w.Verification != nil && w.Verification.Status == "running" {
+				_, p := taskPaths(other.Config, other.Config.Tasks[j])
+				if path == p || identity != "" && identity == other.Tasks[j].TargetIdentity {
+					return true
+				}
+			}
 		}
 	}
 	for id, l := range o.live {
@@ -481,7 +517,8 @@ func (s *AppService) scheduleWorkspaceWaiters(except *OrchestrationRun) {
 		}
 		for i, task := range other.Tasks {
 			a := live.workers[i]
-			if !task.Manual && task.Status == "ready" || a != nil && a.parked && !task.Held {
+			v := other.Workers[i].Verification
+			if v != nil && v.Status == "pending" || !task.Manual && task.Status == "ready" || a != nil && a.parked && !task.Held {
 				waiting = append(waiting, other)
 				break
 			}
