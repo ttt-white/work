@@ -9,7 +9,7 @@ export const hostFiles = [
   'Sqlitecore.dll',
   'README.md',
   'licenses/THIRD-PARTY.txt',
-  ...['orca', 'esbuild', 'rscode'].map((name) => 'licenses/' + name + '.txt'),
+  ...['orca', 'esbuild', 'rscode', 'work'].map((name) => 'licenses/' + name + '.txt'),
 ];
 export function checkHostPE(bytes, name, subsystem) {
   assert(bytes.length >= 256 && bytes.toString('ascii', 0, 2) === 'MZ', name + ' PE');

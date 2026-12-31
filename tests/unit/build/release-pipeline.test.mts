@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -93,18 +93,37 @@ test('拒绝源目录和预制 SHA256SUMS 作为发行资产', (t) => {
   assert.throws(() => collectParts(root, output, source), /Invalid release asset/);
 });
 
+test('体积报告在 30 MB 及以下通过，使用新阈值展示状态', (t) => {
+  const { dir } = fixture(t);
+  const packages = join(dir, 'packages');
+  mkdirSync(packages);
+  for (const [name, bytes] of [
+    ['below.zip', 20_000_001],
+    ['exact.zip', 30_000_000],
+  ] as const) {
+    const path = join(packages, name);
+    writeFileSync(path, '');
+    truncateSync(path, bytes);
+  }
+  const report = sizeReport(packages, undefined);
+  assert.match(report, /30,000,000 字节/);
+  assert.match(report, /below\.zip.*通过/);
+  assert.match(report, /exact\.zip.*通过/);
+  assert.doesNotMatch(report, /⚠|主要占用/);
+});
+
 test('体积报告覆盖独立 ZIP，给出上一版差异和主要文件', (t) => {
   const { dir } = fixture(t);
   const packages = join(dir, 'packages');
   mkdirSync(packages);
   const payload = join(dir, 'payload');
-  writeFileSync(payload, Buffer.alloc(20_000_001));
+  writeFileSync(payload, Buffer.alloc(30_000_001));
   const file = 'work-plugin-1.0.0.zip';
   execFileSync('zip', ['-0', '-j', join(packages, file), payload]);
-  const report = sizeReport(packages, { tag_name: 'v0.1.0', assets: [{ name: 'work-plugin-0.9.0.zip', size: 19_000_000 }] });
-  assert.match(report, /超过 20 MB/);
+  const report = sizeReport(packages, { tag_name: 'v0.1.0', assets: [{ name: 'work-plugin-0.9.0.zip', size: 29_000_000 }] });
+  assert.match(report, /超过 30 MB/);
   assert.match(report, /v0.1.0/);
-  assert.match(report, /payload：20,000,001 B/);
+  assert.match(report, /payload：30,000,001 B/);
   assert.match(report, /\+1,000,/);
 });
 

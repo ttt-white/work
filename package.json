@@ -1,6 +1,6 @@
 {
   "name": "work",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -162,6 +162,7 @@
   "homepage": "https://ttt-white.github.io/work/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ttt-white/work-source.git"
-  }
+    "url": "git+https://github.com/ttt-white/work.git"
+  },
+  "license": "MIT"
 }

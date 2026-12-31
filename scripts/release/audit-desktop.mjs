@@ -4,10 +4,10 @@ import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Download sizes use decimal MB, matching the user's 20 MB notification limit.
-export const packageSizeLimit = 20_000_000;
+// Download sizes use decimal MB, matching the user's 30 MB notification limit.
+export const packageSizeLimit = 30_000_000;
 
-const licenses = ['esbuild', 'orca', 'rscode'].map((name) => 'licenses/' + name + '.txt');
+const licenses = ['esbuild', 'orca', 'rscode', 'work'].map((name) => 'licenses/' + name + '.txt');
 const common = ['frontend.zip', 'icon.png', ...licenses];
 const files = {
   darwin: [
@@ -53,7 +53,7 @@ export function reportPackageSizes(paths, { warn = console.warn } = {}) {
     const result = { name: basename(path), bytes, MB: +(bytes / 1_000_000).toFixed(2), overLimit: bytes > packageSizeLimit };
     if (result.overLimit)
       warn(
-        '包体积提醒：' + result.name + ' 为 ' + result.MB + ' MB，超过 20 MB。发布前须向用户说明体积、与上一版的差异及主要内容。',
+        '包体积提醒：' + result.name + ' 为 ' + result.MB + ' MB，超过 30 MB。发布前须向用户说明体积、与上一版的差异及主要内容。',
       );
     return result;
   });

@@ -200,8 +200,9 @@ export async function buildPlatform(os, key, { warm = false, prepared = false } 
     mkdirSync(src);
     copyFileSync(join('resources', target, 'bin', binary), join(src, binary));
     copyFileSync('scripts/release/CLI.md', join(src, 'README.md'));
+    copyFileSync('LICENSE', join(src, 'LICENSE'));
     copyFileSync('resources/licenses/orca.txt', join(src, 'orca-LICENSE.txt'));
-    run('zip', ['-q', '-X', resolve(dist, files.cli[target]), binary, 'README.md', 'orca-LICENSE.txt'], { cwd: src });
+    run('zip', ['-q', '-X', resolve(dist, files.cli[target]), binary, 'README.md', 'LICENSE', 'orca-LICENSE.txt'], { cwd: src });
   }
   if (os === 'linux') asset(join(out, 'linux-amd64'), 'install.sh');
   if (os === 'windows') asset(join(out, 'windows-amd64'), 'install.ps1');

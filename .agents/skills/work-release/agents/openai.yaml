@@ -1,4 +1,4 @@
 interface:
   display_name: 'Work 发布校验'
-  short_description: '发布 Work 前核对包内容、20 MB 体积提醒和源码边界'
+  short_description: '发布 Work 前核对包内容、30 MB 体积提醒和签名安全'
   default_prompt: '验证 Work 发行包的内容和体积，再按项目发布流程完成版本发布。'

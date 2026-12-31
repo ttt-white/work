@@ -40,7 +40,7 @@ export function sizeReport(dir, previous) {
   const lines = [
     '## Work ' + version + ' 下载包体积',
     '',
-    '阈值：20,000,000 字节；差异按上一正式版同平台、同格式下载包计算。',
+    '阈值：30,000,000 字节；差异按上一正式版同平台、同格式下载包计算。',
     '',
     '| 文件 | 字节 | 较上一正式版 | 状态 |',
     '| --- | ---: | ---: | --- |',
@@ -56,7 +56,7 @@ export function sizeReport(dir, previous) {
       : '无可比包';
     const over = bytes > packageSizeLimit;
     lines.push(
-      '| ' + name + ' | ' + bytes.toLocaleString('en-US') + ' | ' + difference + ' | ' + (over ? '⚠ 超过 20 MB' : '通过') + ' |',
+      '| ' + name + ' | ' + bytes.toLocaleString('en-US') + ' | ' + difference + ' | ' + (over ? '⚠ 超过 30 MB' : '通过') + ' |',
     );
     if (!over) continue;
     const message = name + '：' + bytes + ' 字节；较上一正式版 ' + difference;

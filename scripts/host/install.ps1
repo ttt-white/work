@@ -26,7 +26,7 @@ try {
   Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
   if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $PackageSha256) { throw 'Work Host package checksum mismatch.' }
   Add-Type -AssemblyName System.IO.Compression.FileSystem
-  $allowed = @('work-host.exe', 'work.exe', 'Sqlitecore.dll', 'README.md', 'licenses/THIRD-PARTY.txt', 'licenses/orca.txt', 'licenses/esbuild.txt', 'licenses/rscode.txt')
+  $allowed = @('work-host.exe', 'work.exe', 'Sqlitecore.dll', 'README.md', 'licenses/THIRD-PARTY.txt', 'licenses/orca.txt', 'licenses/esbuild.txt', 'licenses/rscode.txt', 'licenses/work.txt')
   $zip = [IO.Compression.ZipFile]::OpenRead($archive)
   try {
     $entries = @($zip.Entries | ForEach-Object { $_.FullName })

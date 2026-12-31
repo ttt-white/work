@@ -37,7 +37,7 @@ func unpack(t *testing.T) string {
 		"native/Wire.swift", "native/include/transport.h", "native/transport.c", "native/sdk.ts", "native/build.mjs",
 		".agents/skills/work-plugin-ui/SKILL.md", ".agents/skills/work-plugin-ui/agents/openai.yaml",
 		"work-ui.json", "check-work-ui.mjs", "ui/work-ui.css", "ui/work-ui-interactions.css",
-		"AGENTS.md", "README.md", "build.mjs", "check-ui.mjs", "components.json", "package.json", "pnpm-lock.yaml", "styles.mjs", "tsconfig.json", "ui-build.json",
+		"AGENTS.md", "README.md", "LICENSE", "build.mjs", "check-ui.mjs", "components.json", "package.json", "pnpm-lock.yaml", "styles.mjs", "tsconfig.json", "ui-build.json",
 		"src/panel.css", "src/panel.html", "src/panel.js", "src/sdk.ts", "src/work-plugin.json",
 		"src/note.json", "src/page.html", "src/page.js", "src/page.css", "src/notebook.react.mjs", "ui/page.tsx", "ui/notebook.react.tsx", "ui/use-note.ts",
 		"src/GEIST-LICENSE.txt", "src/SHADCN-LICENSE.md", "src/THIRD-PARTY.md",

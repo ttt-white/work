@@ -19,6 +19,7 @@ test('真实归档允许应用资源，拒绝夹带测试运行包、依赖、�
     };
     add('frontend.zip');
     add('licenses/orca.txt');
+    add('licenses/work.txt');
     const archive = join(root, target + '.tar.gz');
     const pack = () => execFileSync('tar', ['-czf', archive, '-C', contents, '.']);
     pack();
@@ -38,20 +39,23 @@ test('真实归档允许应用资源，拒绝夹带测试运行包、依赖、�
   }
 });
 
-test('下载包超过 20 MB 才提醒，临界值不提醒且重复文件只报告一次', (t) => {
+test('下载包超过 30 MB 才提醒，临界值不提醒且重复文件只报告一次', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'work-package-size-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  const below = join(root, 'below.dmg');
   const exact = join(root, 'exact.dmg');
   const over = join(root, 'over.dmg');
-  for (const path of [exact, over]) writeFileSync(path, '');
-  truncateSync(exact, 20_000_000);
-  truncateSync(over, 20_000_001);
+  for (const path of [below, exact, over]) writeFileSync(path, '');
+  truncateSync(below, 20_000_001);
+  truncateSync(exact, 30_000_000);
+  truncateSync(over, 30_000_001);
   const warnings: string[] = [];
-  const sizes = reportPackageSizes([exact, over, over], { warn: (message: string) => warnings.push(message) });
+  const sizes = reportPackageSizes([below, exact, over, over], { warn: (message: string) => warnings.push(message) });
   assert.deepEqual(
     sizes.map((item: { overLimit: boolean }) => item.overLimit),
-    [false, true],
+    [false, false, true],
   );
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /over\.dmg/);
+  assert.match(warnings[0], /超过 30 MB/);
 });

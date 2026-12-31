@@ -161,9 +161,13 @@ pnpm plugin:pack       # 在 build/plugins/ 生成开发包 ZIP
 
 ## 源码开发
 
+源码和发行版本统一维护于公开仓库 [ttt-white/work](https://github.com/ttt-white/work)，采用 [MIT 许可证](LICENSE)。第三方资源沿用各自许可，相关声明保留在资源目录中。
+
 桌面端使用 [MyGo](https://mygo.run/zh/docs/getting-started)、React 19、TypeScript、Vite 和 Tailwind CSS 4。需要 [Go 1.27.5 或更高版本](go.mod)、Node.js 24+、pnpm 10+、Git 和平台对应的 WebView。macOS 自带 WKWebView，Windows 需要 WebView2；Linux 源码构建需要 GTK 4.14+ 和 WebKitGTK 6.0。无界面 Windows 主机无需 WebView2，见[主机说明](scripts/host/README.md)。
 
 ```sh
+git clone https://github.com/ttt-white/work.git
+cd work
 pnpm install --frozen-lockfile
 pnpm dev          # 运行桌面应用，启动 Vite 热更新
 ```

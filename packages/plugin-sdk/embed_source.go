@@ -15,7 +15,7 @@ import (
 // Allowlist both the editable sources and the offline panel. Never include
 // unrelated hidden files, dependency directories or a local developer's dist/.
 //
-//go:embed AGENTS.md README.md package.json pnpm-lock.yaml tsconfig.json components.json build.mjs styles.mjs check-ui.mjs ui-build.json
+//go:embed AGENTS.md README.md LICENSE package.json pnpm-lock.yaml tsconfig.json components.json build.mjs styles.mjs check-ui.mjs ui-build.json
 //go:embed .agents/skills/work-plugin-ui/SKILL.md .agents/skills/work-plugin-ui/agents/openai.yaml
 //go:embed src/work-plugin.json src/panel.html src/panel.css src/panel.js src/sdk.ts
 //go:embed src/note.json src/page.html src/page.js src/page.css src/notebook.react.mjs ui/page.tsx ui/notebook.react.tsx ui/use-note.ts

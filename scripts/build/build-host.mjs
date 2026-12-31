@@ -73,7 +73,7 @@ export async function buildHost({ out = 'build/host', key } = {}) {
     copyFileSync('scripts/host/README.md', join(stage, 'README.md'));
     mkdirSync(join(stage, 'licenses'));
     writeFileSync(join(stage, 'licenses/THIRD-PARTY.txt'), licenseNotices(env));
-    for (const name of ['orca', 'esbuild', 'rscode'])
+    for (const name of ['orca', 'esbuild', 'rscode', 'work'])
       copyFileSync('resources/licenses/' + name + '.txt', join(stage, 'licenses', name + '.txt'));
     const files = assets();
     const archive = resolve(out, files.host);
