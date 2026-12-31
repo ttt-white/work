@@ -1,7 +1,7 @@
 import { digest, sourceDigest, treeDigest } from './fingerprint.mjs';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sdkArchiveFiles } from '../sdk-archive.mjs';
+import { sdkArchiveFiles } from '../build/sdk-archive.mjs';
 
 export { digest };
 export const proofPath = (out, target) => join(out, '.work-build', target + '.json');

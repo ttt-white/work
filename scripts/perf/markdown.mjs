@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { getSchema } from '@tiptap/core';
-import { markdownWriter, parseMarkdownSource, richExtensions } from '../../src/chat/lib/markdown-document.ts';
+import { markdownWriter, parseMarkdownSource, richExtensions } from '../../src/chat/features/markdown/lib/markdown-document.ts';
 
 const schema = getSchema(richExtensions);
 const median = (samples) => samples.toSorted((a, b) => a - b)[Math.floor(samples.length / 2)];

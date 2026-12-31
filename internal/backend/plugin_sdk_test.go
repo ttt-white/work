@@ -163,7 +163,7 @@ func TestPluginSDKReactMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: filepath.Join(dir, "src")}).Manifest
-	if m.Engine != ">=1.6.0" || m.Execution != "trusted-ui" || !s.db.Installed[m.Key].trustsReact() {
+	if m.Engine != ">=0.1.0" || m.Execution != "trusted-ui" || !s.db.Installed[m.Key].trustsReact() {
 		t.Fatal("unexpected generated trust or manifest", m)
 	}
 	panel, err := m.FindAsset("panels", "notes")
@@ -197,7 +197,7 @@ func TestPluginSDKDeclarativeMenu(t *testing.T) {
 	}
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: filepath.Join(dir, "src")}).Manifest
 	page, err := m.FindAsset("leftSidebar", "notes")
-	if err != nil || m.Engine != ">=1.7.0" || m.Execution != "sandboxed-ui" || page.Frame != "declarative" || page.Entry != "note.json" {
+	if err != nil || m.Engine != ">=0.1.0" || m.Execution != "sandboxed-ui" || page.Frame != "declarative" || page.Entry != "note.json" {
 		t.Fatal(err, m, page)
 	}
 	panel, err := m.FindAsset("panels", "notes")
@@ -241,7 +241,7 @@ func TestPluginDeclarativeDashboardAccess(t *testing.T) {
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	for file, contents := range map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"dash","name":"Dashboard","version":"1.0.0","execution":"declarative","engines":{"work":">=1.7.0"},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"stats","title":"概览","frame":"declarative","entry":"view.json"}]},"leftSidebar":[{"panel":"stats","title":"概览"}]}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"dash","name":"Dashboard","version":"1.0.0","execution":"declarative","engines":{"work":">=0.1.0"},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"stats","title":"概览","frame":"declarative","entry":"view.json"}]},"leftSidebar":[{"panel":"stats","title":"概览"}]}`,
 		"view.json":        `{"view":"dashboard","title":"概览","field":"stats","fields":[{"id":"total","label":"总数"}]}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0600); err != nil {

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PluginService } from '../../mygo';
 import { useShellActions } from '../store';
-import { IS_MAC, workbenchShortcutTargetAllows } from '../lib/workbench-shortcuts';
+import { IS_MAC, workbenchShortcutTargetAllows } from '../shared/lib/workbench-shortcuts';
 import { Button } from '../ui/button';
 import { usePlugins, refreshPlugins } from './client';
 import { releaseKey } from './model';
-import { catalogName, catalogSources, entryMatches, marketEntries } from './market';
-import { MarketFrame } from './market-frame';
-import { useMarketSplit, usePluginBrowseList } from './browse';
-import { useMarketCards, useMarketContent } from './market-loader';
-import { useMarketOperations } from './use-market-operations';
-import { clearSuggestion, suggestedPluginSearch } from './suggestion-preferences';
+import { catalogName, catalogSources, entryMatches, marketEntries } from './market/market';
+import { MarketFrame } from './market/market-frame';
+import { useMarketSplit, usePluginBrowseList } from './market/browse';
+import { useMarketCards, useMarketContent } from './market/market-loader';
+import { useMarketOperations } from './market/use-market-operations';
+import { clearSuggestion, suggestedPluginSearch } from './market/suggestion-preferences';
 import {
   catalogCategories,
   matchesPluginFilter,
@@ -18,11 +18,11 @@ import {
   pluginFilterSize,
   reconcilePluginFilter,
   type CatalogTab,
-} from './catalog-filter';
-import { MarketActions, MarketPreferences } from './market-actions';
-import { CatalogNotice, EmptyMarket } from './market-feedback';
-import { MarketToolbar } from './market-toolbar';
-import { MarketResults } from './market-results';
+} from './market/catalog-filter';
+import { MarketActions, MarketPreferences } from './market/market-actions';
+import { CatalogNotice, EmptyMarket } from './market/market-feedback';
+import { MarketToolbar } from './market/market-toolbar';
+import { MarketResults } from './market/market-results';
 
 export default function PluginCenter({ embedded = false, target }: { embedded?: boolean; target?: string | null | undefined }) {
   const actions = useShellActions();

@@ -13,11 +13,11 @@
   "iconLibrary": "lucide",
   "rtl": false,
   "aliases": {
-    "components": "@/chat/components",
+    "components": "@/chat/shared/components",
     "utils": "@/lib/class-names",
     "ui": "@/chat/ui",
     "lib": "@/lib",
-    "hooks": "@/chat/lib"
+    "hooks": "@/chat/shared/lib"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

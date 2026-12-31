@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const directory = resolve(
-  process.env.WORK_MD_BOT_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/work-md-bot/dist/work-md-bot/', import.meta.url)),
+  process.env.WORK_MD_BOT_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/文档流程助手/dist/', import.meta.url)),
 );
 export const source = readFileSync(resolve(directory, 'messages.react.js'), 'utf8');
 
@@ -23,10 +23,11 @@ export function fixture({ source }) {
     name: 'Work MD Bot',
     version: '0.1.0',
     hash: 'md-fixture',
-    engine: '>=1.14.0',
+    pluginApi: 0,
+    engine: '>=0.1.0',
     execution: 'trusted-worker',
     main: 'worker.mjs',
-    service: { scope: 'application', protocol: 1 },
+    service: { scope: 'application', protocol: 0 },
     capabilities: ['storage:own', 'workspace:read', 'agent:launch', 'notifications:show'],
     problems: [],
     images: [],
@@ -98,7 +99,7 @@ export function fixture({ source }) {
             trusted: true,
             reactTrustHash: manifest.hash,
             running: true,
-            grants: manifest.capabilities.map((capability) => ({ capability, project: '', identity: '' })),
+            grants: manifest.capabilities.map((capability) => ({ capability })),
             settings: {},
             badge: 0,
           },

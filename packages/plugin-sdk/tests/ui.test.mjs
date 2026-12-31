@@ -140,11 +140,12 @@ function sandbox(t) {
   writeFileSync(
     join(dir, 'src/work-plugin.json'),
     JSON.stringify({
-      manifestVersion: 2,
+      manifestVersion: 0,
+      pluginApi: 0,
       id: 'test-plugin',
       name: '构建示例',
       version: '1.0.0',
-      engines: { work: '>=1.4.0' },
+      engines: { work: '>=0.1.0' },
       execution: 'sandboxed-ui',
       contributes: { panels: [{ id: 'mini', title: '侧栏', entry: 'mini.html' }] },
     }),
@@ -155,7 +156,7 @@ function sandbox(t) {
   return { dir, build };
 }
 
-test('只发布 Work v2 单清单，拒绝混用旧清单和旧权限格式', (t) => {
+test('只发布 Work v0 单清单，拒绝混用旧清单和旧权限格式', (t) => {
   const { dir, build } = sandbox(t);
   const file = join(dir, 'src/work-plugin.json');
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
@@ -171,7 +172,16 @@ test('只发布 Work v2 单清单，拒绝混用旧清单和旧权限格式', (t
     assert.match(result.stderr, /仅支持 work-plugin.json/);
     rmSync(path);
   }
-  for (const invalid of [{ manifestVersion: 1 }, { engines: {} }, { capabilities: [{ kind: 'storage:own' }] }]) {
+  for (const invalid of [
+    { manifestVersion: undefined },
+    { manifestVersion: 2 },
+    { pluginApi: undefined },
+    { pluginApi: null },
+    { pluginApi: 1 },
+    { engines: { work: '>=1.14.0' } },
+    { engines: {} },
+    { capabilities: [{ kind: 'storage:own' }] },
+  ]) {
     writeFileSync(file, JSON.stringify({ ...manifest, ...invalid }));
     const result = build();
     assert.equal(result.status, 1);
@@ -229,7 +239,7 @@ test('侧栏、菜单和聊天任务可分别设置初始开关，错误值不�
   const { dir, build } = sandbox(t);
   const file = join(dir, 'src/work-plugin.json');
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
-  manifest.engines.work = '>=1.5.0';
+  manifest.engines.work = '>=0.1.0';
   manifest.contributes.panels[0].defaultEnabled = false;
   manifest.leftSidebar = [{ panel: 'mini', title: '完整页面', defaultEnabled: true }];
   manifest.commands = [{ id: 'mini', title: '起草', slash: 'mini', template: '{{input}}', defaultEnabled: false }];
@@ -251,6 +261,42 @@ test('侧栏、菜单和聊天任务可分别设置初始开关，错误值不�
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /defaultEnabled/);
     assert.deepEqual(JSON.parse(readFileSync(published, 'utf8')), manifest);
+  }
+});
+
+test('只读预览独立构建，拒绝无效格式、普通编辑器字段和非沙箱入口', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  const preview = { id: 'archive', entry: 'mini.html', extensions: ['.tar.gz', '.TGZ'] };
+  const write = (providers, overrides = {}) =>
+    writeFileSync(file, JSON.stringify({ ...manifest, contributes: { previewProviders: providers }, ...overrides }));
+  write([preview, { ...preview, id: 'documents', title: '文档', frame: 'iframe', extensions: ['.docx'], defaultEnabled: false }]);
+  const first = build();
+  assert.equal(first.status, 0, first.stderr);
+  const output = join(dir, 'dist', manifest.id);
+  const before = readFileSync(join(output, 'work-plugin.json'));
+  assert.deepEqual(JSON.parse(before).contributes.previewProviders[0], preview);
+  assert.equal(JSON.parse(before).contributes.panels, undefined);
+  assert.ok(readFileSync(join(output, 'mini.js')).length > 0);
+  for (const [providers, overrides] of [
+    [[preview], { execution: 'trusted-worker', main: 'mini.js' }],
+    [[preview], { execution: 'trusted-ui' }],
+    [[preview, preview]],
+    [[{ ...preview, contentKind: 'bytes' }]],
+    [[{ ...preview, frame: 'react', entry: 'mini.js' }]],
+    [[{ ...preview, entry: '../mini.html' }]],
+    [[{ ...preview, entry: 'missing.html' }]],
+    [[{ ...preview, entry: 'mini.js' }]],
+    [[{ ...preview, extensions: ['.zip', '.ZIP'] }]],
+    [[{ ...preview, extensions: [] }]],
+    [[{ ...preview, extensions: ['*'] }]],
+  ]) {
+    write(providers, overrides);
+    const rejected = build();
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /文件预览/);
+    assert.deepEqual(readFileSync(join(output, 'work-plugin.json')), before);
   }
 });
 
@@ -304,7 +350,7 @@ test('React 入口复用注入的 hooks 与 JSX，支持双入口和独立菜单
     export default function Page({work,visible}) { const [v]=useState('draft'); return <p>{work.surface} {String(visible)} {v}</p> }`,
   );
   const write = (m) => writeFileSync(file, JSON.stringify(m));
-  const mixed = { ...manifest, execution: 'trusted-ui', engines: { work: '>=1.6.0' }, leftSidebar: [menu] };
+  const mixed = { ...manifest, execution: 'trusted-ui', engines: { work: '>=0.1.0' }, leftSidebar: [menu] };
   write(mixed);
   const first = build();
   assert.equal(first.status, 0, first.stderr);
@@ -359,7 +405,7 @@ test('声明式入口支持独立 JSON、共享面板和纯数据项目，错误
   const note = { view: 'note', title: '我的笔记', field: 'note' };
   const mixed = {
     ...manifest,
-    engines: { work: '>=1.7.0' },
+    engines: { work: '>=0.1.0' },
     capabilities: ['storage:own'],
     leftSidebar: [{ panel: 'mini', title: '菜单', entry, frame: 'declarative' }],
   };
@@ -401,7 +447,7 @@ test('声明式入口支持独立 JSON、共享面板和纯数据项目，错误
     ],
     [{ ...pure, main: 'mini.js' }, note],
     [{ ...pure, capabilities: [] }, note],
-    [{ ...pure, engines: { work: '>=1.6.0' } }, note],
+    [{ ...pure, engines: { work: '>=0.2.0' } }, note],
   ]) {
     write(m, v);
     const result = build();
@@ -419,13 +465,13 @@ test('聊天模板离线构建验证接口、Worker、固定 provider 和管理�
     join(dir, 'src/worker.mjs'),
     "export function activate(work){work.panels.handle('work.chat.business',()=>({state:{revision:'one'}}));}",
   );
-  const view = { view: 'chat', extends: 'work.workspace.chat@1', title: '业务问答', provider: 'business', tools: 'mini' };
+  const view = { view: 'chat', extends: 'work.workspace.chat@0', title: '业务问答', provider: 'business', tools: 'mini' };
   const manifest = {
     ...previous,
     execution: 'trusted-worker',
     main: 'worker.mjs',
     capabilities: ['storage:own', 'agent:launch'],
-    engines: { work: '>=1.10.0' },
+    engines: { work: '>=0.1.0' },
     leftSidebar: [{ panel: 'mini', title: '业务问答', entry, frame: 'declarative' }],
   };
   const write = (m, v) => {
@@ -437,7 +483,7 @@ test('聊天模板离线构建验证接口、Worker、固定 provider 和管理�
   assert.equal(result.status, 0, result.stderr);
   const artifact = join(dir, 'dist/test-plugin', entry);
   for (const [m, v] of [
-    [{ ...manifest, engines: { work: '>=1.9.0' } }, view],
+    [{ ...manifest, engines: { work: '>=0.2.0' } }, view],
     [{ ...manifest, execution: 'sandboxed-ui' }, view],
     [{ ...manifest, capabilities: ['storage:own'] }, view],
     [manifest, { ...view, extends: 'work.workspace.chat@2' }],
@@ -452,7 +498,7 @@ test('聊天模板离线构建验证接口、Worker、固定 provider 和管理�
   }
 });
 
-test('1.11 React 入口与宿主共用焦点和 Esc 栈', async (t) => {
+test('React 入口与宿主共用焦点和 Esc 栈', async (t) => {
   const { dir, build } = sandbox(t);
   const file = join(dir, 'src/work-plugin.json');
   const m = JSON.parse(readFileSync(file, 'utf8'));
@@ -460,7 +506,7 @@ test('1.11 React 入口与宿主共用焦点和 Esc 栈', async (t) => {
     file,
     JSON.stringify({
       ...m,
-      engines: { work: '>=1.11.0' },
+      engines: { work: '>=0.1.0' },
       execution: 'trusted-ui',
       contributes: { panels: [{ id: 'mini', title: '层', entry: 'layer.react.js', frame: 'react' }] },
     }),
@@ -491,19 +537,19 @@ test('应用服务校验版本、执行模式、握手协议和迁移声明', (t
   const m = JSON.parse(readFileSync(file, 'utf8'));
   const base = {
     ...m,
-    engines: { work: '>=1.11.0' },
+    engines: { work: '>=0.1.0' },
     execution: 'trusted-worker',
     main: 'worker.mjs',
-    service: { scope: 'application', protocol: 1, migrations: ['work.messages.v1'] },
+    service: { scope: 'application', protocol: 0 },
   };
   writeFileSync(join(dir, 'src/worker.mjs'), 'export function activate(){}');
   for (const bad of [
-    { ...base, engines: { work: '>=1.10.0' } },
     { ...base, execution: 'trusted-ui' },
     { ...base, main: undefined },
-    { ...base, service: { scope: 'window', protocol: 1 } },
-    { ...base, service: { scope: 'application', protocol: 2 } },
-    { ...base, service: { ...base.service, migrations: ['../data'] } },
+    { ...base, service: { scope: 'window', protocol: 0 } },
+    { ...base, service: { scope: 'application' } },
+    { ...base, service: { scope: 'application', protocol: 1 } },
+    { ...base, service: { ...base.service, migrations: ['work.messages.v1'] } },
     { ...base, service: { ...base.service, unknown: true } },
   ]) {
     writeFileSync(file, JSON.stringify(bad));
@@ -530,15 +576,14 @@ test('MCP 构建校验显式可信应用服务、面板引用与输入声明', (
   };
   const base = {
     ...m,
-    engines: { work: '>=1.14.0' },
+    engines: { work: '>=0.1.0' },
     execution: 'trusted-worker',
     main: 'worker.mjs',
-    service: { scope: 'application', protocol: 1 },
+    service: { scope: 'application', protocol: 0 },
     mcpServers: [server],
   };
   writeFileSync(join(dir, 'src/worker.mjs'), 'export function activate(){}');
   for (const bad of [
-    { ...base, engines: { work: '>=1.13.0' } },
     { ...base, service: undefined },
     { ...base, mcpServers: [{ ...server, panel: 'missing' }] },
     { ...base, mcpServers: [server, server] },

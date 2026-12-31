@@ -16,12 +16,12 @@ func (s *PluginService) retryPluginReadonly(ctx context.Context, w *pluginWorker
 	o := &s.app.orchestration
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	r, i, e := o.executionTask(p.Ref)
+	r, i, e := o.ownedExecutionTask(p.Ref, w.manifest.Key)
 	if e != nil {
 		return e
 	}
 	window, ok := o.executionRetryWindows[r.ID]
-	if !ok || r.Execution.PluginKey != w.manifest.Key || r.Execution.Scheduled || r.Execution.OriginSeq != 0 || r.CompletedAt == 0 || r.Status != "failed" || o.dirty[r.ID] || o.live[r.ID] != nil || r.Manual || r.Legacy || len(r.Gates) > 0 {
+	if !ok || r.Execution.Scheduled || r.Execution.OriginSeq != 0 || r.CompletedAt == 0 || r.Status != "failed" || o.dirty[r.ID] || o.live[r.ID] != nil || r.Manual || r.Legacy || len(r.Gates) > 0 {
 		return errWorkerGone
 	}
 	target := -1

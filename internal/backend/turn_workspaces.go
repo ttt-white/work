@@ -61,12 +61,24 @@ func (p *ProjectStore) forgetProject(path string) {
 	}
 	delete(p.knownBranch, path)
 	delete(p.listedWorktrees, path)
+	p.chatRewinds = slices.DeleteFunc(p.chatRewinds, func(c *chatCheckpoint) bool { return c.scope.Path == path })
+	for c := range p.rewindActive {
+		if c.scope.Path == path {
+			p.rewindActive[c] = false
+		}
+	}
 	maps.DeleteFunc(p.chatHandoffs, func(_ chatOwner, h *chatHandoff) bool { return h.path == path })
 }
 
 func (p *ProjectStore) closeChatWindow(window int) {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
+	p.chatRewinds = slices.DeleteFunc(p.chatRewinds, func(c *chatCheckpoint) bool { return c.owner.window == window })
+	for c := range p.rewindActive {
+		if c.owner.window == window {
+			p.rewindActive[c] = false
+		}
+	}
 	maps.DeleteFunc(p.chatHandoffs, func(owner chatOwner, _ *chatHandoff) bool { return owner.window == window })
 }
 
@@ -122,6 +134,11 @@ func (p *ProjectStore) beginTurn(ctx context.Context, req TurnRequest, target *a
 		p.Turns = make(map[string]int)
 	}
 	p.Turns[req.Path]++
+	for c := range p.rewindActive {
+		if overlappingWorkspaces(c.scope.Path, req.Path) {
+			p.rewindActive[c] = false
+		}
+	}
 	return func(success bool) {
 		p.Mu.Lock()
 		defer p.Mu.Unlock()

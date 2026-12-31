@@ -27,7 +27,7 @@ func saveDisk(t *testing.T, path string, data any) {
 	}
 }
 func TestAutomationRecovery(t *testing.T) {
-	for _, scenario := range []string{"pending", "stale", "expired", "paused", "manual", "cancel", "already dispatched", "legacy run", "legacy config"} {
+	for _, scenario := range []string{"pending", "stale", "expired", "paused", "manual", "cancel", "already dispatched", "legacy run", "legacy config", "legacy botSource"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, c, bin := automationFixture(t)
 			c.Rule = "0 12 * * *"
@@ -61,7 +61,9 @@ func TestAutomationRecovery(t *testing.T) {
 			detailFile := filepath.Join(dir, "automation-runs", r.ID+".json")
 			detail := map[string]any{"run": r, "config": c}
 			field, legacy := strings.CutPrefix(scenario, "legacy ")
-			if legacy {
+			if field == "botSource" {
+				detail[field] = map[string]string{"topicId": "old"}
+			} else if legacy {
 				b, err := json.Marshal(detail[field])
 				if err != nil {
 					t.Fatal(err)
@@ -153,6 +155,12 @@ func TestAutomationConfigurationReplacement(t *testing.T) {
 // A legacy target can have a valid registered project and the same CLI as a
 // normal task. Neither a pending occurrence nor its next tick may run there.
 func TestAutomationRetiresLegacyTargets(t *testing.T) {
+	for _, field := range []string{"botId", "bot", "botSource", "executionSource"} {
+		t.Run(field, func(t *testing.T) { testRetiredAutomation(t, field) })
+	}
+}
+
+func testRetiredAutomation(t *testing.T, field string) {
 	s, c, bin := automationFixture(t)
 	live := saveAutomation(t, s, c)
 	other := saveAutomation(t, s, c)
@@ -168,16 +176,27 @@ func TestAutomationRetiresLegacyTargets(t *testing.T) {
 	}
 	runFile := filepath.Join(dir, "automation-runs", pending.ID+".json")
 	saveDisk(t, runFile, backend.AutomationRunDetail{Run: pending, Config: c, Output: "原记录"})
-	type legacyConfig struct {
-		backend.AutomationConfig
-		Target string `json:"botId"`
-		Extra  string `json:"legacySetting"`
+	old, err := json.Marshal(other)
+	if err != nil {
+		t.Fatal(err)
 	}
-	type savedTask struct {
-		backend.Automation
-		Config legacyConfig `json:"config"`
+	var retiredTask map[string]json.RawMessage
+	if err := json.Unmarshal(old, &retiredTask); err != nil {
+		t.Fatal(err)
 	}
-	tasks := []savedTask{{live, legacyConfig{c, "", ""}}, {other, legacyConfig{c, "retired-target", "保留此值"}}}
+	if field == "botId" {
+		retiredTask["config"], err = json.Marshal(struct {
+			backend.AutomationConfig
+			Target string `json:"botId"`
+			Extra  string `json:"legacySetting"`
+		}{c, "retired-target", "保留此值"})
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		retiredTask[field] = json.RawMessage(`{"pluginKey":"local.test","topicId":"old","opaque":9007199254740993}`)
+	}
+	tasks := []any{live, retiredTask}
 	saveDisk(t, file, map[string]any{"version": 1, "automations": tasks, "runs": []any{pending, map[string]any{"id": "legacy-orphan", "botId": "old-target", "automationId": "gone"}}})
 	original, err := os.ReadFile(file)
 	if err != nil {

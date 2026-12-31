@@ -33,7 +33,7 @@ Work 是一款多智能体开发工作台，默认提供 macOS Apple 芯片和 W
 
 点「添加项目 → 浏览文件夹…」选择本机 Git 仓库，或用「从 URL 克隆…」拉取项目。先在聊天里试一个只读任务，例如「找到全局搜索的入口和测试文件，说明快捷键在哪里注册」。
 
-在本机桌面端打开「消息 → Work Bot」即可提问。选择项目后，明确的执行请求默认按只读权限派单。需要先看分工时，可在「Work Bot 设置 → 本机」开启「派单前先确认建议」。消息页右上角可打开收件箱和 Work Bot 设置，右侧面板支持折叠和调宽。收件箱可处理提问和交付，输入框的「＋」可创建协作卡片或自定义任务，话题右上角可设置定时跟进。详见 [Work Bot 使用说明与九格执行规则](docs/work-bot-plan.md) 和 [Bot 场景对照与界面实测](docs/work-bot-migration.md)。
+在本机桌面端打开「消息 → Work Bot」即可提问。选择项目后，明确的执行请求默认按只读权限派单。需要先看分工时，可在「Work Bot 设置 → 本机」开启「派单前先确认建议」。消息页右上角可打开收件箱和 Work Bot 设置，右侧面板支持折叠和调宽。收件箱可处理提问和交付，输入框的「＋」可创建协作卡片或自定义任务，话题右上角可设置定时跟进。详见 [Work Bot 使用说明与九格执行规则](docs/archive/work-bot-plan.md) 和 [Bot 场景对照与界面实测](docs/archive/work-bot-migration.md)。
 
 ![Work 桌面工作区，左侧切换项目和工作树，中间查看 Codex 回复，右侧浏览项目文件](homepage/public/workspace.webp)
 
@@ -104,28 +104,30 @@ work skills --help
 
 ## 插件
 
+[插件能做什么，哪些功能已经跑通](docs/guides/plugin-design-and-capabilities.md) · [插件安装与权限](docs/guides/work-plugin.md) · [SDK 开发指南](packages/plugin-sdk/README.md)
+
 在本机桌面端从侧栏或「设置 → 插件」打开市场。默认订阅的 [Work 插件目录](https://github.com/ttt-white/work-plugin)包含钉钉助手、TAPD、工作日历和构建中心。安装前请核对来源和权限。也可在「插件设置 → 目录来源」管理订阅，或从本地文件夹、Git URL 添加插件。
 
 在「详情 → 插件功能」分别开关聊天任务、右侧的「侧栏面板」和左侧的「菜单面板」。停用插件会保留这些选择。文件图标主题可在「设置 → 外观 → 文件图标主题」切换，应用到文件树、标签、搜索结果和 Git 更改列表。
 
-> 卸载会清除插件的私有存储，请先备份。旧格式插件升级后会停用并保留数据。升级会移除内置「转为任务」和旧版 Orca 目录，已保存的独立自动化继续运行。
+> 卸载会移除插件设置和授权，保留私有键值数据。旧格式插件升级后会停用并保留数据。升级会移除内置「转为任务」和旧版 Orca 目录，已保存的独立自动化继续运行。
 
 ### 开发自己的插件
 
 进入「插件 → 添加插件 → 插件开发公共包」。可以下载离线 ZIP，也可以填写名称和唯一 ID，选择菜单渲染方式后点「生成到当前项目」。Work 在 `plugins/<id>/` 下生成示例，保留已有目录和修改。
 
-仓库中的 `work-plugin` 1.7.0 使用一份 [`work-plugin.json` v2 清单](packages/plugin-sdk/src/work-plugin.json)声明权限、面板、菜单页面、命令和设置。旧版双清单和 Orca 插件无法加载。
+仓库中的 [`work-plugin`](packages/plugin-sdk/package.json) 使用一份 [`work-plugin.json` v2 清单](packages/plugin-sdk/src/work-plugin.json)声明权限、面板、菜单页面、命令和设置。旧版双清单和 Orca 插件无法加载。
 
 | 菜单渲染方式 | 适用场景 | 示例入口 |
 | --- | --- | --- |
 | 沙箱 iframe（默认） | 在独立页面中运行，已有 iframe 插件可以继续使用 | [`ui/page.tsx`](packages/plugin-sdk/ui/page.tsx) |
 | [声明式界面](packages/plugin-sdk/README.md#声明式界面) | 用 JSON 配置内置的笔记、清单、表单或只读仪表盘 | [`src/note.json`](packages/plugin-sdk/src/note.json) |
-| [宿主 React](packages/plugin-sdk/README.md#选择-iframe-或宿主-react) | 使用宿主 React 和 Hooks，可访问工作台数据与本机接口。只在完全信任该版本后单独授权 | [`ui/notebook.react.tsx`](packages/plugin-sdk/ui/notebook.react.tsx) |
+| [宿主 React](packages/plugin-sdk/README.md#选择-iframe-或宿主-react) | 使用宿主 React 和 Hooks，可访问工作台数据与本机接口。安装后默认信任，可在插件详情中撤销 | [`ui/notebook.react.tsx`](packages/plugin-sdk/ui/notebook.react.tsx) |
 
 <details>
 <summary>运行「随手记」、调试界面和打包</summary>
 
-1. 点「审核并加载」并确认安装。打开「插件面板 → 随手记」保存一条便签，在左侧菜单打开整页查看同一份内容。也可以在聊天中输入 `/quick-note 明天复查搜索测试` 生成笔记草稿。
+1. 点「加载插件」。打开「插件面板 → 随手记」保存一条便签，在左侧菜单打开整页查看同一份内容。也可以在聊天中输入 `/quick-note 明天复查搜索测试` 生成任务草稿。运行结果留在聊天中，不会自动保存到便签。
 2. 在生成的插件根目录使用 [`$work-plugin-ui`](packages/plugin-sdk/.agents/skills/work-plugin-ui/SKILL.md) 辅助开发。声明式菜单可直接编辑 `src/note.json`。修改 TSX 前运行 `pnpm install --frozen-lockfile` 和 `pnpm dev`，监听右侧 `ui/panel.tsx` 和左侧 `ui/notebook.react.tsx`。默认 iframe 通过 `ui/page.tsx` 挂载相同的笔记组件。Work 从 `src/` 重载界面。
 3. 三种模式均复用当前项目最近访问的 4 个已连接菜单页。超出容量后，声明式页面和新版随手记可从内存恢复草稿。切换项目、停用或更新插件会清理缓存，请及时保存。
 
@@ -138,11 +140,9 @@ pnpm plugin:build      # 生成含开发 Skill 的 plugins/<id>/
 pnpm plugin:pack       # 在 build/plugins/ 生成开发包 ZIP
 ```
 
-仓库只忽略默认示例 `plugins/quick-note/`。自己的插件请使用唯一 ID。通过 `automationActions` 可以为已有自动化添加成功动作或生成当天工作总结。跨项目日志需要单独授权，从授权时开始记录，卸载后仍保留本机日志。
+仓库只忽略默认示例 `plugins/quick-note/`。自己的插件请使用唯一 ID。通过 `automationActions` 可以为已有自动化添加[成功动作或生成当天工作总结](packages/plugin-sdk/README.md#给已有自动化添加成功动作)。声明工作日志权限的插件安装后默认获得授权，从授权时开始记录，卸载后仍保留本机日志。
 
 </details>
-
-[插件安装与权限](docs/work-plugin.md) · [SDK 开发指南](packages/plugin-sdk/README.md) · [成功动作与工作日志](packages/plugin-sdk/README.md#给已有自动化添加成功动作)
 
 ## 远程访问
 
@@ -184,16 +184,18 @@ pnpm dev          # 运行桌面应用，启动 Vite 热更新
 
 ```powershell
 pnpm dev:windows       # 在 Windows 上启动开发模式
-pnpm build:windows     # 构建 x64 和 ARM64 安装包
+pnpm build:windows     # 构建适用于 Windows 10 / 11 的 x64 安装包
 pnpm check:windows     # 检查架构、前端和安装包摘要
 pnpm test:windows      # 在 Windows 10 1809+ / 11 x64 上运行原生测试
 ```
 
-默认安装包位于 `build/windows-amd64/`；`pnpm build:host` 另生成 `build/host/` 下的独立主机 ZIP。交叉打包需要 `makensis`。缺少 WebView2 时安装器会提示获取运行时，静默模式返回错误码 `2`。Git 功能需要 Git for Windows。端口面板只允许停止当前窗口启动且归属明确的服务子进程。默认仅发行 x64，详见 [Windows 兼容计划](docs/windows-compatibility-plan.md)。
+默认安装包位于 `build/windows-amd64/`；`pnpm build:host` 另生成 `build/host/` 下的独立主机 ZIP。交叉打包需要 `makensis`。缺少 WebView2 时安装器会提示获取运行时，静默模式返回错误码 `2`。Git 功能需要 Git for Windows。端口面板只允许停止当前窗口启动且归属明确的服务子进程。默认仅发行 x64，详见 [Windows 兼容计划](docs/plans/windows-compatibility-plan.md)。
 
 </details>
 
 ### 项目结构
+
+[文档导航](docs/README.md) · [开发与目录规范](docs/guides/development.md) · [目录整理计划](docs/plans/repository-cleanup-plan.md)
 
 | 路径 | 用途 |
 | --- | --- |
@@ -201,23 +203,32 @@ pnpm test:windows      # 在 Windows 10 1809+ / 11 x64 上运行原生测试
 | [`internal/backend/`](internal/backend/) | 工作区、智能体编排、自动化和桌面服务 |
 | [`internal/dictation/`](internal/dictation/) | 原生语音模块及绑定 |
 | [`src/`](src/) | React 工作台和手机界面。修改 Go 服务后重新生成 `src/mygo.ts`，请勿手工编辑生成文件 |
+| [`src/chat/features/`](src/chat/features/) | 桌面功能按业务组织，组件与逻辑分别放在功能内的 `components/` 和 `lib/`；跨功能复用放在 `src/chat/shared/` |
+| [`packages/work-ui/`](packages/work-ui/) | 公共控件维护源。更新后运行 `pnpm ui:sync` 和 `pnpm ui:check` |
 | [`packages/plugin-sdk/`](packages/plugin-sdk/) | 插件清单、SDK 和示例 |
 | [`homepage/`](homepage/) | 独立官网。构建时通过[发布目录](scripts/release/catalog.mjs)生成各平台下载链接 |
-| [`tests/`](tests/) | Go 测试、前端单元测试和浏览器测试 |
+| [`scripts/`](scripts/) | 构建、检查、主机安装、性能、发布工具 |
+| [`tests/`](tests/) | 单元测试和浏览器用例按功能归类，Go 集成测试在 `tests/go/` |
+
+实际配置保存在本地 `.env`，可参考 `.env.example`。如需 Apple Design 或 shadcn 技能，运行 `pnpm skills:restore`。项目自带专用技能，常规安装与 CI 无需恢复外部技能。
 
 ### 运行测试
 
 ```sh
+pnpm test:unit
+pnpm plugin:pack
 go test -count=1 ./...
-node --experimental-strip-types --test tests/*.test.mts
 
-# 官网测试使用生产构建。首次运行需安装浏览器。
+# 浏览器测试使用生产构建。首次运行需安装浏览器。
 pnpm exec playwright install chromium webkit
+pnpm build:web
+pnpm build:mobile
 pnpm build:homepage
-pnpm test:homepage
+pnpm test:browser
+# 只验证官网时，构建官网后运行 pnpm test:homepage
 
 # 可选。使用装好笔记本依赖的独立环境验证内核执行、中断和退出。
 WORK_TEST_NOTEBOOK_PYTHON="$(pwd)/.venv/bin/python" go test -count=1 -run '^TestNotebook' ./tests/go
 ```
 
-本地官网预览采用检出的源码版本。GitHub Pages 构建时读取已发布的正式版，并核对下载文件。版本准备、签名、校验和部署步骤见[发布与官网部署指南](docs/releasing.md)。
+本地官网预览采用检出的源码版本。GitHub Pages 构建时读取已发布的正式版，并核对下载文件。版本准备、签名、校验和部署步骤见[发布与官网部署指南](docs/guides/releasing.md)。

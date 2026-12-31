@@ -26,7 +26,7 @@ type webArchive struct {
 	Size                                                    int64
 }
 
-//go:embed testing-runtime.json
+//go:embed assets/data/testing-runtime.json
 var webReleaseJSON []byte
 var webRelease = func() webArchive {
 	var release webArchive

@@ -10,52 +10,6 @@ import (
 	"ttjl/work/internal/plugins"
 )
 
-func TestPluginAddWorkCatalogToExistingRegistry(t *testing.T) {
-	for _, automatic := range []bool{true, false} {
-		s := pluginTestService(t)
-		db := s.nextLocked()
-		db.WorkCatalogInitialized = false
-		db.AutoCheck, db.Checked = automatic, 100
-		custom := PluginCatalog{URL: "https://example.org/team/custom.git", Ref: "stable", Checked: 42, Commit: "keep", Releases: []plugins.Release{{Manifest: plugins.Manifest{Key: "team.example"}}}}
-		db.Catalogs = []PluginCatalog{custom}
-		if err := s.persistLocked(db); err != nil {
-			t.Fatal(err)
-		}
-		for range 2 {
-			s.loaded = false
-			if err := s.openLocked(); err != nil {
-				t.Fatal(err)
-			}
-			if len(s.db.Catalogs) != 2 || s.db.Catalogs[1].URL != workCatalogURL || s.db.AutoCheck != automatic || s.checking {
-				t.Fatal("lost subscription or changed automatic check preference", s.db)
-			}
-			if c := s.db.Catalogs[0]; !sameCatalog(c, custom) || c.Commit != custom.Commit || c.Checked != custom.Checked || len(c.Releases) != 1 {
-				t.Fatal("existing catalog cache changed", c)
-			}
-			if automatic && s.db.Checked != 0 || !automatic && s.db.Checked != 100 {
-				t.Fatal("unexpected check schedule", s.db.Checked)
-			}
-		}
-	}
-}
-
-func TestPluginWorkCatalogKeepsExistingSubscriptionOrFullList(t *testing.T) {
-	for _, url := range []string{workCatalogURL, "https://github.com/TTT-WHITE/work-plugin", "ssh://git@github.com/ttt-white/work-plugin.git"} {
-		db := pluginState{AutoCheck: true, Checked: 200, Catalogs: []PluginCatalog{{URL: url, Ref: "stable", Commit: "keep"}}}
-		if !db.initializeWorkCatalog() || db.initializeWorkCatalog() || len(db.Catalogs) != 1 || db.Checked != 200 || db.Catalogs[0].Ref != "stable" || db.Catalogs[0].Commit != "keep" {
-			t.Fatal("duplicated Work catalog or replaced its update channel", db)
-		}
-	}
-	db := pluginState{Catalogs: make([]PluginCatalog, maxPluginCatalogs)}
-	if !db.initializeWorkCatalog() || len(db.Catalogs) != maxPluginCatalogs {
-		t.Fatal("exceeded the catalog limit")
-	}
-	db.Catalogs = db.Catalogs[:maxPluginCatalogs-1]
-	if db.initializeWorkCatalog() || len(db.Catalogs) != maxPluginCatalogs-1 {
-		t.Fatal("reused a slot freed by the user")
-	}
-}
-
 func TestPluginRefreshPublishesBeforeSlowSources(t *testing.T) {
 	s := pluginTestService(t)
 	const origin = "https://example.org/demo/plugins.git"
@@ -146,21 +100,16 @@ func TestPluginRefreshSpecificSourceAndReadd(t *testing.T) {
 	}
 }
 
-func TestPluginRefreshAfterMigration(t *testing.T) {
+func TestPluginRefreshOnlySubscribedSources(t *testing.T) {
 	s := pluginTestService(t)
 	const custom = "https://example.org/team/catalog.git"
 	db := s.nextLocked()
-	db.Version = 1
-	db.Catalogs = []PluginCatalog{{URL: plugins.Official}, {URL: plugins.Community}, {URL: custom, Ref: "stable"}}
+	db.Catalogs = []PluginCatalog{{URL: custom, Ref: "stable"}}
 	former := plugins.Release{Manifest: plugins.Manifest{Key: "wds980312.dingtalk-personal-copilot"}, Source: plugins.Source{
 		Kind: "git", URL: "https://github.com/wds980312/orca-dingtalk-copilot.git", Commit: strings.Repeat("1", 40),
 	}}
 	item := freshInstall(former)
-	item.Update = &former
 	db.Installed[former.Manifest.Key] = item
-	if !db.migrateCatalogs() || db.Installed[former.Manifest.Key].Update != nil {
-		t.Fatal("kept a pending download from an old recommendation")
-	}
 	s.db = db
 	// Any accidental Git subprocess would fail locally instead of reaching the network.
 	t.Setenv("PATH", t.TempDir())

@@ -38,7 +38,7 @@ type BranchProposal struct {
 	Started time.Time
 }
 
-//go:embed prompts/branch-name-prompt.txt
+//go:embed assets/prompts/branch-name-prompt.txt
 var branchNameTemplate string
 
 func WorktreeNamePrompt(req WorktreeNameRequest) (string, error) {

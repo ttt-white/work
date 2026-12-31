@@ -89,6 +89,10 @@
   .top {
     @apply flex min-h-14 shrink-0 items-center gap-2 px-3;
   }
+  .top,
+  .workspace-tabs {
+    @apply bg-surface;
+  }
   .pane-toolbar {
     @apply flex-wrap;
   }
@@ -157,6 +161,13 @@
   }
 }
 
+.mobile-search:has(> input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.mobile-search > input:focus-visible {
+  outline: none;
+}
 @media (prefers-contrast: more) {
   :root {
     --color-sub: light-dark(#4b4b50, #c9c9ce);
@@ -292,9 +303,6 @@
   .composer-options {
     @apply mx-2 gap-0;
   }
-  .work-area .scroll:has(> .min-h-36) > .min-h-36 {
-    @apply min-h-min shrink-0 justify-start py-2;
-  }
 }
 @media (min-width: 768px) {
   .phone {
@@ -313,5 +321,200 @@
   }
   .phone dialog {
     @apply max-w-3xl;
+  }
+}
+
+/* Enlarge type without doubling the chrome. A narrow screen can have just
+   10rem to work with at 200%. Keep every action at least 44px, and let text
+   dictate extra height rather than scaling all the gaps and padding too. */
+@container phone (width < 22rem) or (height < 28rem) {
+  .top,
+  .pane-toolbar {
+    min-height: 52px;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .top .icon {
+    margin-left: 0;
+  }
+  .project-bar > button:first-child {
+    min-height: 44px;
+    padding: 4px 0;
+  }
+  .project-bar .badge {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .pane-toolbar {
+    padding-block: 4px;
+  }
+  .pane-toolbar > label,
+  .pane-toolbar > button,
+  .composer-options > :is(label, button) {
+    min-height: 44px;
+    gap: 3px;
+    padding: 0 4px;
+  }
+  .chat-toolbar > label:not(:first-child) {
+    min-width: 44px;
+    max-width: 30%;
+  }
+  .chat-toolbar > button {
+    min-width: 44px;
+  }
+  .chat-toolbar .quiet span {
+    @apply sr-only;
+  }
+  .git-group-actions .quiet {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .composer-options,
+  .message-form {
+    gap: 4px;
+    margin-inline: 8px;
+  }
+  .composer-options {
+    padding-block: 2px;
+  }
+  .work-area .scroll:has(> .mobile-state) {
+    padding-inline: 16px;
+  }
+  .work-area .scroll > .mobile-state {
+    @apply min-h-min shrink-0 justify-start;
+    padding: 8px 0;
+  }
+  .message-form {
+    padding: 6px;
+    margin-bottom: 8px;
+    border-radius: 20px;
+  }
+  .message-form textarea {
+    padding: 0 4px;
+    min-height: max(44px, 1lh);
+    height: 2lh;
+  }
+  .workspace-tabs > button {
+    min-height: 56px;
+    gap: 3px;
+    padding-inline: 0;
+    letter-spacing: -0.01em;
+  }
+  .workspace-tabs > button > span > span {
+    right: -12px;
+    top: -5px;
+    min-width: 16px;
+    padding-inline: 3px;
+  }
+}
+@container phone (width < 19rem) {
+  .project-bar .badge,
+  .project-bar .host-name:has(+ .compact-branch) {
+    display: none;
+  }
+  .project-bar .compact-branch {
+    display: inline;
+  }
+  .project-bar .host-detail {
+    margin-top: 0;
+  }
+}
+@container phone (height < 500px) {
+  .message-form textarea {
+    height: max(44px, 1lh);
+    padding-block: max(0px, (44px - 1lh) / 2);
+  }
+  .project-bar .host-detail {
+    display: none;
+  }
+  .workspace-tabs > button {
+    min-height: 44px;
+    gap: 4px;
+  }
+  .work-area .scroll > .mobile-state {
+    padding-block: 0;
+  }
+  .work-area .scroll > .mobile-state > svg {
+    display: none;
+  }
+}
+@container phone (height < 500px) and (width < 18rem) {
+  .workspace-tabs > button {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+
+/* A shared, light-catching navigation layer. The work-area viewport still
+   owns its full scroll range and the OS keyboard/safe-area rules above. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: light-dark(white, black)) {
+  @media (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+    :root[data-work-material='liquid']:not([data-work-transparency='reduced'], [data-work-opaque]) {
+      & .phone {
+        background:
+          radial-gradient(ellipse 95% 150px at 0 0, light-dark(#b9e3ff, #153c59), transparent),
+          radial-gradient(ellipse 80% 140px at 100% 0, light-dark(#ded8ff, #353053), transparent),
+          radial-gradient(ellipse 98% 108px at 100% 100%, light-dark(#b9e8ed, #123f4a), transparent),
+          radial-gradient(ellipse 96% 115px at 0 100%, light-dark(#dfdaff, #2c3058), transparent), var(--color-surface);
+      }
+      & :is(.top, .workspace-tabs, .mobile-sheet[open]) {
+        background-color: var(--glass-plane);
+        background-image: var(--glass-reflection);
+        -webkit-backdrop-filter: var(--glass-filter);
+        backdrop-filter: var(--glass-filter);
+        border-color: var(--glass-rim);
+      }
+      & .top {
+        box-shadow: 0 1px var(--glass-rim);
+      }
+      & .workspace-tabs {
+        position: relative;
+        margin-inline: 10px;
+        padding: 4px;
+        border: none;
+        border-radius: 32px;
+        box-shadow:
+          var(--glass-edge),
+          0 4px 12px var(--glass-shade);
+      }
+      & .workspace-tabs > button {
+        position: relative;
+        border-radius: 28px;
+      }
+      & .workspace-tabs::before {
+        content: '';
+        position: absolute;
+        inset: 4px auto 4px 4px;
+        width: calc((100% - 8px) / 4);
+        border-radius: 28px;
+        pointer-events: none;
+        transform: translateX(calc(var(--tab-index) * 100%));
+        @media (prefers-reduced-motion: no-preference) {
+          transition: transform 170ms cubic-bezier(0.2, 0.75, 0.25, 1);
+        }
+      }
+      & .workspace-tabs::before,
+      & :is(.top .icon:not(:disabled, .prominent), .mobile-sheet-heading .icon) {
+        background-color: var(--glass-face);
+        background-image: var(--glass-reflection);
+        box-shadow: var(--glass-depth);
+      }
+      & :is(.workspace-tabs > button, .top .icon, .mobile-sheet-heading .icon):active:not(:disabled) {
+        box-shadow:
+          inset 0 1px 4px var(--glass-shade),
+          inset 0 0 0 1px var(--glass-rim);
+        background-image: radial-gradient(ellipse at 50% 100%, var(--glass-gleam), transparent 88%);
+      }
+      & .mobile-sheet[open] {
+        --color-sub: light-dark(#394557, #ced9e7);
+        background-color: light-dark(rgb(255 255 255 / 86%), rgb(31 40 55 / 88%));
+        box-shadow:
+          var(--glass-edge),
+          0 -2px 32px var(--glass-shade);
+      }
+      & .mobile-sheet-body {
+        background-color: light-dark(rgb(255 255 255 / 42%), rgb(31 40 55 / 46%));
+      }
+    }
   }
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -78,7 +79,8 @@ func TestPluginNativeMarket(t *testing.T) {
 	transport := http.DefaultTransport
 	http.DefaultTransport = offline
 	defer func() { http.DefaultTransport = transport }()
-	t.Setenv("PATH", t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
 	nativePlugins.mu.Lock()
 	nativePlugins.db.AutoCheck = false
 	nativePlugins.mu.Unlock()
@@ -237,6 +239,24 @@ func TestPluginNativeMarket(t *testing.T) {
  `)
 	shot("detail")
 	t.Log("verified local plugin details, save and reset with the real desktop bindings")
+	t.Log(run(`
+   const more = $('[data-plugin-details] button[aria-label$="的更多操作"]');
+   more.focus();
+   more.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
+   const remove = () => [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim()==='移除…');
+   await until(remove);
+   remove().click();
+   const dialog = () => [...document.querySelectorAll('[role="dialog"]')].find(el => el.textContent.includes('移除安装'));
+   await until(dialog);
+   const text=dialog().textContent;
+   if (!text.includes('保留私有存储（如便签）和工作日志') || !text.includes('依赖此插件的任务将无法执行'))
+     throw Error('Incorrect data retention notice');
+   [...dialog().querySelectorAll('button')].find(b=>b.textContent==='取消').click();
+   await until(()=>!dialog());
+   if (!(await mygo.call('PluginService.List')).installed.some(i=>i.current.manifest.key==='local.test-task'))
+     throw Error('Cancelled removal changed the registry');
+   return 'verified uninstall notice and cancellation';
+ `))
 	feature := pluginInstallSource(t, nativePlugins, pluginFeatureSource(t)).Manifest
 	defer func() {
 		nativePlugins.mu.Lock()
@@ -269,6 +289,76 @@ func TestPluginNativeMarket(t *testing.T) {
  `)
 	shot("features")
 	t.Log("verified independent menu, sidebar and task switches through the desktop registry")
+	resources := pluginInstallSource(t, nativePlugins, desktopResourceSource(t)).Manifest
+	defer func() {
+		nativePlugins.mu.Lock()
+		defer nativePlugins.mu.Unlock()
+		if err := nativePlugins.manageLocked(resources.Key, resources.Hash, "uninstall"); err != nil {
+			t.Error(err)
+		}
+	}()
+	t.Log(run(`
+   $('[data-plugin-details] button[aria-label="返回插件"]').click();
+   const row = () => $('[data-plugin-key="local.desktop-resources"] [data-plugin-row-name]');
+   await until(row);
+   row().click();
+   const button = name => [...document.querySelectorAll('[data-plugin-details] button')].find(b => b.textContent === name && !b.disabled);
+   const translated = () => $('[data-plugin-details]')?.textContent.includes('Plugin features');
+   const selected = async () => (await mygo.call('PluginService.List')).selected.languagePacks;
+   await until(() => button('应用'));
+   button('应用').click();
+   await until(() => translated() && button('恢复默认'));
+   if (await selected() !== 'local.desktop-resources/en') throw Error('Wrong selected language pack');
+   button('恢复默认').click();
+   await until(() => !translated() && button('应用'));
+   button('应用').click();
+   await until(() => translated() && button('恢复默认'));
+   $('[data-plugin-details] [role="switch"][aria-label="语言包 · English"]').click();
+   await until(() => !translated() && button('查看配方'));
+   if (await selected()) throw Error('Disabled pack retained');
+   button('查看配方').click();
+   await until(() => $('[data-vm-recipe="build"] [role="alert"]')?.textContent.includes('未找到 Multipass'));
+   if (!$('[data-vm-recipe="build"]').textContent.includes('Ubuntu 24.04') || issues.length) throw Error('Recipe failed: '+JSON.stringify(issues));
+   return 'verified native language pack apply, restore, disable and missing Multipass recovery';
+ `))
+	shot("vm-unavailable")
+	if runtime.GOOS != "windows" {
+		// Only a temporary driver is visible. No real guest is touched.
+		const driver = `#!/bin/sh
+set -eu
+file="$0.vm"
+case "$1" in
+  list)
+    if [ -f "$file" ]; then
+      read -r name state < "$file"
+      printf '{"list":[{"name":"%s","state":"%s"}]}' "$name" "$state"
+    else
+      printf '{"list":[]}'
+    fi ;;
+  launch) printf '%s Running\n' "$4" > "$file" ;;
+  stop) printf '%s Stopped\n' "$2" > "$file" ;;
+  *) exit 3 ;;
+esac
+`
+		if err := os.WriteFile(filepath.Join(bin, "multipass"), []byte(driver), 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(run(`
+   const button = name => [...document.querySelectorAll('[data-vm-recipe="build"] button')].find(b => b.textContent === name && !b.disabled);
+   button('刷新状态').click();
+   await until(() => button('创建并启动'));
+   button('创建并启动').click();
+   await until(() => button('停止虚拟机') && $('[data-vm-recipe="build"]').textContent.includes('multipass shell work-'));
+   button('停止虚拟机').click();
+   await until(() => button('启动虚拟机') && $('[data-vm-recipe="build"]').textContent.includes('已停止'));
+   return 'verified native VM launch and stop controls with a temporary Multipass CLI fixture';
+ `))
+		shot("vm-stopped")
+	}
+	run(`
+   $('[data-vm-recipe="build"] [aria-label="关闭"]').click();
+   await until(() => !$('[data-vm-recipe="build"]'));
+ `)
 	t.Log(run(`
    const {project,identity,epoch} = await mygo.call('PluginService.List');
    const path = await mygo.call('PluginService.CreatePlugin',{project,identity,epoch,id:'react-note',name:'React 便签',menuFrame:'react'});
@@ -280,7 +370,7 @@ func TestPluginNativeMarket(t *testing.T) {
    menu().click();
    const button = name => [...document.querySelectorAll('button')].find(b=>b.textContent===name);
    if ($('[data-plugin-review]')) throw Error('Unexpected React confirmation');
-   const note=()=>$('[data-plugin-renderer="react"] > div')?.shadowRoot?.querySelector('textarea');
+   const note=() => $('#plugin-page [data-plugin-react-host]')?.shadowRoot?.querySelector('textarea');
    await until(()=>note() && !note().disabled);
    const initial=note();
    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(initial,'保留 React 草稿');

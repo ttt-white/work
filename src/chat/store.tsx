@@ -1,13 +1,13 @@
 import type { WorkWorkspaceChatInput, WorkWorkspaceChatTarget } from '../../packages/plugin-sdk/src/sdk';
 import { agentSpec, sessionModels } from './agent-registry';
-import { refreshRuntimeModels, sessionModelSelection } from './lib/model-refresh';
+import { refreshRuntimeModels, sessionModelSelection } from './features/agents/lib/model-refresh';
 import type { AgentSessionRef, AgentAvailability } from '@/mygo';
-import { actionPopoverAnchor, type ActionPopoverAnchor } from './lib/action-popover';
-import { allocatePluginPane, pluginPaneId, canReusePluginPane, type PluginPane } from './lib/plugin-panes';
-import type { PluginTaskBinding } from './lib/plugin-panes';
-import { initialWorkspace as readInitialWorkspace } from './lib/initial-workspace';
-import { isThemeStyle, type ThemeStyle } from './lib/theme-styles';
-import { requestNativeChatMessageReveal } from './lib/message-reveal';
+import { actionPopoverAnchor, type ActionPopoverAnchor } from './shared/lib/action-popover';
+import { allocatePluginPane, pluginPaneId, canReusePluginPane, type PluginPane } from './plugins/workspace/plugin-panes';
+import type { PluginTaskBinding } from './plugins/workspace/plugin-panes';
+import { initialWorkspace as readInitialWorkspace } from './app/initial-workspace';
+import { isThemeStyle, type ThemeStyle } from './features/settings/lib/theme-styles';
+import { requestNativeChatMessageReveal } from './features/chat/lib/message-reveal';
 import {
   clearPluginTheme,
   ensureWorkerStarted,
@@ -20,7 +20,7 @@ import {
   subscribePlugins,
 } from './plugins/client';
 import { resolvePluginPage, type PluginPageTarget } from './plugins/model';
-import { panelTaskManifest } from './plugins/panel-task';
+import { panelTaskManifest } from './plugins/panels/panel-task';
 import {
   agentCommandPreview,
   agentPermission,
@@ -30,13 +30,13 @@ import {
   readAgentPreferences,
   terminalAgentArgs,
   type AgentPreferences,
-} from './lib/agent-preferences';
-import { readDocument } from './lib/preview-bytes';
-import { hostStorageKey, isRemote, windowsHost, remoteID, remoteOffline } from './lib/remote-window';
-import { RemoteService, needsSubscription, stopRemoteTurn, type RemoteTask } from './service';
-import type { SessionIdentity, SessionIdentities } from './lib/session-archive';
-import type { SidebarBody } from './lib/rail-layout';
-import { automationLocation, sameAutomationPage, type AutomationLocation } from './lib/automation-navigation';
+} from './features/agents/lib/agent-preferences';
+import { readDocument } from './features/editor/lib/preview-bytes';
+import { hostStorageKey, isRemote, windowsHost, remoteID, remoteOffline } from './shared/lib/remote-window';
+import { RemoteService, UnconfirmedRemoteTurn, needsSubscription, stopRemoteTurn, type RemoteTask } from './service';
+import type { SessionIdentity, SessionIdentities } from './features/chat/lib/session-archive';
+import type { SidebarBody } from './features/sidebar/lib/rail-layout';
+import { automationLocation, sameAutomationPage, type AutomationLocation } from './features/automations/lib/automation-navigation';
 import {
   closeNotebook,
   notebookBusy,
@@ -44,8 +44,8 @@ import {
   notebookRun,
   releaseClosedNotebooks,
   useRunningNotebooks,
-} from '@/chat/lib/notebook-sessions';
-import { useEditorClose } from './components/editor-close';
+} from '@/chat/features/editor/lib/notebook-sessions';
+import { useEditorClose } from './app/editor-close';
 import {
   movePane,
   resizeGrid,
@@ -58,9 +58,9 @@ import {
   type PaneGrid,
   type SplitDirection,
   type SplitSide,
-} from './lib/pane-grid';
-import { readQuickCommands, quickCommandMatches, terminalCommandLine } from '@/chat/lib/quick-commands';
-import { antigravityContext, queueBatchBlock } from '@/chat/lib/turn-content';
+} from './shared/lib/pane-grid';
+import { readQuickCommands, quickCommandMatches, terminalCommandLine } from '@/chat/features/composer/lib/quick-commands';
+import { antigravityContext, queueBatchBlock } from '@/chat/features/chat/lib/turn-content';
 import {
   newOrchestration,
   orchestrationMessages,
@@ -71,7 +71,7 @@ import {
   workerContext,
   type WorkerPlanning,
   type WorkerSeed,
-} from '@/chat/lib/orchestration';
+} from '@/chat/features/orchestration/lib/orchestration';
 import {
   draftSlashCommand,
   orchestrationInvocation,
@@ -79,19 +79,20 @@ import {
   sessionCommands,
   turnSkills,
   type PickedSkill,
-} from '@/chat/lib/slash-picker';
-import { readSidebarPreference, useSidebarPreferences } from '@/chat/lib/use-sidebar-preferences';
-import { useRailPreferences } from './lib/use-rail-preferences';
-import { activityPreferences } from './lib/activity-bar';
-import { readBranchSettings, branchSettingsKey } from '@/chat/lib/worktree-naming';
-import { diskText, withFinalNewline } from '@/chat/lib/editor-text';
-import { editorPreferences, useEditorPreferences } from '@/chat/lib/editor-preferences';
-import { cleanDiagnostic, currentRecovery, type CommitFailure, type RecoveryContext } from '@/chat/lib/git-recovery';
-import type { ResourceBinding } from '@/chat/lib/resource-manager';
-import type { TerminalHandoff } from '@/chat/lib/terminal-handoff';
-import type { ExplorerRoute, ConversationPreview, FileLinkRequest } from './lib/conversation-files';
-import { shortcutAction } from '@/chat/lib/keyboard-bindings';
-import { listenForWorkbenchKeys, shortcutCovered, terminalOwnsShortcut } from '@/chat/lib/workbench-shortcuts';
+} from '@/chat/features/composer/lib/slash-picker';
+import { readSidebarPreference, useSidebarPreferences } from '@/chat/shared/lib/use-sidebar-preferences';
+import { useRailPreferences } from './features/sidebar/lib/use-rail-preferences';
+import { activityPreferences } from './features/sidebar/lib/activity-bar';
+import { readBranchSettings, branchSettingsKey } from '@/chat/features/workspace/lib/worktree-naming';
+import { diskText, withFinalNewline } from '@/chat/features/editor/lib/editor-text';
+import { editorPreferences, useEditorPreferences } from '@/chat/features/editor/lib/editor-preferences';
+import type { CommitFailure } from '@/chat/features/source-control/lib/git-recovery';
+import { cleanDiagnostic, currentRecovery, type RecoveryContext } from '@/chat/features/source-control/lib/git-recovery-context';
+import type { ResourceBinding } from '@/chat/features/resources/lib/resource-manager';
+import type { TerminalHandoff } from '@/chat/features/terminal/lib/terminal-handoff';
+import type { ExplorerRoute, ConversationPreview, FileLinkRequest } from './features/files/lib/conversation-files';
+import { shortcutAction } from '@/chat/shared/lib/keyboard-bindings';
+import { listenForWorkbenchKeys, shortcutCovered, terminalOwnsShortcut } from '@/chat/shared/lib/workbench-shortcuts';
 import {
   fitSidebars,
   LEFT_MAX,
@@ -103,11 +104,12 @@ import {
   type RightSidebarTab,
   type SidebarLayout,
   type SidebarViewport,
-} from './lib/sidebar-layout';
-import { requestExplorerFind } from '@/chat/lib/explorer-find';
-import { fileName, fileParent, fileScopeOf, inFolder, isMarkdown, renamePath, structuredView } from '@/chat/lib/workspace-files';
+} from './features/sidebar/lib/sidebar-layout';
+import { requestExplorerFind } from '@/chat/features/files/lib/explorer-find';
+import { fileName, fileParent, fileScopeOf, inFolder, isMarkdown, renamePath, structuredView } from '@/chat/features/files/lib/workspace-files';
 import type {
   AgentCLI,
+  ChatRewindPreview,
   WorkspaceDocument,
   WorkspaceFileAction,
   WorkspaceFileResult,
@@ -134,20 +136,20 @@ import {
   perAgent,
   selectModel,
 } from '@/chat/data';
-import { chatSummary, updateStreamSummary, sameFields, sameItems, reuseMap } from './lib/chat-summary';
-import { createEditorSnapshots, recovery, recoveryError, recoveryScope, type RecoveryRow } from './lib/recovery-drafts';
-import { createChatDrafts, type DraftTarget } from './lib/chat-drafts';
-import { createDraftBuffer } from './lib/draft-buffer';
-import { applyStreamPatch, createStreamBuffer } from './lib/stream-buffer';
+import { chatSummary, updateStreamSummary, sameFields, sameItems, reuseMap } from './features/chat/lib/chat-summary';
+import { createEditorSnapshots, recovery, recoveryError, recoveryScope, type RecoveryRow } from './features/chat/lib/recovery-drafts';
+import { createChatDrafts, type DraftTarget } from './features/chat/lib/chat-drafts';
+import { createDraftBuffer } from './features/chat/lib/draft-buffer';
+import { applyStreamPatch, createStreamBuffer } from './features/chat/lib/stream-buffer';
 import { readAttachments, readDroppedImages, requestReply } from '@/chat/reply';
-import { storedCodexResume } from '@/chat/lib/codex-conversation';
-import { readStoredHistory, readStoredSelections } from './lib/stored-history';
-import { appendNativeChatQuote } from '@/chat/lib/quote';
-import { interruptRunningTools } from '@/chat/lib/tool-run-lifecycle';
-import { voicePreferences, type VoicePreferences } from '@/chat/lib/dictation';
-import type { FileLocation } from '@/chat/lib/markdown-file-target';
-import { rememberEmpty, rootState, wasEmptied, type RootState } from '@/chat/lib/workspace-root';
-import { tabCloseBlock, bulkCloseDecision } from '@/chat/lib/tab-close-policy';
+import { storedCodexResume } from '@/chat/features/chat/lib/codex-conversation';
+import { readStoredHistory, readStoredSelections } from './features/chat/lib/stored-history';
+import { appendNativeChatQuote } from '@/chat/features/composer/lib/quote';
+import { interruptRunningTools } from '@/chat/features/transcript/lib/tool-run-lifecycle';
+import { voicePreferences, type VoicePreferences } from '@/chat/features/composer/lib/dictation';
+import type { FileLocation } from '@/chat/features/markdown/lib/markdown-file-target';
+import { rememberEmpty, rootState, wasEmptied, type RootState } from '@/chat/features/workspace/lib/workspace-root';
+import { tabCloseBlock, bulkCloseDecision } from '@/chat/features/workspace/lib/tab-close-policy';
 import type {
   AgentDef,
   AgentId,
@@ -170,10 +172,11 @@ import {
   vaultMessages,
   vaultTabTitle,
   type VaultDepth,
-} from '@/chat/lib/vault-view';
-import type { TabOrder } from '@/chat/lib/tab-navigation';
-import { checkedCommitVersion, stageEntries } from '@/chat/lib/git-stage';
-import { gitViewKey, gitViewTitle, type GitView } from '@/chat/lib/git-review';
+} from '@/chat/features/sidebar/lib/vault-view';
+import type { TabOrder } from '@/chat/features/workspace/lib/tab-navigation';
+import { checkedCommitVersion, stageEntries } from '@/chat/features/source-control/lib/git-stage';
+import type { GitView } from '@/chat/features/source-control/lib/git-review';
+import { gitViewKey, gitViewTitle } from '@/chat/features/source-control/lib/git-view';
 import {
   AppService,
   type PluginRef,
@@ -203,7 +206,7 @@ import {
 
 export type Theme = 'light' | 'dark';
 export type ThemeMode = Theme | 'system';
-export type { RightSidebarTab } from './lib/sidebar-layout';
+export type { RightSidebarTab } from './features/sidebar/lib/sidebar-layout';
 export type SettingsSectionId =
   | 'general'
   | 'remote'
@@ -219,7 +222,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'shortcuts'
   | 'project';
-export type { SplitDirection, SplitSide } from './lib/pane-grid';
+export type { SplitDirection, SplitSide } from './shared/lib/pane-grid';
 
 type Conversation = {
   agentSessions: Partial<Record<AgentId, AgentSessionRef>>;
@@ -290,6 +293,8 @@ export type FileTabState = {
   readOnly?: boolean;
   linked?: boolean;
   documentPreview?: WorkspaceDocument;
+  /** A user opened this workspace file as an independent, read-only viewer. */
+  previewOnly?: boolean;
   gitView?: GitView;
   preview?: boolean;
   markdownMode?: 'source' | 'rich' | 'preview';
@@ -584,7 +589,8 @@ export type ChatActions = {
   setReplyTarget: (replyTarget: ReplyTarget | null) => void;
   setFindOpen: (open: boolean) => void;
   setFindQuery: (query: string) => void;
-  rewindTo: (messageId: string) => void;
+  previewRewind?: (messageId: string) => Promise<ChatRewindPreview>;
+  rewindTo: (messageId: string, files?: ChatRewindPreview) => Promise<void>;
   addFiles: (files: File[] | { images: { path: string; version: string }[]; scope: WorkspaceFileScope }) => Promise<void>;
   removeAttachment: (id: string) => void;
   setOption: (id: string, value: string | boolean, agent?: AgentId) => void;
@@ -738,6 +744,7 @@ export type ShellActions = {
   setEditorPanel: (tabId: string, key: 'hideFrontMatter' | 'showOutline', visible: boolean) => void;
   setEditorMode: (tabId: string, mode: 'source' | 'rich' | 'edit' | 'changes') => void;
   openFile: (relativePath: string, groupId?: string, location?: FileLocation, mode?: 'preview' | 'permanent' | 'split') => void;
+  openPreviewTab: (project: string, path: string) => () => void;
   openSessionLog: (record: SessionRecord, groupId?: string) => Promise<void>;
   refreshSessionLog: (tabId: string) => Promise<void>;
   requestSessionHandoff: (record: SessionRecord, groupId: string, trigger?: HTMLElement) => void;
@@ -776,7 +783,7 @@ export type ShellActions = {
     agent?: AgentId,
     selection?: AgentSelection | null,
   ) => void;
-  openRemoteTask: (id: string, path: string) => Promise<void>;
+  openRemoteTask: (id: string, path: string) => Promise<boolean>;
   openPluginTask: (task: PluginTaskBinding) => void;
   openPluginChat: (scope: PluginRef, input: WorkWorkspaceChatInput) => Promise<WorkWorkspaceChatTarget>;
   syncPluginPanes: (tasks: PluginTaskBinding[], allocate: boolean) => void;
@@ -1031,7 +1038,7 @@ const DEFAULT_PREFERENCES: SavedPreferences = {
   voice: voicePreferences(null),
   theme: 'light',
   themeMode: 'light',
-  themeStyle: 'default',
+  themeStyle: 'liquid-glass',
   transparencyEffects: true,
   sidebarWidth: 280,
   rightSidebarWidth: 350,
@@ -1378,7 +1385,7 @@ function createChatStore() {
   let draftOwner: string | undefined;
   const drafts = createDraftBuffer(savedDrafts.save);
   const draftTargets = new WeakMap<SessionState, DraftTarget>();
-  const queuedDrafts = new Map<string, DraftTarget>();
+  const queuedDrafts = new Map<string, DraftTarget[]>();
 
   const sessionOwners = new WeakMap<SessionState, WorkspaceEntry>();
   function draftTarget(session: SessionState, workspace = sessionOwners.get(session)?.workspace ?? model.workspace) {
@@ -1403,14 +1410,12 @@ function createChatStore() {
     drafts.flush();
     const target = draftTarget(session);
     if (!target.revision && session.draft) savedDrafts.save(target, session.draft);
-    if (target.revision) queuedDrafts.set(item.id, target);
+    if (target.revision) queuedDrafts.set(item.id, [target]);
     draftTargets.delete(session);
   }
 
   function forgetQueuedDraft(item: QueuedMessage) {
-    const target = queuedDrafts.get(item.id);
-    if (!target) return;
-    savedDrafts.save(target, '');
+    for (const target of queuedDrafts.get(item.id) ?? []) savedDrafts.save(target, '');
     queuedDrafts.delete(item.id);
   }
 
@@ -3087,7 +3092,9 @@ function createChatStore() {
             if (target?.scope === oldKey) target.scope = key;
           }
         }
-        for (const target of queuedDrafts.values()) if (target.scope === oldKey) target.scope = key;
+        for (const targets of queuedDrafts.values()) {
+          for (const target of targets) if (target.scope === oldKey) target.scope = key;
+        }
         model.entries[key] = old;
         delete model.entries[oldKey];
         for (const entry of navHistory) if ('workspaceKey' in entry && entry.workspaceKey === oldKey) entry.workspaceKey = key;
@@ -3336,17 +3343,19 @@ function createChatStore() {
       readingMobileContinuations = false;
     }
   }
-  async function restoreRemoteTasks(requested?: string) {
-    if (!isRemote || !model.workspace.path) return;
+  async function restoreRemoteTasks(requested?: string): Promise<boolean> {
+    if (!isRemote || !model.workspace.path) return false;
     const key = model.activeKey;
     const revision = ++remoteRevision;
     try {
       const tasks = await RemoteService.tasks();
-      if (revision !== remoteRevision || key !== model.activeKey) return;
+      if (revision !== remoteRevision || key !== model.activeKey) return false;
       for (const task of tasks) {
         if (
           task.workspace !== model.workspace.path ||
-          (requested ? task.id !== requested : restoredTasks.has(task.id) || !needsSubscription(task.id, task.done))
+          (requested
+            ? task.id !== requested || task.kind !== 'chat' || !task.done || !task.failure
+            : restoredTasks.has(task.id) || !needsSubscription(task.id, task.done))
         )
           continue;
         const agent = AGENT_ORDER.find((a) => a === task.agent);
@@ -3389,10 +3398,13 @@ function createChatStore() {
         void deliverFor({ groupId: activeWorkbench().activeGroupId, tabId: tab.id, session }, item, session.queue, {
           restored: task,
         });
+        if (requested) return true;
       }
     } catch (e) {
+      if (requested) throw e;
       if (revision === remoteRevision) notifyToast('无法恢复远程任务 · ' + errorText(e));
     }
+    return false;
   }
   const refreshWorkspace = async () => {
     lastDetails = undefined;
@@ -4391,6 +4403,7 @@ function createChatStore() {
       if (!partial && !restored) {
         const restoreDraft =
           consumeDraft &&
+          !(e instanceof UnconfirmedRemoteTurn) &&
           !wasQueued &&
           !draftTargets.has(session) &&
           !session.draft &&
@@ -4400,7 +4413,7 @@ function createChatStore() {
         if (restoreDraft) {
           session.draft = item.markdown;
           session.pickedSkills = item.pickedSkills ?? [];
-          const held = queuedDrafts.get(item.id);
+          const held = queuedDrafts.get(item.id)?.[0];
           if (held) {
             draftTargets.set(session, held);
             queuedDrafts.delete(item.id);
@@ -4408,8 +4421,18 @@ function createChatStore() {
           session.attachments = item.images;
           session.replyTarget = originalReply;
         } else if (!reviewNotes) {
-          const failure = { code: 'unconfirmed', message: errorText(e), detail: '' };
-          session.queue = [...retryItems.map((row) => ({ ...row, failure })), ...session.queue];
+          const failure = {
+            code: 'unconfirmed',
+            message: errorText(e),
+            detail: '',
+            ...(e instanceof UnconfirmedRemoteTurn ? { remoteTaskId: e.task } : {}),
+          };
+          // A merged send has one remote execution. Keep a single retry row
+          // and all its saved draft revisions until that execution is resolved.
+          if (failure.remoteTaskId && retryItems.length > 1) {
+            queuedDrafts.set(item.id, retryItems.flatMap((row) => queuedDrafts.get(row.id) ?? []));
+            session.queue = [{ ...item, failure }, ...session.queue];
+          } else session.queue = [...retryItems.map((row) => ({ ...row, failure })), ...session.queue];
           noteReply(context, true);
           commit();
           return false;
@@ -4506,6 +4529,36 @@ function createChatStore() {
     );
   }
 
+  function rewindTarget(groupId: string, messageId: string) {
+    const context = resolveSession(groupId);
+    if (!context || groupOwner(groupId) !== activeEntry()) throw new Error('对话已切换，请重新选择消息');
+    const { session, tabId } = context;
+    if (session.isWorking || session.isStopping || session.loadingHistory || session.editingQueueId || drainTimerByTab.has(tabId))
+      throw new Error('请等聊天和排队消息处理完毕后重试');
+    const index = session.messages.findIndex((message) => message.id === messageId && message.role === 'user');
+    const target = session.messages[index];
+    if (!target) throw new Error('对话已变化，请重新选择消息');
+    const messages = session.messages
+      .slice(index + 1)
+      .filter((message) => message.role === 'assistant' && message.kind !== 'harness-switch')
+      .map((message) => message.id);
+    return { session, tabId, index, target, messages, scope: fileScopeOf(model.workspace) };
+  }
+
+  function rewindEditors(preview: ChatRewindPreview) {
+    const paths = new Set(preview.files.map((file) => file.path));
+    const tabs = allGroups(activeWorkbench().root).flatMap((group) =>
+      group.tabs.filter(
+        (tab): tab is FileTabState => tab.kind === 'file' && !tab.sessionLog && !tab.gitView && paths.has(tab.path),
+      ),
+    );
+    const blocked = tabs.find(
+      (tab) => isDirtyFileTab(tab) || tab.moving || tab.saving || tab.reloading || tab.status === 'loading',
+    );
+    if (blocked) throw new Error(blocked.path + ' 存在未保存的编辑或正在读写，请处理后重试');
+    return tabs;
+  }
+
   function getActions(groupId: string): ChatActions {
     const existing = actionsByGroup.get(groupId);
     if (existing) return existing;
@@ -4581,15 +4634,37 @@ function createChatStore() {
         context.session.findQuery = query;
         channels(context.session).pane.notify();
       },
-      rewindTo: (messageId) => {
-        const context = resolveSession(groupId);
-        if (!context) return;
-        const { session } = context;
-        if (session.isWorking || session.isStopping || session.loadingHistory) return;
-        const index = session.messages.findIndex((message) => message.id === messageId && message.role === 'user');
-        if (index < 0) return;
-        const target = session.messages[index];
-        if (!target) return;
+      async previewRewind(messageId) {
+        if (isRemote || !isMyGo()) throw new Error('文件回溯仅适用于本机桌面对话');
+        const { scope, tabId, messages } = rewindTarget(groupId, messageId);
+        const preview = await AppService.previewChatRewind(scope, tabId, messages);
+        rewindEditors(preview);
+        return preview;
+      },
+      async rewindTo(messageId, files) {
+        const { session, tabId, index, target, messages, scope } = rewindTarget(groupId, messageId);
+        if (files) {
+          if (isRemote || !isMyGo() || model.workspaceBusy || model.gitBusy) throw new Error('当前工作区无法回溯文件');
+          const tabs = rewindEditors(files);
+          model.workspaceBusy = true;
+          session.loadingHistory = true;
+          for (const tab of tabs) {
+            pendingDiskChecks.delete(tab);
+            tab.moving = true;
+          }
+          commit();
+          try {
+            await AppService.restoreChatFiles(scope, tabId, messages, files.version);
+          } finally {
+            for (const tab of tabs) delete tab.moving;
+            model.workspaceBusy = false;
+            session.loadingHistory = false;
+            commit();
+          }
+          for (const tab of tabs) void checkFileOnDisk(tab.id, new AbortController().signal);
+          loadWorkspaceDetails(model.workspace);
+          setToastInternal('已回溯 ' + files.files.length + ' 个文件');
+        }
         session.messages = session.messages.slice(0, index);
         session.planning = undefined;
         session.codexResume = null;
@@ -4712,8 +4787,15 @@ function createChatStore() {
         }
         session.queue = session.queue.map((row) => {
           if (row.id !== id) return row;
-          const held = queuedDrafts.get(row.id);
-          if (held) savedDrafts.save(held, markdown);
+          const [held, ...other] = queuedDrafts.get(row.id) ?? [];
+          if (held) {
+            const previous = held.revision;
+            savedDrafts.save(held, markdown);
+            if (held.revision !== previous && other.length) {
+              for (const target of other) savedDrafts.save(target, '');
+              queuedDrafts.set(row.id, [held]);
+            }
+          }
           const { failure: _failure, ...rest } = row;
           const pickedSkills = retainedPicks(markdown.trim(), skills, markdown.trimStart().length - markdown.length);
           return { ...rest, markdown: markdown.trim(), images, pickedSkills };
@@ -5678,6 +5760,32 @@ function createChatStore() {
     );
   }
 
+  function openPreviewTab(project: string, path: string) {
+    const wb = activeWorkbench();
+    const group = findGroup(wb.root, wb.activeGroupId);
+    if (!group || !project || model.workspace.path !== project || model.workspaceBusy) throw new Error('项目已切换，请重新打开文件');
+    const tab: FileTabState = {
+      id: newId(),
+      kind: 'file',
+      title: path.split('/').pop() || path,
+      path,
+      projectPath: project,
+      readOnly: true,
+      previewOnly: true,
+      content: '',
+      status: 'loading',
+      error: '',
+    };
+    leaveRailPages();
+    placeEditor(group, tab, 'permanent');
+    void loadFileTab(tab.id);
+    return () => {
+      if (activeWorkbench() !== wb || tab.pinned) return;
+      const owner = allGroups(wb.root).find((row) => row.tabs.includes(tab));
+      if (owner) closeTabFor(owner.id, tab.id);
+    };
+  }
+
   function openFileFor(
     relativePath: string,
     requestedGroupId?: string,
@@ -5945,11 +6053,12 @@ function createChatStore() {
       const document = await readDocument(tab.projectPath, tab.path, '');
       const current = findFileTab(tabId);
       if (!current || current.path !== requested) return;
+      if (document.linked && current.previewOnly) throw new Error('无法预览已替换为链接的文件');
       if (document.linked) {
         current.linked = true;
         current.readOnly = true;
       }
-      if (document.kind === 'text') {
+      if (document.kind === 'text' && !current.previewOnly) {
         if (current.editorScope) current.editorScope.identity = document.identity ?? '';
         current.diskVersion = document.version;
         current.content = document.content;
@@ -5978,7 +6087,7 @@ function createChatStore() {
     if (
       signal.aborted ||
       tab?.status !== 'ready' ||
-      (tab.readOnly && tab.markdownMode !== 'preview') ||
+      (tab.readOnly && !tab.previewOnly && tab.markdownMode !== 'preview') ||
       tab.moving ||
       tab.saving ||
       tab.reloading ||
@@ -5988,10 +6097,11 @@ function createChatStore() {
     const check = {};
     pendingDiskChecks.set(tab, check);
     const isCurrent = () => !signal.aborted && pendingDiskChecks.get(tab) === check && findFileTab(tabId) === tab;
-    let disk: string;
+    let disk: string, version: string;
     try {
       const document = await readDocument(tab.projectPath, tab.path, tab.documentPreview?.version ?? '', signal);
       if (!isCurrent()) return;
+      if (document.linked && tab.previewOnly) throw new Error('无法预览已替换为链接的文件');
       if (document.kind === 'unchanged') {
         if (tab.diskChange) {
           delete tab.diskChange;
@@ -5999,7 +6109,7 @@ function createChatStore() {
         }
         return;
       }
-      if (document.kind !== 'text') {
+      if (document.kind !== 'text' || tab.previewOnly) {
         // Never replace an in-progress edit with binary data or a truncated view.
         if (isDirtyFileTab(tab)) throw new Error('磁盘文件已不再是可编辑的文本');
         tab.documentPreview = document;
@@ -6013,7 +6123,7 @@ function createChatStore() {
       }
       if (tab.editorScope && tab.editorScope.identity !== (document.identity ?? ''))
         throw new Error('工作树已被替换，请重新打开文件');
-      if (!isDirtyFileTab(tab)) tab.diskVersion = document.version;
+      version = document.version;
       disk = document.content;
     } catch (e) {
       if (!isCurrent()) return;
@@ -6049,9 +6159,10 @@ function createChatStore() {
       }
       return;
     }
-    if (disk === tab.content && !tab.diskChange && !tab.documentPreview) return;
+    if (disk === tab.content && version === tab.diskVersion && !tab.diskChange && !tab.documentPreview) return;
     delete tab.documentPreview;
     tab.content = disk;
+    tab.diskVersion = version;
     if (tab.draft === disk) {
       delete tab.draft;
       snapshots.clear(tab);
@@ -6064,7 +6175,7 @@ function createChatStore() {
     const tab = findFileTab(tabId);
     if (tab?.status !== 'ready' || tab.readOnly || tab.documentPreview || tab.moving || tab.saving || tab.reloading || !isMyGo())
       return false;
-    const { content: baseline, draft } = tab;
+    const { content: baseline, diskVersion, draft } = tab;
     if (draft === undefined || draft === baseline) return false;
     const reload = {};
     const isCurrent = () => pendingFileReloads.get(tab) === reload && findFileTab(tabId) === tab;
@@ -6074,8 +6185,12 @@ function createChatStore() {
     delete tab.saveError;
     commit();
     try {
-      const disk = await AppService.readFile(tab.projectPath, tab.path);
+      const document = await readDocument(tab.projectPath, tab.path, '');
       if (!isCurrent()) return false;
+      if (document.kind !== 'text' || document.linked) throw new Error('磁盘文件已不再是可编辑的文本');
+      if (tab.editorScope && tab.editorScope.identity !== (document.identity ?? ''))
+        throw new Error('工作树已被替换，请重新打开文件');
+      const disk = document.content;
       if (keep) {
         // Only accept a version the user reviewed. A later ordinary save still checks it on disk.
         if (disk !== keep.reviewedDisk) {
@@ -6085,12 +6200,14 @@ function createChatStore() {
           return false;
         }
         tab.content = disk;
+        tab.diskVersion = document.version;
         if (draft === disk) delete tab.draft;
         delete tab.diskChange;
         setToastInternal('已保留编辑，未写入磁盘');
         return true;
       }
       tab.content = disk;
+      tab.diskVersion = document.version;
       delete tab.draft;
       delete tab.diskChange;
       delete tab.saveError;
@@ -6105,6 +6222,8 @@ function createChatStore() {
           const latest = tab.content;
           // Restore the old save baseline as well as the draft; undo is not permission to overwrite disk.
           tab.content = baseline;
+          if (diskVersion === undefined) delete tab.diskVersion;
+          else tab.diskVersion = diskVersion;
           tab.draft = draft;
           snapshotFile(tab, true);
           if (tab.diskChange?.kind !== 'unavailable') {
@@ -7388,6 +7507,7 @@ function createChatStore() {
       commit();
     },
     openFile: openFileFor,
+    openPreviewTab,
     openSessionLog,
     refreshSessionLog,
     requestSessionHandoff: (record, groupId, trigger) => {
@@ -7936,15 +8056,15 @@ function createChatStore() {
       return tab.id;
     },
     openRemoteTask: async (id, path) => {
-      if (!isRemote || !(await openProject(path))) return;
+      if (!isRemote || !(await openProject(path)) || model.workspace.path !== path) return false;
       for (const group of allGroups(activeWorkbench().root)) {
         const tab = group.tabs.find((t) => t.kind === 'chat' && t.session.remoteTaskId === id);
         if (tab) {
           shellActions.activateTab(group.id, tab.id);
-          return;
+          return true;
         }
       }
-      await restoreRemoteTasks(id);
+      return restoreRemoteTasks(id);
     },
     openPluginTask: (task) =>
       leaveSettings(() => {

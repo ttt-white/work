@@ -11,21 +11,27 @@ import (
 	"unicode"
 
 	"golang.org/x/mod/semver"
+	"ttjl/work/internal/plugins/protocol"
 )
 
-const supportedWorkVersion = "v1.14.0" // Plugin interface, independent of the desktop app version.
+var ErrUnsupportedManifest = fmt.Errorf("插件协议不匹配：需要 manifestVersion 和 pluginApi 为 %d，engines.work 为 >=%s", protocol.Number(), protocol.Engine())
 
-var ErrUnsupportedManifest = errors.New("仅支持 work-plugin.json v2，请使用 Work 插件公共包重新构建插件")
+func (m Manifest) CheckRuntime() error {
+	if m.PluginAPI != protocol.Number() || m.Engine != ">="+protocol.Engine() {
+		return ErrUnsupportedManifest
+	}
+	return nil
+}
 
 // Only normalized, inert contribution descriptors reach the trusted renderer.
 // Assets (including HTML) are read separately, only for the active digest.
 type PluginServiceSpec struct {
-	Migrations []string `json:"migrations,omitempty"`
-	Scope      string   `json:"scope"`
-	Protocol   int      `json:"protocol"`
+	Scope    string `json:"scope"`
+	Protocol int    `json:"protocol"`
 }
 
 type Manifest struct {
+	PluginAPI         int                `json:"pluginApi"`
 	Service           *PluginServiceSpec `json:"service,omitempty"`
 	Listing           *CatalogListing    `json:"listing,omitempty"`
 	HasCover          bool               `json:"hasCover"`
@@ -144,9 +150,11 @@ type queryDescriptor struct {
 }
 
 type workManifest struct {
-	Service *PluginServiceSpec
-
-	ManifestVersion                                                     int
+	Service *struct {
+		Scope    string
+		Protocol *int
+	}
+	ManifestVersion                                                     *int
 	ID, Publisher, Name, Version, Description, Execution, License, Main string
 	PluginAPI                                                           *int `json:"pluginApi"`
 	Contributes                                                         map[string][]json.RawMessage
@@ -176,10 +184,9 @@ type workManifest struct {
 var (
 	idPattern        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	commandPattern   = regexp.MustCompile(`^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$`)
-	enginePattern    = regexp.MustCompile(`^>=\d+\.\d+\.\d+$`)
 	extensionPattern = regexp.MustCompile(`^\.[A-Za-z0-9+_-][A-Za-z0-9+_.-]*$`)
 	profiles         = map[string]int{"data": 0, "declarative": 1, "sandboxed-ui": 2, "trusted-ui": 2, "trusted-worker": 3}
-	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "settings": 2, "events": 3, "hooks": 3}
+	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "previewProviders": 2, "settings": 2, "events": 3, "hooks": 3}
 	SupportedActions = []string{"worktree.history.back", "worktree.history.forward", "sidebar.left.toggle", "workspace.openBoard", "view.tasks", "sidebar.right.toggle", "sidebar.explorer.toggle", "sidebar.search.toggle", "sidebar.sourceControl.toggle"}
 )
 
@@ -203,10 +210,6 @@ func add(list *[]string, s string) {
 }
 func kindProblem(kind string) string {
 	switch kind {
-	case "languagePacks":
-		return "Work 尚未提供界面语言包接口"
-	case "vmRecipes":
-		return "Work 尚未提供虚拟机服务"
 	case "mcpServers":
 		return "请通过技能与 MCP 管理服务器"
 	case "chat", "worker":
@@ -244,7 +247,8 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	if err := dec.Decode(&src); err != nil {
 		return m, fmt.Errorf("work-plugin.json 无效 %w", err)
 	}
-	if src.ManifestVersion != 2 {
+	// Missing or null fields are not equivalent to an explicit zero.
+	if !protocol.Matches(src.ManifestVersion) || !protocol.Matches(src.PluginAPI) || src.Engines.Work != ">="+protocol.Engine() {
 		return m, ErrUnsupportedManifest
 	}
 	if owner == "" {
@@ -256,10 +260,7 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	if !validID(owner) || !validID(src.ID) || !validTitle(src.Name) || !validVersion(src.Version) {
 		return m, errors.New("插件标识、名称或版本无效")
 	}
-	m.Engine = src.Engines.Work
-	if !enginePattern.MatchString(m.Engine) || !semver.IsValid("v"+strings.TrimPrefix(m.Engine, ">=")) {
-		return m, errors.New("engines.work 无效")
-	}
+	m.Engine, m.PluginAPI = src.Engines.Work, *src.PluginAPI
 	m.Key = owner + "." + src.ID
 	m.Name = src.Name
 	m.Version = src.Version
@@ -267,12 +268,6 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	m.Execution = src.Execution
 	m.License = src.License
 	m.Main = normalize(src.Main)
-	if src.PluginAPI != nil && *src.PluginAPI != 1 {
-		return m, errors.New("仅支持 Work 插件 API 1")
-	}
-	if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), supportedWorkVersion) > 0 {
-		add(&m.Problems, "需要更新的 Work 接口 "+m.Engine)
-	}
 	level, known := profiles[m.Execution]
 	if !known || (m.Execution == "trusted-worker") != (m.Main != "") {
 		return m, errors.New("执行类型和 Worker 入口不匹配")
@@ -299,23 +294,10 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		return m, errors.New("Work 插件命令过多")
 	}
 	if src.Service != nil {
-		if src.Service.Scope != "application" || src.Service.Protocol != 1 || src.Execution != "trusted-worker" || src.Main == "" || semver.Compare("v"+strings.TrimPrefix(src.Engines.Work, ">="), "v1.11.0") < 0 {
-			return m, errors.New("应用级服务需要接口 >=1.11.0、trusted-worker、main 和协议 1")
+		if src.Service.Scope != "application" || !protocol.Matches(src.Service.Protocol) || m.Execution != "trusted-worker" || m.Main == "" {
+			return m, fmt.Errorf("应用级服务需要 trusted-worker、main 和协议 %d", protocol.Number())
 		}
-		if len(src.Service.Migrations) > 16 {
-			return m, errors.New("应用级服务迁移声明过多")
-		}
-		migrations := map[string]bool{}
-		pattern := regexp.MustCompile(`^[a-z0-9]+(?:[.-][a-z0-9]+)*$`)
-		for _, id := range src.Service.Migrations {
-			if len(id) > 128 || !pattern.MatchString(id) || migrations[id] {
-				return m, errors.New("应用级服务迁移声明无效")
-			}
-			migrations[id] = true
-		}
-		service := *src.Service
-		service.Migrations = slices.Clone(service.Migrations)
-		m.Service = &service
+		m.Service = &PluginServiceSpec{Scope: src.Service.Scope, Protocol: *src.Service.Protocol}
 	}
 
 	for _, k := range src.Capabilities {
@@ -327,21 +309,18 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	for _, capability := range m.Capabilities {
 		switch capability {
 		case "automation:run":
-			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.9.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" {
-				return m, errors.New("后台插件动作需要 Work 插件接口 >=1.9.0 和原生 Worker")
+			if m.Execution != "trusted-worker" || m.Main == "" {
+				return m, errors.New("后台插件动作需要原生 Worker")
 			}
 		case "build:automation":
-			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.8.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "storage:own") {
-				return m, errors.New("流水线自动化需要 Work 插件接口 >=1.8.0、原生 Worker 和插件私有存储")
+			if m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "storage:own") {
+				return m, errors.New("流水线自动化需要原生 Worker 和插件私有存储")
 			}
 		case "testing:web", "testing:trial":
-			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 || m.Execution != "sandboxed-ui" || slices.Contains(m.Capabilities, "testing:desktop") {
-				return m, errors.New("网页试跑需要 Work 插件接口 >=1.7.0、独立沙箱面板，且不能同时申请本机应用测试权限")
+			if m.Execution != "sandboxed-ui" || slices.Contains(m.Capabilities, "testing:desktop") {
+				return m, errors.New("网页试跑需要独立沙箱面板，且不能同时申请本机应用测试权限")
 			}
 		case "testing:desktop":
-			if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 {
-				return m, errors.New("本机应用测试需要 Work 插件接口 >=1.7.0")
-			}
 			if m.Execution != "sandboxed-ui" {
 				return m, errors.New("本机应用测试仅可由沙箱面板使用")
 			}
@@ -389,9 +368,6 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 			}
 			m.Items = append(m.Items, c)
 		}
-	}
-	if len(src.MCPServers) > 0 && semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.14.0") < 0 {
-		return m, errors.New("插件 MCP 需要接口 >=1.14.0")
 	}
 	if len(src.MCPServers) > 16 {
 		return m, errors.New("插件 MCP 功能过多")
@@ -536,6 +512,9 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 }
 func normalize(path string) string { return strings.ReplaceAll(path, `\`, "/") }
 func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Contribution, error) {
+	if kind == "previewProviders" {
+		return m.previewProvider(t, raw)
+	}
 	var declaration struct {
 		Contribution
 		DefaultEnabled featureDefault `json:"defaultEnabled"`

@@ -32,7 +32,7 @@ jobs:
           pnpm plugin:pack
           pnpm exec mygo native build -target host ./internal/dictation
           CGO_ENABLED=0 go test ./...
-          node --experimental-strip-types --test tests/*.test.mts
+          pnpm test:unit
       - name: Save default branch cache
         if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

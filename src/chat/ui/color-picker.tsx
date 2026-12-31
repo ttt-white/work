@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { HexColorPicker } from 'react-colorful';
 
-import { normalizeRepoBadgeColor, resolveRepoBadgeColor } from '@/chat/lib/repo-mark';
+import { normalizeRepoBadgeColor, resolveRepoBadgeColor } from '@/chat/shared/lib/repo-mark';
 import { cn } from '@/lib/class-names';
 import { Button } from './button';
 import { Input } from './input';

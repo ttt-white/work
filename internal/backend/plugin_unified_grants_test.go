@@ -8,23 +8,22 @@ import (
 	"testing"
 )
 
-func TestPluginUnifiedGrantScopeAndLegacyConsent(t *testing.T) {
+func TestPluginUnifiedGrantScope(t *testing.T) {
 	s := pluginTestService(t)
 	ref := installTaskFixture(t, s, 1)
-	item := s.db.Installed[ref.Key]
-	item.Grants = []PluginGrant{{ref.Project, ref.Identity, "chat:read"}}
-	s.db.Installed[ref.Key] = item
-	if item.granted(s.scope(1), "chat:read") {
-		t.Fatal("legacy consent was silently expanded")
+	if err := s.grantLocked(1, ref, "chat:read", false); err != nil {
+		t.Fatal(err)
 	}
-	if err := s.grantLocked(1, ref, "chat:read", ref.Project, true); err == nil {
-		t.Fatal("accepted an old per-project consent request")
+	stale := ref
+	stale.Identity = "stale"
+	if err := s.grantLocked(1, stale, "chat:read", true); err == nil || s.db.Installed[ref.Key].authorized("chat:read") {
+		t.Fatal("stale project identity changed unified consent")
 	}
-	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if grants := s.db.Installed[ref.Key].Grants; !slices.Equal(grants, []PluginGrant{{Capability: "chat:read"}}) {
-		t.Fatal("legacy records were not replaced", grants)
+		t.Fatal("expected one unified chat grant", grants)
 	}
 	p := s.app.Projects
 	for _, path := range append(slices.Clone(p.Paths), t.TempDir()) {
@@ -50,7 +49,7 @@ func TestPluginUnifiedGrantScopeAndLegacyConsent(t *testing.T) {
 	if err := s.openLocked(); err != nil || !s.db.Installed[ref.Key].authorized("chat:read") {
 		t.Fatal("unified consent was not persisted", err)
 	}
-	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", false); err != nil {
 		t.Fatal(err)
 	}
 	if s.db.Installed[ref.Key].authorized("chat:read") {
@@ -79,7 +78,7 @@ func TestPluginProjectRootsRequireUnifiedConsentAndStayLive(t *testing.T) {
 	if _, err := call(); err == nil {
 		t.Fatal("read directories before consent")
 	}
-	if err := s.grantLocked(1, ref, "workspace:read", "", true); err != nil {
+	if err := s.grantLocked(1, ref, "workspace:read", true); err != nil {
 		t.Fatal(err)
 	}
 	roots, err := call()

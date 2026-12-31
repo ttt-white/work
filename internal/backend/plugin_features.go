@@ -96,7 +96,8 @@ func (s *PluginService) setFeatureEnabledLocked(key, hash, kind, id string, enab
 	// Retire just this entry after the write succeeds. Other frames may have
 	// unsaved changes and still need their shared Worker and project grants.
 	if !enabled {
-		if kind == "mcpServers" {
+		// A rapid off/on must not revive an in-flight file read.
+		if kind == "mcpServers" || kind == "previewProviders" {
 			s.revisions[key]++
 		}
 		if kind == "automationActions" {

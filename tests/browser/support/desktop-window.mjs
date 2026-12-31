@@ -42,7 +42,7 @@ await page.exposeBinding('desktopFixture', ({ frame }, request) => {
 });
 function init({ release, html }) {
   const other = window.mygo.callWith;
-  const grants = ['testing:desktop', 'chat:read'].map((capability) => ({ capability, project: '/alpha', identity: 'alpha' }));
+  const grants = ['testing:desktop', 'chat:read'].map((capability) => ({ capability }));
   const state = {
     project: '/alpha',
     identity: 'alpha',

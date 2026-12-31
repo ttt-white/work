@@ -1,0 +1,331 @@
+{
+  "description": "Golden results captured from the full-sort implementation at d756ecf before bounded selection; input generation is in mention-files.test.mts.",
+  "cases": [
+    {
+      "query": "",
+      "history": [],
+      "expected": [
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx",
+        "packages/package-67/src/FeatureInput.tsx",
+        "packages/package-71/src/FeatureInput.tsx",
+        "packages/package-75/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "f",
+      "history": [],
+      "expected": [
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx",
+        "packages/package-67/src/FeatureInput.tsx",
+        "packages/package-71/src/FeatureInput.tsx",
+        "packages/package-75/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "fi",
+      "history": [],
+      "expected": [
+        "src/.feature-input.ts",
+        "src/feature-input.ts",
+        "src/feature-input.ts",
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "feature",
+      "history": [],
+      "expected": [
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx",
+        "packages/package-67/src/FeatureInput.tsx",
+        "packages/package-71/src/FeatureInput.tsx",
+        "packages/package-75/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "feature-2",
+      "history": [],
+      "expected": [
+        "src/features/feature-21-input.tsx",
+        "src/features/feature-25-input.tsx",
+        "src/features/feature-29-input.tsx",
+        "src/features/feature-201-input.tsx",
+        "src/features/feature-205-input.tsx",
+        "src/features/feature-209-input.tsx",
+        "src/features/feature-213-input.tsx",
+        "src/features/feature-217-input.tsx",
+        "src/features/feature-221-input.tsx",
+        "src/features/feature-225-input.tsx",
+        "src/features/feature-229-input.tsx",
+        "src/features/feature-233-input.tsx",
+        "src/features/feature-237-input.tsx",
+        "src/features/feature-241-input.tsx",
+        "src/features/feature-245-input.tsx",
+        "src/features/feature-249-input.tsx",
+        "src/features/feature-253-input.tsx",
+        "src/features/feature-257-input.tsx",
+        "src/features/feature-261-input.tsx",
+        "src/features/feature-265-input.tsx"
+      ]
+    },
+    {
+      "query": "feature_input",
+      "history": [],
+      "expected": [
+        "src/.feature-input.ts",
+        "src/feature-input.ts",
+        "src/feature-input.ts",
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "feature input",
+      "history": [],
+      "expected": [
+        "src/.feature-input.ts",
+        "src/feature-input.ts",
+        "src/feature-input.ts",
+        "src/features/feature-1-input.tsx",
+        "src/features/feature-5-input.tsx",
+        "src/features/feature-9-input.tsx",
+        "src/features/feature-13-input.tsx",
+        "src/features/feature-17-input.tsx",
+        "src/features/feature-21-input.tsx",
+        "src/features/feature-25-input.tsx",
+        "src/features/feature-29-input.tsx",
+        "src/features/feature-33-input.tsx",
+        "src/features/feature-37-input.tsx",
+        "src/features/feature-41-input.tsx",
+        "src/features/feature-45-input.tsx",
+        "src/features/feature-49-input.tsx",
+        "src/features/feature-53-input.tsx",
+        "src/features/feature-57-input.tsx",
+        "src/features/feature-61-input.tsx",
+        "src/features/feature-65-input.tsx"
+      ]
+    },
+    {
+      "query": "src/features",
+      "history": [],
+      "expected": [
+        "src/features/feature_2_input.test.ts",
+        "src/features/feature_6_input.test.ts",
+        "src/features/feature_10_input.test.ts",
+        "src/features/feature_14_input.test.ts",
+        "src/features/feature_18_input.test.ts",
+        "src/features/feature_22_input.test.ts",
+        "src/features/feature_26_input.test.ts",
+        "src/features/feature_30_input.test.ts",
+        "src/features/feature_34_input.test.ts",
+        "src/features/feature_38_input.test.ts",
+        "src/features/feature_42_input.test.ts",
+        "src/features/feature_46_input.test.ts",
+        "src/features/feature_50_input.test.ts",
+        "src/features/feature_54_input.test.ts",
+        "src/features/feature_58_input.test.ts",
+        "src/features/feature_62_input.test.ts",
+        "src/features/feature_66_input.test.ts",
+        "src/features/feature_70_input.test.ts",
+        "src/features/feature_74_input.test.ts",
+        "src/features/feature_78_input.test.ts"
+      ]
+    },
+    {
+      "query": "./src",
+      "history": [],
+      "expected": [
+        "C:\\src\\FeatureInput.tsx",
+        "src/.feature-input.ts",
+        "src/café/entrée.ts",
+        "src/café/entrée.ts",
+        "src/feature-input.ts",
+        "src/feature-input.ts",
+        "src/features/feature_2_input.test.ts",
+        "src/features/feature_6_input.test.ts",
+        "src/features/feature_10_input.test.ts",
+        "src/features/feature_14_input.test.ts",
+        "src/features/feature_18_input.test.ts",
+        "src/features/feature_22_input.test.ts",
+        "src/features/feature_26_input.test.ts",
+        "src/features/feature_30_input.test.ts",
+        "src/features/feature_34_input.test.ts",
+        "src/features/feature_38_input.test.ts",
+        "src/features/feature_42_input.test.ts",
+        "src/features/feature_46_input.test.ts",
+        "src/features/feature_50_input.test.ts",
+        "src/features/feature_54_input.test.ts"
+      ]
+    },
+    {
+      "query": "功能",
+      "history": [],
+      "expected": ["src/功能/功能查询.tsx"]
+    },
+    {
+      "query": "café",
+      "history": [],
+      "expected": ["src/café/entrée.ts", "src/café/entrée.ts"]
+    },
+    {
+      "query": "σ",
+      "history": [],
+      "expected": ["src/Σigma.ts"]
+    },
+    {
+      "query": "missing-no-such-file",
+      "history": [],
+      "expected": []
+    },
+    {
+      "query": "",
+      "history": [
+        "src/features/feature-309-input.tsx",
+        "src/features/Feature148Input.tsx",
+        "src/nonexistent.ts",
+        "src/café/entrée.ts"
+      ],
+      "expected": [
+        "src/features/feature-309-input.tsx",
+        "src/features/Feature148Input.tsx",
+        "src/café/entrée.ts",
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "feature",
+      "history": [
+        "src/features/feature-309-input.tsx",
+        "src/features/Feature148Input.tsx",
+        "src/nonexistent.ts",
+        "src/café/entrée.ts"
+      ],
+      "expected": [
+        "src/features/feature-309-input.tsx",
+        "src/features/Feature148Input.tsx",
+        "C:\\src\\FeatureInput.tsx",
+        "packages/package-3/src/FeatureInput.tsx",
+        "packages/package-7/src/FeatureInput.tsx",
+        "packages/package-11/src/FeatureInput.tsx",
+        "packages/package-15/src/FeatureInput.tsx",
+        "packages/package-19/src/FeatureInput.tsx",
+        "packages/package-23/src/FeatureInput.tsx",
+        "packages/package-27/src/FeatureInput.tsx",
+        "packages/package-31/src/FeatureInput.tsx",
+        "packages/package-35/src/FeatureInput.tsx",
+        "packages/package-39/src/FeatureInput.tsx",
+        "packages/package-43/src/FeatureInput.tsx",
+        "packages/package-47/src/FeatureInput.tsx",
+        "packages/package-51/src/FeatureInput.tsx",
+        "packages/package-55/src/FeatureInput.tsx",
+        "packages/package-59/src/FeatureInput.tsx",
+        "packages/package-63/src/FeatureInput.tsx",
+        "packages/package-67/src/FeatureInput.tsx"
+      ]
+    },
+    {
+      "query": "café",
+      "history": [
+        "src/features/feature-309-input.tsx",
+        "src/features/Feature148Input.tsx",
+        "src/nonexistent.ts",
+        "src/café/entrée.ts"
+      ],
+      "expected": ["src/café/entrée.ts", "src/café/entrée.ts"]
+    }
+  ]
+}

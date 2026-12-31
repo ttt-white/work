@@ -149,7 +149,7 @@ func (r *OrchestrationRun) readyTasks() (ready []int, changed bool) {
 	return
 }
 func (s *AppService) scheduleLocked(r *OrchestrationRun) {
-	if r.Execution != nil && r.Execution.PluginKey == "legacy.messages" {
+	if r.Execution != nil && !r.Execution.current() {
 		return
 	}
 
@@ -385,6 +385,9 @@ func (o *orchestrationStore) workspaceBusy(r *OrchestrationRun, i int) bool {
 		}
 	}
 	for _, other := range o.runs {
+		if other.Execution != nil && !other.Execution.current() {
+			continue
+		}
 		for j, w := range other.Workers {
 			if other.ID == r.ID && i == j {
 				continue

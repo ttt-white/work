@@ -15,8 +15,8 @@ func TestApplicationChatProviderUsesLiveWindowConnections(t *testing.T) {
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	files := map[string]string{
-		"work-plugin.json": "{\"manifestVersion\": 2, \"id\": \"application-chat\", \"name\": \"应用聊天\", \"version\": \"1.0.0\", \"engines\": {\"work\": \">=1.13.0\"}, \"execution\": \"trusted-worker\", \"main\": \"worker.mjs\", \"service\": {\"scope\": \"application\", \"protocol\": 1}, \"capabilities\": [\"storage:own\", \"workspace:read\", \"agent:launch\"], \"contributes\": {\"panels\": [{\"id\": \"chat\", \"title\": \"聊天\", \"entry\": \"chat.json\", \"frame\": \"declarative\"}]}}",
-		"chat.json":        "{\"view\": \"chat\", \"extends\": \"work.workspace.chat@1\", \"provider\": \"test\", \"title\": \"聊天\"}",
+		"work-plugin.json": "{\"manifestVersion\": 0, \"pluginApi\": 0, \"id\": \"application-chat\", \"name\": \"应用聊天\", \"version\": \"1.0.0\", \"engines\": {\"work\": \">=0.1.0\"}, \"execution\": \"trusted-worker\", \"main\": \"worker.mjs\", \"service\": {\"scope\": \"application\", \"protocol\": 0}, \"capabilities\": [\"storage:own\", \"workspace:read\", \"agent:launch\"], \"contributes\": {\"panels\": [{\"id\": \"chat\", \"title\": \"聊天\", \"entry\": \"chat.json\", \"frame\": \"declarative\"}]}}",
+		"chat.json":        "{\"view\": \"chat\", \"extends\": \"work.workspace.chat@0\", \"provider\": \"test\", \"title\": \"聊天\"}",
 		"worker.mjs":       "export function activate(work){\n work.service.status(()=>({active:0}));\n work.panels.handle('work.chat.test',async(input,{panel,signal})=>{\n  if(input.op==='crash')process.exit(3);if(input.op==='wait')await new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true}));\n  return {state:{revision:JSON.stringify({panel,workspace:await work.host.call('workspace.readContext'),roots:await work.host.call('project.roots'),linked:await work.host.call('project.linked')})}};\n });\n} ",
 	}
 	for name, body := range files {
@@ -33,12 +33,17 @@ func TestApplicationChatProviderUsesLiveWindowConnections(t *testing.T) {
 	if err = s.startWorker(t.Context(), 7, ref, review.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.grantLocked(7, ref, "workspace:read", "", true); err != nil {
+	s.mu.Lock()
+	err = s.grantLocked(7, ref, "workspace:read", true)
+	w := s.workers[m.Key]
+	s.mu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
-	w := s.workers[m.Key]
 	register := func(window int, instance string) pluginScope {
 		t.Helper()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		if _, err := s.methodsLocked(window, pluginTestRef(s, window, m.Key), "panels", "chat", instance); err != nil {
 			t.Fatal(err)
 		}
@@ -51,6 +56,9 @@ func TestApplicationChatProviderUsesLiveWindowConnections(t *testing.T) {
 	check := func(window int, instance string) {
 		t.Helper()
 		scope := register(window, instance)
+		if _, err := s.host(t.Context(), scope, m.Key, m.Hash, "panels", instance, pluginModelList, []byte("{}"), nil); err != nil {
+			t.Fatalf("%s: application service cannot list models in the live window: %v", instance, err)
+		}
 		value, err := call(t.Context(), scope, instance, "state")
 		if err != nil {
 			t.Fatal(err)
@@ -136,7 +144,7 @@ func TestApplicationChatProviderUsesLiveWindowConnections(t *testing.T) {
 		replacement := s.workers[m.Key]
 		s.mu.Unlock()
 		if replacement != nil && replacement != w && replacement.ctx.Err() == nil {
-			if raw, e := replacement.call(t.Context(), "service.handshake", map[string]int{"protocol": 1}, time.Second); e == nil && string(raw) == "{\"protocol\":1,\"ready\":true}" {
+			if raw, e := replacement.call(t.Context(), "service.handshake", map[string]int{"protocol": 0}, time.Second); e == nil && string(raw) == "{\"protocol\":0,\"ready\":true}" {
 				w, restarted = replacement, true
 				break
 			}
@@ -149,7 +157,10 @@ func TestApplicationChatProviderUsesLiveWindowConnections(t *testing.T) {
 	check(8, "application-chat-after-restart")
 
 	// The live worker identity never bypasses permission revocation or project removal.
-	if err = s.grantLocked(8, pluginTestRef(s, 8, m.Key), "workspace:read", "", false); err != nil {
+	s.mu.Lock()
+	err = s.grantLocked(8, pluginTestRef(s, 8, m.Key), "workspace:read", false)
+	s.mu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = w.hostCall(workerPacket{ID: 9002, Method: pluginProjectRoots, Params: json.RawMessage("{}")}); err == nil {

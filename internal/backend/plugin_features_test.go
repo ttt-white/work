@@ -13,8 +13,8 @@ import (
 )
 
 const featureManifest = `{
-    "manifestVersion":2,"id":"build-center","name":"构建中心","version":"1.0.0",
-    "engines":{"work":">=1.5.0"},"execution":"sandboxed-ui",
+    "manifestVersion":0,"pluginApi":0,"id":"build-center","name":"构建中心","version":"1.0.0",
+    "engines":{"work":">=0.1.0"},"execution":"sandboxed-ui",
     "capabilities":["storage:own","agent:launch","chat:read","automation:write"],
     "commands":[{"id":"build","slash":"build-center","messageAction":true,"title":"审阅构建中心","template":"{{input}}"}],
     "contributes":{"panels":[{"id":"build","title":"构建中心","entry":"panel.html","defaultEnabled":false}]},
@@ -132,7 +132,7 @@ func TestPluginFeatureFramesAndReviews(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.methodsLocked(1, ref, "panels", "build", "panel-instance"); !errors.Is(err, errPluginFeatureDisabled) {

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/mod/semver"
+	"ttjl/work/internal/plugins/protocol"
 )
 
 const Official = "https://github.com/stablyai/orca-plugins.git"
@@ -49,7 +50,7 @@ type Release struct {
 }
 type catalogFile struct {
 	Name           string
-	CatalogVersion int
+	CatalogVersion *int
 	Plugins        []struct {
 		ID, Description string
 		Categories      []string
@@ -58,6 +59,7 @@ type catalogFile struct {
 	}
 }
 type catalogVersion struct {
+	PluginAPI                                                           *int
 	Version, Commit, ContentHash, Execution, MinimumWork, Name, License string
 	UpdatedAt, Changelog                                                string
 	FileTypes                                                           []string
@@ -105,8 +107,8 @@ func ValidateCatalog(url, ref string) error {
 }
 func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 	var file catalogFile
-	if ValidateCatalog(url, ref) != nil || len(data) > 8<<20 || !utf8.Valid(data) || json.Unmarshal(data, &file) != nil || file.CatalogVersion != 2 || file.Plugins == nil || len(file.Plugins) > 2000 {
-		return nil, errors.New("需要有效的 work-catalog.json v2 目录")
+	if ValidateCatalog(url, ref) != nil || len(data) > 8<<20 || !utf8.Valid(data) || json.Unmarshal(data, &file) != nil || !protocol.Matches(file.CatalogVersion) || file.Plugins == nil || len(file.Plugins) > 2000 {
+		return nil, fmt.Errorf("需要有效的 work-catalog.json v%d 目录", protocol.Number())
 	}
 	out := []Release{}
 	seen := map[string]bool{}
@@ -132,7 +134,7 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 			if json.Unmarshal(row, &r) != nil {
 				continue
 			}
-			if _, known := profiles[r.Execution]; !known || !validVersion(r.Version) || !commitPattern.MatchString(r.Commit) || !digestPattern.MatchString(r.ContentHash) || !enginePattern.MatchString(">="+r.MinimumWork) || seen[p.ID+"@"+r.Version] {
+			if _, known := profiles[r.Execution]; !known || !validVersion(r.Version) || !commitPattern.MatchString(r.Commit) || !digestPattern.MatchString(r.ContentHash) || !protocol.Matches(r.PluginAPI) || seen[p.ID+"@"+r.Version] {
 				continue
 			}
 			if r.Name == "" {
@@ -142,7 +144,8 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 				continue
 			}
 			m := Manifest{Key: p.ID, Name: r.Name, Hash: r.ContentHash, Description: p.Description, Version: r.Version, Engine: ">=" + r.MinimumWork, Execution: r.Execution, License: r.License, Kinds: []string{}, Items: []Contribution{}, Problems: []string{}, Images: []Image{}, Tasks: []TaskCommand{}, Capabilities: append([]string{}, r.Capabilities...)}
-			if len(r.Contributes) > 512 || len(r.ThemePreview) > 64 || len(r.FileTypes) > 256 || len(p.Description) > 16384 {
+			m.PluginAPI = *r.PluginAPI
+			if m.CheckRuntime() != nil || len(r.Contributes) > 512 || len(r.ThemePreview) > 64 || len(r.FileTypes) > 256 || len(p.Description) > 16384 {
 				continue
 			}
 			if utf8.RuneCountInString(r.Changelog) > 2000 {
@@ -161,12 +164,15 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 				added = date.UnixMilli()
 			}
 			for i, c := range r.Contributes {
+				if c.Kind == "previewProviders" && r.Execution != "sandboxed-ui" {
+					add(&m.Problems, previewSandboxRequired)
+				}
 				// Catalogs can name a bundled panel icon, never a URL or file.
 				if c.Kind != "panels" || !validID(c.Icon) {
 					listing.Contributes[i].Icon = ""
 				}
 				// These top-level manifest entries may also appear in catalog summaries.
-				if c.Kind == "leftSidebar" || c.Kind == "automationActions" {
+				if slices.Contains([]string{"leftSidebar", "automationActions", "queries", "botQueries", "mcpServers"}, c.Kind) {
 					add(&m.Kinds, c.Kind)
 				} else {
 					m.addKind(c.Kind)
@@ -174,9 +180,6 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 			}
 			if r.Execution == "trusted-worker" {
 				m.addKind("worker")
-			}
-			if semver.Compare("v"+r.MinimumWork, supportedWorkVersion) > 0 {
-				add(&m.Problems, "需要更新的 Work 接口 "+m.Engine)
 			}
 			if r.RequiresIsolation {
 				m.RequiresIsolation = true
@@ -200,7 +203,7 @@ func ParseCatalog(data []byte, url, ref string) ([]Release, error) {
 		}
 	}
 	if len(out) == 0 && len(file.Plugins) > 0 {
-		return nil, errors.New("目录中没有可校验的发布版本")
+		return nil, fmt.Errorf("目录中没有可校验的发布版本：%w", ErrUnsupportedManifest)
 	}
 	return out, nil
 }

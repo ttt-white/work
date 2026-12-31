@@ -20,7 +20,7 @@ import { sourceDigest } from '../perf/fingerprint.mjs';
 import { assets, platforms, version } from './catalog.mjs';
 import { verifyMacApp, verifyMacUpdate } from './macos-sign.mjs';
 import { digest, releaseDir, verifyRelease } from './verify.mjs';
-import { buildHost } from '../build-host.mjs';
+import { buildHost } from '../build/build-host.mjs';
 
 export const groups = [...new Set(platforms.map((p) => p.os))];
 export const preparedDir = 'build/release-prepared';
@@ -103,7 +103,7 @@ export function prepareRelease() {
   run('pnpm', ['plugin:pack']);
   run('sh', ['deploy/work-relay/build.sh']);
   run('pnpm', ['build:web']);
-  run('go', ['run', './scripts/pack-frontend']);
+  run('go', ['run', './scripts/build/pack-frontend']);
   for (const name of ['dist', ...preparedFiles]) {
     copy(name, join(preparedDir, name));
   }
@@ -159,7 +159,7 @@ export async function buildPlatform(os, key, { warm = false, prepared = false } 
   run(
     'node',
     [
-      'scripts/build-desktop.mjs',
+      'scripts/build/build-desktop.mjs',
       '-platform',
       selected.map((p) => os + '/' + p.arch).join(','),
       '-skip-build-command',
@@ -171,7 +171,7 @@ export async function buildPlatform(os, key, { warm = false, prepared = false } 
   );
   assert.equal(digest('build/frontend.zip'), receipt.frontend, 'Platform changed the prepared frontend');
   if (warm) return;
-  if (os === 'windows') run('node', ['scripts/check-windows.mjs', out, ...selected.map((p) => p.arch)]);
+  if (os === 'windows') run('node', ['scripts/check/check-windows.mjs', out, ...selected.map((p) => p.arch)]);
   const dist = partPath(os);
   mkdirSync(dist, { recursive: true });
   assert.equal(readdirSync(dist).length, 0, 'Platform part must be empty');

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-
-	"golang.org/x/mod/semver"
 )
 
 // Declarative entries describe host-owned controls. Discard the original bytes
@@ -43,9 +41,6 @@ func (m Manifest) DeclarativeStorage(path string) (field string, writable bool) 
 func (m Manifest) DeclarativeChat(path string) string { return m.declarative[path].provider }
 
 func (m *Manifest) validateDeclarative(t *Tree, path string) error {
-	if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.7.0") < 0 {
-		return errors.New("声明式界面需要 Work 插件接口 >=1.7.0")
-	}
 	if !slices.Contains(m.Capabilities, "storage:own") || slices.Contains(m.Capabilities, "worklog:manage") {
 		return errors.New("声明式界面需声明 storage:own，且不能用于工作日志")
 	}
@@ -60,8 +55,8 @@ func (m *Manifest) validateDeclarative(t *Tree, path string) error {
 		return err
 	}
 	if view.View == "chat" {
-		if semver.Compare("v"+strings.TrimPrefix(m.Engine, ">="), "v1.10.0") < 0 || m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "agent:launch") {
-			return errors.New("声明式聊天需要插件接口 >=1.10.0、trusted-worker、main 和 agent:launch")
+		if m.Execution != "trusted-worker" || m.Main == "" || !slices.Contains(m.Capabilities, "agent:launch") {
+			return errors.New("声明式聊天需要trusted-worker、main 和 agent:launch")
 		}
 		m.declarative[path] = viewStorage{provider: view.Provider, tools: view.Tools}
 	} else {
@@ -94,8 +89,8 @@ func (t *Tree) readDeclarative(path string) (*declarativeView, error) {
 		return nil, errors.New("声明式界面配置无效，请检查标题、存储键和字段")
 	}
 	if view.View == "chat" {
-		if view.Extends != "work.workspace.chat@1" || !validID(view.Provider) || view.Field != "" || view.Fields != nil || view.Placeholder != "" || view.Tools != "" && !validID(view.Tools) {
-			return nil, errors.New("声明式聊天必须 extends work.workspace.chat@1 并绑定有效 provider")
+		if view.Extends != "work.workspace.chat@0" || !validID(view.Provider) || view.Field != "" || view.Fields != nil || view.Placeholder != "" || view.Tools != "" && !validID(view.Tools) {
+			return nil, errors.New("声明式聊天必须 extends work.workspace.chat@0 并绑定有效 provider")
 		}
 		return &view, nil
 	}

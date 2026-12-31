@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"ttjl/work/internal/plugins/protocol"
 )
 
 func verificationFixture(t *testing.T) (*AppService, *OrchestrationRun, string) {
@@ -30,7 +31,7 @@ func verificationFixture(t *testing.T) (*AppService, *OrchestrationRun, string) 
 		t.Fatal(err)
 	}
 	s.finishAcceptance("run_verify", "dispatch_verify")
-	r := &OrchestrationRun{ID: "run_verify", Depth: 1, CreatedAt: 1, Status: "waiting", Config: c, Execution: &ExecutionRunSource{PluginKey: "local.md", TopicID: "md_test", Scope: ExecutionScope{ProjectPath: dir, WorkspacePath: dir, Branch: "main", Identity: target.identity}}, Tasks: []OrchestrationTask{{ID: "task_verify", TargetIdentity: target.identity, Branch: "main"}}, Workers: []OrchestrationWorker{{ID: "worker_verify", TaskID: "task_verify", DispatchID: "dispatch_verify", Status: "completed", StartedAt: 1, CompletedAt: 2, Identity: target.identity, Branch: "main", WorkspacePath: dir}}}
+	r := &OrchestrationRun{ID: "run_verify", Depth: 1, CreatedAt: 1, Status: "waiting", Config: c, Execution: &ExecutionRunSource{PluginKey: "local.md", PluginAPI: new(protocol.Number()), TopicID: "md_test", Scope: ExecutionScope{ProjectPath: dir, WorkspacePath: dir, Branch: "main", Identity: target.identity}}, Tasks: []OrchestrationTask{{ID: "task_verify", TargetIdentity: target.identity, Branch: "main"}}, Workers: []OrchestrationWorker{{ID: "worker_verify", TaskID: "task_verify", DispatchID: "dispatch_verify", Status: "completed", StartedAt: 1, CompletedAt: 2, Identity: target.identity, Branch: "main", WorkspacePath: dir}}}
 	s.orchestration.runs[r.ID] = r
 	return s, r, dir
 }

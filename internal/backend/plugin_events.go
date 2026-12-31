@@ -13,14 +13,15 @@ import (
 // A fresh port gets a new instance ID. Disposing the port also disposes its
 // event subscriptions. No conversation, prompt or agent output is broadcast.
 type pluginFrame struct {
+	sessions                  *pluginSessionRefs
 	modelSelection            *pluginModelSelection
 	modelRun                  *pluginModelRun
 	desktopEpoch              uint64
 	desktopRevoked            *atomic.Bool
 	react                     bool
 	chatProvider              string
-	chatContext               context.Context
-	chatCancel                context.CancelFunc
+	workerContext             context.Context
+	workerCancel              context.CancelFunc
 	storageField              string
 	storageWritable           bool
 	key, hash, entry, surface string
@@ -37,8 +38,8 @@ var pluginEventGrants = map[string]string{"workspace.changed": "workspace:read",
 func (s *PluginService) invalidateFramesLocked(invalid func(pluginFrame) bool) {
 	for instance, frame := range s.frames {
 		if invalid(frame) {
-			if frame.chatCancel != nil {
-				frame.chatCancel()
+			if frame.workerCancel != nil {
+				frame.workerCancel()
 			}
 			s.closeModelLocked(instance)
 			s.webDetachLocked(instance)
@@ -83,7 +84,7 @@ func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entr
 			if !i.Trusted || !i.has("storage:own") || !i.has("agent:launch") {
 				return nil, errPluginChanged
 			}
-			frame.chatContext, frame.chatCancel = context.WithCancel(s.ctx)
+			frame.workerContext, frame.workerCancel = context.WithCancel(s.ctx)
 			s.frames[instance] = frame
 			return []string{"chat.provider", "model.list", "model.begin", "model.generate"}, nil
 		}
@@ -98,11 +99,21 @@ func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entr
 		return []string{"storage.get", "storage.set"}, nil
 	}
 	frame.events = map[string]bool{}
+	if i.Current.Manifest.Main != "" {
+		frame.workerContext, frame.workerCancel = context.WithCancel(s.ctx)
+	}
+	if canListPluginSessions(i) {
+		frame.sessions = &pluginSessionRefs{instance: instance}
+	}
 	s.frames[instance] = frame
 	methods := slices.DeleteFunc(availableMethods(surface, i), func(name string) bool { return name == "chat.provider" })
 	if react {
+		if frame.sessions != nil {
+			methods = append(methods, "work.openSession")
+			slices.Sort(methods)
+		}
 		methods = slices.DeleteFunc(methods, func(name string) bool {
-			return pluginModelMethod(name) && name != "model.list" || name == pluginProjectSelect || name == pluginDirectorySelect || name == pluginDirectoryRemove
+			return pluginModelMethod(name) && !frame.allowsModelMethod(name) || name == pluginProjectSelect || name == pluginDirectorySelect || name == pluginDirectoryRemove
 		})
 	}
 	return methods, nil
@@ -115,7 +126,7 @@ func (s *PluginService) DetachFrame(ctx context.Context, instance string) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.frames[instance].scope.window == id {
-		if cancel := s.frames[instance].chatCancel; cancel != nil {
+		if cancel := s.frames[instance].workerCancel; cancel != nil {
 			cancel()
 		}
 		s.closeModelLocked(instance)

@@ -16,29 +16,6 @@ import (
 const workCatalogURL = "https://github.com/ttt-white/work-plugin.git"
 const maxPluginCatalogs = 12
 
-// Subscribe once, after retiring the old Orca format. An empty list after
-// initialization is a user choice and must survive restarts and upgrades.
-func (db *pluginState) initializeWorkCatalog() bool {
-	if db.WorkCatalogInitialized {
-		return false
-	}
-	db.WorkCatalogInitialized = true
-	if len(db.Catalogs) >= maxPluginCatalogs || slices.ContainsFunc(db.Catalogs, func(c PluginCatalog) bool {
-		url := strings.TrimSuffix(strings.TrimRight(strings.ToLower(c.URL), "/"), ".git")
-		url = strings.Replace(url, "ssh://git@", "https://", 1)
-		return url+".git" == workCatalogURL
-	}) {
-		return true
-	}
-	db.Catalogs = append(db.Catalogs, PluginCatalog{URL: workCatalogURL, Ref: "main", Releases: []plugins.Release{}})
-	// Let the next automatic check discover the catalog, even if another
-	// source was checked today. Manual-only profiles stay manual.
-	if db.AutoCheck {
-		db.Checked = 0
-	}
-	return true
-}
-
 func (s *PluginService) CheckUpdates(ctx context.Context) error {
 	if _, err := s.caller(ctx); err != nil {
 		return err
@@ -378,19 +355,17 @@ func (s *PluginService) watch() {
 	}
 }
 func (s *PluginService) reloadLocked(item PluginInstall, r plugins.Release, t *plugins.Tree) error {
+	if err := r.Manifest.CheckRuntime(); err != nil {
+		return err
+	}
 	r = adaptIsolation(r, s.isolation.ready)
 	if len(r.Manifest.Problems) > 0 {
 		return errors.New(strings.Join(r.Manifest.Problems, "；"))
 	}
-	// The new release receives default access before its Worker restarts.
 	if err := t.Publish(s.versions); err != nil {
 		return err
 	}
-	next := freshInstall(r)
-	next.Enabled = item.Enabled
-	next.Previous = &item.Current
-	next.Settings = retainSettings(r.Manifest, item.Settings)
-	next.DisabledFeatures = disabledFeatures(r.Manifest, item)
+	next := replaceInstall(r, item)
 	db := s.nextLocked()
 	db.Installed[r.Manifest.Key] = next
 	worker := s.workers[r.Manifest.Key]

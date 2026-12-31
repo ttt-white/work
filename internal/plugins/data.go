@@ -153,6 +153,10 @@ func imageURL(name string, b []byte, svg bool) (string, error) {
 	return "data:image/" + mime + ";base64," + base64.StdEncoding.EncodeToString(b), nil
 }
 func validateData(t *Tree, c *Contribution) error {
+	if c.Kind == "languagePacks" || c.Kind == "vmRecipes" {
+		_, err := t.desktopResource(*c)
+		return err
+	}
 	s, err := t.text(c.Path, 4<<20)
 	if err != nil {
 		return err
@@ -230,6 +234,8 @@ func (m Manifest) FindAsset(kind, id string) (Contribution, error) {
 
 func (t *Tree) Asset(c Contribution) (string, error) {
 	switch c.Kind {
+	case "languagePacks", "vmRecipes":
+		return t.desktopResource(c)
 	case "themes", "terminalThemes":
 		return t.text(c.Path, 4<<20)
 	case "syntaxes":
@@ -252,6 +258,10 @@ func (t *Tree) Asset(c Contribution) (string, error) {
 		}
 		b, err := json.Marshal(d)
 		return string(b), err
+	case "previewProviders":
+		if c.Frame == "iframe" {
+			return t.panelHTML(c.Entry)
+		}
 	case "panels":
 		if c.Frame == "declarative" {
 			return t.declarativeJSON(c.Entry)

@@ -310,6 +310,20 @@ export interface CatalogListing {
   addedAt: number;
 }
 
+/**
+ * Content stays in the local process. The renderer receives relative names
+ * and a receipt, never the snapshots or a write API accepting arbitrary paths.
+ */
+export interface ChatRewindFile {
+  path: string;
+  action: string;
+}
+
+export interface ChatRewindPreview {
+  version: string;
+  files: ChatRewindFile[];
+}
+
 export interface CleanupTarget {
   repository: string;
   id: string;
@@ -479,6 +493,7 @@ export interface ExecutionFile {
 
 export interface ExecutionRunSource {
   pluginKey: string;
+  pluginApi?: number;
   originSeq?: number;
   members?: string[];
   private?: unknown;
@@ -949,6 +964,7 @@ export interface MCPTool {
 }
 
 export interface Manifest {
+  pluginApi: number;
   service?: PluginServiceSpec;
   listing?: CatalogListing;
   hasCover: boolean;
@@ -1329,16 +1345,11 @@ export interface PluginExecutionPanes {
 }
 
 export interface PluginGrant {
-  /**
-   * Empty Project and Identity mean explicit unified consent. Nonempty
-   * legacy records are retained for review/removal, never used as grants.
-   */
-  project: string;
-  identity: string;
   capability: string;
 }
 
 export interface PluginInstall {
+  workerRecovery?: PluginWorkerRecovery;
   presentation?: PluginPresentation;
   transition?: PluginTransition;
   badge?: number;
@@ -1357,6 +1368,7 @@ export interface PluginInstall {
   trusted: boolean;
   running: boolean;
   grants: PluginGrant[];
+  denied?: string[];
   settings: Record<string, string>;
   status?: PluginStatus[];
 }
@@ -1429,7 +1441,6 @@ export interface PluginScaffold {
 }
 
 export interface PluginServiceSpec {
-  migrations?: string[];
   scope: string;
   protocol: number;
 }
@@ -1475,6 +1486,26 @@ export interface PluginStatus {
 export interface PluginTransition {
   action: string;
   release?: Release;
+}
+
+export interface PluginVMStatus {
+  recipe: VMRecipe;
+  name: string;
+  state: string;
+  problem: string;
+}
+
+/**
+ * Recovery belongs to the installed bytes, not the window which started them.
+ * Keep a bounded rolling history across successful handshakes and app restarts:
+ * a process can crash immediately after telling the host it is ready.
+ */
+export interface PluginWorkerRecovery {
+  hash: string;
+  failures: number[];
+  retryAt: number;
+  paused: boolean;
+  reason: string;
 }
 
 export interface Project {
@@ -2052,6 +2083,15 @@ export interface UsageTotals {
   known: Record<string, number>;
   cacheRecords: number;
   cacheHitRate: number;
+}
+
+export interface VMRecipe {
+  schemaVersion: number;
+  provider: string;
+  image: string;
+  cpus: number;
+  memoryGiB: number;
+  diskGiB: number;
 }
 
 export interface VerificationArtifact {
@@ -2698,6 +2738,7 @@ export const AppService = {
   preflightWorktrees: bind<[CleanupTarget[]], void>("AppService.PreflightWorktrees", (targets: CleanupTarget[]) => [targets]),
   previewAutomationSchedule: bind<[string, string], number[]>("AppService.PreviewAutomationSchedule", (rule: string, timezone: string) => [rule, timezone]),
   previewAutomationSetup: bind<[string, string], AutomationSetup>("AppService.PreviewAutomationSetup", (project: string, base: string) => [project, base]),
+  previewChatRewind: bind<[WorkspaceFileScope, string, string[]], ChatRewindPreview>("AppService.PreviewChatRewind", (scope: WorkspaceFileScope, tabID: string, messages: string[]) => [scope, tabID, messages]),
   previewGitGraphAction: bind<[string, GitGraphAction], GitGraphPreview>("AppService.PreviewGitGraphAction", (path: string, req: GitGraphAction) => [path, req]),
   /** A cancelled parent picker is distinct from choosing the default location. */
   projectLocation: bind<[boolean], ProjectLocation>("AppService.ProjectLocation", (browse: boolean) => [browse]),
@@ -2788,6 +2829,7 @@ export const AppService = {
    * PTY. Only a terminal from this window and workspace can affect the base.
    */
   resolveWorkspaceLink: bind<[WorkspaceFileScope, string, string], FileLinkTarget>("AppService.ResolveWorkspaceLink", (scope: WorkspaceFileScope, source: string, ptyID: string) => [scope, source, ptyID]),
+  restoreChatFiles: bind<[WorkspaceFileScope, string, string[], string], void>("AppService.RestoreChatFiles", (scope: WorkspaceFileScope, tabID: string, messages: string[], version: string) => [scope, tabID, messages, version]),
   retryOrchestrationTask: bind<[string, string, string, boolean], OrchestrationRun>("AppService.RetryOrchestrationTask", (runID: string, taskID: string, dispatchID: string, reset: boolean) => [runID, taskID, dispatchID, reset]),
   revealSessionLog: bind<[string, string, string], void>("AppService.RevealSessionLog", (agent: string, id: string, filePath: string) => [agent, id, filePath]),
   revealWorkspaceItem: bind<[string, string], void>("AppService.RevealWorkspaceItem", (projectPath: string, path: string) => [projectPath, path]),
@@ -3090,7 +3132,7 @@ export const PluginService = {
    * other plugin actions. No plugin-supplied method can confirm its own review.
    */
   generateWorklog: bind<[string], string>("PluginService.GenerateWorklog", (token: string) => [token]),
-  grant: bind<[PluginRef, string, string, boolean], void>("PluginService.Grant", (ref: PluginRef, capability: string, project: string, allow: boolean) => [ref, capability, project, allow]),
+  grant: bind<[PluginRef, string, boolean], void>("PluginService.Grant", (ref: PluginRef, capability: string, allow: boolean) => [ref, capability, allow]),
   /**
    * Hiding a cached menu page invalidates in-flight requests even if the iframe
    * stops responding. The instance survives solely so the draft can be edited.
@@ -3101,9 +3143,16 @@ export const PluginService = {
   list: bind<[], PluginSnapshot>("PluginService.List", () => []),
   listBuildPresets: bind<[string, string], BuildPreset[]>("PluginService.ListBuildPresets", (action: string, hash: string) => [action, hash]),
   manage: bind<[string, string, string], void>("PluginService.Manage", (key: string, hash: string, action: string) => [key, hash, action]),
+  /** Only the local workbench can act. A recipe is data, not a plugin host method. */
+  manageVMRecipe: bind<[string, string, string, string], PluginVMStatus>("PluginService.ManageVMRecipe", (key: string, hash: string, id: string, action: string) => [key, hash, id, action]),
   methods: bind<[PluginRef, string, string, string], string[]>("PluginService.Methods", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
   openIsolated: bind<[string], void>("PluginService.OpenIsolated", (token: string) => [token]),
   previewAutomationBuild: bind<[string, string, string], ActionPreview>("PluginService.PreviewAutomationBuild", (action: string, hash: string, input: string) => [action, hash, input]),
+  /**
+   * These bindings belong to the workbench, never to the panel or Worker
+   * dispatcher. The workbench keeps the path and document behind a local fileRef.
+   */
+  previewFile: bind<[PluginRef, string, string, string], WorkspaceDocument>("PluginService.PreviewFile", (ref: PluginRef, surface: string, instance: string, path: string) => [ref, surface, instance, path]),
   previewPluginAutomation: bind<[string, string, string], ActionPreview>("PluginService.PreviewPluginAutomation", (action: string, hash: string, input: string) => [action, hash, input]),
   /**
    * Never return executable host code through Asset. Verify the installed tree
@@ -3111,6 +3160,11 @@ export const PluginService = {
    * workspace, feature and installation are still valid.
    */
   reactPanel: bind<[PluginRef, string, string, string], ReactPanelModule>("PluginService.ReactPanel", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
+  /**
+   * Only the host selects the current file and renderer. The renderer supplies
+   * offsets, not paths, version numbers, or a choice of plugin identity.
+   */
+  readPreviewChunk: bind<[PluginRef, string, string, string, number, number], string>("PluginService.ReadPreviewChunk", (ref: PluginRef, providerID: string, path: string, version: string, offset: number, length: number) => [ref, providerID, path, version, offset, length]),
   /** A refresh from a source row never inspects an unrelated folder or Git install. */
   refreshCatalog: bind<[string], void>("PluginService.RefreshCatalog", (url: string) => [url]),
   /**
@@ -3130,6 +3184,8 @@ export const PluginService = {
   startWorker: bind<[PluginRef, string], void>("PluginService.StartWorker", (ref: PluginRef, token: string) => [ref, token]),
   stopWorker: bind<[string, string], void>("PluginService.StopWorker", (key: string, hash: string) => [key, hash]),
   trustReact: bind<[string], void>("PluginService.TrustReact", (token: string) => [token]),
+  /** ValidatePreviewFile rechecks a cached reference without fetching the body. */
+  validatePreviewFile: bind<[PluginRef, string, string, string, string], void>("PluginService.ValidatePreviewFile", (ref: PluginRef, surface: string, instance: string, path: string, version: string) => [ref, surface, instance, path, version]),
 } as const;
 
 // ---- Events ----

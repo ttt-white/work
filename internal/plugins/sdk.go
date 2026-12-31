@@ -27,9 +27,9 @@ func StarterFiles(id, name, menuFrame string) (map[string][]byte, error) {
 	switch menuFrame {
 	case "", "iframe":
 	case "declarative":
-		fields = append(fields, `">=1.5.0"`, `">=1.7.0"`, `"page.html"`, `"note.json", "frame": "declarative"`)
+		fields = append(fields, `"page.html"`, `"note.json", "frame": "declarative"`)
 	case "react":
-		fields = append(fields, `"sandboxed-ui"`, `"trusted-ui"`, `">=1.5.0"`, `">=1.6.0"`, `"page.html"`, `"notebook.react.mjs", "frame": "react"`)
+		fields = append(fields, `"sandboxed-ui"`, `"trusted-ui"`, `"page.html"`, `"notebook.react.mjs", "frame": "react"`)
 	default:
 		return nil, errors.New("菜单仅支持 declarative、iframe 或 react")
 	}

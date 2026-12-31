@@ -13,43 +13,114 @@ import (
 
 	"github.com/egoist/mygo"
 	"ttjl/work/internal/plugins"
+	"ttjl/work/internal/plugins/protocol"
 )
 
 type pluginConnection struct {
-	scope  pluginScope
-	ctx    context.Context
-	native *mygo.Window
+	scope    pluginScope
+	ctx      context.Context
+	native   *mygo.Window
+	revision uint64
+	instance string
+	lifetime context.Context
+}
+
+type pluginConnectionKey struct{}
+
+func (s *PluginService) panelConnectionLocked(ctx context.Context, key string, scope pluginScope) pluginConnection {
+	return pluginConnection{ctx: ctx, scope: scope, native: s.windows[scope.window], revision: s.revisions[key]}
+}
+
+func (w *pluginWorker) validConnectionLocked(token string) bool {
+	w.mu.Lock()
+	c, ok := w.connections[token]
+	w.mu.Unlock()
+	return ok && c.validLocked(w)
+}
+
+// Called with the registry lock held. A frame ID may be reused after detach;
+// only the original registration's lifetime can authorize a pending request.
+func (c pluginConnection) validLocked(w *pluginWorker) bool {
+	s, key := w.owner, w.manifest.Key
+	if c.ctx.Err() != nil || s.closed || s.workers[key] != w || w.ctx.Err() != nil || s.revisions[key] != c.revision {
+		return false
+	}
+	i, err := s.currentLocked(key, w.manifest.Hash, true)
+	if err != nil || !i.Trusted || !w.application && w.scope != c.scope || s.windows[c.scope.window] != c.native {
+		return false
+	}
+	if c.scope.window != -1 && s.scope(c.scope.window) != c.scope {
+		return false
+	}
+	if c.instance == "" { // MCP and cross-plugin queries have no renderer frame.
+		return true
+	}
+	f := s.frames[c.instance]
+	return c.lifetime != nil && c.lifetime.Err() == nil && f.workerContext == c.lifetime &&
+		f.key == key && f.hash == w.manifest.Hash && f.scope == c.scope &&
+		i.featureEnabled(f.surface, f.entry) && (!f.react || i.trustsReact())
 }
 
 func (w *pluginWorker) panelCall(ctx context.Context, scope pluginScope, method string, p map[string]any) (json.RawMessage, error) {
-	if !w.application {
-		return w.call(ctx, method, p, pluginPanelTimeout)
+	w.owner.mu.Lock()
+	c := w.owner.panelConnectionLocked(ctx, w.manifest.Key, scope)
+	w.owner.mu.Unlock()
+	return w.callFromPanel(c, method, p)
+}
+
+func (w *pluginWorker) callFromPanel(c pluginConnection, method string, p map[string]any) (json.RawMessage, error) {
+	ctx, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	c.ctx = ctx
+	if c.lifetime != nil {
+		stop := context.AfterFunc(c.lifetime, cancel)
+		defer stop()
 	}
 	token := rand.Text()
-	w.owner.mu.Lock()
-	native := w.owner.windows[scope.window]
-	w.owner.mu.Unlock()
+	s := w.owner
+	s.mu.Lock()
+	if !c.validLocked(w) {
+		s.mu.Unlock()
+		return nil, errPluginChanged
+	}
 	w.mu.Lock()
-	w.connections[token] = pluginConnection{scope, ctx, native}
+	if w.connections == nil {
+		w.connections = map[string]pluginConnection{}
+	}
+	w.connections[token] = c
 	w.mu.Unlock()
-	defer func() { w.mu.Lock(); delete(w.connections, token); w.mu.Unlock() }()
+	s.mu.Unlock()
+
 	p["connection"] = token
-	p["windowId"] = scope.window
-	return w.call(ctx, method, p, pluginPanelTimeout)
+	p["windowId"] = c.scope.window
+	value, err := w.call(ctx, method, p, pluginPanelTimeout)
+
+	// Retire the token under the same lock as the final authority check.
+	// A concurrent late host call must not commit after its panel has returned.
+	s.mu.Lock()
+	w.mu.Lock()
+	_, live := w.connections[token]
+	delete(w.connections, token)
+	w.mu.Unlock()
+	defer s.mu.Unlock()
+	if !live || !c.validLocked(w) {
+		return nil, errPluginChanged
+	}
+	return value, err
 }
+
 func (w *pluginWorker) hostCall(msg workerPacket) (any, error) {
 	scope, base, native := w.scope, w.ctx, w.window
-	if w.application {
-		scope, native = pluginScope{window: -1}, nil
-		if msg.Connection != "" {
-			w.mu.Lock()
-			c, ok := w.connections[msg.Connection]
-			w.mu.Unlock()
-			if !ok || c.ctx.Err() != nil {
-				return nil, errPluginChanged
-			}
-			scope, base, native = c.scope, c.ctx, c.native
+	if msg.Connection != "" {
+		w.mu.Lock()
+		c, ok := w.connections[msg.Connection]
+		w.mu.Unlock()
+		if !ok || c.ctx.Err() != nil {
+			return nil, errPluginChanged
 		}
+		scope, base, native = c.scope, context.WithValue(c.ctx, pluginConnectionKey{}, msg.Connection), c.native
+	} else if w.application {
+		scope, native = pluginScope{window: -1}, nil
 	}
 	ctx, cancel := context.WithCancel(base)
 	stop := context.AfterFunc(w.ctx, cancel)
@@ -61,35 +132,45 @@ func (w *pluginWorker) hostCall(msg workerPacket) (any, error) {
 	w.hostRequests[msg.ID] = cancel
 	w.mu.Unlock()
 	ctx = context.WithValue(ctx, executionCallerKey{}, executionCaller{w.manifest.Key, scope.window, native})
-	return w.owner.host(ctx, scope, w.manifest.Key, w.manifest.Hash, "worker", msg.Invocation, msg.Method, msg.Params, w)
+	value, err := w.owner.host(ctx, scope, w.manifest.Key, w.manifest.Hash, "worker", msg.Invocation, msg.Method, msg.Params, w)
+	if msg.Connection != "" {
+		w.owner.mu.Lock()
+		valid := ctx.Err() == nil && w.validConnectionLocked(msg.Connection)
+		w.owner.mu.Unlock()
+		if !valid {
+			return nil, errPluginChanged
+		}
+	}
+	return value, err
 }
 func (s *PluginService) serviceInfo(m plugins.Manifest) any {
 	if m.Service == nil {
 		return nil
 	}
-	return map[string]any{"protocol": 1, "scope": "application", "dataDirectory": filepath.Join(s.root, "data", m.Key), "draining": s.db.Installed[m.Key].Transition != nil}
+	return map[string]any{"protocol": protocol.Number(), "scope": "application", "dataDirectory": filepath.Join(s.root, "data", m.Key), "draining": s.db.Installed[m.Key].Transition != nil}
 }
 func (s *PluginService) restoreApplicationServices() {
 	s.mu.Lock()
-	var refs []PluginRef
-	for key, i := range s.db.Installed {
-		if i.Enabled && i.Trusted && i.Current.Manifest.Service != nil && len(i.Current.Manifest.Problems) == 0 && s.workers[key] == nil {
-			scope := s.scope(0)
-			refs = append(refs, PluginRef{key, i.Current.Manifest.Hash, scope.path, scope.identity, scope.epoch})
-		}
-	}
-	for key, i := range s.db.Installed {
-		if i.Transition != nil {
+	defer s.mu.Unlock()
+	for key, item := range s.db.Installed {
+		s.restoreApplicationServiceLocked(key, item)
+		if item.Transition != nil {
 			s.resumeDrainLocked(key)
 		}
 	}
-	s.mu.Unlock()
-	for _, ref := range refs {
-		if e := s.startWorker(s.ctx, 0, ref, "", nil); e != nil {
-			s.mu.Lock()
-			s.logLocked(ref.Key, "应用服务未启动 "+e.Error())
-			s.mu.Unlock()
-		}
+}
+
+// Only restore the requested installation. A crashing or draining service must
+// not wake a healthy service that was intentionally stopped in another window.
+func (s *PluginService) restoreApplicationServiceLocked(key string, item PluginInstall) {
+	m := item.Current.Manifest
+	if s.closed || !item.Enabled || !item.Trusted || m.Service == nil || len(m.Problems) != 0 || s.workers[key] != nil || s.starting[key] != nil {
+		return
+	}
+	scope := s.scope(0)
+	ref := PluginRef{key, m.Hash, scope.path, scope.identity, scope.epoch}
+	if _, err := s.startWorkerLocked(0, ref, "", nil, false); err != nil && !errors.Is(err, errWorkerPaused) && !errors.Is(err, errWorkerBackoff) {
+		s.logLocked(key, "应用服务未启动 "+err.Error())
 	}
 }
 
@@ -133,11 +214,14 @@ func (s *PluginService) resumeDrainLocked(key string) {
 			s.mu.Lock()
 			item, ok := s.db.Installed[key]
 			w := s.workers[key]
+			if item.Transition != nil && w == nil {
+				s.restoreApplicationServiceLocked(key, item)
+			}
 			s.mu.Unlock()
 			if !ok || item.Transition == nil {
 				return
 			}
-			if w != nil && w.ctx.Err() == nil {
+			if w != nil && w.running() {
 				if sent != w {
 					if _, e := w.call(s.ctx, "service.drain", map[string]string{"reason": item.Transition.Action}, 10*time.Second); e == nil {
 						sent = w
@@ -147,7 +231,7 @@ func (s *PluginService) resumeDrainLocked(key string) {
 				raw, e := w.call(s.ctx, "service.status", nil, 5*time.Second)
 				if sent == w && e == nil && json.Unmarshal(raw, &state) == nil && state.Active == 0 && s.applicationActive(key) == 0 {
 					s.mu.Lock()
-					if s.workers[key] == w && w.admissions == 0 {
+					if s.workers[key] == w && w.admissions == 0 && s.db.Installed[key].Transition == item.Transition {
 						w.drained = true
 						if e := s.finishDrainLocked(key, item); e != nil {
 							w.drained = false
@@ -159,8 +243,6 @@ func (s *PluginService) resumeDrainLocked(key string) {
 					}
 					s.mu.Unlock()
 				}
-			} else {
-				s.restoreApplicationServices()
 			}
 			select {
 			case <-s.ctx.Done():
@@ -170,8 +252,14 @@ func (s *PluginService) resumeDrainLocked(key string) {
 		}
 	})
 }
-func (s *PluginService) finishDrainLocked(key string, old PluginInstall) error {
+func (s *PluginService) finishDrainLocked(key string, started PluginInstall) error {
+	// Permissions or settings may have changed while service.status was in
+	// flight. Never commit the snapshot captured before waiting.
+	old := s.db.Installed[key]
 	transition := old.Transition
+	if transition == nil || transition != started.Transition || old.Current.Manifest.Hash != started.Current.Manifest.Hash {
+		return errPluginChanged
+	}
 	previous := s.workers[key]
 	if transition.Action == "update" {
 		if transition.Release == nil {
@@ -181,14 +269,10 @@ func (s *PluginService) finishDrainLocked(key string, old PluginInstall) error {
 		if e != nil {
 			return e
 		}
-		if len(r.Manifest.Problems) > 0 {
+		if r.Manifest.Key != key || !r.Source.Same(old.Current.Source) || len(r.Manifest.Problems) > 0 {
 			return errors.New("更新版本不兼容")
 		}
-		next := freshInstall(r)
-		next.Previous = &old.Current
-		next.Enabled = old.Enabled
-		next.Settings = retainSettings(r.Manifest, old.Settings)
-		next.DisabledFeatures = disabledFeatures(r.Manifest, old)
+		next := replaceInstall(r, old)
 		db := s.nextLocked()
 		db.Installed[key] = next
 		if e = s.commitLocked(db, key, "已更新至 "+r.Manifest.Version, true); e != nil {
@@ -223,13 +307,16 @@ func (s *PluginService) applicationActive(key string) int {
 	defer o.mu.Unlock()
 	n := 0
 	for _, r := range o.runs {
-		if r.Execution != nil && r.Execution.PluginKey == key && r.CompletedAt == 0 {
+		if r.Execution.ownedBy(key) && r.CompletedAt == 0 {
 			n++
 		}
 	}
 	return n
 }
 func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *pluginWorker, method string, raw json.RawMessage) (any, error) {
+	if w.manifest.CheckRuntime() != nil {
+		return nil, errPluginChanged
+	}
 	b := &ExecutionService{s.app, w.manifest.Key}
 	if err := b.local(ctx); err != nil {
 		return nil, err
@@ -311,12 +398,9 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 		o := &s.app.orchestration
 		o.mu.Lock()
 		_, openErr := s.app.orchestrationLocked()
-		run, _, e := o.executionTask(p)
+		_, _, e := o.ownedExecutionTask(p, w.manifest.Key)
 		if openErr != nil {
 			e = openErr
-		}
-		if e == nil && run.Execution.PluginKey != w.manifest.Key {
-			e = errRunGone
 		}
 		o.mu.Unlock()
 		if e != nil {
@@ -335,52 +419,25 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 			return nil, err
 		}
 		return map[string]string{"dataDirectory": dir}, nil
-	case "service.migrate":
-		return s.exportLegacyService(ctx, w, raw)
 	case "execution.sessions":
-		if scope.window < 0 || executionWindow(ctx) == nil {
-			return nil, errPluginDesktop
-		}
-		s.mu.Lock()
-		install := s.db.Installed[w.manifest.Key]
-		granted := install.granted(scope, "chat:read")
-		s.mu.Unlock()
-		if !granted {
-			return nil, errors.New("请先在插件权限中授权读取当前项目会话")
-		}
-		records, e := s.app.SessionHistoryDepth(ctx, 250)
-		if e != nil {
-			return nil, e
-		}
-		out := []map[string]any{}
-		for _, r := range records {
-			if r.ProjectPath != scope.path {
-				continue
-			}
-			messages := []SessionMessagePreview{}
-			for _, m := range r.Messages {
-				if m.Role == "user" || m.Role == "assistant" {
-					m.Text = string([]rune(m.Text)[:min(len([]rune(m.Text)), 200)])
-					messages = append(messages, m)
-				}
-			}
-			if len(messages) > 4 {
-				messages = messages[len(messages)-4:]
-			}
-			if len(messages) == 0 {
-				continue
-			}
-			out = append(out, map[string]any{"id": r.ID, "agent": r.Agent, "title": workerText(r.Title, 160), "projectPath": r.ProjectPath, "messages": messages})
-		}
-		return out, nil
+		return s.listPluginSessions(ctx, scope, w)
 	case "execution.catalog":
 		s.app.Models.mu.RLock()
 		models := slices.Clone(s.app.Models.Models)
 		s.app.Models.mu.RUnlock()
-		p := s.app.Projects
-		p.Mu.Lock()
-		paths := slices.Clone(p.Paths)
-		p.Mu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i, err := s.currentLocked(w.manifest.Key, w.manifest.Hash, true)
+		if err != nil || s.workers[w.manifest.Key] != w || w.ctx.Err() != nil {
+			return nil, errPluginChanged
+		}
+		paths := []string{}
+		if i.authorized("workspace:read") {
+			p := s.app.Projects
+			p.Mu.Lock()
+			paths = append(paths, p.Paths...)
+			p.Mu.Unlock()
+		}
 		return map[string]any{"models": models, "projects": paths}, nil
 	case "execution.scope":
 		var v ExecutionScope
@@ -412,6 +469,7 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 			return nil, e
 		}
 		v.Source.PluginKey = w.manifest.Key
+		v.Source.PluginAPI = new(protocol.Number())
 		// A manual task is accepted only while its initiating window exists. A
 		// schedule has no window and is restricted by source.check to read-only.
 		if !v.Source.Scheduled && (scope.window < 0 || executionWindow(ctx) == nil) {
@@ -431,7 +489,7 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 			o.mu.Lock()
 			defer o.mu.Unlock()
 			for _, r := range o.runs {
-				if r.Execution != nil && r.Execution.PluginKey == w.manifest.Key && r.Config.RequestID == v.Request.RequestID {
+				if r.Execution.ownedBy(w.manifest.Key) && r.Config.RequestID == v.Request.RequestID {
 					return o.copy(r), nil
 				}
 			}
@@ -497,9 +555,7 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 		if _, e := s.app.orchestrationLocked(); e != nil {
 			return nil, e
 		}
-		page := o.executionTasksLocked(scope.window, p.Topic, nil, nil, w.manifest.Key)
-		page.Tasks = slices.DeleteFunc(page.Tasks, func(t ExecutionTaskBinding) bool { return o.runs[t.Ref.RunID].Execution.PluginKey != w.manifest.Key })
-		return page, nil
+		return o.executionTasksLocked(scope.window, p.Topic, nil, nil, w.manifest.Key), nil
 	case "execution.history":
 		var p struct{ Topic, BeforeRun string }
 		if e := decode(&p); e != nil {
@@ -558,7 +614,7 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 		}
 		ids := []string{}
 		for id, r := range o.runs {
-			if id > p.After && r.Execution != nil && r.Execution.PluginKey == w.manifest.Key {
+			if id > p.After && r.Execution.ownedBy(w.manifest.Key) {
 				ids = append(ids, id)
 			}
 		}
@@ -585,7 +641,7 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 		}
 		out := []OrchestrationRun{}
 		for _, r := range o.runs {
-			if r.Execution != nil && r.Execution.PluginKey == w.manifest.Key && (p.RunID == "" || r.ID == p.RunID) {
+			if r.Execution.ownedBy(w.manifest.Key) && (p.RunID == "" || r.ID == p.RunID) {
 				out = append(out, o.copy(r))
 			}
 		}
@@ -603,7 +659,7 @@ func (s *PluginService) serviceCall(ctx context.Context, scope pluginScope, w *p
 		out := []any{}
 		for id, window := range o.executionRetryWindows {
 			r := o.runs[id]
-			if r == nil || r.Execution == nil || r.Execution.PluginKey != w.manifest.Key {
+			if r == nil || !r.Execution.ownedBy(w.manifest.Key) {
 				continue
 			}
 			for _, worker := range r.Workers {
@@ -653,7 +709,7 @@ func (s *PluginService) ExecutionPanes(ctx context.Context, key, hash string, tr
 	if e != nil {
 		return PluginExecutionPanes{}, e
 	}
-	if !i.Trusted || i.Current.Manifest.Service == nil || i.Presentation == nil {
+	if !i.Trusted || i.Current.Manifest.CheckRuntime() != nil || i.Current.Manifest.Service == nil || i.Presentation == nil {
 		return PluginExecutionPanes{}, nil
 	}
 	ctx = context.WithValue(ctx, executionCallerKey{}, executionCaller{key, id, native})

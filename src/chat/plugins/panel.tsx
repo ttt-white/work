@@ -12,13 +12,17 @@ import {
 } from '../ui/dropdown-menu';
 import { PanelLoading } from '../ui/panel-loading';
 import { usePlugins, requestPlugin, selectPanel, useWorkerStarting } from './client';
-import { PanelIcon, PluginsIcon } from './icons';
-import { WorklogConsent } from './worklog-consent';
+import { PanelIcon, PluginsIcon } from './appearance/icons';
+import { retryableLazy } from '../shared/components/retryable-lazy';
 import { contributionKey, panelFrame, pluginRef, versionKey, type Extension } from './model';
-import { DeclarativePanel, Frame, ReactPanel, type PanelRenderProps } from './panel-loader';
-import type { PageLifecycle } from './page-lifecycle';
-import type { useRailPanels } from './rail';
+import { DeclarativePanel, Frame, ReactPanel, type PanelRenderProps } from './panels/panel-loader';
+import type { PageLifecycle } from './panels/page-lifecycle';
+import type { useRailPanels } from './panels/rail';
 import { cn } from '@/lib/class-names';
+
+const WorklogConsent = retryableLazy('工作记录授权', async () => ({
+  default: (await import('./panels/worklog-consent')).WorklogConsent,
+}));
 
 export function PanelButton({
   panel,
@@ -110,23 +114,30 @@ export function PluginPanel({ panel, page }: { panel: Extension; page?: PageLife
   if (!snapshot || !ref) return null;
   const title = (page && panel.item.leftSidebarTitle) || panel.item.title;
   const loading = <PanelLoading label={title} />;
-  // List can report a running process before its activation handshake has completed.
   if (starting) return loading;
   const install = snapshot.installed.find((i) => versionKey(i.current.manifest) === versionKey(panel.manifest));
-  if (panel.manifest.main && !install?.running)
+  if (panel.manifest.main && !install?.running) {
+    const blocked = install && !install.trusted ? 'Worker 信任已撤销' : install?.workerRecovery?.paused ? '已暂停自动恢复' : '';
     return (
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 px-4 text-center text-[13px]">
         <p className="text-muted-foreground wrap-anywhere" role="status">
-          {title} 已停止
+          {title} {blocked || '已停止'}
         </p>
-        <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: page ? 'page' : 'panel', ...panel })}>
-          <Play />
-          重新启动
-        </Button>
+        {blocked ? (
+          <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: 'market', search: panel.manifest.name })}>
+            管理插件
+          </Button>
+        ) : (
+          <Button size="toolbar" variant="outline" onClick={() => requestPlugin({ kind: page ? 'page' : 'panel', ...panel })}>
+            <Play />
+            重新启动
+          </Button>
+        )}
       </div>
     );
+  }
   if (panel.manifest.capabilities.includes('worklog:manage') && !install?.worklogSince)
-    return <WorklogConsent scope={ref} name={panel.manifest.name} />;
+    return <WorklogConsent scope={ref} name={panel.manifest.name} loadingFallback={loading} />;
   return <PanelView scope={ref} extension={panel} page={!!page} lifecycle={page} />;
 }
 

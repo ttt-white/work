@@ -23,6 +23,7 @@ export const pluginKinds: Record<string, string> = {
   panels: '侧栏面板',
   leftSidebar: '菜单面板',
   customEditors: '自定义编辑器',
+  previewProviders: '文件预览',
   newFiles: '新建文件',
   fonts: '字体',
   commands: '命令',
@@ -183,10 +184,7 @@ export function hasGrant(i: PluginInstall, ref: PluginRef, capability: string) {
 }
 
 export function hasAuthorization(i: PluginInstall, capability: string) {
-  return (
-    i.current.manifest.capabilities.includes(capability) &&
-    i.grants.some((g) => g.project === '' && g.identity === '' && g.capability === capability)
-  );
+  return i.current.manifest.capabilities.includes(capability) && i.grants.some((g) => g.capability === capability);
 }
 export function activePlugins(snapshot: PluginSnapshot | null) {
   return snapshot?.installed.filter((i) => i.enabled && !i.current.manifest.problems.length) ?? [];
@@ -283,6 +281,56 @@ export function fileEditors(snapshot: PluginSnapshot | null, path: string) {
   return contributions(snapshot, 'customEditors')
     .filter(({ item }) => item.extensions.some((ext) => path.toLowerCase().endsWith(ext.toLowerCase())))
     .sort((a, b) => Number(b.item.priority === 'default') - Number(a.item.priority === 'default'));
+}
+// A catalog summary can suggest an install, but never supply a renderer.
+function fileSuffix(path: string, extensions: string[]) {
+  let match = '';
+  for (const extension of extensions) {
+    // Catalog metadata must not broaden an extension search into a path.
+    if (!/^\.?[a-z0-9+_-][a-z0-9+_.-]*$/i.test(extension)) continue;
+    const suffix = extension.toLowerCase().replace(/^\.?/, '.');
+    if (suffix.length > match.length && path.endsWith(suffix)) match = suffix;
+  }
+  return match;
+}
+
+export function previewProviders(snapshot: PluginSnapshot | null, path: string): Extension[] {
+  const lower = path.toLowerCase();
+  return contributions(snapshot, 'previewProviders')
+    .map((provider) => ({ provider, suffix: fileSuffix(lower, provider.item.extensions) }))
+    .filter((row) => row.suffix)
+    .sort((a, b) => b.suffix.length - a.suffix.length)
+    .map((row) => row.provider);
+}
+
+export function filePluginSuggestion(snapshot: PluginSnapshot, path: string, previewOnly = false) {
+  const lower = path.toLowerCase();
+  const installed = new Set<string>();
+  for (const plugin of snapshot.installed) {
+    const { manifest } = plugin.current;
+    installed.add(manifest.key);
+    if (manifest.problems.length) continue;
+    for (const item of manifest.items) {
+      if (item.kind !== 'previewProviders' || (plugin.enabled && featureEnabled(plugin, item.kind, item.id))) continue;
+      if (fileSuffix(lower, item.extensions)) return { status: 'disabled' as const, search: manifest.key };
+    }
+  }
+  let search = '';
+  for (const catalog of snapshot.catalogs) {
+    for (const { manifest } of catalog.releases) {
+      if (manifest.problems.length || installed.has(manifest.key) || !manifest.listing) continue;
+      if (previewOnly && !manifest.kinds.includes('previewProviders')) continue;
+      const suffix = fileSuffix(lower, manifest.listing.fileTypes);
+      if (suffix.length > search.length) search = suffix;
+    }
+  }
+  return search ? { status: 'installable' as const, search } : undefined;
+}
+
+export function previewAvailability(snapshot: PluginSnapshot | null, path: string) {
+  if (!snapshot) return 'unsupported';
+  if (previewProviders(snapshot, path).length) return 'available';
+  return filePluginSuggestion(snapshot, path, true)?.status ?? 'unsupported';
 }
 export type ChatExtension = { manifest: Manifest; task: TaskCommand };
 export function chatCommands(snapshot: PluginSnapshot | null): ChatExtension[] {

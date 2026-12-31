@@ -20,7 +20,7 @@ func journalFixture(t *testing.T, grant bool) (*PluginService, PluginRef) {
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	for name, value := range map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"journal","name":"日历","version":"1.0.0","engines":{"work":">=1.4.0"},"execution":"sandboxed-ui","capabilities":["worklog:manage","storage:own"],"contributes":{"panels":[{"id":"calendar","title":"工作日历","entry":"panel.html","frame":"iframe","icon":"calendar"}]},"leftSidebar":[{"panel":"calendar","title":"工作日历"}],"automationActions":[{"id":"summarize","title":"汇总当天工作","handler":"worklog.summarize"},{"id":"receive","title":"收件箱","handler":"storage.receive"}]}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"journal","name":"日历","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"sandboxed-ui","capabilities":["worklog:manage","storage:own"],"contributes":{"panels":[{"id":"calendar","title":"工作日历","entry":"panel.html","frame":"iframe","icon":"calendar"}]},"leftSidebar":[{"panel":"calendar","title":"工作日历"}],"automationActions":[{"id":"summarize","title":"汇总当天工作","handler":"worklog.summarize"},{"id":"receive","title":"收件箱","handler":"storage.receive"}]}`,
 		"panel.html":       "<main>calendar</main>",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
@@ -33,7 +33,7 @@ func journalFixture(t *testing.T, grant bool) (*PluginService, PluginRef) {
 		t.Fatal("worklog permission was not enabled by default")
 	}
 	if !grant {
-		if err := s.grantLocked(3, ref, worklogCapability, "", false); err != nil {
+		if err := s.grantLocked(3, ref, worklogCapability, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,10 +51,12 @@ func TestWorklogOptInAndLifetime(t *testing.T) {
 	if _, err := os.Stat(j.root); !os.IsNotExist(err) {
 		t.Fatal("wrote a file before consent")
 	}
-	if err := s.grantLocked(3, ref, worklogCapability, ref.Project, true); err == nil {
-		t.Fatal("grant scoped to a project must not give global access")
+	stale := ref
+	stale.Epoch = "stale"
+	if err := s.grantLocked(3, stale, worklogCapability, true); err == nil || s.db.Installed[ref.Key].WorklogSince != 0 {
+		t.Fatal("stale project selection changed worklog consent")
 	}
-	if err := s.grantLocked(3, ref, worklogCapability, "", true); err != nil {
+	if err := s.grantLocked(3, ref, worklogCapability, true); err != nil {
 		t.Fatal(err)
 	}
 	for _, surface := range []string{"panels", "worker", "customEditors"} {
@@ -97,7 +99,7 @@ func TestWorklogOptInAndLifetime(t *testing.T) {
 	if _, err = j.day(ref.Key, "other", date); err == nil {
 		t.Fatal("version not checked")
 	}
-	if err = s.grantLocked(3, ref, worklogCapability, "", false); err != nil {
+	if err = s.grantLocked(3, ref, worklogCapability, false); err != nil {
 		t.Fatal(err)
 	}
 	entry.ID = "after"
@@ -113,7 +115,7 @@ func TestWorklogOptInAndLifetime(t *testing.T) {
 	if _, err = j.day(ref.Key, ref.Hash, date); err != nil {
 		t.Fatal("reinstallation did not restore default worklog access", err)
 	}
-	if err = s.grantLocked(3, ref, worklogCapability, "", true); err != nil {
+	if err = s.grantLocked(3, ref, worklogCapability, true); err != nil {
 		t.Fatal(err)
 	}
 	if d, err = j.day(ref.Key, ref.Hash, date); err != nil || len(d.Entries) != 2 {
@@ -149,7 +151,7 @@ func TestWorklogRestoreAndUpgrade(t *testing.T) {
 	if _, err := resumed.journal.day(newRef.Key, newRef.Hash, date); err != nil {
 		t.Fatal("updated release did not receive default worklog access", err)
 	}
-	if err := resumed.grantLocked(3, newRef, worklogCapability, "", true); err != nil {
+	if err := resumed.grantLocked(3, newRef, worklogCapability, true); err != nil {
 		t.Fatal(err)
 	}
 	if d, err := resumed.journal.day(newRef.Key, newRef.Hash, date); err != nil || d.Notes != notes {
@@ -257,7 +259,7 @@ func TestWorklogGenerationReview(t *testing.T) {
 	}
 	deny(3, id)
 	id = issue()
-	if err := s.grantLocked(3, ref, worklogCapability, "", false); err != nil {
+	if err := s.grantLocked(3, ref, worklogCapability, false); err != nil {
 		t.Fatal(err)
 	}
 	deny(3, id)
@@ -357,7 +359,7 @@ func TestWorklogEditsAndModelBoundary(t *testing.T) {
 		t.Fatal(err, d)
 	}
 	revoke := func(_ context.Context, _, _, _ string) (string, error) {
-		return "不要保存", s.grantLocked(3, ref, worklogCapability, "", false)
+		return "不要保存", s.grantLocked(3, ref, worklogCapability, false)
 	}
 	if _, err = j.generate(t.Context(), ref.Key, ref.Hash, date, "demo", "demo", revoke); !errors.Is(err, errWorklogDenied) {
 		t.Fatal(err)

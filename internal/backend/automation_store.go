@@ -28,56 +28,76 @@ type automationSnapshot struct {
 	Retired []json.RawMessage  `json:"retired,omitempty"`
 }
 
-// Only read this marker from older files. It is not a schedulable target.
-type legacyAutomationTarget struct {
-	ID string `json:"botId"`
+type retiredAutomationFields struct {
+	retiredExecutionFields
+	BotID    string `json:"botId"`
+	BotTopic string `json:"botTopic"`
+}
+
+func (f retiredAutomationFields) retired() bool {
+	return f.present() || f.BotID != "" || f.BotTopic != ""
 }
 
 // Earlier releases also scheduled other targets in this file. Their project
 // path alone must never give an old job permission to run as a project task.
 // Keep the original rows outside the scheduler when publishing the next edit.
 func decodeAutomationSnapshot(data []byte) (automationSnapshot, error) {
-	var snap automationSnapshot
-	if err := decodeExecutionRecord(data, &snap); err != nil {
-		return snap, err
-	}
+	// Decode only active rows into the current schema. An incompatible old
+	// payload must not prevent unrelated project automations from loading.
 	var source struct {
+		automationSnapshot
 		Items []json.RawMessage `json:"automations"`
 		Runs  []json.RawMessage `json:"runs"`
 	}
 	if err := json.Unmarshal(data, &source); err != nil {
-		return snap, err
+		return automationSnapshot{}, err
+	}
+	snap := source.automationSnapshot
+	if source.Items == nil || source.Runs == nil {
+		return snap, errors.New("自动化配置缺少任务或运行列表")
 	}
 	removed := map[string]bool{}
-	items := snap.Items[:0]
-	for i, item := range snap.Items {
+	snap.Items = make([]Automation, 0, len(source.Items))
+	for _, raw := range source.Items {
 		var row struct {
-			Config legacyAutomationTarget `json:"config"`
+			retiredAutomationFields
+			ID        string                  `json:"id"`
+			Config    retiredAutomationFields `json:"config"`
+			Execution *ExecutionRunSource     `json:"executionSource"`
 		}
-		if err := json.Unmarshal(source.Items[i], &row); err != nil {
+		if err := json.Unmarshal(raw, &row); err != nil {
 			return snap, err
 		}
-		if row.Config.ID != "" {
-			removed[item.ID] = true
-			snap.Retired = append(snap.Retired, source.Items[i])
+		if row.retired() || row.Config.retired() || row.Execution != nil && !row.Execution.current() {
+			removed[row.ID] = true
+			snap.Retired = append(snap.Retired, raw)
 			continue
 		}
-		items = append(items, item)
-	}
-	snap.Items = items
-	runs := snap.Runs[:0]
-	for i, run := range snap.Runs {
-		var row legacyAutomationTarget
-		if err := json.Unmarshal(source.Runs[i], &row); err != nil {
+		var item Automation
+		if err := json.Unmarshal(raw, &item); err != nil {
 			return snap, err
 		}
-		if row.ID != "" || removed[run.AutomationID] {
-			snap.Retired = append(snap.Retired, source.Runs[i])
+		snap.Items = append(snap.Items, item)
+	}
+	snap.Runs = make([]AutomationRun, 0, len(source.Runs))
+	for _, raw := range source.Runs {
+		var row struct {
+			retiredAutomationFields
+			AutomationID string `json:"automationId"`
+		}
+		if err := json.Unmarshal(raw, &row); err != nil {
+			return snap, err
+		}
+		if row.retired() || removed[row.AutomationID] {
+			snap.Retired = append(snap.Retired, raw)
 			continue
 		}
-		runs = append(runs, run)
+		var run AutomationRun
+		if err := json.Unmarshal(raw, &run); err != nil {
+			return snap, err
+		}
+		snap.Runs = append(snap.Runs, run)
 	}
-	snap.Runs = runs
 	return snap, nil
 }
 
@@ -290,16 +310,17 @@ func (m *automationManager) detail(run AutomationRun) (AutomationRunDetail, erro
 		return d, errAutomationRunGone
 	}
 	data, err := os.ReadFile(m.detailPath(run.ID))
-	if err != nil || decodeExecutionRecord(data, &d) != nil || d.Run.ID != run.ID || d.Run.AutomationID != run.AutomationID {
+	if err != nil || json.Unmarshal(data, &d) != nil || d.Run.ID != run.ID || d.Run.AutomationID != run.AutomationID {
 		return AutomationRunDetail{}, errors.New("无法读取这次运行的详细记录")
 	}
 	// A partially migrated index can disagree with the original detail. Do
 	// not replay the pending prompt or reuse its conversation in a project.
 	var targets struct {
-		Run    legacyAutomationTarget `json:"run"`
-		Config legacyAutomationTarget `json:"config"`
+		retiredAutomationFields
+		Run    retiredAutomationFields `json:"run"`
+		Config retiredAutomationFields `json:"config"`
 	}
-	if json.Unmarshal(data, &targets) != nil || targets.Run.ID != "" || targets.Config.ID != "" {
+	if json.Unmarshal(data, &targets) != nil || targets.retired() || targets.Run.retired() || targets.Config.retired() {
 		return AutomationRunDetail{}, errAutomationRunGone
 	}
 	// A crash between detail and index writes may leave a newer dispatch

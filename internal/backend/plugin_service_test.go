@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"ttjl/work/internal/appinfo"
 	"ttjl/work/internal/plugins"
 )
 
@@ -41,8 +40,27 @@ func pluginInstallSource(t *testing.T, s *PluginService, src plugins.Source) plu
 
 func installTaskFixture(t *testing.T, s *PluginService, window int) PluginRef {
 	t.Helper()
-	dir, err := filepath.Abs("../../tests/fixtures/plugins/test-task")
-	if err != nil {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "work-plugin.json"), []byte(`{
+  "manifestVersion": 0, "pluginApi": 0,
+  "id": "test-task",
+  "name": "测试任务",
+  "description": "通过测试命令创建需要确认的任务草稿。",
+  "version": "1.0.0",
+  "execution": "declarative",
+  "engines": { "work": ">=0.1.0" },
+  "capabilities": ["chat:read", "agent:launch", "automation:write"],
+  "commands": [
+    {
+      "id": "task",
+      "title": "测试任务",
+      "slash": "test-task",
+      "messageAction": true,
+      "template": "{{setting.instruction}}\n\n{{input}}"
+    }
+  ],
+  "settings": [{ "key": "instruction", "type": "string", "title": "任务说明", "default": "请完成以下任务。" }]
+}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	r := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir})
@@ -53,7 +71,7 @@ func themeFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for file, content := range map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"test-theme","publisher":"demo","name":"Demo","version":"1.0.0","execution":"data","engines":{"work":">=1.4.0"},"contributes":{
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"test-theme","publisher":"demo","name":"Demo","version":"1.0.0","execution":"data","engines":{"work":">=0.1.0"},"contributes":{
             "themes":[{"id":"dark","title":"Dark","path":"theme.json"}],
             "terminalThemes":[{"id":"dark","title":"Dark","path":"terminal.json"}]}}`,
 		"theme.json":    `{"base":"dark","tokens":{"--background":"#121212"}}`,
@@ -168,21 +186,21 @@ func TestPluginInstallUpdateRollback(t *testing.T) {
 func TestPluginRevocationWhileDisabled(t *testing.T) {
 	s := pluginTestService(t)
 	ref := installTaskFixture(t, s, 1)
-	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.manageLocked(ref.Key, ref.Hash, "disable"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.grantLocked(1, ref, "chat:read", "", true); err == nil {
+	if err := s.grantLocked(1, ref, "chat:read", true); err == nil {
 		t.Fatal("inactive plugin received a grant")
 	}
 	stale := ref
 	stale.Hash = "old"
-	if err := s.grantLocked(1, stale, "chat:read", "", false); err == nil {
+	if err := s.grantLocked(1, stale, "chat:read", false); err == nil {
 		t.Fatal("stale release changed a grant")
 	}
-	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", false); err != nil {
 		t.Fatal(err)
 	}
 	if item := s.db.Installed[ref.Key]; item.Enabled || len(item.Grants) != 0 {
@@ -191,8 +209,8 @@ func TestPluginRevocationWhileDisabled(t *testing.T) {
 	if err := s.manageLocked(ref.Key, ref.Hash, "enable"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.draftLocked(t.Context(), 1, ref, "task", "private", true); err != nil {
-		t.Fatal("re-enable did not restore default access", err)
+	if _, err := s.draftLocked(t.Context(), 1, ref, "task", "private", true); err == nil {
+		t.Fatal("re-enable silently restored revoked access")
 	}
 }
 
@@ -206,10 +224,10 @@ func TestPluginConsent(t *testing.T) {
 	if _, err := s.draftLocked(ctx, 1, ref, "task", "secret", true); err != nil {
 		t.Fatal("message access was not granted by default", err)
 	}
-	if err := s.grantLocked(1, ref, "agent:launch", "", true); err == nil {
+	if err := s.grantLocked(1, ref, "agent:launch", true); err == nil {
 		t.Fatal("persistent write consent")
 	}
-	if err := s.grantLocked(1, ref, "chat:read", "", true); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.draftLocked(ctx, 1, ref, "task", "secret", true); err != nil {
@@ -249,7 +267,7 @@ func TestPluginConsent(t *testing.T) {
 	}
 	ref = pluginTestRef(s, 1, ref.Key)
 	token = issue()
-	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, e := s.takeLocked(1, token, "agent"); e == nil {
@@ -396,7 +414,7 @@ func TestPluginWorker(t *testing.T) {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"execution":"trusted-worker","id":"example","version":"1.0.0","name":"Worker","engines":{"work":">=1.4.0"},"main":"worker.mjs","capabilities":["storage:own","workspace:read"],"contributes":{"commands":[{"id":"ping","title":"Ping"},{"id":"crash","title":"Crash"}],"events":[{"on":"workspace.changed"}],"hooks":[{"event":"terminal.send","onError":"deny"}]}}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"execution":"trusted-worker","id":"example","version":"1.0.0","name":"Worker","engines":{"work":">=0.1.0"},"main":"worker.mjs","capabilities":["storage:own","workspace:read"],"contributes":{"commands":[{"id":"ping","title":"Ping"},{"id":"crash","title":"Crash"}],"events":[{"on":"workspace.changed"}],"hooks":[{"event":"terminal.send","onError":"deny"}]}}`,
 		"worker.mjs": `export async function activate(work){
  if(!work.host.has('storage.get')||work.host.has('secrets.get'))throw Error('methods');
  await work.storage.set('answer',42);work.commands.register('ping',()=>work.storage.get('answer'));
@@ -417,7 +435,7 @@ func TestPluginWorker(t *testing.T) {
 	if !s.db.Installed[ref.Key].Trusted || s.workers[ref.Key] != nil {
 		t.Fatal("installed Worker should be trusted without starting")
 	}
-	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil {
+	if err := s.grantLocked(7, ref, "workspace:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
@@ -482,17 +500,6 @@ func TestPluginWorkerDefaultTrustLifecycle(t *testing.T) {
 	}
 	check()
 
-	// Existing registries adopt the default and save it for subsequent launches.
-	db := s.nextLocked()
-	i := db.Installed[m.Key]
-	i.Trusted = false
-	i.ReactTrustHash = ""
-	i.Grants = nil
-	db.DefaultAccessInitialized = false
-	db.Installed[m.Key] = i
-	if err := s.persistLocked(db); err != nil {
-		t.Fatal(err)
-	}
 	s.loaded = false
 	if err := s.openLocked(); err != nil {
 		t.Fatal(err)
@@ -551,7 +558,7 @@ func TestPluginDefaultAccessIncludesDeclaredCapabilities(t *testing.T) {
 func TestPluginDefaultAccessRevocationSurvivesRegistryReload(t *testing.T) {
 	s := pluginTestService(t)
 	ref := installTaskFixture(t, s, 1)
-	if err := s.grantLocked(1, ref, "chat:read", "", false); err != nil {
+	if err := s.grantLocked(1, ref, "chat:read", false); err != nil {
 		t.Fatal(err)
 	}
 	s.loaded = false
@@ -603,46 +610,6 @@ func TestPluginDefaultCatalogAndRemoval(t *testing.T) {
 	}
 }
 
-func TestRemoveBuiltinTaskOnUpgrade(t *testing.T) {
-	for version, key := range map[int]string{1: "chat.task", 2: "work.task", pluginRegistryVersion: "work.task"} {
-		t.Run(key, func(t *testing.T) {
-			s := pluginTestService(t)
-			ref := installTaskFixture(t, s, 1)
-			_, tree := workTheme(t)
-			if err := tree.Publish(s.versions); err != nil {
-				t.Fatal(err)
-			}
-			old := freshInstall(plugins.Release{Manifest: plugins.Manifest{Key: key, Hash: tree.Hash}, Source: plugins.Source{Kind: "builtin", Path: key}})
-			old.Enabled = version == 1
-			old.Previous = &plugins.Release{Manifest: plugins.Manifest{Hash: ref.Hash}}
-			db := s.nextLocked()
-			db.Version = version
-			db.Installed[key] = old
-			db.Private[key] = map[string]string{"note": "retire"}
-			other := "chat.task"
-			if key == other {
-				other = "work.task"
-			}
-			db.Installed[other] = freshInstall(plugins.Release{Manifest: plugins.Manifest{Key: other}, Source: plugins.Source{Kind: "folder"}})
-			if err := s.persistLocked(db); err != nil {
-				t.Fatal(err)
-			}
-			for range 2 {
-				s.loaded = false
-				if err := s.openLocked(); err != nil {
-					t.Fatal(err)
-				}
-				if _, ok := s.db.Installed[key]; ok || s.db.Private[key] != nil || !s.db.Installed[ref.Key].Enabled || s.db.Installed[other].Current.Source.Kind != "folder" {
-					t.Fatal("expected only the built-in task to be removed")
-				}
-				if _, err := os.Stat(filepath.Join(s.versions, tree.Hash)); !errors.Is(err, os.ErrNotExist) {
-					t.Fatal("retained orphan", err)
-				}
-			}
-		})
-	}
-}
-
 func TestOrcaInstallDisabled(t *testing.T) {
 	s := pluginTestService(t)
 	const key = "stablyai.orca-github-vscode-theme"
@@ -654,7 +621,6 @@ func TestOrcaInstallDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := s.nextLocked()
-	db.Version = 2
 	old := freshInstall(plugins.Release{Manifest: plugins.Manifest{Key: key, Hash: tree.Hash}, Source: plugins.Source{Kind: "builtin", Path: key}})
 	old.Trusted = true
 	db.Installed[key] = old
@@ -676,75 +642,33 @@ func TestOrcaInstallDisabled(t *testing.T) {
 	}
 }
 
-func TestPluginUpgradeWithCachedCatalog(t *testing.T) {
-	// Exercise the actual profile selection on upgrade, without accessing the
-	// user's configuration or giving a background Git process a chance to run.
-	home := t.TempDir()
-	for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
-		t.Setenv(key, home)
-	}
-	t.Setenv("PATH", t.TempDir())
-	base, err := os.UserConfigDir()
-	if err != nil {
+func TestPluginProfileStartsClean(t *testing.T) {
+	profile := t.TempDir()
+	root := filepath.Join(profile, "plugins")
+	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(base, appinfo.LegacyIdentifier, "plugins")
-	versions := filepath.Join(root, "versions")
-	if err := os.MkdirAll(versions, 0700); err != nil {
+	old := filepath.Join(root, "registry.json")
+	const original = `{"Version":3,"Private":{"local.test-task":{"note":"private"}},"Installed":{"local.test-task":{"trusted":true}}}`
+	if err := os.WriteFile(old, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	theme, tree := workTheme(t)
-	if err := tree.Publish(versions); err != nil {
-		t.Fatal(err)
-	}
-	rows := []plugins.Release{{Manifest: plugins.Manifest{Key: "stablyai.orca-theme", Images: []plugins.Image{{Path: "cover.png"}}}, Source: plugins.Source{Kind: "catalog", Catalog: plugins.Official}}}
-	// This user removed the task plugin but kept a theme. A profile rename
-	// must not look like a first launch or restore a removed installation.
-	db := pluginState{
-		Version: 1, AutoCheck: true, IconChoiceInitialized: true,
-		Installed: map[string]PluginInstall{theme.Manifest.Key: freshInstall(theme)},
-		Private:   map[string]map[string]string{}, Selected: map[string]string{},
-		Catalogs: []PluginCatalog{{URL: plugins.Official, Ref: "main", Releases: rows, Checked: 1,
-			Counts: map[string]int64{rows[0].Manifest.Key: 100}}, {URL: plugins.Community, Ref: "main"}},
-	}
-	registry, err := json.Marshal(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "registry.json"), registry, 0600); err != nil {
-		t.Fatal(err)
-	}
-	// This profile is overdue for a daily update. Opening it must drop the
-	// cached listings before either the first List or a manual refresh.
-	s := NewPluginService(&AppService{Projects: NewProjectStore()})
+	app := NewAppService()
+	app.Projects = &ProjectStore{File: filepath.Join(profile, "projects.json"), Current: t.TempDir()}
+	s := NewPluginService(app)
 	t.Cleanup(s.shutdown)
-	if s.root != root {
-		t.Fatal("not reusing the legacy plugin directory", s.root)
-	}
 	if err := s.openLocked(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(base, appinfo.Identifier)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("upgrade created a second profile", err)
+	if len(s.db.Installed) != 0 || len(s.db.Private) != 0 {
+		t.Fatal("another protocol's state was loaded")
 	}
-	view := s.snapshotLocked(1)
-	if len(view.Catalogs) != 1 || view.Catalogs[0].URL != workCatalogURL || len(view.Catalogs[0].Releases) != 0 || len(view.Installed) != 1 || !view.AutoCheck || !s.db.hasUpdateSources() {
-		t.Fatal("legacy cache still visible or scheduled for refresh")
+	ref := installTaskFixture(t, s, 1)
+	if s.db.Private[ref.Key] != nil {
+		t.Fatal("private data inherited after reinstall")
 	}
-	if i := view.Installed[0]; !i.Enabled || i.Current.Manifest.Hash != theme.Manifest.Hash {
-		t.Fatal("installed theme did not survive the upgrade")
-	}
-	for _, row := range rows {
-		if _, ok := s.findLocked(row.Manifest.Key, row.Manifest.Hash, row.Source); ok {
-			t.Fatal("stale catalog still offers a download", row.Manifest.Key)
-		}
-	}
-	if s.checking || s.db.Checked != 0 {
-		t.Fatal("opening the registry should not start a download")
-	}
-	saved, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
-	if err != nil || !strings.Contains(string(saved), workCatalogURL) || strings.Contains(string(saved), plugins.Official) || strings.Contains(string(saved), plugins.Community) {
-		t.Fatal("removed subscription was not persisted", err)
+	if data, err := os.ReadFile(old); err != nil || string(data) != original {
+		t.Fatal("another registry was changed", err)
 	}
 }
 
@@ -808,66 +732,6 @@ func TestPluginReopenPartialCatalog(t *testing.T) {
 	}
 	if l := m.Listing; l.Name != "本地缓存" || l.Categories[0] != "commands" || l.Contributes == nil || l.FileTypes == nil || l.ThemePreview == nil {
 		t.Fatal("missing or overwritten cached listing")
-	}
-}
-
-func TestPluginMigrateCatalogs(t *testing.T) {
-	s := pluginTestService(t)
-	installed, tree := workTheme(t)
-	pluginInstallRelease(t, s, installed, tree)
-	key := installed.Manifest.Key
-	prior := installed
-	installed.Source = plugins.Source{Kind: "catalog", Catalog: plugins.Official, URL: plugins.Official, Ref: "main", Commit: strings.Repeat("b", 40)}
-	update := installed
-	update.Manifest.Hash = strings.Repeat("c", 64)
-	update.Manifest.Version = "2.0.0"
-	custom := PluginCatalog{URL: "https://example.org/team/plugins.git", Ref: "stable", Checked: 10, Warning: "offline", Releases: []plugins.Release{}}
-	db := s.nextLocked()
-	db.Version = 1
-	db.AutoCheck = false
-	db.Catalogs = []PluginCatalog{
-		{URL: plugins.Official, Ref: "main", Checked: 12, Releases: []plugins.Release{update}, Counts: map[string]int64{key: 100}},
-		custom, {URL: plugins.Community, Ref: "main", Releases: []plugins.Release{}},
-	}
-	item := freshInstall(installed)
-	item.Grants = []PluginGrant{{"/project", "id", "chat:read"}}
-	item.Settings["custom"] = "keep"
-	item.Previous, item.Update = &prior, &update
-	db.Installed[key] = item
-	db.Selected["themes"] = key + "/dark"
-	db.Private[key] = map[string]string{"note": "keep"}
-	if err := s.persistLocked(db); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		s.loaded = false
-		if err := s.openLocked(); err != nil {
-			t.Fatal(err)
-		}
-		if s.db.Version != pluginRegistryVersion || len(s.db.Catalogs) != 1 || !sameCatalog(s.db.Catalogs[0], custom) || s.db.Catalogs[0].Warning != "offline" || s.db.AutoCheck {
-			t.Fatal("lost user settings or retained a preset", s.db.Catalogs)
-		}
-		if _, ok := s.findLocked(key, update.Manifest.Hash, update.Source); ok {
-			t.Fatal("a removed catalog can still supply images or install pins")
-		}
-		got := s.db.Installed[key]
-		if got.Update != nil || !got.Enabled || got.Current.Source != installed.Source || got.Previous == nil || got.Previous.Source != prior.Source || got.Settings["custom"] != "keep" || len(got.Grants) != 1 || s.db.Private[key]["note"] != "keep" || s.db.Selected["themes"] != db.Selected["themes"] {
-			t.Fatal("migration changed an installation or kept an obsolete update")
-		}
-		if _, _, err := got.Current.Verify(s.versions); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// A user who explicitly adds a catalog later keeps it on restart. A fresh
-	// subscription must stay empty until that user's own fetch succeeds.
-	db = s.nextLocked()
-	db.Catalogs = append(db.Catalogs, PluginCatalog{URL: "https://example.org/other/plugins.git", Ref: "main", Releases: []plugins.Release{}})
-	if err := s.persistLocked(db); err != nil {
-		t.Fatal(err)
-	}
-	s.loaded = false
-	if err := s.openLocked(); err != nil || len(s.db.Catalogs) != 2 || s.db.Catalogs[1].Checked != 0 || len(s.db.Catalogs[1].Releases) != 0 {
-		t.Fatal("removed an explicit subscription or injected seed data", err)
 	}
 }
 

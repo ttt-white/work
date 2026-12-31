@@ -9,7 +9,7 @@ import {
   type OrchestrationDiscussion,
 } from '../mygo';
 import type { CallOptions, Channel } from 'mygo-runtime';
-import { isRemote, hostStorageKey } from './lib/remote-window';
+import { isRemote, hostStorageKey } from './shared/lib/remote-window';
 
 export * from '../mygo';
 
@@ -74,6 +74,36 @@ async function watchTurn(signal: AbortSignal | undefined, id: string, listen: ()
 export function resumeRemoteTurn(signal: AbortSignal, id: string, out: Channel<TurnUpdate>) {
   return watchTurn(signal, id, () => RemoteService.resumeTurn.with({ signal })(id, out));
 }
+export class UnconfirmedRemoteTurn extends Error {
+  readonly task: string;
+
+  constructor(task: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.task = task;
+  }
+}
+
+// A rejected bridge call does not prove that startTurn failed. On explicit
+// retry, first ask the same host, then reuse the original ID even if the
+// previous request is still racing the read. The host rejects duplicate IDs.
+export function sendRemoteTurn(options: CallOptions, request: TurnRequest, output: Channel<TurnUpdate>, retry?: string) {
+  const task = retry ?? crypto.randomUUID();
+  return watchTurn(options.signal, task, async () => {
+    try {
+      if (retry) {
+        const retained = (await RemoteService.tasks.with(options)()).find((row) => row.id === task);
+        if (retained) {
+          if (retained.kind !== 'chat' || retained.workspace !== request.path || retained.agent !== request.agent)
+            throw new Error('远程任务已变化，请检查主机上的会话');
+          return await RemoteService.resumeTurn.with(options)(task, output);
+        }
+      }
+      return await RemoteService.chat.with(options)(task, request, output);
+    } catch (error) {
+      throw new UnconfirmedRemoteTurn(task, error);
+    }
+  });
+}
 export function stopRemoteTurn(signal: AbortSignal) {
   const task = turns.get(signal);
   if (task) return RemoteService.stopTurn(task).then(() => acknowledge(task));
@@ -101,12 +131,7 @@ function route(method: keyof typeof local) {
         if (!options.signal?.aborted) acknowledge(id);
         return;
       }
-      if (method === 'chat') {
-        const task = crypto.randomUUID();
-        return watchTurn(options.signal, task, () =>
-          RemoteService.chat.with(options)(task, args[0] as TurnRequest, args[1] as Channel<TurnUpdate>),
-        );
-      }
+      if (method === 'chat') return sendRemoteTurn(options, args[0] as TurnRequest, args[1] as Channel<TurnUpdate>);
       if (method === 'admitWorkspaceProjects') {
         const req = args[0] as ProjectAdmission;
         if (req.kind !== 'browse' || req.paths.length !== 1 || !req.paths[0]) throw new Error('请指定一个远程项目目录');

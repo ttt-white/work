@@ -21,7 +21,7 @@ import (
 
 // Orca's two shared marine-creature lists, in suggestion order.
 //
-//go:embed worktree_names.txt
+//go:embed assets/data/worktree_names.txt
 var worktreeNames string
 var CreaturePool = strings.Fields(worktreeNames)
 

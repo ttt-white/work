@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-/** Work 1.5 起，首次安装或新增功能时默认开启。用户可在插件详情中逐项更改。 */
+/** 首次安装或新增功能时默认开启。用户可在插件详情中逐项更改。 */
 export type FeatureOptions = { defaultEnabled?: boolean };
 export type PanelSurface = 'panel' | 'page' | 'editor';
 export type PanelFrame = 'iframe' | 'react' | 'declarative';
@@ -19,6 +19,26 @@ export type ReactPanelProps = {
 };
 /** contributes.panels 注册右侧的侧栏面板。 */
 export type PanelContribution = FeatureOptions & { id: string; title: string; entry: string; frame?: PanelFrame; icon?: string };
+/** contributes.previewProviders 的每个入口独立运行，只能读取当前预览文件。 */
+export type PreviewProviderContribution = FeatureOptions & {
+  id: string;
+  title?: string;
+  entry: string;
+  extensions: string[];
+  frame?: 'iframe';
+};
+export type PreviewProviderAPI = {
+  readonly name: string;
+  readonly size: number;
+  readonly maxChunkSize: number;
+  read(offset: number, length: number): Promise<ArrayBuffer>;
+  ready(): void;
+  fail(message: string): void;
+};
+export type PreviewReference = { fileRef: string };
+export type PreviewStatus = { status: 'available' | 'installable' | 'disabled' | 'unsupported' };
+export type PreviewSession = { sessionId: string };
+export type PreviewTarget = 'inline' | 'dialog' | 'tab';
 /** leftSidebar 注册独立开关的菜单页面。省略的 entry 和 frame 沿用对应侧栏面板的值。 */
 export type LeftSidebarLink = FeatureOptions & { panel: string; title: string; entry?: string; frame?: PanelFrame };
 /** 顶层 commands 的斜杠命令和消息操作共用一个任务开关。 */
@@ -30,7 +50,7 @@ export type TaskCommand = FeatureOptions & {
   messageAction?: boolean;
 };
 
-/** Work 1.14：只读 MCP 工具，由应用级可信 Worker 处理。 */
+/** 只读 MCP 工具，由应用级可信 Worker 处理。 */
 export type MCPToolContribution = {
   name: string;
   description: string;
@@ -129,7 +149,7 @@ export function getWorklogAPI(panel = getPanelAPI()) {
   };
 }
 
-/** Work 1.7 · testing:desktop 仅限 sandboxed-ui 的 iframe。侧栏只能查询和停止。 */
+/** testing:desktop 仅限 sandboxed-ui 的 iframe。侧栏只能查询和停止。 */
 export type DesktopAction = 'press' | 'fill' | 'check' | 'up' | 'down' | 'left' | 'right';
 export type DesktopTemplate = { action: DesktopAction; name: string };
 export type DesktopStep = DesktopTemplate & { line: number; value: string };
@@ -197,16 +217,21 @@ export type DesktopMethods = {
 };
 
 type DataChanges = { onDidChange(listener: Listener<{ key: string }>): Disposable };
-/** 1.12 · 仅可信 Worker 可调用 project.roots / project.linked。
+/** 仅可信 Worker 可调用 project.roots / project.linked。
  * workspace:read 统一授权覆盖 Work 当前已加入及以后加入的项目。
  * roots 是实时范围，linked 仅为业务子集；不得把路径缓存当作持续授权。
  */
 export type WorkProjectRoot = { id: string; name: string; path: string };
 export type WorkDirectory = WorkProjectRoot & { available: boolean };
 export interface PluginAPI {
-  readonly api: { readonly major: 1; readonly minor: number };
+  readonly api: { readonly protocol: 0; readonly major: 0; readonly minor: number; readonly patch: number };
   readonly host: {
     has(method: string): boolean;
+    describe(method: string): { method: string; available: boolean; reason: 'UNAVAILABLE' | null };
+    request(
+      input: { id: string; method: string; params?: JSONValue },
+      options?: RequestOptions,
+    ): Promise<{ id: string; ok: true; result: unknown } | { id: string; ok: false; error: { code: string; message: string } }>;
     call(method: 'directory.list', params?: Record<string, never>): Promise<WorkDirectory[]>;
     /** 仅 iframe 中的主动用户操作可选择或移除目录。 */
     call(method: 'directory.select', params?: Record<string, never>): Promise<{ changed: boolean }>;
@@ -232,17 +257,33 @@ export interface PluginAPI {
 export interface PanelAPI extends PluginAPI {
   /** 右侧面板、左侧菜单整页或自定义编辑器。 */
   readonly surface: PanelSurface;
-  /** 1.7 起，在当前项目的菜单缓存被淘汰后恢复显式保留的 JSON 数据。传 null 清除。 */
+  /** 在当前项目的菜单缓存被淘汰后恢复显式保留的 JSON 数据。传 null 清除。 */
   readonly pageState?: { get(): JSONValue; set(value: JSONValue): void };
   readonly visible?: boolean;
-  readonly host: PluginAPI['host'] & {
-    /** Work 1.11: authenticated plugin-owned workspace panes and routes. */
+  readonly host: {
+    /** 当前工作区的单文件引用，仅限已授权 workspace:read 的面板。引用不能跨实例转交。 */
+    call(method: 'preview.file', params: { path: string }, options?: RequestOptions): Promise<PreviewReference>;
+    /** 插件自有的 UTF-8 文本（128 KiB）或不可变 Blob（64 MiB）；无需工作区权限。 */
+    call(
+      method: 'preview.create',
+      params: { name: string; content: string | Blob },
+      options?: RequestOptions,
+    ): Promise<PreviewReference>;
+    call(method: 'preview.resolve', params: PreviewReference, options?: RequestOptions): Promise<PreviewStatus>;
+    call(
+      method: 'preview.open',
+      params: PreviewReference & { target?: PreviewTarget },
+      options?: RequestOptions,
+    ): Promise<PreviewSession>;
+    call(method: 'preview.close', params: PreviewSession, options?: RequestOptions): Promise<{ closed: boolean }>;
+    /** authenticated plugin-owned workspace panes and routes. */
     call(method: 'work.panes', params: { tasks: ExecutionTaskBinding[]; allocate?: boolean }): Promise<unknown>;
     call(method: 'work.paneState', params: { id: string; draft: boolean; deliveryOpen: boolean }): Promise<unknown>;
+    call(method: 'work.openSession', params: { sessionRef: string }): Promise<{ opened: true }>;
     call(method: 'work.navigate', params: { route: JSONValue }): Promise<{ opened: true }>;
     /** Open one owned execution in a workspace pane, preserving occupied panes. */
     call(method: 'work.openTaskPane', params: { task: ExecutionTaskBinding }): Promise<{ opened: true }>;
-    /** Open Work's shared agent/model picker at an iframe-local button rectangle. No model is called. */
+    /** Open Work's shared agent/model picker at a panel-local button rectangle. No model is called. */
     call(
       method: 'model.pick',
       params: {
@@ -259,7 +300,7 @@ export interface PanelAPI extends PluginAPI {
     ): Promise<DesktopMethods[M][1]>;
     /** 仅限可见右侧面板的用户操作，打开同一面板已声明的左侧菜单整页。 */
     call(method: 'work.openPage'): Promise<{ opened: true }>;
-    /** 1.9 起，仅打开原生编辑器，不能直接保存或执行。 */
+    /** 仅打开原生编辑器，不能直接保存或执行。 */
     call(method: 'work.openAutomation', params: { actionId: string; draft?: AutomationParams }): Promise<{ opened: true }>;
     /** Opens the native task review. Launching and scheduling still require explicit approval. */
     call(method: 'task.openDraft', params: { taskId: string; input: string }): Promise<{ opened: true }>;
@@ -268,7 +309,7 @@ export interface PanelAPI extends PluginAPI {
       method: 'work.openTask',
       params: { command: string; input: string; destination: 'workbench' | 'orchestration' | 'automation' },
     ): Promise<{ opened: true }>;
-  };
+  } & PluginAPI['host'];
   readonly locale: string;
   /** 功能开关改变可用方法时触发。用 host.has 重新检查当前可用的入口。 */
   on(event: 'host.methodsChanged', listener: () => void): Disposable;
@@ -286,10 +327,10 @@ export interface PanelAPI extends PluginAPI {
 
 /** 只有明确启用 trusted-worker 并通过信任确认的插件才会收到这个对象。 */
 export interface WorkerAPI extends PluginAPI {
-  /** Work 1.11 application service, kept alive across projects and windows. */
+  /** application service, kept alive across projects and windows. */
   readonly service?: {
     readonly scope: 'application';
-    readonly protocol: 1;
+    readonly protocol: 0;
     readonly dataDirectory: string;
     readonly draining?: boolean;
     onDrain(handler: (reason: string) => unknown | Promise<unknown>): Disposable;
@@ -318,7 +359,7 @@ export interface WorkerAPI extends PluginAPI {
     on(event: string, handler: (payload: unknown, next: (payload?: JSONValue) => unknown) => unknown): Disposable;
   };
   readonly panels: {
-    /** surface 保留原贡献类型，1.5 起 view 与发起请求的 getPanelAPI().surface 对应。 */
+    /** surface 保留原贡献类型，起 view 与发起请求的 getPanelAPI().surface 对应。 */
     handle(
       name: string,
       handler: (
@@ -328,7 +369,7 @@ export interface WorkerAPI extends PluginAPI {
             id: string;
             surface: string;
             view?: PanelSurface;
-            /** Work 1.10 chat frames only. */ instance?: string;
+            /** chat frames only. */ instance?: string;
             windowId?: number;
           };
           signal: AbortSignal;
@@ -361,14 +402,23 @@ export function whilePanelVisible(work: PanelAPI, start: () => () => void): Disp
 
 export function getPanelAPI(): PanelAPI {
   const api = (globalThis as typeof globalThis & { work?: PanelAPI }).work;
-  if (api?.api.major !== 1) throw new Error('请在 Work 桌面端的插件面板中打开此页面');
+  if (api?.api?.protocol !== 0 || api.api.major !== 0 || !api.host) throw new Error('请在 Work 桌面端的插件面板中打开此页面');
   return api;
 }
 
-/** Work 1.10: host-owned complete conversation. Provider is a fixed Worker handler. */
+/** 仅在 previewProviders 的沙箱入口中可用。该入口不提供普通面板接口。 */
+export function getPreviewProviderAPI(): PreviewProviderAPI {
+  const work = (
+    globalThis as typeof globalThis & { work?: { surface: string; api: PluginAPI['api']; preview?: PreviewProviderAPI } }
+  ).work;
+  if (work?.surface !== 'preview' || work.api?.protocol !== 0 || !work.preview) throw new Error('请在 Work 文件预览中打开此页面');
+  return work.preview;
+}
+
+/** host-owned complete conversation. Provider is a fixed Worker handler. */
 export type DeclarativeChatView = {
   view: 'chat';
-  extends: 'work.workspace.chat@1';
+  extends: 'work.workspace.chat@0';
   title: string;
   provider: string;
   /** Optional registered iframe panel for document management. */
@@ -396,7 +446,7 @@ export type ChatProviderReply = {
   result?: ChatProviderResult;
   state?: ChatProviderState;
   generation?: { prompt: string };
-  preview?: { title: string; content: string };
+  preview?: { title: string; content: string } | { title: string; path: string };
   draft?: { taskId: string; input: string };
 };
 export type ChatProviderInput = {
@@ -412,7 +462,7 @@ export type ChatProviderInput = {
 
 export type ChatProviderEvent = { instance: string; requestId: string; sequence: number; reply: ChatProviderReply };
 
-/** Work 1.11: controlled host chat; business messages and persistence belong to the plugin. */
+/** controlled host chat; business messages and persistence belong to the plugin. */
 export type WorkChatMessage = {
   id: string;
   role: 'user' | 'assistant';
@@ -422,7 +472,7 @@ export type WorkChatMessage = {
   failed?: boolean;
   stopped?: boolean;
 };
-/** Work 1.13: the plugin owns the reply target and clears it after a successful send. */
+/** the plugin owns the reply target and clears it after a successful send. */
 export type WorkChatReplyTarget = {
   messageId: string;
   author: 'user' | 'agent';
@@ -466,10 +516,11 @@ export type WorkWorkspaceChatTarget = { groupId: string; tabId: string };
 export type WorkUI = {
   readonly Chat: ComponentType<WorkChatProps>;
   readonly WorkspaceChat: ComponentType<WorkWorkspaceChatTarget>;
+  readonly FilePreview: ComponentType<PreviewReference>;
 };
-export type ApplicationService = { scope: 'application'; protocol: 1; migrations?: string[] };
+export type ApplicationService = { scope: 'application'; protocol: 0 };
 /** Worker-only private execution methods always enforce plugin ownership in Work. */
-export const applicationServiceProtocol = 1 as const;
+export const applicationServiceProtocol = 0 as const;
 
 export type VerificationStatus = 'pending' | 'running' | 'waiting_human' | 'passed' | 'failed' | 'interrupted' | 'stale';
 export interface TaskVerification {

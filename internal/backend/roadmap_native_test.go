@@ -4,16 +4,37 @@ package backend
 
 import (
 	"context"
-	"github.com/egoist/mygo"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/egoist/mygo"
+	"ttjl/work/internal/plugins"
+	"ttjl/work/internal/plugins/protocol"
 )
 
 // An isolated WebView and service profile. No real agent, server or user data.
 var nativeRoadmap *AppService
+var roadmapFrontend = fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><meta charset="UTF-8"><title>Local tests</title><script>window.call=(name,...args)=>mygo.call(name,...args)</script>`)}}
+
+// Only the native test binary supplies a fixed plugin identity. Use the
+// real caller window and the same dispatcher as an application worker.
+type roadmapWorker struct {
+	host   *PluginService
+	worker *pluginWorker
+}
+
+func (r *roadmapWorker) Call(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	w := mygo.CallerWindow(ctx)
+	if w == nil {
+		return nil, errPluginDesktop
+	}
+	c := executionCaller{key: r.worker.manifest.Key, window: w.ID(), native: w}
+	return r.host.serviceCall(context.WithValue(ctx, executionCallerKey{}, c), r.host.scope(w.ID()), r.worker, "execution."+method, raw)
+}
 
 func TestMain(m *testing.M) {
 	root, err := os.MkdirTemp("", "work-roadmap-")
@@ -26,15 +47,22 @@ func TestMain(m *testing.M) {
 	}
 	nativeRoadmap = &AppService{Projects: &ProjectStore{File: filepath.Join(root, "projects.json"), Paths: []string{path}, Current: path}, Models: &ModelCatalog{}, Commands: NewCommandCatalog(), Terminals: NewTerminalManager()}
 	mygo.Bind(nativeRoadmap)
-	mygo.Bind(NewExecutionService(nativeRoadmap))
+	host := NewPluginService(nativeRoadmap)
+	mygo.Bind(host)
+	remote := NewRemoteService(nativeRoadmap)
+	mygo.Bind(remote)
+	manifest := plugins.Manifest{Key: "local.roadmap", PluginAPI: protocol.Number(), Engine: ">=" + protocol.Engine()}
+	mygo.BindAs("Fixture", &roadmapWorker{host, &pluginWorker{owner: host, manifest: manifest, application: true}})
 	mygo.Bind(NewAcceptanceService(nativeRoadmap))
-	mygo.SetFrontend(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><meta charset="UTF-8"><title>Local tests</title><script>window.call=(name,...args)=>mygo.call(name,...args)</script>`)}})
+	mygo.SetFrontend(roadmapFrontend)
 	mygo.App.OnWindowAllClosed(func() {})
 	done := make(chan int, 1)
 	mygo.App.WhenReady(func() { go func() { done <- m.Run(); mygo.App.Quit() }() })
 	if err = mygo.App.Run(); err != nil {
 		panic(err)
 	}
+	remote.shutdown()
+	host.shutdown()
 	StopAutomations(nativeRoadmap)
 	_ = os.RemoveAll(root)
 	os.Exit(<-done)
@@ -86,33 +114,40 @@ func TestRoadmapNativeExecutionHandoff(t *testing.T) {
 	id := owner.ID()
 	owner.OnClosed(func() { s.releaseExecutionWindow(id) })
 	second := roadmapWebView(t)
-	if got := first(`const w=await call('AppService.Workspace');
- const p=await call('ExecutionService.PreviewPlan',{workspacePath:w.path},'work',
-   {goal:'跨窗口确认',steps:[{profileId:'work',prompt:'等待工作台'}]});
- const run=await call('ExecutionService.ConfirmPlan',p.topicId,p.revision);
- const [t]=await call('ExecutionService.ListReadyTasks',[]);
+	const dispatch = `const plugin=(method,input={})=>call('Fixture.Call',method,input);
+ const start=async()=>{
+   const w=await call('AppService.Workspace','');
+   const scope=await plugin('scope',{workspacePath:w.path});
+   const request={requestId:'handoff_native',goal:'跨窗口确认',mode:'graph',projectPath:w.path,workspacePath:w.path,
+     tasks:[{agent:'pi',model:'demo/model',surface:'chat',prompt:'等待工作台'}]};
+   const source={scope,topicId:'topic_native',revision:1,web:[false]};
+   return (await plugin('start',{request,source})).id;
+ };
+ const list=()=>plugin('tasks');`
+	if got := first(dispatch + `const run=await start();
+ const [t]=await list();
  if(!t?.owner || !t.ready || t.ref.runId!==run || !t.ref.dispatchId)return 'missing offer';
- if(await call('ExecutionService.ConfirmPaneReady',t.ref))return 'started while hidden';
+ if(await plugin('ready',t.ref))return 'started while hidden';
  return true;`); got != true {
 		t.Fatal(got)
 	}
-	if got := second(`const [t]=await call('ExecutionService.ListReadyTasks',[]);
+	if got := second(dispatch + `const [t]=await list();
  if(!t || t.owner || t.ready || t.unclaimed || t.status!=='queued')return 'wrong owner';
- const run=await call('ExecutionService.ConfirmPlan',t.topicId,1);
+ const run=await start();
  if(run!==t.ref.runId)return 'duplicate run';
  window.originalRef=t.ref;
- try{await call('ExecutionService.ControlTask',{ref:t.ref,action:'claim'})}catch{return 'owned'}
+ try{await plugin('control',{ref:t.ref,action:'claim'})}catch{return 'owned'}
  return 'stolen';`); got != "owned" {
 		t.Fatal(got)
 	}
 	owner.Destroy()
-	if got := second(`const list=()=>call('ExecutionService.ListReadyTasks',[]);
+	if got := second(dispatch + `
  const [before]=await list();
  if(!before.unclaimed || before.ready)return 'not released';
- await call('ExecutionService.ControlTask',{ref:originalRef,action:'claim'});
+ await plugin('control',{ref:originalRef,action:'claim'});
  const tasks=await list(), t=tasks[0];
  if(tasks.length!==1 || !t.owner || !t.ready || t.ref.dispatchId!==originalRef.dispatchId)return 'lost dispatch';
- await call('ExecutionService.ControlTask',{ref:originalRef,action:'stop'});
+ await plugin('control',{ref:originalRef,action:'stop'});
  return (await list()).length===0;`); got != true {
 		t.Fatal(got)
 	}
@@ -180,7 +215,7 @@ func TestRoadmapNativeRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	eval := roadmapWebView(t)
-	if got := eval(`const w=await call('AppService.Workspace'), d=await call('AppService.ReadEditorDocument',w.path,'recover.txt','');
+	if got := eval(`const w=await call('AppService.Workspace',''), d=await call('AppService.ReadEditorDocument',w.path,'recover.txt','');
  const scope={workspace:{path:w.path,branch:w.branch,detached:!!w.detached},identity:d.identity};
  await call('AppService.RecoverEditorCopy',scope,'recovered.txt','copy');
  await call('AppService.SaveEditorText',scope,'recover.txt',d.content,'saved');

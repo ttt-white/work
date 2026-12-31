@@ -150,7 +150,90 @@
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Even a fractional transition can delay inherited colors by a frame per
+       ancestor in WebKit, leaving dark fields with dark text during a switch. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Liquid Glass: one lit edge and a diffuse contact shadow per control group.
+   Only controls react to focus/press. Never blur each list row, icon or field. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: light-dark(white, black)) {
+  @media (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+    :is(:root, [data-work-react-root])[data-work-material='liquid']:not([data-work-transparency='reduced'], [data-work-opaque]) {
+      --glass-surface: var(--background, var(--color-surface));
+      --glass-ink: var(--foreground, var(--color-ink));
+      --glass-light: light-dark(var(--glass-surface), var(--glass-ink));
+      --glass-dark: light-dark(var(--glass-ink), var(--glass-surface));
+      --glass-gleam: light-dark(
+        color-mix(in srgb, var(--glass-light) 88%, transparent),
+        color-mix(in srgb, var(--glass-light) 18%, transparent)
+      );
+      --glass-rim: color-mix(in srgb, var(--glass-ink) 13%, transparent);
+      --glass-shade: light-dark(
+        color-mix(in srgb, var(--glass-dark) 13%, transparent),
+        color-mix(in srgb, var(--glass-dark) 50%, transparent)
+      );
+      --glass-face: light-dark(
+        color-mix(in srgb, var(--glass-light) 66%, transparent),
+        color-mix(in srgb, var(--glass-light) 11%, transparent)
+      );
+      --glass-plane: color-mix(in srgb, var(--glass-surface) 62%, transparent);
+      --glass-reflection: linear-gradient(
+        125deg,
+        color-mix(in srgb, var(--glass-gleam) 27%, transparent),
+        transparent 38%,
+        transparent 74%,
+        color-mix(in srgb, var(--glass-gleam) 15%, transparent)
+      );
+      --glass-edge: inset 0 1px 0 var(--glass-gleam), inset 0 0 0 1px var(--glass-rim);
+      --glass-depth: var(--glass-edge), 0 2px 5px var(--glass-shade);
+      --glass-filter: blur(24px) saturate(145%);
+
+      /* Elevate the colored fill without tinting the label or its focus ring. */
+      &
+        :is(
+          [data-slot='button']:is([data-variant='default'], [data-variant='composer-primary'], [data-variant='destructive']),
+          .action:not(.secondary),
+          .prominent
+        ):not(:disabled, [aria-disabled='true']) {
+        background-image: linear-gradient(to bottom, color-mix(in srgb, var(--glass-light) 9%, transparent), transparent 60%);
+        &:not(:focus-visible) {
+          box-shadow:
+            inset 0 1px 0 color-mix(in srgb, var(--glass-light) 26%, transparent),
+            inset 0 0 0 1px color-mix(in srgb, var(--glass-dark) 8%, transparent),
+            0 2px 5px var(--glass-shade);
+        }
+        &:active {
+          background-image: linear-gradient(color-mix(in srgb, var(--glass-dark) 9%, transparent), transparent);
+        }
+      }
+      &
+        :is(
+          [data-slot='button'][data-size^='icon'],
+          [data-slot='toggle'],
+          [data-slot='toggle-group-item'],
+          [data-slot='tabs-trigger'],
+          [data-slot='switch-thumb'],
+          [data-slot='slider-thumb'],
+          .icon
+        ):not(:disabled, [aria-disabled='true']):is(:active, :focus-visible) {
+        background-image: var(--glass-reflection);
+      }
+      & :is([data-slot='slider-thumb'], [data-slot='switch-thumb']):not(:focus-visible) {
+        box-shadow: var(--glass-depth);
+      }
+      &
+        :is(
+          [data-slot='input'][data-surface='default'],
+          [data-slot='textarea'][data-variant='default'],
+          [data-slot='select-trigger'],
+          .field
+        ):not(:focus-visible, :disabled, [aria-invalid='true']) {
+        background-image: var(--glass-reflection);
+        border-color: var(--glass-rim);
+      }
+    }
   }
 }

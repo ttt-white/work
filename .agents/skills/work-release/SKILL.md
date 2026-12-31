@@ -5,7 +5,7 @@ description: 构建、验证或发布 Work 应用、CLI、SDK 与插件包时使
 
 # Work 发布校验
 
-遵循 [docs/releasing.md](../../../docs/releasing.md) 的版本、签名和发布流程。提交 Work 必须使用 `pnpm commit`；源码仅推送私有 `work-source`，公开 `work` 只接收发行包、文档和官网静态文件。
+遵循 [docs/guides/releasing.md](../../../docs/guides/releasing.md) 的版本、签名和发布流程。提交 Work 必须使用 `pnpm commit`；源码仅推送私有 `work-source`，公开 `work` 只接收发行包、文档和官网静态文件。
 
 ## 默认发行范围与代码兼容
 

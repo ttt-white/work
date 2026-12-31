@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import type { ActionPopoverAnchor } from '../lib/action-popover';
-import { desktopDraft } from './desktop-draft';
+import type { ActionPopoverAnchor } from '../shared/lib/action-popover';
+import { desktopDraft } from './workspace/desktop-draft';
 import { isMyGo } from 'mygo-runtime';
 import {
   PluginService,
@@ -10,9 +10,9 @@ import {
   type PluginSnapshot,
   type SlashCatalog,
 } from '../../mygo';
-import type { panelAutomation, panelBuild, TaskDestination } from './panel-task';
-import { isRemote } from '../lib/remote-window';
-import { sessionCommands, type SlashItem, type SlashTrigger } from '../lib/slash-picker';
+import type { panelAutomation, panelBuild, TaskDestination } from './panels/panel-task';
+import { isRemote } from '../shared/lib/remote-window';
+import { sessionCommands, type SlashItem, type SlashTrigger } from '../features/composer/lib/slash-picker';
 import type { AgentId } from '../types';
 import {
   contributionKey,
@@ -79,7 +79,7 @@ export async function grantPluginAccess(scope: PluginRef, capabilities: string[]
     throw new Error('此权限不支持统一授权');
   try {
     for (const cap of new Set(capabilities)) {
-      if (!hasAuthorization(current(), cap)) await PluginService.grant(scope, cap, '', true);
+      if (!hasAuthorization(current(), cap)) await PluginService.grant(scope, cap, true);
     }
   } finally {
     // On partial success a retry requests only the missing grants.
@@ -159,9 +159,9 @@ export function useWorkerStarting(scope: PluginRef | null) {
   const key = scope && workerKey(scope);
   return useSyncExternalStore(subscribeWorkerStarts, () => !!key && workerStarts.has(key));
 }
-async function activateWorker(scope: PluginRef) {
+async function activateWorker(scope: PluginRef, token = '') {
   try {
-    await PluginService.startWorker(scope, '');
+    await PluginService.startWorker(scope, token);
   } finally {
     // Even a failed activation may have recorded trust or briefly appeared as running.
     await refreshPlugins();
@@ -174,7 +174,14 @@ async function activateWorker(scope: PluginRef) {
   if (!live.running) throw new Error('插件未启动，请重试');
   return true;
 }
+// Only the explicit confirmation in the plugin details can request a new
+// one-use approval. Opening a panel or changing projects never restores trust.
+export async function restoreWorkerTrust(scope: PluginRef) {
+  const request = await PluginService.review(scope, { kind: 'worker' });
+  return activateWorker(scope, request.id);
+}
 export async function ensureWorkerStarted(scope: PluginRef, install: PluginInstall) {
+  if (!install.trusted) throw new Error('Worker 信任已撤销。请在插件详情中确认后重新启动。');
   const key = workerKey(scope);
   const activation = workerStarts.get(key)?.activation;
   if (activation) return activation;
@@ -212,14 +219,15 @@ export type PluginIntent =
   | ({ kind: 'command' | 'panel' | 'page' } & Extension)
   | DocumentIntent
   | { kind: 'worker'; manifest: Manifest };
-let receiver: ((intent: PluginIntent) => boolean) | null = null;
-export function onPluginIntent(fn: (intent: PluginIntent) => boolean) {
+type HostIntent = PluginIntent | { kind: 'market'; search?: string };
+let receiver: ((intent: HostIntent) => boolean) | null = null;
+export function onPluginIntent(fn: (intent: HostIntent) => boolean) {
   receiver = fn;
   return () => {
     if (receiver === fn) receiver = null;
   };
 }
-export function requestPlugin(intent: PluginIntent) {
+export function requestPlugin(intent: HostIntent) {
   const accepted = localPlugins() && receiver?.(intent);
   if (
     !accepted &&

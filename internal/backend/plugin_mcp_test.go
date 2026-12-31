@@ -20,7 +20,7 @@ func mcpPluginFixture(t *testing.T) (*PluginService, PluginRef) {
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	files := map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"mcp-notes","name":"资料","version":"1.0.0","engines":{"work":">=1.14.0"},"execution":"trusted-worker","main":"worker.mjs","service":{"scope":"application","protocol":1},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"notes","title":"资料","entry":"panel.html"}]},"mcpServers":[{"id":"docs","title":"知识库 MCP","panel":"notes","defaultEnabled":false,"tools":[{"name":"search","description":"搜索文档资料","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}}}]}]}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"mcp-notes","name":"资料","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs","service":{"scope":"application","protocol":0},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"notes","title":"资料","entry":"panel.html"}]},"mcpServers":[{"id":"docs","title":"知识库 MCP","panel":"notes","defaultEnabled":false,"tools":[{"name":"search","description":"搜索文档资料","inputSchema":{"type":"object","properties":{"query":{"type":"string"}}}}]}]}`,
 		"panel.html":       "<main>notes</main>",
 		"worker.mjs":       `export function activate(work){work.service.status(()=>({active:0}));work.panels.handle('work.mcp.docs.search',async input=>{if(input.wait)await new Promise(resolve=>setTimeout(resolve,200));return {query:input.query,dirs:await work.host.call('directory.list')};});}`,
 	}

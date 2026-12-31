@@ -1,4 +1,4 @@
-import { desktopGoEnv } from '../desktop-go.mjs';
+import { desktopGoEnv } from '../build/desktop-go.mjs';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { option, report, samples, stats } from './report.mjs';

@@ -29,7 +29,7 @@ func stageWorkerInstall(t *testing.T, s *PluginService, dir string, window int) 
 func writeAutoStartWorker(t *testing.T, dir, version, service, body string) {
 	t.Helper()
 	for name, data := range map[string]string{
-		"work-plugin.json": fmt.Sprintf(`{"manifestVersion":2,"id":"auto-start","name":"Auto start","version":%q,"engines":{"work":">=1.11.0"},"execution":"trusted-worker","main":"worker.mjs",%s"contributes":{"commands":[{"id":"version","title":"Version"}]}}`, version, service),
+		"work-plugin.json": fmt.Sprintf(`{"manifestVersion":0,"pluginApi":0,"id":"auto-start","name":"Auto start","version":%q,"engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs",%s"contributes":{"commands":[{"id":"version","title":"Version"}]}}`, version, service),
 		"worker.mjs":       fmt.Sprintf(`export function activate(work) { work.commands.register('version', () => %q); %s }`, version, body),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
@@ -75,7 +75,7 @@ func TestPluginWorkerAutomaticallyStartsOnInstallAndUpdate(t *testing.T) {
 			dir := t.TempDir()
 			service, body := "", ""
 			if application {
-				service = `"service":{"scope":"application","protocol":1},`
+				service = `"service":{"scope":"application","protocol":0},`
 				body = `work.service.status(() => ({active:0}));`
 			}
 			writeAutoStartWorker(t, dir, "1.0.0", service, body)
@@ -219,7 +219,7 @@ func TestPluginWorkerDevelopmentReloadRestoresApplicationService(t *testing.T) {
 	}
 	s := pluginTestService(t)
 	dir := t.TempDir()
-	service := `"service":{"scope":"application","protocol":1},`
+	service := `"service":{"scope":"application","protocol":0},`
 	body := `work.service.status(() => ({active:0}));`
 	writeAutoStartWorker(t, dir, "1.0.0", service, body)
 	src := plugins.Source{Kind: "development", Path: dir}

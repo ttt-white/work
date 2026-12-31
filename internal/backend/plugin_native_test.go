@@ -103,9 +103,20 @@ func TestPluginNativeHost(t *testing.T) {
 	for _, w := range []*mygo.Window{first, second} {
 		assert(w, `const s=await call('List');const m=s.installed[0].current.manifest;window.task={key:m.key,hash:m.hash,identity:s.identity,epoch:s.epoch,project:s.project};return !s.autoCheck&&m.key==='local.test-task'&&!!s.identity;`)
 	}
-	assert(first, `try {await call('Draft',task,'task','only this',true);return false}catch{};await call('Grant',task,'chat:read',task.project,true);return (await call('Draft',task,'task','only this',true)).endsWith('only this')`)
+	assert(first, `if(!(await call('Draft',task,'task','first',true)).endsWith('first'))return false;
+      await call('Grant',task,'chat:read',false);
+      try {await call('Draft',task,'task','revoked',true);return false}catch{return true}`)
+	nativePlugins.mu.Lock()
+	nativePlugins.loaded = false
+	err := nativePlugins.openLocked()
+	nativePlugins.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert(second, `try {await call('Draft',task,'task','revoked',true);return false}catch{return (await call('List')).installed[0].grants.length===0}`)
+	assert(first, `await call('Grant',task,'chat:read',true);return (await call('Draft',task,'task','only this',true)).endsWith('only this')`)
 	assert(second, `for(let i=0;i<80&&!changed;i++)await new Promise(r=>setTimeout(r,25));return changed>0&&(await call('List')).installed[0].grants.length===1`)
-	t.Log("real MyGo bindings, project grant and cross-window events verified")
+	t.Log("default grant, revocation, registry reopen, explicit re-grant and cross-window events verified")
 	assert(first, `const {project, identity, epoch, sdkFile} = await call('List');
     if (!sdkFile?.startsWith('work-plugin-') || !sdkFile.endsWith('.zip')) return false;
     const path = await call('CreatePlugin', {project, identity, epoch, id:'test-note', name:'测试便签'});
@@ -122,8 +133,17 @@ func TestPluginNativeHost(t *testing.T) {
     await call('Methods', ref, 'panels', 'notes', 'sdk-reopened');
     const saved = JSON.parse(await call('FrameCall', ref, 'panels', 'sdk-reopened', 'storage.get', JSON.stringify({key:'note'})));
     await call('Manage', key, hash, 'uninstall');
-    return saved.value === '保留这条便签';`)
-	t.Log("generated, reviewed and installed the SDK starter, then reopened its saved note")
+    if (saved.value !== '保留这条便签' || (await call('List')).installed.some(i => i.current.manifest.key === key)) return false;
+    try { await call('FrameCall', ref, 'panels', 'sdk-reopened', 'storage.get', JSON.stringify({key:'note'})); return false; } catch {}
+    const next = await call('Inspect', {kind:'development', path:path+'/src'}, '', '');
+    await call('Install', next.id, true);
+    const listing = await call('List');
+    const newRef = {key, hash:next.release.manifest.hash, project:listing.project, identity:listing.identity, epoch:listing.epoch};
+    await call('Methods', newRef, 'panels', 'notes', 'sdk-reinstalled');
+    const restored = JSON.parse(await call('FrameCall', newRef, 'panels', 'sdk-reinstalled', 'storage.get', JSON.stringify({key:'note'})));
+    await call('Manage', key, newRef.hash, 'uninstall');
+    return restored.value === saved.value;`)
+	t.Log("SDK note survived uninstall and reinstall, and the uninstalled frame lost access")
 	themePath := themeFixture(t)
 	themeDir, _ := json.Marshal(themePath)
 	request := eval(first, fmt.Sprintf(`const stage=await call('Inspect',{kind:'folder',path:%s},'','');window.theme=stage.release.manifest;window.token=stage.id;return stage.id`, themeDir))

@@ -1,4 +1,4 @@
-import type { PickedSkill } from '@/chat/lib/slash-picker';
+import type { PickedSkill } from '@/chat/features/composer/lib/slash-picker';
 import type { Model, TurnRejection } from '@/mygo';
 
 export type AgentId =
@@ -185,7 +185,7 @@ export type QueuedMessage = {
   pickedSkills?: PickedSkill[];
   id: string;
   /** Only an explicit retry may send a held item. */
-  failure?: TurnRejection;
+  failure?: TurnRejection & { remoteTaskId?: string };
   markdown: string;
   images: Attachment[];
   replyQuote?: ReplyQuote;

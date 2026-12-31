@@ -1,6 +1,5 @@
 /* CSS approximations of functional materials, not native window materials.
-   Content surfaces keep their opaque theme colors; only floating controls and
-   the compact overlay navigation opt in. No extra background artwork or motion. */
+   Glass above opaque content; no continuous animation or per-row blur. */
 :is([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain']) {
   --work-material-fill: var(--work-material-solid, var(--popover));
   --work-material-filter: none;
@@ -52,6 +51,7 @@
     [data-slot='context-menu-content'],
     [data-slot='context-menu-sub-content']
   ) {
+  background-image: var(--glass-reflection, none);
   --muted-foreground: var(--work-material-muted);
   --primary: var(--work-material-accent);
   --theme-accent: var(--work-material-accent);
@@ -67,8 +67,7 @@
   fill: var(--work-material-fill);
 }
 
-/* The narrow sidebar floats over the workbench. The regular desktop sidebar,
-   editor, transcript, cards and pane backgrounds remain opaque. */
+/* In compact windows the sidebar moves over the workbench. */
 @media (max-width: 760px) {
   :where([data-work-material='liquid'], [data-work-material='frosted'], [data-work-material='porcelain'])
     .app-left-column[data-sidebar-open='true'] {
@@ -121,5 +120,141 @@
     --work-material-filter: none;
     --work-material-outline: CanvasText;
     --work-material-shadow: none;
+  }
+}
+
+/* Extend the window's light field under the docks. The editor, transcript,
+   result lists and content cards retain their own opaque backgrounds. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: light-dark(white, black)) {
+  @media (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+    :root[data-work-material='liquid']:not([data-work-transparency='reduced'], [data-work-opaque]) {
+      & .app-layout {
+        background-image:
+          radial-gradient(ellipse 45% 74% at -5% -8%, light-dark(#a9dcff, #19496b), transparent 86%),
+          radial-gradient(ellipse 35% 52% at 2% 108%, light-dark(#cec6ff, #403562), transparent 94%),
+          radial-gradient(ellipse 42% 60% at 103% 5%, light-dark(#b5e9ef, #174451), transparent 92%),
+          radial-gradient(ellipse 55% 55% at 97% 115%, light-dark(#bdd6ff, #243f6a), transparent 90%);
+      }
+      &
+        :is(
+          .app-shell-frame,
+          .app-titlebar-left,
+          .app-sidebar-shell,
+          [data-settings-page],
+          .app-right-column,
+          .app-right-panel-card,
+          [data-activity-bar='side']
+        ) {
+        background-color: transparent;
+      }
+      & :is([data-settings-page] > aside, [data-app-page-column] > :first-child, .app-right-sidebar-shell, .app-status-bar) {
+        background-color: var(--glass-plane);
+        background-image: var(--glass-reflection);
+      }
+      & .app-status-bar {
+        box-shadow: inset 0 1px var(--glass-rim);
+      }
+      @media (width > 760px) {
+        & [data-app-left-column] {
+          background-color: var(--glass-plane);
+          background-image: var(--glass-reflection);
+        }
+      }
+      & [data-work-navigation='docked'] {
+        background-color: transparent;
+        &::after {
+          background-color: var(--glass-rim);
+        }
+      }
+      & [data-work-navigation='floating'] {
+        background-color: var(--work-material-fill);
+        background-image: var(--glass-reflection);
+        border-color: var(--glass-rim);
+        box-shadow: var(--work-material-shadow);
+        -webkit-backdrop-filter: var(--glass-filter);
+        backdrop-filter: var(--glass-filter);
+      }
+      & .native-chat-input:not(:focus-within) {
+        background-color: var(--card);
+        box-shadow:
+          var(--glass-edge),
+          0 4px 16px light-dark(#314a6c0f, #080f1e40);
+        border-color: transparent;
+      }
+
+      & :is(.app-rail-button, .app-right-activity-icon) {
+        border-radius: 10px;
+      }
+      &
+        :is(
+          .app-rail-button[data-active='true'],
+          .app-right-activity-btn[data-active='true'] .app-right-activity-icon,
+          [data-settings-nav][aria-current='page'],
+          .work-segment[data-state='on']
+        ):not(:focus-visible, [data-dragging]) {
+        background-color: var(--glass-face);
+        background-image: var(--glass-reflection);
+        color: var(--theme-accent);
+        box-shadow: var(--glass-depth);
+      }
+      &
+        :is(
+          .app-rail-button,
+          .app-sidebar-icon-btn,
+          .app-right-toolbar-btn,
+          .app-status-btn,
+          .sidebar-toggle,
+          .app-right-activity-icon,
+          [data-settings-nav],
+          [data-variant='chat-tool'],
+          [data-size='icon-toolbar']
+        ):not(:disabled, [aria-disabled='true'], [data-dragging]) {
+        transition:
+          background-color 120ms,
+          box-shadow 120ms,
+          color 100ms;
+        &:is(:focus-visible, :active) {
+          background-image: var(--glass-reflection);
+        }
+        @media (hover: hover) {
+          &:hover:not(:focus-visible, :active) {
+            background-color: var(--glass-face);
+            background-image: radial-gradient(
+              ellipse 54px 34px at var(--reflection-at, 48% 0%),
+              var(--glass-gleam),
+              transparent 85%
+            );
+            box-shadow: var(--glass-depth);
+          }
+        }
+        &:active:not(:focus-visible) {
+          box-shadow:
+            inset 0 1px 3px var(--glass-shade),
+            inset 0 0 0 1px var(--glass-rim);
+        }
+      }
+      &
+        :is(.app-rail-button, .sidebar-toggle, .app-right-activity-btn, .app-sidebar-icon-btn, .app-right-toolbar-btn):not(
+          :disabled,
+          [aria-disabled='true'],
+          [data-dragging]
+        ) {
+        @media (prefers-reduced-motion: no-preference) {
+          & svg {
+            transition:
+              translate 140ms ease-out,
+              opacity 100ms;
+          }
+          @media (hover: hover) {
+            &:hover svg {
+              translate: 0 -1px;
+            }
+          }
+          &:active svg {
+            translate: 0 0;
+          }
+        }
+      }
+    }
   }
 }

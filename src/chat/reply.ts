@@ -1,9 +1,9 @@
 import type { AgentSessionRef, AgentSessionModels } from '@/mygo';
 import { PluginService } from '../mygo';
-import { isRemote } from './lib/remote-window';
-import { resumeRemoteTurn } from './service';
-import { turnContent } from '@/chat/lib/turn-content';
-import { turnSkills } from '@/chat/lib/slash-picker';
+import { isRemote } from './shared/lib/remote-window';
+import { resumeRemoteTurn, sendRemoteTurn } from './service';
+import { turnContent } from '@/chat/features/chat/lib/turn-content';
+import { turnSkills } from '@/chat/features/composer/lib/slash-picker';
 import { Channel } from 'mygo-runtime';
 import type { Attachment, ChatMessage, QueuedMessage, ToolDiffFile, ToolLine } from '@/chat/types';
 import {
@@ -12,11 +12,12 @@ import {
   type OrchestrationDiscussion,
   type SlashCatalog,
   type TurnApproval,
+  type TurnRequest,
   type TurnUpdate,
   type Workspace,
   type WorkspaceFileScope,
 } from '@/mygo';
-import { fileName } from './lib/workspace-files';
+import { fileName } from './features/files/lib/workspace-files';
 
 export async function readDroppedImages(
   scope: WorkspaceFileScope,
@@ -31,7 +32,7 @@ export async function readDroppedImages(
     }),
   );
 }
-import { codexSeedHistory } from '@/chat/lib/codex-conversation';
+import { codexSeedHistory } from '@/chat/features/chat/lib/codex-conversation';
 
 export async function readAttachments(files: File[], count: number): Promise<Attachment[]> {
   if (files.length + count > 6) throw new Error('每条消息最多添加 6 个附件');
@@ -178,22 +179,22 @@ export function requestReply(
     return isRemote
       ? resumeRemoteTurn(signal, remoteTaskId, output)
       : AppService.followMobileChatTurn.with({ signal })(remoteTaskId, output);
-  return AppService.chat.with({ signal })(
-    {
-      ...item.settings,
-      displayPrompt: item.markdown || '请分析附件',
-      ...(messageId && !isRemote ? { messageId } : {}),
-      ...(previousMessageId ? { previousMessageId } : {}),
-      tabId,
-      ...(agentSession ? { agentSession } : {}),
-      ...(codex && resume ? { resume } : {}),
-      ...(seed.length ? (codex && !resume ? { history: seed } : { displayHistory: seed }) : {}),
-      ...(skills.length ? { skills } : {}),
-      agent: item.targetAgent,
-      path: workspace.path,
-      branch: workspace.branch,
-      ...turnContent(item, agentSession ? [] : history),
-    },
-    output,
-  );
+  const request: TurnRequest = {
+    ...item.settings,
+    displayPrompt: item.markdown || '请分析附件',
+    ...(messageId && !isRemote ? { messageId } : {}),
+    ...(previousMessageId ? { previousMessageId } : {}),
+    tabId,
+    ...(agentSession ? { agentSession } : {}),
+    ...(codex && resume ? { resume } : {}),
+    ...(seed.length ? (codex && !resume ? { history: seed } : { displayHistory: seed }) : {}),
+    ...(skills.length ? { skills } : {}),
+    agent: item.targetAgent,
+    path: workspace.path,
+    branch: workspace.branch,
+    ...turnContent(item, agentSession ? [] : history),
+  };
+  return isRemote
+    ? sendRemoteTurn({ signal }, request, output, item.failure?.remoteTaskId)
+    : AppService.chat.with({ signal })(request, output);
 }

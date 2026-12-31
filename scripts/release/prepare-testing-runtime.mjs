@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
-import runtime from '../../internal/backend/testing-runtime.json' with { type: 'json' };
+import runtime from '../../internal/backend/assets/data/testing-runtime.json' with { type: 'json' };
 
 // Prepare the optional runtime for local use, using the app's reviewed descriptor.
 // It is distributed separately and excluded from application packages.

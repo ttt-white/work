@@ -42,7 +42,9 @@ export default defineConfig(({ command }) => ({
   ],
   windows: {
     installerInclude:
-      process.env.WORK_WINDOWS_STORED === '1' && !embed ? 'scripts/frontend-installer.nsh' : 'scripts/windows-runtime.nsh',
+      process.env.WORK_WINDOWS_STORED === '1' && !embed
+        ? 'scripts/build/frontend-installer.nsh'
+        : 'scripts/build/windows-runtime.nsh',
   },
   bindings: 'src/mygo.ts',
   out: 'build',

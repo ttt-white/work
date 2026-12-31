@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const pluginPath = resolve(
-  process.env.WORK_MESSAGES_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/消息/dist/work-messages/', import.meta.url)),
+  process.env.WORK_MESSAGES_PACKAGE ?? fileURLToPath(new URL('../../../../../插件/消息/dist/', import.meta.url)),
   'messages.react.js',
 );
 export const source = existsSync(pluginPath) ? readFileSync(pluginPath, 'utf8') : '';
@@ -119,10 +119,11 @@ export function fixture({
     name: 'Work Bot',
     hash: 'messages-v1',
     version: '0.1.0',
-    engine: '>=1.13.0',
+    pluginApi: 0,
+    engine: '>=0.1.0',
     execution: 'trusted-worker',
     main: 'worker.mjs',
-    service: { scope: 'application', protocol: 1 },
+    service: { scope: 'application', protocol: 0 },
     capabilities: ['storage:own', 'workspace:read', 'agent:launch', 'chat:read'],
     problems: [],
     images: [],
@@ -232,9 +233,7 @@ export function fixture({
                 trusted: true,
                 reactTrustHash: manifest.hash,
                 running: true,
-                grants: granted
-                  ? ['workspace:read', 'chat:read'].map((capability) => ({ capability, project: '', identity: '' }))
-                  : [],
+                grants: granted ? ['workspace:read', 'chat:read'].map((capability) => ({ capability })) : [],
                 settings: {},
                 badge: 2,
               },

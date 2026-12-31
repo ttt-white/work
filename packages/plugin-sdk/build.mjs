@@ -1,5 +1,6 @@
 // Distribute only the runtime in dist/. A project also needs the editable
 // shadcn sources, the local skill, the lockfile and the build tools.
+import { isUtf8 } from 'node:buffer';
 import {
   lstatSync,
   mkdirSync,
@@ -60,34 +61,25 @@ function readSource(root) {
 function manifest(files) {
   const name = 'work-plugin.json';
   if (files.has('orca-plugin.json') || files.has('chat-plugin.json')) {
-    throw new Error('仅支持 work-plugin.json v2，请移除旧版插件清单');
+    throw new Error('仅支持 work-plugin.json v0，请移除旧版插件清单');
   }
   const data = files.get(name);
   if (!data || data.length > 512 * 1024) throw new Error(name + ' 缺失或超过 512 KiB');
   const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
-  if (value?.manifestVersion !== 2) throw new Error(name + ' 需要清单版本 2');
-  if (!/^>=(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(value.engines?.work)) {
-    throw new Error(name + ' 需要有效的 engines.work，例如 >=1.5.0');
+  if (value?.manifestVersion !== 0 || value.pluginApi !== 0 || value.engines?.work !== '>=0.1.0') {
+    throw new Error(name + ' 需要 manifestVersion: 0、pluginApi: 0 和 engines.work: ">=0.1.0"');
   }
   if (value.service !== undefined) {
     const v = value.service;
-    const [major, minor] = value.engines.work.slice(2).split('.').map(Number);
     if (
       !v ||
       v.scope !== 'application' ||
-      v.protocol !== 1 ||
+      v.protocol !== 0 ||
       value.execution !== 'trusted-worker' ||
       !value.main ||
-      major < 1 ||
-      (major === 1 && minor < 11) ||
-      Object.keys(v).some((k) => !['scope', 'protocol', 'migrations'].includes(k)) ||
-      (v.migrations !== undefined &&
-        (!Array.isArray(v.migrations) ||
-          v.migrations.length > 16 ||
-          new Set(v.migrations).size !== v.migrations.length ||
-          v.migrations.some((id) => typeof id !== 'string' || id.length > 128 || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id))))
+      Object.keys(v).some((k) => !['scope', 'protocol'].includes(k))
     )
-      throw Error('应用级服务需要接口 >=1.11.0、trusted-worker、main 和协议 1');
+      throw Error('应用级服务需要 trusted-worker、main 和协议 0');
   }
   if (
     value.queries !== undefined &&
@@ -99,18 +91,13 @@ function manifest(files) {
     throw Error('插件查询声明无效');
   if (value.mcpServers !== undefined) {
     const id = (text) => typeof text === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(text) && text.length <= 64;
-    const [major, minor] = value.engines.work.slice(2).split('.').map(Number);
     const servers = value.mcpServers;
     if (
       !Array.isArray(servers) ||
       servers.length > 16 ||
-      (servers.length &&
-        (major < 1 ||
-          (major === 1 && minor < 14) ||
-          value.execution !== 'trusted-worker' ||
-          value.service?.scope !== 'application'))
+      (servers.length && (value.execution !== 'trusted-worker' || value.service?.scope !== 'application'))
     ) {
-      throw Error('MCP 需要接口 >=1.14.0 和可信应用级 Worker');
+      throw Error('MCP 需要可信应用级 Worker');
     }
     const seen = new Set();
     for (const server of servers) {
@@ -167,6 +154,12 @@ function manifest(files) {
   return value;
 }
 
+const validID = (s) =>
+  typeof s === 'string' && s.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) && !['prototype', 'constructor'].includes(s);
+const title = (s) => typeof s === 'string' && !!s.trim() && Buffer.byteLength(s) <= 1024 && !/[\p{Cc}\p{Cf}]/u.test(s);
+const keys = (item, names) =>
+  item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).every((k) => names.includes(k));
+
 // This mirrors the host schema. No expressions, markup or user-specified actions.
 function validateDeclarative(bytes, entry) {
   const invalid = () => {
@@ -174,16 +167,11 @@ function validateDeclarative(bytes, entry) {
   };
   if (!bytes || bytes.length > 32 * 1024 || !entry.endsWith('.json')) invalid();
   const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  const validID = (s) =>
-    typeof s === 'string' && s.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) && !['prototype', 'constructor'].includes(s);
-  const title = (s) => typeof s === 'string' && !!s.trim() && Buffer.byteLength(s) <= 1024 && !/[\p{Cc}\p{Cf}]/u.test(s);
-  const keys = (item, names) =>
-    item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).every((k) => names.includes(k));
   if (!title(data?.title)) invalid();
   if (data.view === 'chat') {
     if (
       !keys(data, ['view', 'extends', 'title', 'provider', 'tools']) ||
-      data.extends !== 'work.workspace.chat@1' ||
+      data.extends !== 'work.workspace.chat@0' ||
       !validID(data.provider) ||
       (data.tools !== undefined && !validID(data.tools))
     )
@@ -267,7 +255,7 @@ async function build() {
     }
   }
   let files = readSource(join(root, 'src'));
-  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [], engines } = manifest(files);
+  const { id, name, contributes, main, leftSidebar = [], execution, capabilities = [] } = manifest(files);
   if (
     typeof id !== 'string' ||
     id.length > 64 ||
@@ -281,15 +269,11 @@ async function build() {
     throw new Error('请输入有效的插件名称');
   }
   if (capabilities.includes('testing:desktop')) {
-    const [major, minor] = engines.work.slice(2).split('.').map(Number);
-    if (major < 1 || (major === 1 && minor < 7) || execution !== 'sandboxed-ui' || main)
-      throw new Error('本机应用测试仅支持 Work 插件接口 >=1.7.0 的沙箱面板');
+    if (execution !== 'sandboxed-ui' || main) throw new Error('本机应用测试仅支持 沙箱面板');
   }
   function validateView(label, entry, frame = 'iframe') {
     if (execution === 'declarative' && frame !== 'declarative') throw new Error('声明式插件只能使用声明式界面');
     if (frame === 'declarative') {
-      const [major, minor] = engines.work.slice(2).split('.').map(Number);
-      if (major < 1 || (major === 1 && minor < 7)) throw new Error('声明式界面需要 Work 插件接口 >=1.7.0');
       if (
         !['declarative', 'sandboxed-ui', 'trusted-ui', 'trusted-worker'].includes(execution) ||
         !capabilities.includes('storage:own') ||
@@ -298,14 +282,8 @@ async function build() {
         throw new Error('声明式界面需声明 storage:own，且不能用于工作日志');
       const view = validateDeclarative(files.get(entry), entry);
       if (view?.view === 'chat') {
-        if (
-          major < 1 ||
-          (major === 1 && minor < 10) ||
-          execution !== 'trusted-worker' ||
-          !main ||
-          !capabilities.includes('agent:launch')
-        )
-          throw new Error('声明式聊天需要接口 >=1.10.0、trusted-worker、main 和 agent:launch');
+        if (execution !== 'trusted-worker' || !main || !capabilities.includes('agent:launch'))
+          throw new Error('声明式聊天需要trusted-worker、main 和 agent:launch');
         if (
           view.tools &&
           !contributes?.panels?.some((panel) => panel.id === view.tools && (panel.frame ?? 'iframe') === 'iframe')
@@ -323,6 +301,42 @@ async function build() {
     }
   }
   for (const panel of contributes?.panels ?? []) validateView('侧栏面板', panel.entry, panel.frame);
+  // A provider is an independent sandbox entry, never a panel or a Worker.
+  const providers = contributes?.previewProviders ?? [];
+  if (providers.length > 256) throw new Error('文件预览器不能超过 256 个');
+  if (providers.length && (execution !== 'sandboxed-ui' || main)) throw new Error('文件预览仅支持 sandboxed-ui 的 iframe 入口');
+  const providerIDs = new Set();
+  for (const provider of providers) {
+    if (
+      !keys(provider, ['id', 'title', 'entry', 'extensions', 'frame', 'defaultEnabled']) ||
+      !validID(provider.id) ||
+      providerIDs.has(provider.id) ||
+      (provider.title !== undefined && provider.title !== '' && !title(provider.title)) ||
+      (provider.frame !== undefined && provider.frame !== 'iframe')
+    )
+      throw new Error('文件预览声明无效或标识重复');
+    providerIDs.add(provider.id);
+    const { extensions, entry } = provider;
+    if (!Array.isArray(extensions) || !extensions.length || extensions.length > 256)
+      throw new Error('文件预览需声明 1 至 256 个扩展名');
+    const seen = new Set();
+    for (const ext of extensions) {
+      if (
+        typeof ext !== 'string' ||
+        ext.length > 64 ||
+        !/^\.[a-z0-9+_-][a-z0-9+_.-]*$/i.test(ext) ||
+        ext.endsWith('.') ||
+        ext.includes('..') ||
+        seen.has(ext.toLowerCase())
+      )
+        throw new Error('文件预览扩展名无效或重复');
+      seen.add(ext.toLowerCase());
+    }
+    validateView('文件预览', entry, 'iframe');
+    const html = files.get(entry);
+    if (html.length > 16 * 1024 * 1024 || html.includes(0) || !isUtf8(html))
+      throw new Error('文件预览入口过大或编码无效 ' + entry);
+  }
   const links = new Set();
   for (const { panel, title, entry, frame } of leftSidebar) {
     const linked = contributes?.panels?.find((item) => item.id === panel);

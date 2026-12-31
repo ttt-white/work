@@ -55,6 +55,7 @@ function prepare() {
     'cmd',
     'internal',
     'packages/plugin-sdk',
+    'packages/work-ui',
     'resources',
     'public',
     'main.go',

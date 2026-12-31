@@ -19,10 +19,13 @@ import (
 	"github.com/egoist/mygo"
 	"golang.org/x/time/rate"
 	"ttjl/work/internal/plugins"
+	"ttjl/work/internal/plugins/protocol"
 )
 
-//go:embed plugin/worker.mjs
-var pluginBootstrap string
+//go:embed assets/scripts/plugin_worker.mjs
+var pluginWorkerScript string
+
+var pluginBootstrap = protocol.Bootstrap(pluginWorkerScript)
 
 var errWorkerStopped = errors.New("插件 Worker 已停止，请检查日志后重新启动")
 
@@ -277,6 +280,10 @@ func (w *pluginWorker) launch(cmd *exec.Cmd) error {
 		out.Close()
 		diagnostics.Close()
 		w.cancel()
+		if w.ready != nil {
+			// Activation and handshake may still be returning their error.
+			<-w.ready
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		key := w.manifest.Key
@@ -289,17 +296,11 @@ func (w *pluginWorker) launch(cmd *exec.Cmd) error {
 			}
 			s.logLocked(key, message)
 			s.notifyLocked()
-			if w.application && s.ctx.Err() == nil && !s.closed {
-				s.wg.Go(func() {
-					timer := time.NewTimer(2 * time.Second)
-					defer timer.Stop()
-					select {
-					case <-s.ctx.Done():
-						return
-					case <-timer.C:
-					}
-					s.restoreApplicationServices()
-				})
+			if err != nil && s.ctx.Err() == nil {
+				if w.activationErr != nil && !errors.Is(w.activationErr, errWorkerStopped) && !errors.Is(w.activationErr, context.Canceled) {
+					message = w.activationErr.Error()
+				}
+				s.recordWorkerFailureLocked(w, message)
 			}
 		}
 	})
@@ -313,6 +314,11 @@ func (s *PluginService) retireWorkerLocked(w *pluginWorker) {
 	}
 }
 func (s *PluginService) stopLocked(key string) {
+	s.cancelWorkerRetryLocked(key)
+	if w := s.starting[key]; w != nil {
+		delete(s.starting, key)
+		w.cancel()
+	}
 	if w := s.workers[key]; w != nil {
 		delete(s.workers, key)
 		s.retireWorkerLocked(w)
@@ -356,28 +362,107 @@ func (s *PluginService) StartWorker(ctx context.Context, ref PluginRef, token st
 	return s.startWorker(ctx, id, ref, token, mygo.CallerWindow(ctx))
 }
 func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, token string, window *mygo.Window) error {
-	s.mu.Lock()
-	scope, i, err := s.resolveLocked(id, ref)
-	revision := s.revisions[ref.Key]
-	if err == nil && token != "" {
-		var r pluginPending
-		r, err = s.takeLocked(id, token, "worker")
-		if err == nil && (r.key != ref.Key || r.hash != ref.Hash) {
-			err = errPluginChanged
-		}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	existing := s.workers[ref.Key]
+	s.mu.Lock()
+	w, err := s.startWorkerLocked(id, ref, token, window, false)
 	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if existing != nil && existing.manifest.Hash == ref.Hash && (existing.application || existing.scope == scope) {
-		return existing.waitReady(ctx)
+	return w.waitReady(ctx)
+}
+
+// All entry points reserve the same startup before probing Node or verifying
+// files. Cancelling one waiter must not kill a launch shared by other callers.
+func (s *PluginService) startWorkerLocked(id int, ref PluginRef, token string, window *mygo.Window, retry bool) (*pluginWorker, error) {
+	scope, i, err := s.resolveLocked(id, ref)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		r, err := s.takeLocked(id, token, "worker")
+		if err != nil {
+			return nil, err
+		}
+		if r.key != ref.Key || r.hash != ref.Hash {
+			return nil, errPluginChanged
+		}
+	} else if !i.Trusted {
+		return nil, errors.New("尚未信任此版本的原生 Worker，请先确认授权")
 	}
 	if i.Current.Manifest.Main == "" {
-		return errors.New("该插件不包含 Worker")
+		return nil, errors.New("该插件不包含 Worker")
 	}
-	node, err := pluginNode(ctx)
+	existing := s.workers[ref.Key]
+	if existing == nil {
+		existing = s.starting[ref.Key]
+	}
+	if existing != nil {
+		if existing.manifest.Hash == ref.Hash && (existing.application || existing.scope == scope) {
+			return existing, nil
+		}
+		return nil, errors.New("插件 Worker 正在其他窗口或项目运行，请先停止")
+	}
+	r := i.WorkerRecovery
+	if retry && (r == nil || r.Hash != ref.Hash || !r.Paused && r.RetryAt == 0) {
+		return nil, errPluginChanged
+	}
+	// Re-confirming revoked trust explicitly requests a single launch too.
+	// A token from an already trusted caller never overrides a pause.
+	if !retry && i.Trusted && r != nil && r.Hash == ref.Hash {
+		if r.Paused {
+			return nil, errWorkerPaused
+		}
+		if r.RetryAt > time.Now().UnixMilli() {
+			s.scheduleWorkerRetryLocked(ref.Key, r)
+			return nil, fmt.Errorf("%w，将于 %s 重试", errWorkerBackoff, time.UnixMilli(r.RetryAt).Format("15:04:05"))
+		}
+	}
+	s.cancelWorkerRetryLocked(ref.Key)
+	if s.starting == nil {
+		s.starting = map[string]*pluginWorker{}
+	}
+	wctx, cancel := context.WithCancel(s.ctx)
+	w := &pluginWorker{ready: make(chan struct{}), application: i.Current.Manifest.Service != nil, connections: map[string]pluginConnection{}, hostRequests: map[int]context.CancelFunc{}, owner: s, scope: scope, window: window, manifest: i.Current.Manifest, ctx: wctx, cancel: cancel, outgoing: make(chan any, 64), waiting: map[int]chan workerPacket{}, calls: make(chan struct{}, 16), limiter: rate.NewLimiter(40, 180), logLimit: rate.NewLimiter(4, 16)}
+	s.starting[ref.Key] = w
+	revision := s.revisions[ref.Key]
+	s.wg.Go(func() {
+		err := s.activateWorker(w, ref, i, revision)
+		s.mu.Lock()
+		if s.starting[ref.Key] == w {
+			delete(s.starting, ref.Key)
+			if err != nil && w.ctx.Err() == nil && !errors.Is(err, errPluginChanged) {
+				s.logLocked(ref.Key, "Worker 启动失败 "+err.Error())
+				// Once launched, cmd.Wait owns process failures, including
+				// failed activation. Handle only pre-launch failures here.
+				if s.workers[ref.Key] != w {
+					s.recordWorkerFailureLocked(w, err.Error())
+				}
+			}
+		}
+		if err == nil && (s.workers[ref.Key] != w || w.ctx.Err() != nil) {
+			err = errWorkerStopped
+		}
+		w.activationErr = err
+		close(w.ready)
+		if err != nil {
+			w.cancel()
+		} else {
+			s.workerReadyLocked(w)
+		}
+		s.notifyLocked()
+		s.mu.Unlock()
+		if err == nil {
+			s.deliverEvent(scope, "workspace.changed", nil)
+		}
+	})
+	return w, nil
+}
+
+func (s *PluginService) activateWorker(w *pluginWorker, ref PluginRef, i PluginInstall, revision uint64) error {
+	node, err := pluginNode(w.ctx)
 	if err != nil {
 		return err
 	}
@@ -385,78 +470,71 @@ func (s *PluginService) startWorker(ctx context.Context, id int, ref PluginRef, 
 	if err != nil {
 		return err
 	}
-	wctx, cancel := context.WithCancel(s.ctx)
-	w := &pluginWorker{ready: make(chan struct{}), application: current.Manifest.Service != nil, connections: map[string]pluginConnection{}, hostRequests: map[int]context.CancelFunc{}, owner: s, scope: scope, window: window, manifest: current.Manifest, ctx: wctx, cancel: cancel, outgoing: make(chan any, 64), waiting: map[int]chan workerPacket{}, calls: make(chan struct{}, 16), limiter: rate.NewLimiter(40, 180), logLimit: rate.NewLimiter(4, 16)}
-	defer close(w.ready)
-	cmd := agentCommand(wctx, node, current.Directory(s.versions), "--input-type=module", "--eval", pluginBootstrap)
+	cmd := agentCommand(w.ctx, node, current.Directory(s.versions), "--input-type=module", "--eval", pluginBootstrap)
 	cmd.WaitDelay = 2 * time.Second
 	s.mu.Lock()
-	_, latest, e := s.resolveLocked(id, ref)
-	if existing = s.workers[ref.Key]; e == nil && revision == s.revisions[ref.Key] && existing != nil && existing.manifest.Hash == ref.Hash && (existing.application || existing.scope == scope) {
+	_, latest, e := s.resolveLocked(w.scope.window, ref)
+	if e != nil || revision != s.revisions[ref.Key] || latest.Trusted != i.Trusted || s.starting[ref.Key] != w || w.ctx.Err() != nil || w.window != nil && w.window.IsDestroyed() {
 		s.mu.Unlock()
-		cancel()
-		return existing.waitReady(ctx)
-	}
-	if e != nil || revision != s.revisions[ref.Key] || latest.Trusted != i.Trusted || s.workers[ref.Key] != nil || ctx.Err() != nil || window != nil && window.IsDestroyed() {
-		s.mu.Unlock()
-		cancel()
 		return errPluginChanged
 	}
 	if !latest.Trusted {
 		db := s.nextLocked()
 		latest.Trusted = true
+		latest.setDenied("trust:worker", false)
 		db.Installed[ref.Key] = latest
 		if err = s.commitLocked(db, ref.Key, "已完全信任此版本的原生 Worker "+current.Manifest.Version, false); err != nil {
 			s.mu.Unlock()
-			cancel()
 			return err
 		}
 	}
+	w.manifest = current.Manifest
 	w.draining = latest.Transition != nil
 	s.workers[ref.Key] = w
 	if err = w.launch(cmd); err != nil {
 		delete(s.workers, ref.Key)
 		s.mu.Unlock()
-		cancel()
 		return err
 	}
-	s.mu.Unlock()
-	granted := slices.DeleteFunc(slices.Clone(current.Manifest.Capabilities), func(c string) bool { return strings.HasSuffix(c, ":read") && !latest.granted(scope, c) })
-	s.mu.Lock()
 	serviceInfo := s.serviceInfo(current.Manifest)
 	s.mu.Unlock()
-	_, err = w.call(ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest), "service": serviceInfo}, pluginActivationTimeout(current.Manifest))
-	w.activationErr = err
+	granted := slices.DeleteFunc(slices.Clone(current.Manifest.Capabilities), func(c string) bool { return strings.HasSuffix(c, ":read") && !latest.granted(w.scope, c) })
+	_, err = w.call(w.ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest), "service": serviceInfo}, pluginActivationTimeout(current.Manifest))
 	if err != nil {
-		w.log("初始化失败 " + err.Error())
-		cancel()
 		return err
 	}
 	if w.application {
 		var ready struct {
-			Protocol int
+			Protocol *int
 			Ready    bool
 		}
-		raw, e := w.call(ctx, "service.handshake", map[string]any{"protocol": 1}, 10*time.Second)
-		if e != nil || json.Unmarshal(raw, &ready) != nil || ready.Protocol != 1 || !ready.Ready {
-			cancel()
+		raw, e := w.call(w.ctx, "service.handshake", map[string]any{"protocol": protocol.Number()}, 10*time.Second)
+		if e != nil || json.Unmarshal(raw, &ready) != nil || !protocol.Matches(ready.Protocol) || !ready.Ready {
 			return errors.New("插件服务启动握手失败")
 		}
 	}
-	w.log("Worker 已启动 " + current.Manifest.Version)
-	s.mu.Lock()
-	s.notifyLocked()
-	s.mu.Unlock()
-	s.deliverEvent(scope, "workspace.changed", nil)
 	return nil
+}
+
+func (w *pluginWorker) running() bool {
+	if w.ctx.Err() != nil {
+		return false
+	}
+	if w.ready == nil {
+		return true
+	}
+	select {
+	case <-w.ready:
+		return w.activationErr == nil
+	default:
+		return false
+	}
 }
 
 func (w *pluginWorker) waitReady(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-w.ctx.Done():
-		return errWorkerStopped
 	case <-w.ready:
 		if w.activationErr != nil {
 			return w.activationErr
@@ -470,12 +548,12 @@ func (w *pluginWorker) waitReady(ctx context.Context) error {
 func (s *PluginService) startInstalledWorker(ctx context.Context, scope pluginScope, ref PluginRef, window *mygo.Window) {
 	s.mu.Lock()
 	_, item, err := s.resolveLocked(scope.window, ref)
-	start := err == nil && defaultWorkerTrust(item.Current.Manifest) && item.Transition == nil && s.workers[ref.Key] == nil && !s.closed
+	start := err == nil && item.Trusted && defaultWorkerTrust(item.Current.Manifest) && item.Transition == nil && s.workers[ref.Key] == nil && !s.closed
 	s.mu.Unlock()
 	if !start {
 		return
 	}
-	if err = s.startWorker(ctx, scope.window, ref, "", window); err != nil {
+	if err = s.startWorker(ctx, scope.window, ref, "", window); err != nil && !errors.Is(err, errWorkerPaused) && !errors.Is(err, errWorkerBackoff) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if _, _, currentErr := s.resolveLocked(scope.window, ref); currentErr == nil && !s.closed && s.workers[ref.Key] == nil {
@@ -487,15 +565,14 @@ func (s *PluginService) startInstalledWorker(ctx context.Context, scope pluginSc
 
 func (s *PluginService) restoreWindowWorkers(scope pluginScope, window *mygo.Window) {
 	s.mu.Lock()
-	var refs []PluginRef
+	defer s.mu.Unlock()
 	for key, item := range s.db.Installed {
-		if item.Enabled && defaultWorkerTrust(item.Current.Manifest) && s.workers[key] == nil {
-			refs = append(refs, PluginRef{key, item.Current.Manifest.Hash, scope.path, scope.identity, scope.epoch})
+		if item.Enabled && item.Trusted && item.Transition == nil && defaultWorkerTrust(item.Current.Manifest) && s.workers[key] == nil && s.starting[key] == nil {
+			ref := PluginRef{key, item.Current.Manifest.Hash, scope.path, scope.identity, scope.epoch}
+			// Activation failures are recorded by the shared startup. Never
+			// serialize independent plugins behind a slow activation.
+			_, _ = s.startWorkerLocked(scope.window, ref, "", window, false)
 		}
-	}
-	s.mu.Unlock()
-	for _, ref := range refs {
-		s.startInstalledWorker(s.ctx, scope, ref, window)
 	}
 }
 
@@ -503,7 +580,7 @@ func (s *PluginService) restoreWindowWorkers(scope pluginScope, window *mygo.Win
 // Workers in a valid local window. Never attach an ordinary Worker to scope 0.
 func (s *PluginService) restoreInstalledWorkerLocked(key string, previous *pluginWorker) {
 	item := s.db.Installed[key]
-	if !item.Enabled || !defaultWorkerTrust(item.Current.Manifest) || s.closed {
+	if !item.Enabled || !item.Trusted || !defaultWorkerTrust(item.Current.Manifest) || s.closed {
 		return
 	}
 	var scope pluginScope

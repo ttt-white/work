@@ -290,8 +290,8 @@ func (s *AppService) executionVerification(ctx context.Context, owner, action st
 	if _, err := s.orchestrationLocked(); err != nil {
 		return nil, err
 	}
-	r, i, err := o.executionTask(p.Ref)
-	if err != nil || r.Execution.PluginKey != owner {
+	r, i, err := o.ownedExecutionTask(p.Ref, owner)
+	if err != nil {
 		return nil, errRunGone
 	}
 	v := r.Workers[i].Verification

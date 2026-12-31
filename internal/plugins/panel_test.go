@@ -6,7 +6,7 @@ import (
 )
 
 func TestLeftSidebarPanel(t *testing.T) {
-	const base = `{"manifestVersion":2,"id":"tracker","name":"Tracker","version":"1.0.0","engines":{"work":">=1.4.0"},"execution":"sandboxed-ui","contributes":{"panels":[{"id":"board","title":"Board","entry":"index.html","leftSidebarTitle":"Ignored","leftSidebarEntry":"missing.html"},{"id":"detail","title":"Detail","entry":"index.html"}]}`
+	const base = `{"manifestVersion":0,"pluginApi":0,"id":"tracker","name":"Tracker","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"sandboxed-ui","contributes":{"panels":[{"id":"board","title":"Board","entry":"index.html","leftSidebarTitle":"Ignored","leftSidebarEntry":"missing.html"},{"id":"detail","title":"Detail","entry":"index.html"}]}`
 	tree := Tree{Files: map[string][]byte{"index.html": []byte("<main></main>")}}
 	setSidebar := func(entries string) {
 		tree.Files["work-plugin.json"] = []byte(base + `,"leftSidebar":` + entries + `}`)
@@ -104,7 +104,7 @@ func TestPanelFiles(t *testing.T) {
 }
 
 func TestReactPanelEntries(t *testing.T) {
-	const mixed = `{"manifestVersion":2,"id":"notes","name":"Notes","version":"1.0.0","execution":"trusted-ui","engines":{"work":">=1.6.0"},"contributes":{"panels":[{"id":"note","title":"Note","frame":"iframe","entry":"panel.html"}]},"leftSidebar":[{"panel":"note","title":"Notes","frame":"react","entry":"page.mjs"}]}`
+	const mixed = `{"manifestVersion":0,"pluginApi":0,"id":"notes","name":"Notes","version":"1.0.0","execution":"trusted-ui","engines":{"work":">=0.1.0"},"contributes":{"panels":[{"id":"note","title":"Note","frame":"iframe","entry":"panel.html"}]},"leftSidebar":[{"panel":"note","title":"Notes","frame":"react","entry":"page.mjs"}]}`
 	tree := Tree{Hash: "snapshot", Files: map[string][]byte{"panel.html": []byte("<main>panel</main>"), "page.mjs": []byte("export default function create(){}"), "second.js": []byte("export default function other(){}")}}
 	parse := func(text string) (Manifest, error) {
 		tree.Files["work-plugin.json"] = []byte(text)
@@ -160,7 +160,7 @@ func TestReactPanelEntries(t *testing.T) {
 }
 
 func TestDeclarativePanelEntries(t *testing.T) {
-	const base = `{"manifestVersion":2,"id":"notes","name":"Notes","version":"1.0.0","execution":"declarative","engines":{"work":">=1.7.0"},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"notes","title":"Note","frame":"declarative","entry":"view.json"}]},"leftSidebar":[{"panel":"notes","title":"Notes"}]}`
+	const base = `{"manifestVersion":0,"pluginApi":0,"id":"notes","name":"Notes","version":"1.0.0","execution":"declarative","engines":{"work":">=0.1.0"},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"notes","title":"Note","frame":"declarative","entry":"view.json"}]},"leftSidebar":[{"panel":"notes","title":"Notes"}]}`
 	const note = `{"view":"note","title":"便签","field":"note"}`
 	tree := Tree{Hash: "checked", Files: map[string][]byte{"panel.html": []byte("hello")}}
 	parse := func(manifest, view string) (Manifest, error) {
@@ -192,7 +192,7 @@ func TestDeclarativePanelEntries(t *testing.T) {
 			t.Fatalf("accepted invalid view %.100s", bad)
 		}
 	}
-	for _, bad := range []string{strings.Replace(base, "1.7.0", "1.6.0", 1), strings.Replace(base, "storage:own", "settings:own", 1), strings.Replace(base, "view.json", "../view.json", 1), strings.Replace(base, "view.json", "panel.html", 1), strings.Replace(base, `"frame":"declarative","entry":"view.json"`, `"frame":"iframe","entry":"panel.html"`, 1), strings.Replace(base, `"panel":"notes"`, `"panel":"notes","frame":"iframe","entry":"panel.html"`, 1), strings.Replace(base, `"execution":"declarative"`, `"execution":"data"`, 1)} {
+	for _, bad := range []string{strings.Replace(base, ">=0.1.0", ">=1.0.0", 1), strings.Replace(base, "storage:own", "settings:own", 1), strings.Replace(base, "view.json", "../view.json", 1), strings.Replace(base, "view.json", "panel.html", 1), strings.Replace(base, `"frame":"declarative","entry":"view.json"`, `"frame":"iframe","entry":"panel.html"`, 1), strings.Replace(base, `"panel":"notes"`, `"panel":"notes","frame":"iframe","entry":"panel.html"`, 1), strings.Replace(base, `"execution":"declarative"`, `"execution":"data"`, 1)} {
 		if _, err := parse(bad, note); err == nil {
 			t.Fatalf("accepted invalid manifest %s", bad)
 		}

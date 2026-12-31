@@ -41,7 +41,7 @@ func TestAutomationWorkerPlans(t *testing.T) {
 func TestAutomationWorkerRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"notes","name":"Notes","version":"1.0.0","engines":{"work":">=1.9.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["automation:run","storage:own"],"automationActions":[{"id":"count","title":"Count","handler":"worker.run"},{"id":"save","title":"Save","handler":"worker.run"}]}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"notes","name":"Notes","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["automation:run","storage:own"],"automationActions":[{"id":"count","title":"Count","handler":"worker.run"},{"id":"save","title":"Save","handler":"worker.run"}]}`,
 		"worker.mjs": `export function activate(work){
  for(const id of ['save','count'])work.automations.handle(id,async input=>{
  const write=id==='save';

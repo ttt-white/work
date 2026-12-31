@@ -1,4 +1,4 @@
-import definitions from '../../internal/backend/agent_specs.json' with { type: 'json' };
+import definitions from '../../internal/backend/assets/data/agent_specs.json' with { type: 'json' };
 import type { AgentId, PermissionMode } from './types.ts';
 
 export const AGENT_SPECS = definitions.map((row) => ({

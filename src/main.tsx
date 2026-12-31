@@ -1,7 +1,7 @@
 import '@/styles/index.css';
 // Editor and shell preferences are read as their modules load.
-import '@/chat/lib/migrate-storage';
-import { primeWorkspace } from '@/chat/lib/initial-workspace';
+import '@/chat/app/migrate-storage';
+import { primeWorkspace } from '@/chat/app/initial-workspace';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 

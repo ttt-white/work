@@ -7,7 +7,7 @@ import { TooltipProvider } from '../../src/chat/ui/tooltip';
 import * as Menu from '../../src/chat/ui/context-menu';
 import * as Dialog from '../../src/chat/ui/dialog-base';
 import * as Alert from '../../src/chat/ui/alert-dialog-base';
-import { ContextMenu, type ContextMenuState } from '../../src/chat/components/context-menu';
+import { ContextMenu, type ContextMenuState } from '../../src/chat/shared/components/context-menu';
 import { NumberField } from '../../src/chat/ui/number-field';
 import { ColorPicker } from '../../src/chat/ui/color-picker';
 import { Progress } from '../../src/chat/ui/progress';

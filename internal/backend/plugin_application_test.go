@@ -10,18 +10,18 @@ import (
 	"testing"
 	"time"
 	"ttjl/work/internal/plugins"
+	"ttjl/work/internal/plugins/protocol"
 )
 
-func TestLegacyExecutionDecoderPreservesApplicationPayload(t *testing.T) {
-	raw := []byte(`{"bot":{"topicId":"thread"},"workers":[{"exchanges":[{"botQuestion":{"title":"question","fields":[{"id":"bot"}]}}]}],"config":{"payload":{"bot":{"value":1}}}}`)
-	normalized, legacy, e := legacyExecutionJSON(raw)
-	if e != nil || !legacy {
-		t.Fatal(string(normalized), e)
+func TestExecutionDecoderIgnoresNestedMarkers(t *testing.T) {
+	raw := []byte(`{"config":{"goal":"bot","payload":{"bot":{"value":1}}},"dispatches":[{"botTranscript":["old"]}]}`)
+	var run OrchestrationRun
+	if err := decodeExecutionRecord(raw, &run); err != nil || run.Execution != nil || run.Config.Goal != "bot" || len(run.Dispatches) != 1 || len(run.Dispatches[0].ExecutionTranscript) != 0 {
+		t.Fatalf("ordinary record was reinterpreted: %+v, %v", run, err)
 	}
-	var v map[string]any
-	_ = json.Unmarshal(normalized, &v)
-	if !strings.Contains(string(normalized), `"pluginKey":"legacy.messages"`) || v["config"].(map[string]any)["payload"].(map[string]any)["bot"] == nil {
-		t.Fatal(string(normalized))
+	const payload = `{"id":9007199254740993,"bot":{"z":1,"a":2},"botSource":"user"}`
+	if err := decodeExecutionRecord([]byte(`{"execution":{"private":`+payload+`}}`), &run); err != nil || run.Execution == nil || string(run.Execution.Private) != payload {
+		t.Fatalf("changed private payload: %+v, %v", run.Execution, err)
 	}
 }
 func TestExecutionServiceRejectsUnverifiedAndOtherOwners(t *testing.T) {
@@ -35,45 +35,11 @@ func TestExecutionServiceRejectsUnverifiedAndOtherOwners(t *testing.T) {
 		}
 	}
 }
-func TestServiceMigrationBackupsArePublishedAsACompleteSet(t *testing.T) {
-	s := pluginTestService(t)
-	w := &pluginWorker{manifest: plugins.Manifest{Key: "local.messages", Service: &plugins.PluginServiceSpec{Scope: "application", Protocol: 1, Migrations: []string{"work.messages.v1"}}}}
-	profile := filepath.Dir(s.app.Projects.File)
-	if e := os.MkdirAll(filepath.Join(profile, "messages"), 0700); e != nil {
-		t.Fatal(e)
-	}
-	old := filepath.Join(profile, "messages", "bots.db")
-	_ = os.WriteFile(old, []byte("original"), 0600)
-	dest := filepath.Join(s.root, "data", w.manifest.Key, "migration", "source")
-	_ = os.MkdirAll(dest, 0700)
-	_ = os.WriteFile(filepath.Join(dest, "bots.db-wal"), []byte("incomplete old attempt"), 0600)
-	raw := json.RawMessage(`{"id":"work.messages.v1","phase":"prepare"}`)
-	if _, e := s.exportLegacyService(t.Context(), w, raw); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := os.Stat(filepath.Join(dest, "bots.db-wal")); !os.IsNotExist(e) {
-		t.Fatal("stale WAL survived", e)
-	}
-	_ = os.WriteFile(old, []byte("changed original"), 0600)
-	if _, e := s.exportLegacyService(t.Context(), w, raw); e != nil {
-		t.Fatal(e)
-	}
-	data, _ := os.ReadFile(filepath.Join(dest, "bots.db"))
-	if string(data) != "original" {
-		t.Fatal("immutable backup changed")
-	}
-	otherManifest := w.manifest
-	otherManifest.Key = "other.messages"
-	other := &pluginWorker{manifest: otherManifest}
-	if _, e := s.exportLegacyService(t.Context(), other, raw); e == nil {
-		t.Fatal("migration owner was replaced")
-	}
-}
 func TestApplicationDrainFollowsReplacementProcess(t *testing.T) {
 	s := pluginTestService(t)
 	key := "local.messages"
 	ctx, cancel := context.WithCancel(s.ctx)
-	m := plugins.Manifest{Key: key, Hash: "hash", Service: &plugins.PluginServiceSpec{Scope: "application", Protocol: 1}}
+	m := plugins.Manifest{Key: key, Hash: "hash", PluginAPI: protocol.Number(), Engine: ">=" + protocol.Engine(), Service: &plugins.PluginServiceSpec{Scope: "application", Protocol: 0}}
 	s.db.Installed[key] = PluginInstall{Current: plugins.Release{Manifest: m}, Enabled: true, Trusted: true}
 	makeWorker := func() *pluginWorker {
 		c, stop := context.WithCancel(s.ctx)
@@ -84,7 +50,7 @@ func TestApplicationDrainFollowsReplacementProcess(t *testing.T) {
 	first.ctx = ctx
 	first.cancel = cancel
 	s.workers[key] = first
-	s.app.orchestration.runs = map[string]*OrchestrationRun{"run": {Execution: &ExecutionRunSource{PluginKey: key}}}
+	s.app.orchestration.runs = map[string]*OrchestrationRun{"run": {Execution: &ExecutionRunSource{PluginKey: key, PluginAPI: new(protocol.Number())}}}
 	s.mu.Lock()
 	e := s.beginDrainLocked(first, "disable", nil)
 	s.mu.Unlock()
@@ -143,7 +109,7 @@ func TestApplicationServiceSurvivesWindowsProjectsAndCrash(t *testing.T) {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"service-test","name":"Service","version":"0.1.0","engines":{"work":">=1.11.0"},"execution":"trusted-worker","main":"worker.mjs","service":{"scope":"application","protocol":1},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"service","title":"Service","entry":"panel.html"}]}}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"service-test","name":"Service","version":"0.1.0","engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs","service":{"scope":"application","protocol":0},"capabilities":["storage:own"],"contributes":{"panels":[{"id":"service","title":"Service","entry":"panel.html"}]}}`,
 		"panel.html":       "<p>service</p>",
 		"worker.mjs": `export async function activate(work){
  let cancelled=0,draining=!!work.service.draining;
@@ -224,7 +190,7 @@ func TestApplicationServiceSurvivesWindowsProjectsAndCrash(t *testing.T) {
 		replacement := s.workers[m.Key]
 		s.mu.Unlock()
 		if replacement != nil && replacement != w && replacement.ctx.Err() == nil {
-			raw, e := replacement.call(t.Context(), "service.handshake", map[string]int{"protocol": 1}, time.Second)
+			raw, e := replacement.call(t.Context(), "service.handshake", map[string]int{"protocol": 0}, time.Second)
 			if e == nil && strings.Contains(string(raw), `"ready":true`) {
 				w = replacement
 				restarted = true
@@ -238,7 +204,7 @@ func TestApplicationServiceSurvivesWindowsProjectsAndCrash(t *testing.T) {
 	}
 	// An accepted execution prevents an update from revoking its old UI/API.
 	s.app.orchestration.mu.Lock()
-	s.app.orchestration.runs = map[string]*OrchestrationRun{"accepted": {ID: "accepted", Execution: &ExecutionRunSource{PluginKey: m.Key}}}
+	s.app.orchestration.runs = map[string]*OrchestrationRun{"accepted": {ID: "accepted", Execution: &ExecutionRunSource{PluginKey: m.Key, PluginAPI: new(protocol.Number())}}}
 	s.app.orchestration.mu.Unlock()
 	nextManifest := strings.Replace(files["work-plugin.json"], `"version":"0.1.0"`, `"version":"0.2.0"`, 1)
 	if e = os.WriteFile(filepath.Join(dir, "work-plugin.json"), []byte(nextManifest), 0600); e != nil {
@@ -355,7 +321,7 @@ func TestMessagesPackageInstallIsIndependent(t *testing.T) {
 
 func TestDrainBlocksBothManualAndBackgroundRetries(t *testing.T) {
 	s := pluginTestService(t)
-	w := &pluginWorker{owner: s, manifest: plugins.Manifest{Key: "local.messages"}, draining: true}
+	w := &pluginWorker{owner: s, manifest: plugins.Manifest{Key: "local.messages", PluginAPI: protocol.Number(), Engine: ">=" + protocol.Engine()}, draining: true}
 	ctx := context.WithValue(t.Context(), executionCallerKey{}, executionCaller{key: w.manifest.Key, window: 1})
 	for _, method := range []string{"execution.retryReadonly", "execution.control"} {
 		_, e := s.serviceCall(ctx, pluginScope{window: 1}, w, method, json.RawMessage(`{"action":"retry"}`))
@@ -365,18 +331,18 @@ func TestDrainBlocksBothManualAndBackgroundRetries(t *testing.T) {
 	}
 }
 
-func TestLegacyExecutionJSONPreservesOpaqueRecords(t *testing.T) {
-	raw := []byte(`{"workers":[{"botFiles":[]}],"retired":[{"z":1,"a":2}],"config":{"payload":{"id":9007199254740993,"bot":{"z":1,"a":2}}}}`)
-	normalized, _, e := legacyExecutionJSON(raw)
-	if e != nil {
-		t.Fatal(e)
+func TestAutomationRetainsOpaqueExecutionRows(t *testing.T) {
+	const old = `{"id":"old","botSource":{"z":9007199254740993,"a":2},"revision":"unsupported"}`
+	const pending = `{"id":"pending","automationId":"old","status":"pending","number":"old"}`
+	const retired = `{"bot":{"z":1,"a":2}}`
+	raw := []byte(`{"version":1,"automations":[{"id":"ordinary","config":{"prompt":"bot"}},` + old + `],"runs":[` + pending + `],"retired":[` + retired + `]}`)
+	snap, err := decodeAutomationSnapshot(raw)
+	if err != nil || len(snap.Items) != 1 || snap.Items[0].ID != "ordinary" || len(snap.Runs) != 0 || len(snap.Retired) != 3 {
+		t.Fatalf("mixed snapshot: %+v, %v", snap, err)
 	}
-	if !strings.Contains(string(normalized), `"retired":[{"z":1,"a":2}]`) || !strings.Contains(string(normalized), `"id":9007199254740993`) {
-		t.Fatal(string(normalized))
-	}
-	unchanged := []byte(`{ "z": 9007199254740993, "a": 2 }`)
-	normalized, _, e = legacyExecutionJSON(unchanged)
-	if e != nil || string(normalized) != string(unchanged) {
-		t.Fatal(string(normalized), e)
+	for i, want := range []string{retired, old, pending} {
+		if string(snap.Retired[i]) != want {
+			t.Fatalf("retired row changed: %s", snap.Retired[i])
+		}
 	}
 }

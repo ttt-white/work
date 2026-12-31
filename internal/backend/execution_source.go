@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+
+	"ttjl/work/internal/plugins/protocol"
 )
 
 type ExecutionRunSource struct {
 	PluginKey string           `json:"pluginKey"`
+	PluginAPI *int             `json:"pluginApi,omitempty"`
 	OriginSeq int64            `json:"originSeq,omitempty"`
 	Members   []string         `json:"members,omitempty"`
 	Private   json.RawMessage  `json:"private,omitempty"`
@@ -21,11 +24,21 @@ type ExecutionRunSource struct {
 	Web       []bool           `json:"web"`
 }
 
+// The host stamps both fields on admission. A missing protocol belongs to
+// archived data, even if the user installs a new plugin with the same key.
+func (src *ExecutionRunSource) current() bool {
+	return src != nil && src.PluginKey != "" && protocol.Matches(src.PluginAPI)
+}
+
+func (src *ExecutionRunSource) ownedBy(key string) bool {
+	return src.current() && src.PluginKey == key
+}
+
 func sameExecutionSource(a, b *ExecutionRunSource) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.PluginKey == b.PluginKey && a.OriginSeq == b.OriginSeq && bytes.Equal(a.Private, b.Private) && slices.Equal(a.Members, b.Members) && a.TopicID == b.TopicID && a.Scheduled == b.Scheduled && a.Revision == b.Revision && a.Scope == b.Scope && slices.Equal(a.Web, b.Web) && slices.Equal(a.Targets, b.Targets)
+	return a.current() && b.ownedBy(a.PluginKey) && a.OriginSeq == b.OriginSeq && bytes.Equal(a.Private, b.Private) && slices.Equal(a.Members, b.Members) && a.TopicID == b.TopicID && a.Scheduled == b.Scheduled && a.Revision == b.Revision && a.Scope == b.Scope && slices.Equal(a.Web, b.Web) && slices.Equal(a.Targets, b.Targets)
 }
 
 // A checkout is bound by the user in the plan editor. It never comes from
@@ -57,6 +70,9 @@ func (src ExecutionRunSource) bindTargets(c *OrchestrationRequest) error {
 }
 
 func (src ExecutionRunSource) check(c OrchestrationRequest, target automationTarget, branch string, tasks []OrchestrationTask) error {
+	if !src.current() {
+		return errRunGone
+	}
 	if src.Scope.Identity != target.identity || src.Scope.Branch != branch || src.Scope.ProjectPath != target.project || src.Scope.WorkspacePath != target.path || !validAutomationID(src.TopicID) || len(src.Web) != len(tasks) || c.Autonomous || c.Mode != "graph" || c.Concurrency > executionLimit {
 		return errExecutionScope
 	}

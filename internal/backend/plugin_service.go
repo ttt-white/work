@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo"
 	"ttjl/work/internal/desktoptest"
 	"ttjl/work/internal/plugins"
+	"ttjl/work/internal/plugins/protocol"
 	"ttjl/work/packages/plugin-sdk"
 )
 
@@ -27,10 +28,6 @@ var errPluginChanged = errors.New("插件、项目或窗口已更改，请重新
 var errPluginExpired = errors.New("插件请求已过期或已处理")
 
 type PluginGrant struct {
-	// Empty Project and Identity mean explicit unified consent. Nonempty
-	// legacy records are retained for review/removal, never used as grants.
-	Project    string `json:"project"`
-	Identity   string `json:"identity"`
 	Capability string `json:"capability"`
 }
 type PluginLog struct {
@@ -47,26 +44,28 @@ type PluginPresentation struct {
 	Allocate bool   `json:"allocate"`
 }
 type PluginInstall struct {
-	Presentation     *PluginPresentation `json:"presentation,omitempty"`
-	Transition       *PluginTransition   `json:"transition,omitempty"`
-	Badge            int                 `json:"badge,omitempty"`
-	Draining         string              `json:"draining,omitempty"`
-	UpdateError      string              `json:"updateError,omitempty"`
-	UpdateFailedAt   int64               `json:"updateFailedAt,omitempty"`
-	WorklogSince     int64               `json:"worklogSince,omitempty"`
-	Current          plugins.Release     `json:"current"`
-	Previous         *plugins.Release    `json:"previous,omitempty"`
-	Update           *plugins.Release    `json:"update,omitempty"`
-	Enabled          bool                `json:"enabled"`
-	DisabledFeatures map[string]bool     `json:"disabledFeatures,omitempty"`
-	Directories      []pluginDirectory   `json:"directories,omitempty"`
-	ProjectLinks     []string            `json:"projectLinks,omitempty"`
-	ReactTrustHash   string              `json:"reactTrustHash,omitempty"`
-	Trusted          bool                `json:"trusted"`
-	Running          bool                `json:"running"`
-	Grants           []PluginGrant       `json:"grants"`
-	Settings         map[string]string   `json:"settings"`
-	Status           []PluginStatus      `json:"status,omitempty"`
+	WorkerRecovery   *PluginWorkerRecovery `json:"workerRecovery,omitempty"`
+	Presentation     *PluginPresentation   `json:"presentation,omitempty"`
+	Transition       *PluginTransition     `json:"transition,omitempty"`
+	Badge            int                   `json:"badge,omitempty"`
+	Draining         string                `json:"draining,omitempty"`
+	UpdateError      string                `json:"updateError,omitempty"`
+	UpdateFailedAt   int64                 `json:"updateFailedAt,omitempty"`
+	WorklogSince     int64                 `json:"worklogSince,omitempty"`
+	Current          plugins.Release       `json:"current"`
+	Previous         *plugins.Release      `json:"previous,omitempty"`
+	Update           *plugins.Release      `json:"update,omitempty"`
+	Enabled          bool                  `json:"enabled"`
+	DisabledFeatures map[string]bool       `json:"disabledFeatures,omitempty"`
+	Directories      []pluginDirectory     `json:"directories,omitempty"`
+	ProjectLinks     []string              `json:"projectLinks,omitempty"`
+	ReactTrustHash   string                `json:"reactTrustHash,omitempty"`
+	Trusted          bool                  `json:"trusted"`
+	Running          bool                  `json:"running"`
+	Grants           []PluginGrant         `json:"grants"`
+	Denied           []string              `json:"denied,omitempty"`
+	Settings         map[string]string     `json:"settings"`
+	Status           []PluginStatus        `json:"status,omitempty"`
 }
 type PluginCatalog struct {
 	revision uint64            // Distinguishes a removed catalog from a newly added one at the same URL.
@@ -97,40 +96,15 @@ type PluginSnapshot struct {
 	AutoCheck         bool              `json:"autoCheck"`
 }
 type pluginState struct {
-	DefaultAccessInitialized bool
-	IconChoiceInitialized    bool
-	WorkCatalogInitialized   bool
-	Version                  int
-	Installed                map[string]PluginInstall
-	Catalogs                 []PluginCatalog
-	Logs                     []PluginLog
-	Selected                 map[string]string
-	AutoCheck                bool
-	Checked                  int64
-	Private                  map[string]map[string]string
-}
-
-const pluginRegistryVersion = 3
-
-// Versions 1 and 2 used a different catalog and plugin format. Keep custom
-// subscriptions, but never offer a cached release from the previous format.
-func (db *pluginState) migrateCatalogs() bool {
-	if db.Version == pluginRegistryVersion {
-		return false
-	}
-	db.Version = pluginRegistryVersion
-	db.Catalogs = slices.DeleteFunc(db.Catalogs, func(c PluginCatalog) bool {
-		return plugins.IsOrcaCatalog(c.URL)
-	})
-	for i := range db.Catalogs {
-		c := &db.Catalogs[i]
-		c.Releases, c.Counts, c.Commit, c.Checked = []plugins.Release{}, nil, "", 0
-	}
-	for key, item := range db.Installed {
-		item.Update = nil
-		db.Installed[key] = item
-	}
-	return true
+	Version     int
+	Installed   map[string]PluginInstall
+	Catalogs    []PluginCatalog
+	Logs        []PluginLog
+	Selected    map[string]string
+	VMInstances map[string]string
+	AutoCheck   bool
+	Checked     int64
+	Private     map[string]map[string]string
 }
 
 type PluginReview struct {
@@ -159,6 +133,7 @@ type PluginService struct {
 	journal                  workJournal
 	app                      *AppService
 	mu                       sync.Mutex
+	vmMu                     sync.Mutex
 	root                     string
 	versions                 string
 	db                       pluginState
@@ -171,6 +146,8 @@ type PluginService struct {
 	staged                   map[int]pluginStaging
 	pending                  map[string]pluginPending
 	drains                   map[string]bool
+	starting                 map[string]*pluginWorker
+	workerRetries            map[string]context.CancelFunc
 	workers                  map[string]*pluginWorker
 	revisions                map[string]uint64
 	windows                  map[int]*mygo.Window
@@ -188,7 +165,8 @@ func NewPluginService(app *AppService) *PluginService {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &PluginService{app: app, ctx: ctx, cancel: cancel, staged: map[int]pluginStaging{}, pending: map[string]pluginPending{}, workers: map[string]*pluginWorker{}, revisions: map[string]uint64{}, windows: map[int]*mygo.Window{}, typography: map[int]json.RawMessage{}, frames: map[string]pluginFrame{}}
 	if app.Projects.File != "" {
-		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins")
+		// Keep the registry, package cache and private data in one protocol namespace.
+		s.root = filepath.Join(filepath.Dir(app.Projects.File), "plugins", fmt.Sprintf("api-%d", protocol.Number()))
 		s.versions = filepath.Join(s.root, "versions")
 		s.webTests = newWebRuntime(filepath.Join(s.root, "testing-web"))
 		s.webTimed = map[string]webOwner{}
@@ -200,7 +178,7 @@ func NewPluginService(app *AppService) *PluginService {
 		s.desktopTests = desktoptest.New(filepath.Join(s.root, "testing-desktop"), nil)
 	}
 	app.plugins = s
-	s.journal.init(filepath.Dir(app.Projects.File))
+	s.journal.init(s.root)
 	return s
 }
 func (s *PluginService) caller(ctx context.Context) (int, error) {
@@ -352,21 +330,21 @@ func (s *PluginService) openLocked() error {
 		s.lock = lock
 	}
 	data, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
-	var db pluginState
-	if errors.Is(err, os.ErrNotExist) {
+	db := pluginState{Version: -1} // A missing version must not decode as protocol zero.
+	fresh := errors.Is(err, os.ErrNotExist)
+	if fresh {
 		db = pluginState{
-			Version: pluginRegistryVersion, IconChoiceInitialized: true, AutoCheck: true,
+			Version: protocol.Number(), AutoCheck: true,
 			Installed: map[string]PluginInstall{}, Private: map[string]map[string]string{},
-			Selected: map[string]string{}, Catalogs: []PluginCatalog{}, Logs: []PluginLog{},
+			Selected: map[string]string{}, Logs: []PluginLog{},
+			Catalogs: []PluginCatalog{{URL: workCatalogURL, Ref: "main", Releases: []plugins.Release{}}},
 		}
 	} else if err != nil {
 		return err
-	} else if json.Unmarshal(data, &db) != nil || (db.Version < 1 || db.Version > pluginRegistryVersion) || db.Installed == nil || db.Selected == nil || db.Private == nil {
+	} else if json.Unmarshal(data, &db) != nil || db.Version != protocol.Number() || db.Installed == nil || db.Selected == nil || db.Private == nil {
 		return errors.New("插件配置已损坏或版本不兼容，已保留原文件")
 	}
 	ensurePluginSlice(&db.Catalogs)
-	migrated := db.migrateCatalogs()
-	initialized := db.initializeWorkCatalog()
 	ensurePluginSlice(&db.Logs)
 	for i := range db.Catalogs {
 		catalog := &db.Catalogs[i]
@@ -375,35 +353,31 @@ func (s *PluginService) openLocked() error {
 			normalizeCachedManifest(&catalog.Releases[j].Manifest)
 		}
 	}
-	// Saved automations live independently of the retired built-in command.
-	var retired []string
-	for _, key := range []string{"chat.task", "work.task"} {
-		item, ok := db.Installed[key]
-		if !ok || item.Current.Source.Kind != "builtin" {
-			continue
-		}
-		delete(db.Installed, key)
-		delete(db.Private, key)
-		retired = append(retired, item.Current.Manifest.Hash)
-		if item.Previous != nil {
-			retired = append(retired, item.Previous.Manifest.Hash)
-		}
-	}
-	accessChanged := !db.DefaultAccessInitialized
+	accessChanged := false
 	for key, item := range db.Installed {
 		item.Running = false
 		ensurePluginSlice(&item.Grants)
 		if item.Settings == nil {
 			item.Settings = map[string]string{}
 		}
+		if item.Previous != nil && item.Previous.Manifest.CheckRuntime() != nil {
+			item.Previous = nil
+			accessChanged = true
+		}
 		if item.Previous != nil {
 			normalizeCachedManifest(&item.Previous.Manifest)
+		}
+		if item.Update != nil && item.Update.Manifest.CheckRuntime() != nil {
+			item.Update = nil
+			accessChanged = true
 		}
 		if item.Update != nil {
 			normalizeCachedManifest(&item.Update.Manifest)
 		}
 		r, _, e := item.Current.Verify(s.versions)
 		if e != nil || r.Manifest.Key != key {
+			accessChanged = accessChanged || item.Enabled || item.Trusted || item.ReactTrustHash != "" || item.Transition != nil
+			item.Transition, item.Draining = nil, ""
 			item.Enabled = false
 			item.Trusted = false
 			item.ProjectLinks = nil
@@ -416,28 +390,18 @@ func (s *PluginService) openLocked() error {
 			}
 		} else {
 			item.Current = r
-			trusted := defaultWorkerTrust(r.Manifest)
-			accessChanged = accessChanged || item.Trusted != trusted
-			item.Trusted = trusted
-			if !db.DefaultAccessInitialized {
-				item.defaultAccess()
-			}
 			if len(adaptIsolation(r, true).Manifest.Problems) > 0 {
 				item.Enabled = false
 			}
 		}
 		db.Installed[key] = item
 	}
-	db.DefaultAccessInitialized = true
-	if db.migrateIconChoice() || migrated || initialized || len(retired) > 0 || accessChanged {
+	if fresh || accessChanged {
 		if err := s.persistLocked(db); err != nil {
 			return err
 		}
 	}
 	s.db = db
-	for _, hash := range retired {
-		s.releaseLocked(hash)
-	}
 	s.loaded = true
 	s.journal.configure(db.Installed)
 	return nil
@@ -449,28 +413,57 @@ func freshInstall(r plugins.Release) PluginInstall {
 	return i
 }
 
-// All declared access is enabled when a verified release is installed. Explicit
-// revocation remains available until the next install, update or re-enable.
+// A previous protocol must not supply preferences, access decisions or a
+// rollback target. All supported version changes share this policy.
+func replaceInstall(r plugins.Release, old PluginInstall) PluginInstall {
+	if old.Current.Manifest.CheckRuntime() != nil {
+		return freshInstall(r)
+	}
+	next := PluginInstall{
+		Current: r, Previous: &old.Current, Enabled: old.Enabled, Denied: old.Denied,
+		Settings: retainSettings(r.Manifest, old.Settings), DisabledFeatures: disabledFeatures(r.Manifest, old),
+		WorklogSince: old.WorklogSince,
+	}
+	next.defaultAccess()
+	return next
+}
+
+// Keep refusals even while a release no longer declares a capability. Never
+// mutate the slice held by earlier snapshots or an in-flight installation.
+func (i *PluginInstall) setDenied(name string, denied bool) {
+	if slices.Contains(i.Denied, name) == denied {
+		return
+	}
+	i.Denied = slices.Clone(i.Denied)
+	if denied {
+		i.Denied = append(i.Denied, name)
+	} else {
+		i.Denied = slices.DeleteFunc(i.Denied, func(v string) bool { return v == name })
+	}
+}
+
 func (i *PluginInstall) defaultAccess() {
 	m := i.Current.Manifest
-	i.Trusted = defaultWorkerTrust(m)
+	i.Trusted = defaultWorkerTrust(m) && !slices.Contains(i.Denied, "trust:worker")
 	i.ReactTrustHash = ""
 	i.Grants = []PluginGrant{}
 	if len(m.Problems) != 0 {
 		i.WorklogSince = 0
 		return
 	}
-	if m.Execution == "trusted-ui" || slices.ContainsFunc(m.Items, func(c plugins.Contribution) bool {
+	if !slices.Contains(i.Denied, "trust:react") && (m.Execution == "trusted-ui" || slices.ContainsFunc(m.Items, func(c plugins.Contribution) bool {
 		return c.Kind == "panels" && (c.Frame == "react" || c.LeftSidebarFrame == "react")
-	}) {
+	})) {
 		i.ReactTrustHash = m.Hash
 	}
 	for _, capability := range m.Capabilities {
-		if pluginGlobalCapability(capability) {
+		if pluginGlobalCapability(capability) && !slices.Contains(i.Denied, capability) {
 			i.Grants = append(i.Grants, PluginGrant{Capability: capability})
 		}
 	}
-	if i.has("worklog:manage") && i.WorklogSince == 0 {
+	if !i.has(worklogCapability) || slices.Contains(i.Denied, worklogCapability) {
+		i.WorklogSince = 0
+	} else if i.WorklogSince == 0 {
 		i.WorklogSince = time.Now().UnixMilli()
 	}
 }
@@ -628,7 +621,7 @@ func (s *PluginService) snapshotLocked(id int) PluginSnapshot {
 	for _, k := range slices.Sorted(maps.Keys(s.db.Installed)) {
 		i := s.db.Installed[k]
 		w := s.workers[k]
-		i.Running = w != nil && (w.application || w.scope == scope) && w.ctx.Err() == nil
+		i.Running = w != nil && (w.application || w.scope == scope) && w.running()
 		if i.Running {
 			if w.draining {
 				i.Draining = "正在等待已接收任务完成"
@@ -700,6 +693,9 @@ func (s *PluginService) Inspect(ctx context.Context, source plugins.Source, key,
 	return s.stageLocked(id, r, t)
 }
 func (s *PluginService) stageLocked(id int, r plugins.Release, t *plugins.Tree) (PluginReview, error) {
+	if err := r.Manifest.CheckRuntime(); err != nil {
+		return PluginReview{}, err
+	}
 	if s.closed {
 		return PluginReview{}, errPluginDesktop
 	}
@@ -780,13 +776,9 @@ func (s *PluginService) installLocked(id int, request string, confirm bool) (res
 	if w := s.workers[key]; w != nil && w.application && !w.drained {
 		return s.beginDrainLocked(w, "update", &r)
 	}
-	next := freshInstall(r)
+	next := replaceInstall(r, old)
 	verb := "已安装 "
 	if exists {
-		next.Previous = &old.Current
-		next.Enabled = old.Enabled
-		next.Settings = retainSettings(r.Manifest, old.Settings)
-		next.DisabledFeatures = disabledFeatures(r.Manifest, old)
 		verb = "已更新至 "
 	}
 	db := s.nextLocked()
@@ -797,6 +789,9 @@ func (s *PluginService) installLocked(id int, request string, confirm bool) (res
 	}
 	if old.Previous != nil {
 		s.releaseLocked(old.Previous.Manifest.Hash)
+	}
+	if exists && next.Previous == nil {
+		s.releaseLocked(old.Current.Manifest.Hash)
 	}
 	return nil
 }
@@ -815,6 +810,16 @@ func (s *PluginService) Manage(ctx context.Context, key, hash, action string) er
 		return err
 	}
 	s.mu.Lock()
+	if action == "retry-worker" {
+		scope := s.scope(id)
+		ref := PluginRef{key, hash, scope.path, scope.identity, scope.epoch}
+		w, err := s.startWorkerLocked(id, ref, "", mygo.CallerWindow(ctx), true)
+		s.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		return w.waitReady(ctx)
+	}
 	err = s.manageLocked(key, hash, action)
 	scope := s.scope(id)
 	item := s.db.Installed[key]
@@ -836,8 +841,10 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 	if err != nil {
 		return err
 	}
-	item.Transition = nil
-	item.Draining = ""
+	if action != "untrust-react" {
+		item.Transition = nil
+		item.Draining = ""
+	}
 	db := s.nextLocked()
 	var message string
 	switch action {
@@ -864,6 +871,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		item.ReactTrustHash = ""
 		message = "已停用"
 	case "untrust-react":
+		item.setDenied("trust:react", true)
 		item.ReactTrustHash = ""
 		db.Installed[key] = item
 		if err := s.commitLocked(db, key, "已撤销 React 界面信任", false); err != nil {
@@ -877,6 +885,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		}
 		return nil
 	case "untrust":
+		item.setDenied("trust:worker", true)
 		item.Trusted = false
 		item.ProjectLinks = nil
 		item.Directories = nil
@@ -896,18 +905,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 		if len(prev.Manifest.Problems) > 0 {
 			return errors.New("上一版本不兼容")
 		}
-		old := item.Current
-		item.DisabledFeatures = disabledFeatures(prev.Manifest, item)
-		item.Current = prev
-		item.Previous = &old
-		item.Update = nil
-		item.ProjectLinks = nil
-		item.Directories = nil
-		item.ReactTrustHash = ""
-		item.Grants = []PluginGrant{}
-		item.WorklogSince = 0
-		item.defaultAccess()
-		item.Settings = retainSettings(prev.Manifest, item.Settings)
+		item = replaceInstall(prev, item)
 		message = "已回滚至 " + prev.Manifest.Version
 	default:
 		return errors.New("未知的插件操作")
@@ -939,7 +937,7 @@ func (s *PluginService) Select(ctx context.Context, key, hash, kind, id string) 
 	if err != nil {
 		return err
 	}
-	if !slices.Contains([]string{"themes", "terminalThemes", "iconThemes", "fonts"}, kind) {
+	if !slices.Contains([]string{"themes", "terminalThemes", "iconThemes", "fonts", "languagePacks"}, kind) {
 		return errors.New("外观类型无效")
 	}
 	db := s.nextLocked()
@@ -963,6 +961,9 @@ func (s *PluginService) Asset(ctx context.Context, key, hash, kind, id string) (
 	if _, err := s.caller(ctx); err != nil {
 		return "", err
 	}
+	return s.asset(key, hash, kind, id)
+}
+func (s *PluginService) asset(key, hash, kind, id string) (string, error) {
 	s.mu.Lock()
 	item, err := s.currentLocked(key, hash, true)
 	s.mu.Unlock()

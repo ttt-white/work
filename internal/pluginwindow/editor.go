@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"golang.org/x/time/rate"
+	"ttjl/work/internal/plugins/protocol"
 )
 
 //go:embed bridge/document.js.txt
@@ -88,7 +89,7 @@ func (m *Manager) Open(ctx context.Context, o Options) (*Editor, error) {
 			files[name] = b
 		}
 	}
-	files["__work/bridge.js"] = []byte(strings.Replace(isolatedScript, "/*__DOCUMENT__*/", sessionScript, 1))
+	files["__work/bridge.js"] = []byte(strings.Replace(protocol.Bootstrap(isolatedScript), "/*__DOCUMENT__*/", sessionScript, 1))
 	files[o.Entry] = append([]byte(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off"><script src="/__work/bridge.js"></script>`), entry...)
 	e := &Editor{options: o, base: o.Data, draft: o.Data, limits: rate.NewLimiter(25, 60)}
 	// The surface and the working buffer own these bytes from now on. Avoid

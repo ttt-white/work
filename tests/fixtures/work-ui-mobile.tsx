@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfirmProvider, useConfirm } from '../../src/chat/mobile/confirm';
-import { Header, Sheet } from '../../src/chat/mobile/ui';
+import { ConfirmProvider, useConfirm } from '../../src/chat/mobile/shared/confirm';
+import { Header, Sheet } from '../../src/chat/mobile/shared/ui';
 import './work-ui-mobile.css';
 
 function Demo() {

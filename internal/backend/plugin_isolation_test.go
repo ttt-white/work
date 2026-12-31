@@ -15,7 +15,7 @@ import (
 func drawingEditorFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	manifest := `{"manifestVersion":2,"id":"drawing","version":"1.0.0","execution":"sandboxed-ui","name":"Drawing","engines":{"work":">=1.4.0"},"contributes":{"customEditors":[{"id":"canvas","title":"Canvas","extensions":[".draw"],"entry":"index.html","frame":"isolated"}],"newFiles":[{"id":"drawing","title":"New","template":"empty.draw","extension":".draw"}]}}`
+	manifest := `{"manifestVersion":0,"pluginApi":0,"id":"drawing","version":"1.0.0","execution":"sandboxed-ui","name":"Drawing","engines":{"work":">=0.1.0"},"contributes":{"customEditors":[{"id":"canvas","title":"Canvas","extensions":[".draw"],"entry":"index.html","frame":"isolated"}],"newFiles":[{"id":"drawing","title":"New","template":"empty.draw","extension":".draw"}]}}`
 	for file, content := range map[string]string{"work-plugin.json": manifest, "index.html": "<!doctype html><h1>Editor</h1>", "empty.draw": "empty"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0600); err != nil {
 			t.Fatal(err)

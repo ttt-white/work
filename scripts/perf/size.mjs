@@ -1,6 +1,7 @@
 import { existsSync, globSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { brotliCompressSync, gzipSync, brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { allPlatforms, platforms } from '../release/catalog.mjs';
 import { digest, verifyArtifact, verifyCLI, verifyTree } from './artifacts.mjs';
 import { sourceDigest } from './fingerprint.mjs';
 import { initialFiles, mib, MiB, option, report } from './report.mjs';
@@ -52,25 +53,28 @@ function check(row, target, installer = false) {
       : verifyArtifact(root, target, frontend.sha256, version, installer ? basename(row.paths[0]) : undefined, source);
   verify(row, issue);
 }
-for (const os of ['darwin', 'windows', 'linux'])
-  for (const arch of ['amd64', 'arm64']) {
-    const native =
-      os === (process.platform === 'win32' ? 'windows' : process.platform) &&
-      arch === (process.arch === 'x64' ? 'amd64' : process.arch);
-    if (local && !native) continue;
-    const target = os + '-' + arch;
-    const path = join('resources', target, 'bin', os === 'windows' ? 'work.exe' : 'work');
-    const row = budget('CLI ' + os + '/' + arch, 3.5, [path], all || native);
-    if (row.bytes) verify(row, verifyCLI(target, path, source));
-  }
+// Local resource probes can run on a host outside the release matrix.
+for (const { os, arch, target } of local ? allPlatforms : platforms) {
+  const native =
+    os === (process.platform === 'win32' ? 'windows' : process.platform) &&
+    arch === (process.arch === 'x64' ? 'amd64' : process.arch);
+  if (local && !native) continue;
+  const path = join('resources', target, 'bin', os === 'windows' ? 'work.exe' : 'work');
+  const row = budget('CLI ' + os + '/' + arch, 3.5, [path], all || native);
+  if (row.bytes) verify(row, verifyCLI(target, path, source));
+}
 function desktop() {
   const match = (pattern) => globSync(pattern, { cwd: root }).map((name) => join(root, name));
   check(budget('macOS ARM64', 35, match('darwin-arm64/Work.app')), 'darwin-arm64');
   // Report the single-architecture download separately; existing budgets stay unchanged.
   check(budget('macOS ARM64 DMG', null, match('darwin-arm64/*.dmg')), 'darwin-arm64', true);
-  check(budget('macOS Universal', 60, match('darwin-universal/Work.app')), 'darwin-universal');
-  check(budget('Universal DMG', 22, match('darwin-universal/*.dmg')), 'darwin-universal', true);
   check(budget('Windows x64 installer', 12, match('windows-amd64/*-setup-*.exe')), 'windows-amd64', true);
+  if (!platforms.some(({ target }) => target === 'linux-amd64')) return;
+  // Universal is a separate optional build, even when all architectures are requested.
+  if (existsSync(join(root, 'darwin-universal'))) {
+    check(budget('macOS Universal', 60, match('darwin-universal/Work.app')), 'darwin-universal');
+    check(budget('Universal DMG', 22, match('darwin-universal/*.dmg')), 'darwin-universal', true);
+  }
   const dir = join(root, 'linux-amd64');
   const list = join(dir, '.mygo-files');
   const names = existsSync(list) ? readFileSync(list, 'utf8').trim().split(/\r?\n/) : [];

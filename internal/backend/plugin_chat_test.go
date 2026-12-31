@@ -16,8 +16,8 @@ func TestPluginChatProviderIsolation(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	for name, value := range map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"chat-test","name":"聊天","version":"1.0.0","execution":"trusted-worker","main":"worker.mjs","engines":{"work":">=1.10.0"},"capabilities":["storage:own","agent:launch"],"contributes":{"panels":[{"id":"chat","title":"聊天","entry":"chat.json","frame":"declarative"}]},"leftSidebar":[{"panel":"chat","title":"聊天"}]}`,
-		"chat.json":        `{"view":"chat","extends":"work.workspace.chat@1","provider":"knowledge","title":"知识库"}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"chat-test","name":"聊天","version":"1.0.0","execution":"trusted-worker","main":"worker.mjs","engines":{"work":">=0.1.0"},"capabilities":["storage:own","agent:launch"],"contributes":{"panels":[{"id":"chat","title":"聊天","entry":"chat.json","frame":"declarative"}]},"leftSidebar":[{"panel":"chat","title":"聊天"}]}`,
+		"chat.json":        `{"view":"chat","extends":"work.workspace.chat@0","provider":"knowledge","title":"知识库"}`,
 		"worker.mjs":       `export function activate(work){work.panels.handle('work.chat.knowledge',async(input,{panel,signal})=>{if(input.op==='wait')await new Promise((resolve,reject)=>{signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true})});return {state:{revision:JSON.stringify(panel)},result:{markdown:input.query||'ready'}};});}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
@@ -35,7 +35,9 @@ func TestPluginChatProviderIsolation(t *testing.T) {
 	}
 	for _, surface := range []string{"panels", "leftSidebar"} {
 		instance := surface + "-chat-instance"
+		s.mu.Lock()
 		methods, err := s.methodsLocked(7, ref, surface, "chat", instance)
+		s.mu.Unlock()
 		if err != nil || strings.Join(methods, ",") != "chat.provider,model.list,model.begin,model.generate" {
 			t.Fatal(methods, err)
 		}
@@ -70,8 +72,10 @@ func TestPluginChatProviderIsolation(t *testing.T) {
 		done <- err
 	}()
 	deadline := time.Now().Add(2 * time.Second)
+	s.mu.Lock()
+	w := s.workers[m.Key]
+	s.mu.Unlock()
 	for time.Now().Before(deadline) {
-		w := s.workers[m.Key]
 		w.mu.Lock()
 		n := len(w.waiting)
 		w.mu.Unlock()

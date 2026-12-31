@@ -1,4 +1,4 @@
-import { AppShell } from '@/chat/components/app-shell';
+import { AppShell } from '@/chat/app/app-shell';
 import { TooltipProvider } from '@/chat/ui/tooltip';
 import { ChatProvider } from '@/chat/store';
 

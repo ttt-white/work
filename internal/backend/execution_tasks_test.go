@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"ttjl/work/internal/plugins/protocol"
 )
 
 func TestExecutionTaskTextHidesWorkerEnvelopes(t *testing.T) {
@@ -31,7 +33,7 @@ func TestExecutionHistoryKeepsWholeRunsWhenNewReportArrives(t *testing.T) {
 	add := func(n int, topic string) {
 		id := fmt.Sprintf("run_%03d", n)
 		o.runs[id] = &OrchestrationRun{
-			ID: id, CreatedAt: 100, CompletedAt: 200, Execution: &ExecutionRunSource{TopicID: topic, Scheduled: n != 0},
+			ID: id, CreatedAt: 100, CompletedAt: 200, Execution: &ExecutionRunSource{PluginKey: "local.test", PluginAPI: new(protocol.Number()), TopicID: topic, Scheduled: n != 0},
 			Config:  OrchestrationRequest{Tasks: []WorkerTask{{}, {DependsOn: []int{0}}}},
 			Tasks:   []OrchestrationTask{{ID: id + "_task1"}, {ID: id + "_task2"}},
 			Workers: []OrchestrationWorker{{Status: "completed"}, {Status: "completed"}},
@@ -41,7 +43,11 @@ func TestExecutionHistoryKeepsWholeRunsWhenNewReportArrives(t *testing.T) {
 		add(i, "topic")
 	}
 	add(38, "other")
-	page := o.executionTasksLocked(1, "topic", nil, nil)
+	add(39, "topic")
+	o.runs["run_039"].Execution.PluginAPI = nil
+	add(40, "topic")
+	o.runs["run_040"].Execution.PluginKey = "local.other"
+	page := o.executionTasksLocked(1, "topic", nil, nil, "local.test")
 	if len(page.Tasks) != 2*executionHistoryPageSize || !page.More {
 		t.Fatalf("unexpected first page %+v", page)
 	}
@@ -62,7 +68,7 @@ func TestExecutionHistoryKeepsWholeRunsWhenNewReportArrives(t *testing.T) {
 			break
 		}
 		cursor := o.runs[page.Tasks[len(page.Tasks)-1].Ref.RunID]
-		page = o.executionTasksLocked(1, "topic", nil, cursor)
+		page = o.executionTasksLocked(1, "topic", nil, cursor, "local.test")
 	}
 }
 
@@ -74,7 +80,7 @@ func TestExecutionWindowOwnership(t *testing.T) {
 	primary, secondary := 1, 2
 	add := func(id string, window *int, scheduled bool, at int64) {
 		o.runs[id] = &OrchestrationRun{
-			ID: id, CreatedAt: at, Execution: &ExecutionRunSource{Scheduled: scheduled},
+			ID: id, CreatedAt: at, Execution: &ExecutionRunSource{PluginKey: "local.test", PluginAPI: new(protocol.Number()), Scheduled: scheduled},
 			Config:  OrchestrationRequest{Concurrency: 9, Tasks: []WorkerTask{{}}},
 			Tasks:   []OrchestrationTask{{ID: id + "-task", Status: "ready", TargetIdentity: id}},
 			Workers: []OrchestrationWorker{{DispatchID: id + "-dispatch", Status: "queued"}},
@@ -86,6 +92,8 @@ func TestExecutionWindowOwnership(t *testing.T) {
 	add("scheduled", nil, true, 5)
 	add("unclaimed", nil, false, 8)
 	add("already-started", &primary, false, 9)
+	add("archived", &primary, false, 1)
+	o.runs["archived"].Execution.PluginAPI = new(protocol.Number() + 1)
 	o.live["already-started"].workers[0] = &workerAttempt{}
 	check := func(window int, dispatch string) {
 		t.Helper()

@@ -46,7 +46,7 @@ func (s *AppService) FetchGitRefs(ctx context.Context, path string) (Workspace, 
 	return p.snapshot(ctx), nil
 }
 
-//go:embed prompts/commit-message-prompt.txt
+//go:embed assets/prompts/commit-message-prompt.txt
 var commitMessageTemplate string
 
 func clippedCommitText(s string, limit int) string {

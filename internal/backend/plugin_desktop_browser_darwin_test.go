@@ -35,7 +35,7 @@ func TestDesktopBrowserFixture(t *testing.T) {
 	ref := pluginTestRef(s, 3, installed.Manifest.Key)
 	scope := s.scope(3)
 	for _, capability := range []string{desktopTestCapability, "chat:read"} {
-		if err := s.grantLocked(3, ref, capability, "", true); err != nil {
+		if err := s.grantLocked(3, ref, capability, true); err != nil {
 			t.Fatal(err)
 		}
 	}

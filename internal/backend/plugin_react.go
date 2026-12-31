@@ -29,6 +29,7 @@ func (s *PluginService) trustReactLocked(id int, token string) error {
 	db := s.nextLocked()
 	item := db.Installed[r.key]
 	item.ReactTrustHash = r.hash
+	item.setDenied("trust:react", false)
 	db.Installed[r.key] = item
 	return s.commitLocked(db, r.key, "已完全信任此版本的 React 界面 "+item.Current.Manifest.Version, false)
 }

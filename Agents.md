@@ -42,6 +42,10 @@ pnpm typecheck
 # 代码检查
 pnpm lint
 
+# 单元测试；浏览器测试需先构建 Web、手机网页和官网
+pnpm test:unit
+pnpm test:browser
+
 # 预览生产构建
 pnpm preview
 
@@ -112,14 +116,35 @@ src/
 ├── App.tsx        # 根组件
 ├── main.tsx       # 应用入口
 ├── mygo.ts        # mygo generate 生成的类型安全客户端（勿手动修改）
-└── styles/        # 样式文件
-.agents/skills/    # mygo-skills（Codex 等使用）
-.claude/skills/    # mygo-skills（Claude Code 使用）
+├── styles/        # 全局样式
+└── chat/
+    ├── app/       # 启动、窗口、工作台与页面加载
+    ├── features/  # 按业务功能组织的桌面源码
+    ├── shared/    # 跨功能复用的组件和逻辑
+    ├── ui/        # 宿主控件与生成入口
+    ├── plugins/   # 插件宿主
+    └── mobile/    # 独立手机网页
+internal/backend/  # Go 服务；嵌入资源放入 assets/{data,prompts,scripts}/
+packages/          # work-ui 公共源码和 plugin-sdk 离线开发包
+homepage/          # 独立官网
+scripts/           # build、check、host、perf、release
+tests/             # unit、browser、fixtures、go、visual
+docs/              # guides、plans、reviews、archive、assets
+.agents/skills/    # mygo-skills、work-release；外部技能按需恢复
 ```
+
+新增文件遵循[开发与目录规范](docs/guides/development.md)：
+
+- 桌面业务放在 `src/chat/features/<功能名>/`。`components/` 放组件与 JSX 渲染，`lib/` 放 Hooks、计算、类型和 Worker。共享能力在 `src/chat/shared/` 维护单一来源。保留插件、移动端与 `store.tsx` 的入口。
+- 前端目录和文件用小写短横线，组件导出使用 PascalCase。直接引用具体文件；移动时检查动态导入、Worker 和构建清单。Go 文件用小写下划线，保留平台后缀与构建标签。第三方与生成文件沿用原规范。
+- 公共 UI 修改 `packages/work-ui/` 后执行 `pnpm ui:sync` 和 `pnpm ui:check`。保留 SDK 离线资源、生成绑定和许可证；生成文件仅通过生成器更新。
+- 测试按功能放入 `tests/unit/<功能名>/*.test.mts`（或 `.test.mjs`）、`tests/browser/<功能名>/*.test.mjs`。夹具、辅助代码分别放进 `tests/fixtures/`、`tests/browser/support/`。
+- 构建用 `build/`、`dist/`；报告和截图写入 `reports/`、`reports/ui/`。仅将文档引用的精选样例放入 `docs/assets/ui/`。新增文档更新[导航](docs/README.md)。外部技能按需执行 `pnpm skills:restore`。
 
 ## 路径别名
 
 - `@/*` 映射到 `src/*`（在 vite.config.ts 和 tsconfig.app.json 中配置）
+- `@/mygo` 指向 `src/chat/service.ts` 服务适配器；不要将直接使用原生生成绑定的引用机械替换成此别名。
 
 ## 编辑器配置
 

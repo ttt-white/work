@@ -98,7 +98,7 @@ func (f *mobileFixture) Handle(ctx context.Context, peer, method string, body js
 func TestMobileBrowser(t *testing.T) {
 	control := os.Getenv("WORK_MOBILE_BROWSER_FIXTURE")
 	if control == "" {
-		t.Skip("run tests/browser/mobile.mjs with the mobile site built")
+		t.Skip("run tests/browser/mobile/mobile.test.mjs with the mobile site built")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()

@@ -111,6 +111,8 @@ type ProjectStore struct {
 	defaultStatus      WorkspaceStatus
 	Turns              map[string]int // Running turns per checkout, guarded by Mu.
 	chatHandoffs       map[chatOwner]*chatHandoff
+	chatRewinds        []*chatCheckpoint        // Recent local edit checkpoints, never persisted or sent to a provider.
+	rewindActive       map[*chatCheckpoint]bool // False when another turn may have touched the same files.
 }
 
 func ProjectFingerprint(path string) string {

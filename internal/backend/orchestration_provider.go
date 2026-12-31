@@ -32,7 +32,7 @@ func (p providerCLI) inject(cmd *exec.Cmd) {
 	}
 }
 
-//go:embed orchestration_pi.mjs
+//go:embed assets/scripts/orchestration_pi.mjs
 var piOrchestrationTool []byte
 
 // Pi keeps extension discovery, user MCP servers and Bash disabled. Its single

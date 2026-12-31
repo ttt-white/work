@@ -23,7 +23,7 @@ if (measureRenders) {
         name: 'chat-render-counters',
         enforce: 'pre',
         transform(code, id) {
-          if (!id.endsWith('.tsx') || !id.includes('/src/chat/components/')) return;
+          if (!/\/src\/chat\/(?:app|features\/[^/]+\/components)\/.*\.tsx$/.test(id)) return;
           for (const key of components) {
             const start = code.indexOf('function ' + key + '(');
             if (start < 0) continue;

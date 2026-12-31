@@ -3,6 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // Match loadPreferences before the module and storage migration run.
+      {
+        let dark = false;
+        try {
+          const remote = new URLSearchParams(location.search).get('remote');
+          const read = (app) =>
+            localStorage.getItem((remote === null ? '' : app + ':remote:' + remote + ':') + app + '-shell-preferences');
+          const legacy = remote === null || (remote && !remote.includes(':'));
+          const { themeMode, theme } = JSON.parse(read('work') ?? (legacy ? read('chat') : null) ?? '{}');
+          dark =
+            themeMode === 'system'
+              ? matchMedia('(prefers-color-scheme: dark)').matches
+              : themeMode === 'dark' || (themeMode !== 'light' && theme === 'dark');
+        } catch {}
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/src/chat/icons/workbench.svg?no-inline" />
     <title>Work</title>
   </head>

@@ -120,6 +120,11 @@ func validWorkerRun(r *OrchestrationRun, id string) bool {
 	return validateGraph(r.Config.Tasks) == nil
 }
 func (o *orchestrationStore) recover(r *OrchestrationRun, legacy bool) error {
+	// Keep archived plugin snapshots intact. Recovery can write a revision,
+	// resume verification, or make queued work available to a new window.
+	if r.Execution != nil && !r.Execution.current() {
+		return nil
+	}
 	kind := "recovered"
 	now := time.Now().UnixMilli()
 	if legacy {
@@ -316,9 +321,7 @@ func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 			return nil, err
 		}
 		o.runs[r.ID] = &r
-		if r.Execution != nil {
-			o.touchExecutionRun(&r)
-		}
+		o.touchExecutionRun(&r)
 	}
 	dir := o.orchestrationFile("runs")
 	entries, err := os.ReadDir(dir)
@@ -349,7 +352,7 @@ func (s *AppService) orchestrationLocked() (*orchestrationStore, error) {
 	o.lifetime, o.shutdown = context.WithCancel(context.Background())
 	o.ready = true
 	for _, run := range o.runs {
-		if run.Execution != nil && !run.Execution.Scheduled && run.CompletedAt == 0 {
+		if run.Execution.current() && !run.Execution.Scheduled && run.CompletedAt == 0 {
 			s.scheduleLocked(run)
 		}
 	}
@@ -378,6 +381,9 @@ func (s *AppService) OrchestrationEvents(after int64) ([]orchestration.Event, er
 }
 func (o *orchestrationStore) releaseDue(now int64) {
 	for _, r := range o.runs {
+		if r.Execution != nil && !r.Execution.current() {
+			continue
+		}
 		changed := false
 		if o.autoRelease {
 			for i := range r.Workers {
@@ -396,6 +402,9 @@ func (o *orchestrationStore) releaseDue(now int64) {
 func (o *orchestrationStore) rescheduleRelease(enabled bool, now time.Time) {
 	o.autoRelease = enabled
 	for _, r := range o.runs {
+		if r.Execution != nil && !r.Execution.current() {
+			continue
+		}
 		changed := false
 		for i := range r.Workers {
 			w := &r.Workers[i]
@@ -458,7 +467,7 @@ func (s *AppService) readRun(id string, includeExecutions bool) (OrchestrationRu
 		return OrchestrationRun{}, err
 	}
 	r := o.runs[id]
-	if r == nil || r.Execution != nil && !includeExecutions {
+	if r == nil || r.Execution != nil && (!includeExecutions || !r.Execution.current()) {
 		return OrchestrationRun{}, errRunGone
 	}
 	o.releaseDue(time.Now().UnixMilli())

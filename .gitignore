@@ -1,14 +1,14 @@
 # Logs
-logs
+/logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-reports
+/reports/
 
-CODE_CHANGES.md
+/CODE_CHANGES.md
 
 node_modules
 dist
@@ -40,9 +40,13 @@ coverage
 .nyc_output
 
 # Environment
-!.env
-.env.local
-.env.*.local
+.env
+.env.*
+!.env.example
+
+# Optional skills restored by pnpm skills:restore
+/.agents/skills/apple-design/
+/.agents/skills/shadcn/
 
 # Editor directories and files
 .vscode/*

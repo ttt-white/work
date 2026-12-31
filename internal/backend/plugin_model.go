@@ -38,6 +38,15 @@ func pluginModelMethod(name string) bool {
 	return name == pluginModelList || name == pluginModelBegin || name == pluginModelGenerate
 }
 
+// A trusted React view may read the public catalog for the host picker. Only
+// the iframe and declarative chat paths implement reviewed model generation.
+func (f pluginFrame) allowsModelMethod(method string) bool {
+	if !isPanelSurface(f.surface) || f.storageField != "" || !pluginModelMethod(method) {
+		return false
+	}
+	return !f.react || method == pluginModelList
+}
+
 // One short-lived selection per frame lets a user submit before the plugin
 // finishes preparing its prompt. This ID cannot execute a model on its own.
 type pluginModelSelection struct {
@@ -63,7 +72,15 @@ func (s *PluginService) selectedModelLocked(plugin, key, agent, model string, ef
 func (s *PluginService) modelRequestLocked(instance, method string, raw json.RawMessage) (any, error) {
 	f := s.frames[instance]
 	w := s.workers[f.key]
-	if f.react || !isPanelSurface(f.surface) || w == nil || w.ctx.Err() != nil || w.scope != f.scope {
+	if !f.allowsModelMethod(method) {
+		return nil, errPluginChanged
+	}
+	if w == nil || !w.running() {
+		return nil, errors.New("插件后台未运行，请先启动后重试")
+	}
+	// The application service can start without a window. The host has already
+	// checked the requesting frame's live window and project before dispatch.
+	if w.manifest.Hash != f.hash || w.scope != f.scope && !(w.application && method == pluginModelList) {
 		return nil, errPluginChanged
 	}
 	catalog := s.app.Models
@@ -185,7 +202,7 @@ func (s *PluginService) generateModel(ctx context.Context, window int, token str
 		return "", err
 	}
 	f, ok := s.frames[p.target]
-	if !ok || p.worker == nil || f.scope != p.scope || f.key != p.key || f.hash != p.hash || f.react || !isPanelSurface(f.surface) || f.modelRun != nil {
+	if !ok || p.worker == nil || f.scope != p.scope || f.key != p.key || f.hash != p.hash || !f.allowsModelMethod(pluginModelGenerate) || f.modelRun != nil {
 		s.mu.Unlock()
 		return "", errPluginChanged
 	}

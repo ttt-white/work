@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-//go:embed agent_specs.json
+//go:embed assets/data/agent_specs.json
 var agentSpecsJSON []byte
 
 type agentSpec struct {

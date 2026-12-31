@@ -25,7 +25,7 @@ func TestPluginWorkerApprovals(t *testing.T) {
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	files := map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"checks","version":"1.0.0","name":"Checks","engines":{"work":">=1.4.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["storage:own","terminal:send","agent:read","workspace:read","workspace:write"],"contributes":{"commands":[{"id":"ask","title":"Ask"},{"id":"cancel","title":"Cancel"},{"id":"check","title":"Check"}],"events":[{"on":"agent.status.changed"}],"hooks":[{"event":"terminal.send","onError":"deny"}]}}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"checks","version":"1.0.0","name":"Checks","engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["storage:own","terminal:send","agent:read","workspace:read","workspace:write"],"contributes":{"commands":[{"id":"ask","title":"Ask"},{"id":"cancel","title":"Cancel"},{"id":"check","title":"Check"}],"events":[{"on":"agent.status.changed"}],"hooks":[{"event":"terminal.send","onError":"deny"}]}}`,
 		"worker.mjs": `export async function activate(work) {
   if(work.host.has('agent.launch')||!work.host.has('commands.run'))throw Error('capabilities');
   const ask=()=>work.host.call('terminal.create',{command:'echo reviewed'});
@@ -48,7 +48,7 @@ func TestPluginWorkerApprovals(t *testing.T) {
 	release := pluginInstallSource(t, s, plugins.Source{Kind: "development", Path: dir})
 	ref := pluginTestRef(s, 17, release.Manifest.Key)
 	for _, cap := range []string{"workspace:read", "agent:read"} {
-		if err := s.grantLocked(17, ref, cap, "", true); err != nil {
+		if err := s.grantLocked(17, ref, cap, true); err != nil {
 			t.Fatal(err)
 		}
 	}

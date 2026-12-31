@@ -15,7 +15,7 @@ import (
 
 func TestTrialSandboxGrant(t *testing.T) {
 	dir := t.TempDir()
-	for file, body := range map[string]string{"work-plugin.json": `{"manifestVersion":2,"id":"test-trial","publisher":"local","name":"网页试跑","version":"0.1.1","execution":"sandboxed-ui","engines":{"work":">=1.7.0"},"capabilities":["testing:trial","workspace:read","chat:read"],"contributes":{"panels":[{"id":"trial","title":"侧栏","entry":"panel.html","frame":"iframe"}]},"leftSidebar":[{"panel":"trial","title":"整页","entry":"page.html"}]}`, "page.html": "<body>page</body>", "panel.html": "<body>panel</body>"} {
+	for file, body := range map[string]string{"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"test-trial","publisher":"local","name":"网页试跑","version":"0.1.1","execution":"sandboxed-ui","engines":{"work":">=0.1.0"},"capabilities":["testing:trial","workspace:read","chat:read"],"contributes":{"panels":[{"id":"trial","title":"侧栏","entry":"panel.html","frame":"iframe"}]},"leftSidebar":[{"panel":"trial","title":"整页","entry":"page.html"}]}`, "page.html": "<body>page</body>", "panel.html": "<body>panel</body>"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -27,7 +27,7 @@ func TestTrialSandboxGrant(t *testing.T) {
 		t.Fatal("trial permission was not enabled by default")
 	}
 	for _, capability := range []string{trialCapability, "chat:read"} {
-		if err := s.grantLocked(3, ref, capability, "", false); err != nil {
+		if err := s.grantLocked(3, ref, capability, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -71,7 +71,7 @@ func TestTrialSandboxGrant(t *testing.T) {
 	grant := func(allowed bool) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if e := s.grantLocked(3, ref, trialCapability, "", allowed); e != nil {
+		if e := s.grantLocked(3, ref, trialCapability, allowed); e != nil {
 			t.Fatal(e)
 		}
 	}

@@ -1,6 +1,6 @@
-import { actionPopoverAnchor } from '../lib/action-popover';
-import { retryableAction, retryableDialog } from '../components/retryable-lazy';
-import type { PluginFile } from './document';
+import { actionPopoverAnchor } from '../shared/lib/action-popover';
+import { retryableAction, retryableDialog } from '../shared/components/retryable-lazy';
+import type { PluginFile } from './workspace/document';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   events,
@@ -12,13 +12,16 @@ import {
 } from '@/mygo';
 import { useShell } from '../store';
 import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import { PageState } from '../ui/page-state';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
-import type { WorktreeCatalog } from '../lib/use-worktree-catalog';
-import { useRailPreferences } from '../lib/use-rail-preferences';
-import { settingsPage } from '../lib/page-loader';
-import { IS_MAC, pluginMarketShortcut, shortcutCovered, workbenchShortcutTargetAllows } from '../lib/workbench-shortcuts';
-import { shortcutAction } from '../lib/keyboard-bindings';
-import { preloadMarket } from './market-loader';
+import type { WorktreeCatalog } from '../features/workspace/lib/use-worktree-catalog';
+import { useRailPreferences } from '../features/sidebar/lib/use-rail-preferences';
+import { pluginCenterPage, settingsPage } from '../app/page-loader';
+import { suggestSearch } from './market/suggestion-preferences';
+import { IS_MAC, pluginMarketShortcut, shortcutCovered, workbenchShortcutTargetAllows } from '../shared/lib/workbench-shortcuts';
+import { shortcutAction } from '../shared/lib/keyboard-bindings';
+import { preloadMarket } from './market/market-loader';
 import {
   ensureWorkerStarted,
   getPlugins,
@@ -43,28 +46,28 @@ import {
   shortcutMatches,
   versionKey,
 } from './model';
-import { useApproval } from './review';
+import { useApproval } from './workspace/review';
 import { AGENT_ORDER } from '../data';
-import { useEditorPreferences } from '../lib/editor-preferences';
-import { usePluginAppearance } from './appearance';
+import { useEditorPreferences } from '../features/editor/lib/editor-preferences';
+import { usePluginAppearance } from './appearance/appearance';
 import { cn } from '@/lib/class-names';
-import { pluginIcons } from './icons';
+import { pluginIcons } from './appearance/icons';
 import type { Extension } from './model';
-import { usePluginExecutions } from './use-plugin-executions';
+import { usePluginExecutions } from './workspace/use-plugin-executions';
 
-const DocumentSurface = retryableAction('插件文档', () => import('./document'), {
+const DocumentSurface = retryableAction('插件文档', () => import('./workspace/document'), {
   dismiss: ({ close }) => close(),
   anchor: ({ file }) => file.anchor,
   modal: ({ file }) => !!file.doc,
 });
 const BuildEditor = retryableDialog(
   '插件自动化',
-  () => import('../components/automations/editor'),
+  () => import('../features/automations/components/editor'),
   ({ close }) => close(),
 );
 const PluginTask = retryableDialog(
   '插件任务',
-  () => import('./task'),
+  () => import('./workspace/task'),
   ({ close }) => close(),
 );
 function StatusItem({
@@ -207,6 +210,29 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     // the accepted selection before requesting its plugin permissions.
     if (!starting && !shell.workspaceBusy) void refreshPlugins();
   }, [starting, path, shell.workspace.branch, shell.workspaceBusy]);
+  // Commit the rail selection and the usable search field in the same render.
+  // Cards and details can arrive later without replacing the field.
+  const [opening, setOpening] = useState<{
+    path: string;
+    page: typeof shell.automationPage | typeof shell.pluginPage;
+    settings: boolean;
+    rail: boolean;
+    search: string;
+    failed?: boolean;
+  }>();
+  const showMarket = useEffectEvent((rail: boolean, search: string) => {
+    setOpening(undefined);
+    suggestSearch(search);
+    actions.openSettings('plugins', null, rail ? railTarget : undefined);
+  });
+  const openMarket = useEffectEvent((rail: boolean, search = '') => {
+    preloadMarket();
+    if (rail ? pluginCenterPage.cached : settingsPage.cached) {
+      showMarket(rail, search);
+    } else {
+      setOpening({ path, page: shell.automationPage ?? shell.pluginPage, settings: shell.settingsOpen, rail, search });
+    }
+  });
   useEffect(() => {
     function builtin(action: string) {
       switch (action) {
@@ -298,7 +324,7 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
           // Commit navigation once, before activation. Finishing a start must never
           // reopen a closed panel or override the user's next selection.
           openPanel(intent.item.id, intent.kind === 'page');
-          if (m.main) {
+          if (m.main && install.trusted && !install.workerRecovery?.paused) {
             try {
               await startWorker();
             } catch (error) {
@@ -407,6 +433,10 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     }
     const off = events.pluginSignaled.on((signal) => void proposal(signal).catch((e) => actions.notifyToast(pluginError(e))));
     const remove = onPluginIntent((intent) => {
+      if (intent.kind === 'market') {
+        openMarket(true, intent.search);
+        return true;
+      }
       const navigation = intent.kind === 'page' || intent.kind === 'panel';
       if (
         (!navigation && (busy.current || !!build)) ||
@@ -444,44 +474,38 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
     build,
     task,
   ]);
-  // A hidden rail entry routes through Settings. Keep the workspace mounted
-  // until that module is ready. Further interaction cancels the navigation,
-  // while the in-flight import can still be reused on the next shortcut.
-  const [openingSettings, setOpeningSettings] = useState<{
-    path: string;
-    page: typeof shell.automationPage | typeof shell.pluginPage;
-    settings: boolean;
-  }>();
   if (
-    openingSettings &&
-    (showPlugins ||
-      path !== openingSettings.path ||
-      (shell.automationPage ?? shell.pluginPage) !== openingSettings.page ||
-      shell.settingsOpen !== openingSettings.settings)
+    opening &&
+    ((!opening.rail && showPlugins) ||
+      path !== opening.path ||
+      (shell.automationPage ?? shell.pluginPage) !== opening.page ||
+      shell.settingsOpen !== opening.settings)
   ) {
-    setOpeningSettings(undefined);
+    setOpening(undefined);
   }
   useEffect(() => {
-    if (!openingSettings) return;
+    if (!opening || opening.failed) return;
     let active = true;
     const cancel = () => {
       active = false;
-      setOpeningSettings(undefined);
+      setOpening(undefined);
     };
     const key = (event: KeyboardEvent) => {
       if (!event.repeat && !pluginMarketShortcut(event) && !['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)) cancel();
     };
     window.addEventListener('pointerdown', cancel, true);
     window.addEventListener('keydown', key, true);
+    window.addEventListener('input', cancel, true);
     window.addEventListener('blur', cancel);
-    void settingsPage.load().then(
+    const page = opening.rail ? pluginCenterPage : settingsPage;
+    void page.load().then(
       () => {
         if (!active) return;
-        cancel();
-        actions.openSettings('plugins', null);
+        showMarket(opening.rail, opening.search);
       },
       () => {
         if (!active) return;
+        if (opening.rail) return setOpening({ ...opening, failed: true });
         cancel();
         actions.notifyToast('无法打开插件设置，请重试。');
       },
@@ -490,9 +514,10 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
       active = false;
       window.removeEventListener('pointerdown', cancel, true);
       window.removeEventListener('keydown', key, true);
+      window.removeEventListener('input', cancel, true);
       window.removeEventListener('blur', cancel);
     };
-  }, [actions, openingSettings]);
+  }, [actions, opening]);
   useEffect(() => {
     const bindings = contributions(snapshot, 'keybindings');
     function keydown(event: KeyboardEvent) {
@@ -511,14 +536,7 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
         return;
       if (market) {
         event.preventDefault();
-        preloadMarket();
-        if (showPlugins || settingsPage.cached) actions.openSettings('plugins', null, showPlugins ? railTarget : undefined);
-        else
-          setOpeningSettings({
-            path,
-            page: shell.automationPage ?? shell.pluginPage,
-            settings: shell.settingsOpen,
-          });
+        openMarket(showPlugins);
         return;
       }
       // Work owns its configured bindings even when the plugin listener was registered first.
@@ -549,14 +567,30 @@ export function PluginRuntime({ catalog }: { catalog: WorktreeCatalog }) {
   return (
     <>
       {dialog}
-      {openingSettings && (
-        <div
-          role="status"
-          aria-label="正在打开插件设置"
-          className="motion-safe:animate-in motion-safe:fade-in pointer-events-none fixed inset-x-0 top-(--app-header-height) z-50 motion-safe:[animation-delay:180ms] motion-safe:[animation-fill-mode:backwards]"
-        >
-          <div className="plugin-skeleton-bar h-0.5" />
-        </div>
+      {opening?.failed ? (
+        <Dialog open onOpenChange={(open) => !open && setOpening(undefined)}>
+          <DialogContent aria-describedby={undefined} showClose={false} className="max-w-sm">
+            <DialogTitle className="sr-only">插件中心加载失败</DialogTitle>
+            <PageState state="error" title="插件中心加载失败" description="请重试加载。当前工作区仍可使用。">
+              <Button type="button" variant="outline" size="sm" onClick={() => setOpening({ ...opening, failed: false })}>
+                重试
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setOpening(undefined)}>
+                关闭
+              </Button>
+            </PageState>
+          </DialogContent>
+        </Dialog>
+      ) : (
+        opening && (
+          <div
+            role="status"
+            aria-label={opening.rail ? '正在打开插件中心' : '正在打开插件设置'}
+            className="motion-safe:animate-in motion-safe:fade-in pointer-events-none fixed inset-x-0 top-(--app-header-height) z-50 motion-safe:[animation-delay:180ms] motion-safe:[animation-fill-mode:backwards]"
+          >
+            <div className="plugin-skeleton-bar h-0.5" />
+          </div>
+        )
       )}
       {file && <DocumentSurface file={file} close={() => setFile(undefined)} />}
       {build && (

@@ -13,7 +13,7 @@ import (
 
 func TestDesktopSandboxGrant(t *testing.T) {
 	root := t.TempDir()
-	for file, source := range map[string]string{"work-plugin.json": `{"manifestVersion":2,"id":"test-desktop","publisher":"local","name":"本机应用测试","version":"0.1.0","execution":"sandboxed-ui","engines":{"work":">=1.7.0"},"capabilities":["testing:desktop","chat:read"],"contributes":{"panels":[{"id":"desktop","title":"侧栏","entry":"panel.html","frame":"iframe"}]},"leftSidebar":[{"panel":"desktop","title":"整页","entry":"page.html"}]}`, "panel.html": "<body>panel</body>", "page.html": "<body>page</body>"} {
+	for file, source := range map[string]string{"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"test-desktop","publisher":"local","name":"本机应用测试","version":"0.1.0","execution":"sandboxed-ui","engines":{"work":">=0.1.0"},"capabilities":["testing:desktop","chat:read"],"contributes":{"panels":[{"id":"desktop","title":"侧栏","entry":"panel.html","frame":"iframe"}]},"leftSidebar":[{"panel":"desktop","title":"整页","entry":"page.html"}]}`, "panel.html": "<body>panel</body>", "page.html": "<body>page</body>"} {
 		if e := os.WriteFile(filepath.Join(root, file), []byte(source), 0600); e != nil {
 			t.Fatal(e)
 		}
@@ -58,7 +58,7 @@ func TestDesktopSandboxGrant(t *testing.T) {
 		t.Fatal("desktop permission was not enabled by default", v, err)
 	}
 	for _, capability := range []string{desktopTestCapability, "chat:read"} {
-		if err := s.grantLocked(3, ref, capability, "", false); err != nil {
+		if err := s.grantLocked(3, ref, capability, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,13 +70,13 @@ func TestDesktopSandboxGrant(t *testing.T) {
 			t.Fatal("grant bypass: ", method)
 		}
 	}
-	if err = s.grantLocked(3, ref, desktopTestCapability, "", true); err != nil {
+	if err = s.grantLocked(3, ref, desktopTestCapability, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := call(frame, "leftSidebar", "drafts.importSelection", req); err == nil {
 		t.Fatal("draft without chat grant")
 	}
-	if err = s.grantLocked(3, ref, "chat:read", "", true); err != nil {
+	if err = s.grantLocked(3, ref, "chat:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if value, err := call(frame, "leftSidebar", "drafts.importSelection", req); err != nil || value != true {
@@ -85,7 +85,7 @@ func TestDesktopSandboxGrant(t *testing.T) {
 	if _, err := call(panel, "panels", "drafts.importSelection", req); err == nil {
 		t.Fatal("panel requested selected text")
 	}
-	if err = s.grantLocked(3, ref, "chat:read", "", false); err != nil {
+	if err = s.grantLocked(3, ref, "chat:read", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := call(frame, "leftSidebar", "drafts.importSelection", req); err == nil {
@@ -122,7 +122,7 @@ func TestDesktopSandboxGrant(t *testing.T) {
 	if owner.Valid() {
 		t.Fatal("cached page retained grant")
 	}
-	if err = s.grantLocked(3, ref, desktopTestCapability, "", false); err != nil {
+	if err = s.grantLocked(3, ref, desktopTestCapability, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := call(frame, "leftSidebar", "assets.list", req); err == nil {

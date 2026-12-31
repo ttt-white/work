@@ -71,9 +71,7 @@ func TestDesktopNativeBridge(t *testing.T) {
  const panel=await call('Methods',ref,'panels','desktop',side);
  check(methods.includes('testing.runs.start') && panel.filter(m=>m.startsWith('testing.')).sort().join(',')==='testing.runs.get,testing.runs.stop','surface methods');
  const host=async (method,params={},sidebar=false)=>JSON.parse(await call('FrameCall',ref,sidebar?'panels':'leftSidebar',sidebar?side:page,'testing.'+method,JSON.stringify({kind:'desktop',...params})));
- check(!(await host('desktop.status')).granted,'unexpected initial grant');
- await call('Grant',ref,'testing:desktop',project,true);
- check((await host('desktop.status')).granted,'missing project grant');
+ check((await host('desktop.status')).granted,'missing default desktop grant');
  const steps=[['fill','测试名称','样例'],['down','纵向滚动条'],['right','横向滚动条'],['press','提交测试'],['check','操作通过']].map(([action,name,value=''],i)=>({action,name,value,line:i+1}));
  const saved=await host('assets.save',{name:'五步验证',steps:steps.map(({action,name})=>({action,name}))});
  check(saved.revision===1&&!JSON.stringify(saved).includes('样例'),'saved input');
@@ -110,7 +108,7 @@ func TestDesktopNativeBridge(t *testing.T) {
  check(replay.total===5&&!/样例|工作台专用测试窗口|测试名称|提交测试/.test(JSON.stringify({run,replay})),'unsafe history');
  await call('HideDesktopFrame',page);
  check((await host('runs.get',{requestId:'native-approve-01'})).runId===runId,'read-only recovery');
- await call('Grant',ref,'testing:desktop',project,false);
+ await call('Grant',ref,'testing:desktop',false);
  let denied=false;try{await host('reports.list')}catch{denied=true}check(denied,'history after revocation');
  await call('Manage',key,hash,'uninstall');
  return true;
@@ -118,5 +116,5 @@ func TestDesktopNativeBridge(t *testing.T) {
 	if err != nil || result != true {
 		t.Fatalf("MyGo fixture failed: %v %v", result, err)
 	}
-	t.Log("MyGo folder install, project grant, cancel, five Accessibility actions, side panel, replay, revoke and uninstall passed")
+	t.Log("MyGo folder install, default grant, cancel, five Accessibility actions, side panel, replay, revoke and uninstall passed")
 }

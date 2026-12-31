@@ -6,7 +6,7 @@ import (
 )
 
 func TestAutomationActionDeclarations(t *testing.T) {
-	const manifest = `{"manifestVersion":2,"id":"actions","name":"Actions","version":"1.0.0","engines":{"work":">=1.4.0"},"execution":"sandboxed-ui","capabilities":["storage:own"],"contributes":{"panels":[{"id":"example","title":"Demo","entry":"panel.html","frame":"iframe"}]},"automationActions":[`
+	const manifest = `{"manifestVersion":0,"pluginApi":0,"id":"actions","name":"Actions","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"sandboxed-ui","capabilities":["storage:own"],"contributes":{"panels":[{"id":"example","title":"Demo","entry":"panel.html","frame":"iframe"}]},"automationActions":[`
 	const receive = `{"id":"receipt","title":"保存结果","handler":"storage.receive"}`
 	for name, actions := range map[string]string{
 		"valid":              receive,

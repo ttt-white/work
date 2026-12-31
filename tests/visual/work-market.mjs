@@ -8,7 +8,7 @@ import { sampleCatalog } from '../browser/support/plugin-catalog.mjs';
 import { previewPage } from '../browser/support/preview.mjs';
 
 const engine = process.env.WORK_PREVIEW_BROWSER === 'chromium' ? 'chromium' : 'webkit';
-const output = process.env.WORK_PLUGIN_SHOTS ?? 'build/plugin-validation/market-' + engine;
+const output = process.env.WORK_PLUGIN_SHOTS ?? 'reports/ui/plugin-validation/market-' + engine;
 const baseline = process.env.WORK_PLUGIN_BASELINE;
 if (baseline) assert.notEqual(resolve(output), resolve(baseline), '截图输出目录必须与基准目录分开');
 

@@ -15,7 +15,7 @@ import (
 func reactSource(t *testing.T, worker bool) plugins.Source {
 	t.Helper()
 	src := pluginFeatureSource(t)
-	manifest := strings.NewReplacer("sandboxed-ui", "trusted-ui", "1.5.0", "1.6.0", `"entry":"page.html"`, `"entry":"page.mjs","frame":"react"`, `"defaultEnabled":false`, `"defaultEnabled":true`).Replace(featureManifest)
+	manifest := strings.NewReplacer("sandboxed-ui", "trusted-ui", `"entry":"page.html"`, `"entry":"page.mjs","frame":"react"`, `"defaultEnabled":false`, `"defaultEnabled":true`).Replace(featureManifest)
 	if worker {
 		manifest = strings.Replace(manifest, `"trusted-ui"`, `"trusted-worker","main":"worker.mjs"`, 1)
 	}

@@ -154,7 +154,7 @@ type ExecutionTaskFeed struct {
 func (o *orchestrationStore) executionBusy() int {
 	busy := 0
 	for id, l := range o.live {
-		if r := o.runs[id]; r != nil && r.Execution != nil {
+		if r := o.runs[id]; r != nil && r.Execution.current() {
 			busy += l.busyCount()
 		}
 	}
@@ -188,6 +188,9 @@ func (o *orchestrationStore) touchExecution(dispatch string) {
 	o.executionVersions[dispatch] = o.executionCursor
 }
 func (o *orchestrationStore) touchExecutionRun(r *OrchestrationRun) {
+	if r == nil || !r.Execution.current() {
+		return
+	}
 	for _, worker := range r.Workers {
 		o.touchExecution(worker.DispatchID)
 	}
@@ -205,7 +208,7 @@ func (o *orchestrationStore) executionCandidates(window int) map[string]bool {
 	var runs []*OrchestrationRun
 	for id, live := range o.live {
 		r := o.runs[id]
-		if r != nil && r.Execution != nil && !r.Execution.Scheduled && r.CompletedAt == 0 && live.executionWindow != nil && *live.executionWindow == window && !live.cancelled && !o.dirty[id] {
+		if r != nil && r.Execution.current() && !r.Execution.Scheduled && r.CompletedAt == 0 && live.executionWindow != nil && *live.executionWindow == window && !live.cancelled && !o.dirty[id] {
 			runs = append(runs, r)
 		}
 	}
@@ -259,9 +262,7 @@ func (b *ExecutionService) ListReadyTasks(ctx context.Context, tracked []string)
 	if _, err := b.app.orchestrationLocked(); err != nil {
 		return nil, err
 	}
-	rows := o.executionTasksLocked(window, "", tracked, nil, b.pluginKey).Tasks
-	rows = slices.DeleteFunc(rows, func(row ExecutionTaskBinding) bool { return o.runs[row.Ref.RunID].Execution.PluginKey != b.pluginKey })
-	return rows, nil
+	return o.executionTasksLocked(window, "", tracked, nil, b.pluginKey).Tasks, nil
 }
 
 type ExecutionTaskPage struct {
@@ -284,16 +285,16 @@ func (b *ExecutionService) ReadTaskHistory(ctx context.Context, topic, beforeRun
 		return ExecutionTaskPage{}, err
 	}
 	before := o.runs[beforeRun]
-	if beforeRun != "" && (before == nil || before.Execution == nil || before.Execution.TopicID != topic || before.Execution.PluginKey != b.pluginKey) {
+	if beforeRun != "" && (before == nil || !before.Execution.ownedBy(b.pluginKey) || before.Execution.TopicID != topic) {
 		return ExecutionTaskPage{}, errRunGone
 	}
 	return o.executionTasksLocked(workspaceWindowID(ctx), topic, nil, before, b.pluginKey), nil
 }
 
-func (o *orchestrationStore) executionTasksLocked(window int, topic string, tracked []string, before *OrchestrationRun, owners ...string) ExecutionTaskPage {
+func (o *orchestrationStore) executionTasksLocked(window int, topic string, tracked []string, before *OrchestrationRun, owner string) ExecutionTaskPage {
 	runs := []*OrchestrationRun{}
 	for _, r := range o.runs {
-		if r.Execution == nil || len(owners) > 0 && r.Execution.PluginKey != owners[0] || topic != "" && r.Execution.TopicID != topic || before != nil && executionOrder(r, before) >= 0 || topic == "" && r.CompletedAt > 0 && !slices.Contains(tracked, r.ID) {
+		if !r.Execution.ownedBy(owner) || topic != "" && r.Execution.TopicID != topic || before != nil && executionOrder(r, before) >= 0 || topic == "" && r.CompletedAt > 0 && !slices.Contains(tracked, r.ID) {
 			continue
 		}
 		runs = append(runs, r)
@@ -371,9 +372,19 @@ func (o *orchestrationStore) executionTasksLocked(window int, topic string, trac
 	}
 	return ExecutionTaskPage{Tasks: out, More: more}
 }
+
+// Check the owner before resolving task or dispatch IDs. All plugin-facing
+// operations return errRunGone for both foreign runs and archived protocols.
+func (o *orchestrationStore) ownedExecutionTask(ref ExecutionTaskRef, owner string) (*OrchestrationRun, int, error) {
+	if r := o.runs[ref.RunID]; r == nil || !r.Execution.ownedBy(owner) {
+		return nil, -1, errRunGone
+	}
+	return o.executionTask(ref)
+}
+
 func (o *orchestrationStore) executionTask(ref ExecutionTaskRef) (*OrchestrationRun, int, error) {
 	r := o.runs[ref.RunID]
-	if r == nil || r.Execution == nil {
+	if r == nil || !r.Execution.current() {
 		return nil, -1, errRunGone
 	}
 	i := r.taskIndex(ref.TaskID)
@@ -410,10 +421,7 @@ func (b *ExecutionService) ConfirmPaneReady(ctx context.Context, ref ExecutionTa
 	o := &b.app.orchestration
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	r, i, err := o.executionTask(ref)
-	if err == nil && r.Execution.PluginKey != b.pluginKey {
-		err = errRunGone
-	}
+	r, i, err := o.ownedExecutionTask(ref, b.pluginKey)
 	if err != nil {
 		return false, err
 	}
@@ -494,7 +502,7 @@ func (b *ExecutionService) ReadTaskFeed(ctx context.Context, refs []ExecutionTas
 			continue
 		}
 		r := o.runs[ref.RunID]
-		if r == nil || r.Execution == nil || r.Execution.PluginKey != b.pluginKey {
+		if r == nil || !r.Execution.ownedBy(b.pluginKey) {
 			continue
 		}
 		d := r.dispatch(ref.DispatchID)
@@ -618,10 +626,7 @@ func (b *ExecutionService) ControlTask(ctx context.Context, c ExecutionControl) 
 	if _, err := s.orchestrationLocked(); err != nil {
 		return err
 	}
-	r, i, err := o.executionTask(c.Ref)
-	if err == nil && r.Execution.PluginKey != b.pluginKey {
-		err = errRunGone
-	}
+	r, i, err := o.ownedExecutionTask(c.Ref, b.pluginKey)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,12 +15,105 @@ import (
 	"ttjl/work/internal/plugins"
 )
 
+func TestPluginModelPanelAccess(t *testing.T) {
+	ctx := t.Context()
+	s := pluginTestService(t)
+	m := pluginInstallSource(t, s, reactSource(t, true)).Manifest
+	ref := pluginTestRef(s, 7, m.Key)
+	scope := s.scope(7)
+	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	const iframe, react = "model-iframe-panel", "model-react-page"
+	s.mu.Lock()
+	methods, err := s.methodsLocked(7, ref, "panels", "build", iframe)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, err := s.reactPanel(ctx, 7, ref, "leftSidebar", "build", react)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(scope pluginScope, instance, method, raw string) (any, error) {
+		surface := "panels"
+		if instance == react {
+			surface = "leftSidebar"
+		}
+		return s.host(ctx, scope, m.Key, m.Hash, surface, instance, method, []byte(raw), nil)
+	}
+	s.app.Models.Models = []Model{{Agent: "pi", Value: "mock/test", Label: "测试", Default: true, Efforts: []string{"high"}}, {Agent: "unknown", Value: "hidden"}}
+	want := Frame{"agent": "pi", "model": "mock/test", "label": "测试", "default": true}
+	for id, available := range map[string][]string{iframe: methods, react: module.Methods} {
+		if !slices.Contains(available, pluginModelList) || slices.Contains(available, pluginModelBegin) != (id == iframe) || slices.Contains(available, pluginModelGenerate) != (id == iframe) {
+			t.Fatalf("%s: unexpected model methods %v", id, available)
+		}
+		result, err := call(scope, id, pluginModelList, "{}")
+		rows, ok := result.([]Frame)
+		if err != nil || !ok || len(rows) != 1 || !maps.Equal(rows[0], want) {
+			t.Fatalf("%s: expected public catalog only, got %v, %v", id, result, err)
+		}
+		if _, err := call(s.scope(8), id, pluginModelList, "{}"); err == nil {
+			t.Fatalf("%s: accepted another window's instance", id)
+		}
+	}
+	const other = "other-window-iframe"
+	s.mu.Lock()
+	_, err = s.methodsLocked(8, pluginTestRef(s, 8, m.Key), "panels", "build", other)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(s.scope(8), other, pluginModelList, "{}"); err == nil {
+		t.Fatal("project Worker served a panel from a different window")
+	}
+	if _, err := call(scope, react, "storage.set", `{"key":"model","value":{"source":"work","agent":"pi","model":"mock/test"}}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{pluginModelBegin, pluginModelGenerate} {
+		if _, err := call(scope, react, method, `{"key":"model","agent":"pi","model":"mock/test","prompt":"test"}`); err == nil {
+			t.Fatalf("React page obtained %s", method)
+		}
+	}
+	s.mu.Lock()
+	err = s.manageLocked(m.Key, m.Hash, "untrust-react")
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(scope, react, pluginModelList, "{}"); err == nil {
+		t.Fatal("React page retained model access after revocation")
+	}
+	if _, err := call(scope, iframe, pluginModelList, "{}"); err != nil {
+		t.Fatalf("revoking React trust affected the iframe: %v", err)
+	}
+	s.mu.Lock()
+	s.stopLocked(m.Key)
+	s.mu.Unlock()
+	if _, err := call(scope, iframe, pluginModelList, "{}"); err == nil || !strings.Contains(err.Error(), "后台未运行") {
+		t.Fatalf("missing reason when the worker is stopped: %v", err)
+	}
+	if err := s.startWorker(ctx, 7, ref, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(scope, iframe, pluginModelList, "{}"); err != nil {
+		t.Fatalf("model list did not recover after restart: %v", err)
+	}
+	s.app.Projects.Mu.Lock()
+	s.app.Projects.Current = s.app.Projects.Paths[1]
+	s.app.Projects.bumpSelection(7)
+	s.app.Projects.Mu.Unlock()
+	if _, err := call(scope, iframe, pluginModelList, "{}"); err == nil {
+		t.Fatal("old panel retained model access after project change")
+	}
+}
+
 func TestPluginModelReview(t *testing.T) {
 	ctx := t.Context()
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	for file, text := range map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"test-model","name":"模型测试","version":"1.0.0","engines":{"work":">=1.5.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["agent:launch"],"contributes":{"panels":[{"id":"chat","title":"模型","entry":"panel.html"}]},"leftSidebar":[{"panel":"chat","title":"模型"}]}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"test-model","name":"模型测试","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["agent:launch"],"contributes":{"panels":[{"id":"chat","title":"模型","entry":"panel.html"}]},"leftSidebar":[{"panel":"chat","title":"模型"}]}`,
 		"panel.html":       "<main>test</main>", "worker.mjs": "export function activate() {}",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0600); err != nil {
@@ -186,7 +280,7 @@ func TestPluginModelLinkedAndProjectSelection(t *testing.T) {
 	s := pluginTestService(t)
 	dir := t.TempDir()
 	for file, text := range map[string]string{
-		"work-plugin.json": `{"manifestVersion":2,"id":"test-linked","name":"项目测试","version":"1.0.0","engines":{"work":">=1.5.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["workspace:read","storage:own","agent:launch"],"contributes":{"panels":[{"id":"chat","title":"模型","entry":"panel.html"}]},"leftSidebar":[{"panel":"chat","title":"模型"}]}`,
+		"work-plugin.json": `{"manifestVersion":0,"pluginApi":0,"id":"test-linked","name":"项目测试","version":"1.0.0","engines":{"work":">=0.1.0"},"execution":"trusted-worker","main":"worker.mjs","capabilities":["workspace:read","storage:own","agent:launch"],"contributes":{"panels":[{"id":"chat","title":"模型","entry":"panel.html"}]},"leftSidebar":[{"panel":"chat","title":"模型"}]}`,
 		"panel.html":       "<main>test</main>", "worker.mjs": "export function activate() {}",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0600); err != nil {
@@ -196,7 +290,7 @@ func TestPluginModelLinkedAndProjectSelection(t *testing.T) {
 	m := pluginInstallSource(t, s, plugins.Source{Kind: "folder", Path: dir}).Manifest
 	ref := pluginTestRef(s, 7, m.Key)
 	scope := s.scope(7)
-	if err := s.grantLocked(7, ref, "workspace:read", "", true); err != nil {
+	if err := s.grantLocked(7, ref, "workspace:read", true); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(availableMethods("worker", s.db.Installed[m.Key]), pluginProjectLinked) {

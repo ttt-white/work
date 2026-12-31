@@ -24,7 +24,7 @@ const (
 // doesn't implement is unavailable even to a fully trusted Worker.
 var pluginHostCapabilities = map[string]string{
 	"execution.verification.read": "agent:launch", "execution.verification.decide": "agent:launch", "execution.verification.retry": "agent:launch",
-	"service.presentation": "storage:own", "execution.sessions": "chat:read", "service.paths": "storage:own", "service.badge": "storage:own", "service.subscribe": "storage:own", "execution.delivery": "agent:launch", "service.migrate": "storage:own",
+	"service.presentation": "storage:own", "execution.sessions": "chat:read", "service.paths": "storage:own", "service.badge": "storage:own", "service.subscribe": "storage:own", "execution.delivery": "agent:launch",
 	"execution.changes": "agent:launch", "execution.catalog": "agent:launch", "execution.scope": "agent:launch", "execution.resolve": "agent:launch", "execution.prepare": "agent:launch", "execution.start": "agent:launch", "execution.generate": "agent:launch", "execution.tasks": "agent:launch", "execution.topicTasks": "agent:launch", "execution.history": "agent:launch", "execution.ready": "agent:launch", "execution.feed": "agent:launch", "execution.control": "agent:launch", "execution.snapshots": "agent:launch", "execution.snapshot": "agent:launch", "execution.retryCandidates": "agent:launch", "execution.retryReadonly": "agent:launch", "plugins.queries": "agent:launch", "plugins.query": "agent:launch",
 
 	pluginModelList: "agent:launch", pluginModelBegin: "agent:launch", pluginModelGenerate: "agent:launch",
@@ -72,6 +72,12 @@ func availableMethods(surface string, i PluginInstall) []string {
 		}
 	}
 	for k, cap := range pluginHostCapabilities {
+		if (strings.HasPrefix(k, "service.") || strings.HasPrefix(k, "execution.") || strings.HasPrefix(k, "plugins.")) && i.Current.Manifest.Service == nil {
+			continue
+		}
+		if k == "execution.sessions" && !canListPluginSessions(i) {
+			continue
+		}
 		if pluginModelMethod(k) && (!isPanelSurface(surface) || !i.Trusted || i.Current.Manifest.Execution != "trusted-worker" || k == pluginModelBegin && !i.has("storage:own")) {
 			continue
 		}
@@ -114,6 +120,8 @@ func (s *PluginService) FrameCall(ctx context.Context, ref PluginRef, surface, i
 	var v any
 	if method == "work.reviewWebTest" {
 		v, err = s.resolveWebReview(ctx, scope, ref, instance, surface, raw)
+	} else if method == "work.resolveSession" {
+		v, err = s.resolvePluginSession(ctx, scope, ref, instance, surface, raw)
 	} else {
 		v, err = s.host(ctx, scope, ref.Key, ref.Hash, surface, instance, method, []byte(raw), nil)
 	}
@@ -168,7 +176,16 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		return nil, errors.New("后台插件动作不能调用此接口")
 	}
 	w := s.workers[key]
-	if err != nil || (caller == nil || !caller.application) && s.scope(scope.window) != scope || caller != nil && (caller != w || w.ctx.Err() != nil) || ctx.Err() != nil {
+	if err != nil || caller != nil && (caller != w || w.ctx.Err() != nil || !i.Trusted) || ctx.Err() != nil {
+		s.mu.Unlock()
+		return nil, errPluginChanged
+	}
+	if token, _ := ctx.Value(pluginConnectionKey{}).(string); caller != nil && token != "" {
+		if !caller.validConnectionLocked(token) {
+			s.mu.Unlock()
+			return nil, errPluginChanged
+		}
+	} else if (caller == nil || !caller.application || scope.window != -1) && s.scope(scope.window) != scope {
 		s.mu.Unlock()
 		return nil, errPluginChanged
 	}
@@ -178,7 +195,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 	}
 	instance := entry
 	provider := ""
-	var providerContext context.Context
+	var connection pluginConnection
 	if caller == nil {
 		frame, ok := s.frames[entry]
 		if !ok || frame.scope != scope || frame.surface != surface || frame.key != key || frame.hash != hash || frame.react && !i.trustsReact() {
@@ -186,7 +203,14 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 			return nil, errPluginChanged
 		}
 		provider = frame.chatProvider
-		providerContext = frame.chatContext
+		if method == "plugin.request" && frame.sessions != nil {
+			// panelCall keeps this context on the host side of the Worker connection.
+			ctx = context.WithValue(ctx, pluginSessionFrameKey{}, frame.sessions)
+		}
+		if method == "plugin.request" || method == "chat.provider" {
+			connection = s.panelConnectionLocked(ctx, key, scope)
+			connection.instance, connection.lifetime = instance, frame.workerContext
+		}
 		if method == "chat.provider" && provider == "" || provider != "" && method != "chat.provider" && !pluginModelMethod(method) {
 			s.mu.Unlock()
 			return nil, errors.New("声明式聊天只能访问绑定的 provider 和宿主模型")
@@ -347,11 +371,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		}
 		origin := workerPanel(entry, surface)
 		origin["instance"] = instance
-		callCtx, cancel := context.WithCancel(ctx)
-		off := context.AfterFunc(providerContext, cancel)
-		defer cancel()
-		defer off()
-		raw, err := w.panelCall(callCtx, scope, "panel.request", map[string]any{"name": "work.chat." + provider, "input": p.Input, "panel": origin})
+		raw, err := w.callFromPanel(connection, "panel.request", map[string]any{"name": "work.chat." + provider, "input": p.Input, "panel": origin})
 		if err != nil {
 			return nil, err
 		}
@@ -364,7 +384,7 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		if w == nil || !w.application && w.scope != scope {
 			return nil, errWorkerStopped
 		}
-		return w.panelCall(ctx, scope, "panel.request", map[string]any{"name": p.Name, "input": p.Input, "panel": workerPanel(entry, surface)})
+		return w.callFromPanel(connection, "panel.request", map[string]any{"name": p.Name, "input": p.Input, "panel": workerPanel(entry, surface)})
 	case "notifications.show":
 		if p.Title == "" || len(p.Title) > 256 || len(p.Body) > 1024 || !mygo.NotificationsSupported() {
 			return map[string]bool{"delivered": false}, nil

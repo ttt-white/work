@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  /*__HOST__*/
   for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'open']) {
     try { Object.defineProperty(window, name, {value: undefined, writable: false, configurable: false}); } catch {}
   }
@@ -16,19 +17,19 @@
     for (const fn of listeners.get(name) || []) await fn(value);
   }
   function post() {} // View state stays in this ephemeral page.
-  async function request(endpoint, body) {
-    const response = await fetch('/__work/'+endpoint, body === undefined ? {} : {method: 'POST', body});
+  async function request(endpoint, body, signal) {
+    const response = await fetch('/__work/'+endpoint, body === undefined ? {signal} : {method: 'POST', body, signal});
     if (!response.ok) throw Error((await response.text()).slice(0, 1024) || '操作未完成');
     return response;
   }
-  async function call(method, edit) {
+  async function call(method, edit, options) {
     if (method !== 'editor.applyEdit' || !latest || latest.readOnly || edit?.baseVersion !== latest.version || edit?.content?.kind !== latest.content.kind) throw Error('编辑请求无效');
     const {kind, bytes, text} = edit.content;
     if (kind === 'bytes' ? !(bytes instanceof ArrayBuffer) : typeof text !== 'string') throw Error('无效的文件内容');
-    await request('edit', kind === 'bytes' ? bytes : new TextEncoder().encode(text));
+    await request('edit', kind === 'bytes' ? bytes : new TextEncoder().encode(text), options?.signal);
     return {ok: true};
   }
-  const work = {api: Object.freeze({major: 1, minor: 0}), locale: 'zh-CN', surface: C.surface, on, host: Object.freeze({has: key => key === 'editor.applyEdit', call})};
+  const work = {api: Object.freeze(/*__API__*/), locale: 'zh-CN', surface: C.surface, on, host: createPluginHost(key => key === 'editor.applyEdit' && !!latest && !latest.readOnly, call)};
   /*__DOCUMENT__*/
   Object.defineProperty(window, 'work', {value: Object.freeze(work)});
   const flush = async () => { await emit('editor.flush'); return true; };

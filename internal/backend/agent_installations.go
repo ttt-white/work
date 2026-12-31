@@ -13,7 +13,7 @@ import (
 
 // Commands and package identities are bundled, never accepted from a WebView.
 //
-//go:embed agent_installations.json
+//go:embed assets/data/agent_installations.json
 var installationJSON []byte
 
 type agentInstallMethod struct {

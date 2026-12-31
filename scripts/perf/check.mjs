@@ -1,6 +1,6 @@
 // Run each phase serially so compilation cannot inflate the timing samples.
 import { execFileSync } from 'node:child_process';
-import { globSync } from 'node:fs';
+import { platforms } from '../release/catalog.mjs';
 import { option } from './report.mjs';
 
 const pnpm = process.env.npm_execpath;
@@ -17,10 +17,10 @@ if (!Number.isSafeInteger(+count) || +count < 1 || (release && +count < 20))
   throw Error('Invalid --samples. Release startup tests need 20 or more samples.');
 task('generate');
 task('lint');
-node('--experimental-strip-types', '--test', ...globSync('tests/*.test.mts').sort());
-exec('go', ['test', ...(release ? ['./...'] : ['./internal/...', './scripts/pack-frontend'])]);
+task('test:unit');
+exec('go', ['test', ...(release ? ['./...'] : ['./internal/...', './scripts/build/pack-frontend'])]);
 if (release) {
-  task('build', '-platform', 'darwin/arm64,darwin/universal,windows/amd64,windows/arm64,linux/amd64');
+  task('build', '-platform', platforms.map(({ os, arch }) => os + '/' + arch).join(','));
   task('check:windows');
   task('build:mobile');
   task('compress:mobile');
@@ -30,7 +30,8 @@ if (release) {
   task('size:check', '--resources-only');
 }
 task('analyze');
-node('--test', '--test-concurrency=1', ...(release ? globSync('tests/browser/*.mjs').sort() : ['tests/browser/performance.mjs']));
+if (release) task('test:browser');
+else node('--test', '--test-concurrency=1', 'tests/browser/app/performance.test.mjs');
 task('perf:startup', '--samples=' + count, ...(release ? [] : ['--files=300']));
 task('perf:chat', '--samples=' + (release ? 5 : count), ...(release ? [] : ['--messages=1000']));
 task('perf:desktop');

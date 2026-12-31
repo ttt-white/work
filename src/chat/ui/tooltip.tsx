@@ -2,8 +2,8 @@
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import { Tooltip, TooltipTrigger, TooltipContent } from './tooltip-base';
-import { withShortcut, type ShortcutId } from '../lib/keyboard-bindings';
-import { useKeyboardBindings } from '../lib/use-keyboard-bindings';
+import { withShortcut, type ShortcutId } from '../shared/lib/keyboard-bindings';
+import { useKeyboardBindings } from '../shared/lib/use-keyboard-bindings';
 export * from './tooltip-base';
 
 export type ButtonHint = {

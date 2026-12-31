@@ -10,23 +10,29 @@ import (
 )
 
 func TestTaskDraft(t *testing.T) {
-	tree, err := ReadTree("../../tests/fixtures/plugins/test-task", false)
+	files, err := StarterFiles("notes", "便签", "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	tree := &Tree{Files: map[string][]byte{}}
+	for path, data := range files {
+		if name, ok := strings.CutPrefix(path, "src/"); ok {
+			tree.Files[name] = data
+		}
 	}
 	m, err := Parse(tree, "local")
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := m.Draft("task", "{{branch}}", "", "private", map[string]string{"instruction": `"测试"`})
+	draft, err := m.Draft("summarize", "{{branch}}", "", "private", map[string]string{"instruction": `"测试"`})
 	if err != nil || draft != "测试\n\n{{branch}}" {
 		t.Fatal(draft, err)
 	}
 }
 
 func TestWorkManifest(t *testing.T) {
-	const work = `{"manifestVersion":2,"id":"notes","name":"便签","version":"1.0.0","execution":"sandboxed-ui",
-		"engines":{"work":">=1.4.0"},"capabilities":["storage:own","chat:read"],
+	const work = `{"manifestVersion":0,"pluginApi":0,"id":"notes","name":"便签","version":"1.0.0","execution":"sandboxed-ui",
+		"engines":{"work":">=0.1.0"},"capabilities":["storage:own","chat:read"],
 		"contributes":{"panels":[{"id":"note","title":"速记","entry":"panel.html"}]},
 		"leftSidebar":[{"panel":"note","title":"全部","entry":"page.html"}],
 		"commands":[{"id":"save","title":"保存","messageAction":true,"template":"{{input}}"}],
@@ -46,10 +52,15 @@ func TestWorkManifest(t *testing.T) {
 		return Parse(tree, "local")
 	}
 	m, err := parse(map[string]string{"work-plugin.json": work})
-	if err != nil || len(m.Problems) != 0 || m.Engine != ">=1.4.0" || len(m.Tasks) != 1 || len(m.Items) != 2 || len(m.Capabilities) != 2 {
+	if err != nil || len(m.Problems) != 0 || m.Engine != ">=0.1.0" || len(m.Tasks) != 1 || len(m.Items) != 2 || len(m.Capabilities) != 2 {
 		t.Fatal(m, err)
 	}
 	for name, files := range map[string]map[string]string{
+		"absent manifest version":    {"work-plugin.json": strings.Replace(work, `"manifestVersion":0,`, "", 1)},
+		"absent API":                 {"work-plugin.json": strings.Replace(work, `"pluginApi":0,`, "", 1)},
+		"null API":                   {"work-plugin.json": strings.Replace(work, `"pluginApi":0`, `"pluginApi":null`, 1)},
+		"wrong API":                  {"work-plugin.json": strings.Replace(work, `"pluginApi":0`, `"pluginApi":1`, 1)},
+		"wrong manifest version":     {"work-plugin.json": strings.Replace(work, `"manifestVersion":0`, `"manifestVersion":2`, 1)},
 		"Orca only":                  {"orca-plugin.json": orca},
 		"Orca and Work v1":           {"orca-plugin.json": orca, "work-plugin.json": extension},
 		"Orca and Chat v1":           {"orca-plugin.json": orca, "chat-plugin.json": extension},
@@ -69,15 +80,15 @@ func TestWorkManifest(t *testing.T) {
 			t.Error("accepted", name)
 		}
 	}
-	future, err := parse(map[string]string{"work-plugin.json": strings.Replace(work, ">=1.4.0", ">=99.0.0", 1)})
-	if err != nil || len(future.Problems) != 1 || !strings.Contains(future.Problems[0], "Work") {
-		t.Fatal(future.Problems, err)
+	_, err = parse(map[string]string{"work-plugin.json": strings.Replace(work, ">=0.1.0", ">=99.0.0", 1)})
+	if err != ErrUnsupportedManifest {
+		t.Fatal("unsupported engine was not rejected", err)
 	}
 }
 
 func TestFeatureDefaults(t *testing.T) {
-	const work = `{"manifestVersion":2,"id":"notes","name":"便签","version":"1.0.0","execution":"sandboxed-ui",
-		"engines":{"work":">=1.5.0"},"capabilities":["storage:own"],
+	const work = `{"manifestVersion":0,"pluginApi":0,"id":"notes","name":"便签","version":"1.0.0","execution":"sandboxed-ui",
+		"engines":{"work":">=0.1.0"},"capabilities":["storage:own"],
 		"contributes":{"panels":[{"id":"note","title":"速记","entry":"panel.html","defaultEnabled":false}]},
 		"leftSidebar":[{"panel":"note","title":"全部","defaultEnabled":true}],
 		"commands":[{"id":"save","title":"保存","slash":"save","template":"{{input}}","defaultEnabled":false}],

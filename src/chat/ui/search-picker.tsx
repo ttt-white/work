@@ -1,4 +1,4 @@
-import { titleOnOverflow } from '@/chat/lib/title-on-overflow';
+import { titleOnOverflow } from '@/chat/shared/lib/title-on-overflow';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import { Button } from '@/chat/ui/button';

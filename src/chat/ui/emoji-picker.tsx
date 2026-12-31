@@ -2,7 +2,7 @@ import { Button } from '@/chat/ui/button';
 import { Input } from '@/chat/ui/input';
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import shortcodes from '@/chat/lib/emojibase-en-shortcodes.json';
+import shortcodes from '@/chat/shared/lib/emojibase-en-shortcodes.json';
 import { cn } from '@/lib/class-names';
 
 /** Put in a `@container` that extends 20px past the content: the scrollbar sits in that gutter. */

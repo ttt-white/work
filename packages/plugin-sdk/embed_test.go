@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"ttjl/work/internal/plugins"
+	"ttjl/work/internal/plugins/protocol"
 	"ttjl/work/packages/plugin-sdk"
 )
 
@@ -57,7 +58,7 @@ func unpack(t *testing.T) string {
 	kit := filepath.Join(tmp, "work-plugin")
 	var pkg struct{ Name, Version string }
 	meta, err := os.ReadFile(filepath.Join(kit, "package.json"))
-	if err != nil || json.Unmarshal(meta, &pkg) != nil || name != pkg.Name+"-"+pkg.Version+".zip" {
+	if err != nil || json.Unmarshal(meta, &pkg) != nil || pkg.Version != protocol.Engine() || name != pkg.Name+"-"+pkg.Version+".zip" {
 		t.Fatal("archive name should track package.json", name, err)
 	}
 	return kit
@@ -66,7 +67,7 @@ func unpack(t *testing.T) string {
 func TestPluginSDKMCPExample(t *testing.T) {
 	kit := unpack(t)
 	release, _, err := plugins.Inspect(t.Context(), plugins.Source{Kind: "folder", Path: filepath.Join(kit, "examples", "mcp")}, nil)
-	if err != nil || len(release.Manifest.Problems) > 0 {
+	if err != nil || release.Manifest.Version != protocol.Engine() || len(release.Manifest.Problems) > 0 {
 		t.Fatal(release.Manifest, err)
 	}
 	server, err := release.Manifest.Find("mcpServers", "notes")
@@ -86,7 +87,7 @@ func TestPluginSDKArchive(t *testing.T) {
 		t.Fatal("archive is not reproducible", err)
 	}
 	release, _, err := plugins.Inspect(t.Context(), plugins.Source{Kind: "development", Path: filepath.Join(kit, "src")}, nil)
-	if err != nil || len(release.Manifest.Problems) > 0 || release.Manifest.Key != "local.quick-note" {
+	if err != nil || release.Manifest.Version != protocol.Engine() || len(release.Manifest.Problems) > 0 || release.Manifest.Key != "local.quick-note" {
 		t.Fatal(release.Manifest, err)
 	}
 	tree, err := plugins.ReadTree(kit, false)
@@ -166,7 +167,7 @@ func TestPluginSDKStandaloneBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("panel.js", string(data))
-	write("work-plugin.json", `{"manifestVersion":2,"engines":{"work":">=1.4.0"},"id":"../outside","name":"bad"}`)
+	write("work-plugin.json", `{"manifestVersion":0,"pluginApi":0,"engines":{"work":">=0.1.0"},"id":"../outside","name":"bad"}`)
 	build(false, "--project", project)
 	if _, err := os.Stat(filepath.Join(project, "outside")); !os.IsNotExist(err) {
 		t.Fatal("invalid plugin ID escaped output directory")

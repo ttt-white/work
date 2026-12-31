@@ -164,7 +164,8 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 		return usage, err
 	}
 	defer func() { releaseWorkspace(err == nil) }()
-	if branch, _ := CurrentBranch(ctx, req.Path); branch != req.Branch {
+	branch, detached := CurrentBranch(ctx, req.Path)
+	if branch != req.Branch {
 		return usage, errors.New("分支已在外部切换，请刷新项目后再发送")
 	}
 	// Scratch storage is optional. A missing or read-only profile must not
@@ -203,6 +204,12 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 		return usage, mcpErr
 	}
 	defer closeMCP()
+	if target == nil && ctx.Value(desktopChatKey{}) != nil && ctx.Value(remoteChangeKey{}) == nil {
+		if capture := p.startChatCheckpoint(ctx, req, detached); capture != nil {
+			defer capture.finish()
+			ctx = context.WithValue(ctx, remoteChangeKey{}, capture)
+		}
+	}
 	usage.Window = model.ContextWindow
 	wrote := false
 	emit := func(delta string) error {

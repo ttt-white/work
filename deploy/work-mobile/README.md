@@ -68,11 +68,11 @@
 pnpm install --frozen-lockfile
 pnpm build:mobile
 pnpm compress:mobile
-node --test tests/mobile-input.test.mts tests/mobile-chat.test.mts
+node --test tests/unit/mobile/mobile-input.test.mts tests/unit/mobile/mobile-chat.test.mts
 go test -race ./internal/remote ./internal/backend
 # 运行浏览器测试需要 Playwright、WebKit、Chromium、Git 和本机 PTY。
 # 如果 Playwright 为全局安装，可用 NODE_PATH="$(npm root -g)" 指定。
-node --test tests/browser/mobile.mjs
+node --test tests/browser/mobile/mobile.test.mjs
 pnpm perf:mobile --samples=20 --idle=65
 pnpm size:check
 sh deploy/work-mobile/build.sh
@@ -178,4 +178,4 @@ mv -Tf ".rollback-$$" current
 
 ## 移动资源压缩
 
-运行 `node scripts/compress-mobile.mjs` 可以在 `pnpm build:mobile` 后生成 Brotli 和 gzip 文件，发布脚本已经包含此步骤。服务器默认使用 gzip。已安装并加载 `ngx_http_brotli_static_module` 的站点可在示例配置里启用 `brotli_static on`，运行 `nginx -t` 后再重载。检查带 `Accept-Encoding: br, gzip` 的 WASM 请求返回 `Content-Encoding: br` 与 `Content-Type: application/wasm`。保留原文件、gzip 和按哈希缓存，以便旧浏览器与已打开的页面继续加载。
+运行 `node scripts/build/compress-mobile.mjs` 可以在 `pnpm build:mobile` 后生成 Brotli 和 gzip 文件，发布脚本已经包含此步骤。服务器默认使用 gzip。已安装并加载 `ngx_http_brotli_static_module` 的站点可在示例配置里启用 `brotli_static on`，运行 `nginx -t` 后再重载。检查带 `Accept-Encoding: br, gzip` 的 WASM 请求返回 `Content-Encoding: br` 与 `Content-Type: application/wasm`。保留原文件、gzip 和按哈希缓存，以便旧浏览器与已打开的页面继续加载。

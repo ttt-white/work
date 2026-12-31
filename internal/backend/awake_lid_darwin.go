@@ -30,7 +30,7 @@ func (a *awakeController) detectLid() {
 	}
 }
 
-//go:embed awake_lid.zsh
+//go:embed assets/scripts/awake_lid.zsh
 var lidScript string
 
 // Keep the entire privileged operation in a fixed, embedded script. lockf

@@ -66,7 +66,7 @@ func TestRemoteWorkspaceThroughRelay(t *testing.T) {
 	git("add", file)
 	git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture")
 	app := &AppService{Projects: &ProjectStore{File: filepath.Join(base, "projects.json"), Paths: []string{base}, Current: base}, Terminals: NewTerminalManager(), Models: &ModelCatalog{Models: []Model{{Agent: "claude", Value: "fixture"}}}}
-	defer StopOrchestrations(app)
+	defer StopAutomations(app)
 	router := newRemoteRouter(app)
 	host, err := remote.New(&memoryIdentity{}, router)
 	if err != nil {
@@ -170,6 +170,53 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 		terminalCommand = "Write-Output ready; $value=Read-Host; Write-Output ('reply='+$value); $again=Read-Host"
 		activeCommand = "$active=Read-Host"
 	}
+	t.Run("host scheduler", func(t *testing.T) {
+		config := AutomationConfig{
+			Name: "远程检查", Prompt: "检查项目", ProjectPath: project, WorkspaceMode: "existing", WorkspacePath: project,
+			Agent: "claude", Model: "fixture", Surface: "chat", Enabled: true, Rule: "* * * * *", Timezone: "UTC", PrecheckTimeoutSeconds: 60,
+		}
+		if _, err := callRemote[[]int64](ctx, client, id, "previewAutomationSchedule", "bad", config.Timezone); err == nil {
+			t.Fatal("invalid schedule accepted")
+		}
+		preview := mustRemote[[]int64](t, ctx, client, id, "previewAutomationSchedule", config.Rule, config.Timezone)
+		task := mustRemote[Automation](t, ctx, client, id, "saveAutomation", "", 0, config)
+		if len(preview) != 5 || (task.NextRunAt != preview[0] && task.NextRunAt != preview[1]) {
+			t.Fatalf("host schedule and preview differ: %d %v", task.NextRunAt, preview)
+		}
+		config.Name = "远程检查（已修改）"
+		edited := mustRemote[Automation](t, ctx, client, id, "saveAutomation", task.ID, task.Revision, config)
+		if _, err := callRemote[AutomationRun](ctx, client, id, "runAutomation", task.ID, task.Revision, ""); err == nil {
+			t.Fatal("stale revision dispatched")
+		}
+		list := mustRemote[AutomationList](t, ctx, client, id, "listAutomations")
+		if len(list.Automations) != 1 || list.Automations[0].Config.Name != config.Name || len(list.Runs) != 0 {
+			t.Fatal(list)
+		}
+		checkOutput := func(runID, trigger string) {
+			t.Helper()
+			for {
+				d := mustRemote[AutomationRunDetail](t, ctx, client, id, "readAutomationRun", runID)
+				if d.Run.CompletedAt != 0 {
+					if d.Run.Status != "completed" || d.Output != "firstsecond" || d.Run.Trigger != trigger || d.Run.WorkspacePath != project || d.Run.Name != config.Name {
+						t.Fatal(d)
+					}
+					return
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+		}
+		run := mustRemote[AutomationRun](t, ctx, client, id, "runAutomation", task.ID, edited.Revision, "")
+		checkOutput(run.ID, "manual")
+		if err := TickAutomations(app, time.UnixMilli(edited.NextRunAt)); err != nil {
+			t.Fatal(err)
+		}
+		list = mustRemote[AutomationList](t, ctx, client, id, "listAutomations")
+		if len(list.Runs) != 2 || list.Runs[0].ScheduledFor != edited.NextRunAt || list.Automations[0].NextRunAt <= edited.NextRunAt {
+			t.Fatal(list)
+		}
+		checkOutput(list.Runs[0].ID, "scheduled")
+		mustRemote[any](t, ctx, client, id, "deleteAutomation", task.ID, edited.Revision)
+	})
 	term := mustRemote[TerminalStartResult](t, ctx, client, id, "terminalStart", TerminalStartRequest{WorkspacePath: project, Command: terminalCommand})
 	if app.TerminalWrite(ctx, term.ID, "oops") == nil {
 		t.Fatal("terminal crossed owner boundary")

@@ -61,35 +61,35 @@ func (i PluginInstall) granted(scope pluginScope, capability string) bool {
 	return scope.identity != "" && i.authorized(capability)
 }
 
-// Empty project and identity denote an explicit grant for all registered Work
-// projects. Legacy per-project records never silently acquire a wider scope.
+// A grant covers all registered Work projects. Requests still require a live scope.
 func (i PluginInstall) authorized(capability string) bool {
 	return i.has(capability) && slices.Contains(i.Grants, PluginGrant{Capability: capability})
 }
 func pluginGlobalCapability(capability string) bool {
 	return slices.Contains([]string{"chat:read", "workspace:read", "agent:read", desktopTestCapability, trialCapability, webTestingCapability}, capability)
 }
-func (s *PluginService) Grant(ctx context.Context, ref PluginRef, capability, project string, allow bool) error {
+func (s *PluginService) Grant(ctx context.Context, ref PluginRef, capability string, allow bool) error {
 	id, err := s.caller(ctx)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.grantLocked(id, ref, capability, project, allow)
+	return s.grantLocked(id, ref, capability, allow)
 }
-func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project string, allow bool) error {
-	// A user can remove old grants without re-enabling an inactive plugin.
+func (s *PluginService) grantLocked(id int, ref PluginRef, capability string, allow bool) error {
+	// Users can revoke access without re-enabling an inactive plugin.
 	// Project identity and the installed hash are still bound to this review.
 	_, i, err := s.resolveInstallLocked(id, ref, allow)
 	if err != nil {
 		return err
 	}
-	if capability == "worklog:manage" && i.has(capability) && project == "" {
+	if capability == worklogCapability && i.has(capability) {
 		if allow == (i.WorklogSince > 0) {
 			return nil
 		}
 		i.WorklogSince = 0
+		i.setDenied(capability, !allow)
 		message := "已撤销本机工作日志权限"
 		if allow {
 			i.WorklogSince = time.Now().UnixMilli()
@@ -102,9 +102,6 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
 	if !pluginGlobalCapability(capability) || !i.has(capability) {
 		return errors.New("不能永久授予此权限")
 	}
-	if allow && project != "" {
-		return errors.New("请在新版 Work 中确认统一授权，范围为 Work 已加入及以后加入的全部项目")
-	}
 	if allow && i.authorized(capability) {
 		return nil
 	}
@@ -113,6 +110,7 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability, project s
 	if !allow && previous == len(i.Grants) {
 		return nil
 	}
+	i.setDenied(capability, !allow)
 	message := "已撤销全部 Work 项目的统一授权 "
 	if allow {
 		i.Grants = append(i.Grants, PluginGrant{Capability: capability})

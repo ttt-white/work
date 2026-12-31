@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-//go:embed plugin_mcp_pi.mjs
+//go:embed assets/scripts/plugin_mcp_pi.mjs
 var piPluginMCP []byte
 
 func turnPluginMCP(ctx context.Context) pluginMCPConnection {

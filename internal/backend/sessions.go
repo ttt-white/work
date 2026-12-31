@@ -167,6 +167,10 @@ func (s *AppService) SessionHistoryDepth(ctx context.Context, depth int) ([]Sess
 }
 
 func (s *AppService) scanSessionHistory(ctx context.Context, depth int, parse func(*os.File, SessionCandidate) (SessionRecord, bool)) ([]SessionRecord, error) {
+	return s.scanProjectSessions(ctx, "", depth, parse)
+}
+
+func (s *AppService) scanProjectSessions(ctx context.Context, project string, depth int, parse func(*os.File, SessionCandidate) (SessionRecord, bool)) ([]SessionRecord, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return []SessionRecord{}, nil
@@ -230,7 +234,9 @@ func (s *AppService) scanSessionHistory(ctx context.Context, depth int, parse fu
 				removed[c.Path] = true
 			}
 		}
-		if ok {
+		// A newer log with the same agent ID in another project must not
+		// hide the requested project's own session.
+		if ok && (project == "" || rec.ProjectPath == project) {
 			if _, duplicate := seen[rec.ID]; duplicate {
 				continue
 			}

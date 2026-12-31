@@ -74,12 +74,18 @@ func TestMarketplaceGitRefsAndSSH(t *testing.T) {
 func TestMarketplaceReleaseNotesAndDate(t *testing.T) {
 	const origin = "https://example.org/demo/list.git"
 	release := func(version, date string) string {
-		return fmt.Sprintf(`{"name":"Tool","version":%q,"execution":"data","minimumWork":"1.4.0","commit":"%s","contentHash":"%s","changelog":"New preview","updatedAt":%q}`, version, strings.Repeat("a", 40), strings.Repeat("b", 64), date)
+		return fmt.Sprintf(`{"name":"Tool","version":%q,"execution":"data","minimumWork":"0.1.0","pluginApi":0,"commit":"%s","contentHash":"%s","changelog":"New preview","updatedAt":%q}`, version, strings.Repeat("a", 40), strings.Repeat("b", 64), date)
 	}
-	input := `{"catalogVersion":2,"name":"Example","plugins":[{"id":"demo.tool","source":{"kind":"git","url":"https://example.org/demo/tool.git"},"categories":["official","themes"],"releases":[` + release("2.0.0", "2026-12-25T10:20:00Z") + "," + release("1.0.0", "2026-11-24") + "," + release("1.0.0", "2025-11-24") + `]}]}`
+	input := `{"catalogVersion":0,"name":"Example","plugins":[{"id":"demo.tool","source":{"kind":"git","url":"https://example.org/demo/tool.git"},"categories":["official","themes"],"releases":[` + release("2.0.0", "2026-12-25T10:20:00Z") + "," + release("1.0.0", "2026-11-24") + "," + release("1.0.0", "2025-11-24") + `]}]}`
 	rows, err := ParseCatalog([]byte(input), origin, "main")
 	if err != nil || len(rows) != 2 {
 		t.Fatal(err, len(rows))
+	}
+	for _, field := range []string{`"catalogVersion":0,`, `"pluginApi":0,`} {
+		missing := strings.ReplaceAll(input, field, "")
+		if releases, _ := ParseCatalog([]byte(missing), origin, "main"); len(releases) != 0 {
+			t.Fatal("catalog advertised a package with missing protocol", field)
+		}
 	}
 	for _, r := range rows {
 		l := r.Manifest.Listing
@@ -91,8 +97,8 @@ func TestMarketplaceReleaseNotesAndDate(t *testing.T) {
 
 func TestMarketplacePanelIconsArePresentationOnly(t *testing.T) {
 	const origin = "https://example.org/demo/catalog.git"
-	input := fmt.Sprintf(`{"catalogVersion":2,"plugins":[{"id":"demo.tool", "source":{"kind":"git","url":"https://example.org/demo/tool.git"},
-		"releases":[{"version":"1.0.0","execution":"trusted-worker","minimumWork":"1.4.0","commit":"%s","contentHash":"%s",
+	input := fmt.Sprintf(`{"catalogVersion":0,"plugins":[{"id":"demo.tool", "source":{"kind":"git","url":"https://example.org/demo/tool.git"},
+		"releases":[{"version":"1.0.0","execution":"trusted-worker","minimumWork":"0.1.0","pluginApi":0,"commit":"%s","contentHash":"%s",
 		"contributes":[{"kind":"panels","icon":"tapd"},{"kind":"panels","icon":"calendar"},{"kind":"panels"},
 			{"kind":"panels","icon":"https://example.org/icon.png"},{"kind":"panels","icon":"../icon.png"},
 			{"kind":"panels","icon":"constructor"},{"kind":"chat","icon":"dingtalk"}]}]}]}`,

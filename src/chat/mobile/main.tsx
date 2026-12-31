@@ -15,12 +15,12 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createRoot } from 'react-dom/client';
 import type { Host, Status } from '../../mygo';
 import logo from '../icons/workbench.svg?no-inline';
-import { platformLabel } from '../lib/remote-window';
-import { type connect, fingerprint, message, type Client } from './client';
-import { Pair, PairActions, type PairMode } from './pair';
-import { Header, Notice, Sheet, State } from './ui';
-import { useAction } from './helpers';
-import { ConfirmProvider, useConfirm } from './confirm';
+import { platformLabel } from '../shared/lib/remote-window';
+import { type connect, fingerprint, message, type Client } from './connection/client';
+import { Pair, PairActions, type PairMode } from './connection/pair';
+import { Header, Notice, Sheet, State } from './shared/ui';
+import { useAction } from './shared/helpers';
+import { ConfirmProvider, useConfirm } from './shared/confirm';
 const Workbench = lazy(() =>
   import('./workbench').then(({ Workbench }) => ({ default: Workbench })).catch(() => ({ default: WorkspaceUnavailable })),
 );
@@ -47,19 +47,34 @@ function takePairLink() {
 }
 
 function useViewport() {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    let frame = 0;
+    let height = -1;
+    let offset = -1;
     const resize = () => {
-      if (!viewport || viewport.scale !== 1) return;
-      document.documentElement.style.setProperty('--view-height', viewport.height + 'px');
-      document.documentElement.style.setProperty('--view-offset', viewport.offsetTop + 'px');
+      frame = 0;
+      // iOS dispatches scroll and resize together while the keyboard moves.
+      // Read the viewport once per frame, before invalidating inherited styles.
+      if (viewport.scale !== 1) return;
+      const { height: nextHeight, offsetTop } = viewport;
+      if (nextHeight !== height) root.style.setProperty('--view-height', nextHeight + 'px');
+      if (offsetTop !== offset) root.style.setProperty('--view-offset', offsetTop + 'px');
+      height = nextHeight;
+      offset = offsetTop;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(resize);
     };
     resize();
-    viewport?.addEventListener('resize', resize);
-    viewport?.addEventListener('scroll', resize);
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
     return () => {
-      viewport?.removeEventListener('resize', resize);
-      viewport?.removeEventListener('scroll', resize);
+      if (frame) cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', schedule);
+      viewport.removeEventListener('scroll', schedule);
     };
   }, []);
 }
@@ -288,7 +303,7 @@ function App({ incoming, connection }: { incoming: string; connection: Connect }
                       setManage(undefined);
                       let draftError = false;
                       try {
-                        const { mobileDraftStore } = await import('./draft-recovery');
+                        const { mobileDraftStore } = await import('./chat/draft-recovery');
                         mobileDraftStore(localStorage).setEnabled(manage.device.id, false);
                       } catch {
                         draftError = true;

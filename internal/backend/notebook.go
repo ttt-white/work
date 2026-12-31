@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-//go:embed notebook/kernel.py
+//go:embed assets/scripts/notebook_kernel.py
 var notebookBridge string
 
 type notebookPool struct {
