@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { projectNameFor } from '../../features/sidebar/lib/sidebar-projects';
 import { WorktreeCatalogContext } from '../../features/workspace/lib/use-worktree-catalog';
 import { useShellActions, useShellFields } from '../../store';
@@ -58,8 +58,8 @@ export function usePluginProjects(target: PluginPageTarget | null) {
   const [opened, show] = useState<{ key: string; anchor: Anchor } | null>(null);
   const [blockedPage, block] = useState<string | null>(null);
   const page = target && resolvePluginPage(snapshot, target);
-  const targetKey = page && target ? pageKey(target) : '';
-  useLayoutEffect(() => show(null), [targetKey]);
+  const targetKey = target ? pageKey(target) : '';
+  if (opened && (!page || opened.key !== targetKey)) show(null);
   if (!target || !catalog || !page) return null;
   const install = snapshot?.installed.find((i) => i.current.manifest.key === target.scope.key);
   const path = target.scope.project;
@@ -77,7 +77,9 @@ export function usePluginProjects(target: PluginPageTarget | null) {
     enableUpdates: () => actions.enablePluginProjectUpdates(target),
   };
   // Message access is optional until the user explicitly selects a message.
-  const missing = pendingPluginGrants(install).filter((cap) => cap !== 'chat:read');
+  // A native process can start in the home directory without Work passing any project path.
+  const missing =
+    page.manifest.execution === 'trusted-native' ? [] : pendingPluginGrants(install).filter((cap) => cap !== 'chat:read');
   return {
     bridge,
     missing,

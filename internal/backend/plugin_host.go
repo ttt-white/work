@@ -386,14 +386,21 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 		}
 		return w.callFromPanel(connection, "panel.request", map[string]any{"name": p.Name, "input": p.Input, "panel": workerPanel(entry, surface)})
 	case "notifications.show":
-		if p.Title == "" || len(p.Title) > 256 || len(p.Body) > 1024 || !mygo.NotificationsSupported() {
-			return map[string]bool{"delivered": false}, nil
-		}
-		note := mygo.NewNotification(mygo.NotificationOptions{ID: "plugin-" + key, Title: i.Current.Manifest.Name + " · " + p.Title, Body: p.Body})
-		e := note.ShowContext(ctx)
-		return map[string]bool{"delivered": e == nil}, e
+		delivered, err := showPluginNotification(ctx, i, p.Title, p.Body)
+		return map[string]bool{"delivered": delivered}, err
 	}
 	return nil, errors.New("不支持的接口")
+}
+
+func showPluginNotification(ctx context.Context, i PluginInstall, title, body string) (bool, error) {
+	if len(title) > 256 || len(body) > 1024 || strings.TrimSpace(title) == "" ||
+		strings.ContainsRune(title, 0) || strings.ContainsRune(body, 0) || !mygo.NotificationsSupported() {
+		return false, nil
+	}
+	m := i.Current.Manifest
+	note := mygo.NewNotification(mygo.NotificationOptions{ID: "plugin-" + m.Key, Title: m.Name + " · " + title, Body: body})
+	err := note.ShowContext(ctx)
+	return err == nil, err
 }
 
 // Workers historically receive the contribution kind in panel.surface.

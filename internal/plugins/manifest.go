@@ -185,7 +185,7 @@ var (
 	idPattern        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	commandPattern   = regexp.MustCompile(`^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$`)
 	extensionPattern = regexp.MustCompile(`^\.[A-Za-z0-9+_-][A-Za-z0-9+_.-]*$`)
-	profiles         = map[string]int{"data": 0, "declarative": 1, "sandboxed-ui": 2, "trusted-ui": 2, "trusted-worker": 3}
+	profiles         = map[string]int{"data": 0, "declarative": 1, "sandboxed-ui": 2, "trusted-ui": 2, "trusted-worker": 3, ExecutionTrustedNative: 2}
 	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "previewProviders": 2, "settings": 2, "events": 3, "hooks": 3}
 	SupportedActions = []string{"worktree.history.back", "worktree.history.forward", "sidebar.left.toggle", "workspace.openBoard", "view.tasks", "sidebar.right.toggle", "sidebar.explorer.toggle", "sidebar.search.toggle", "sidebar.sourceControl.toggle"}
 )
@@ -306,8 +306,17 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 	if len(m.Capabilities) > 32 {
 		return m, errors.New("权限过多")
 	}
+	if m.Execution == ExecutionTrustedNative {
+		if err := validateNativePlugin(t, src); err != nil {
+			return m, err
+		}
+	}
 	for _, capability := range m.Capabilities {
 		switch capability {
+		case CapabilityNativeView:
+			if m.Execution != ExecutionTrustedNative {
+				return m, errors.New("native:view 只允许用于原生插件")
+			}
 		case "automation:run":
 			if m.Execution != "trusted-worker" || m.Main == "" {
 				return m, errors.New("后台插件动作需要原生 Worker")
@@ -595,6 +604,17 @@ func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Cont
 		}
 		switch kind {
 		case "panels", "customEditors":
+			if kind == "panels" && c.Icon == panelIconFile {
+				if err := t.validatePanelIcon(); err != nil {
+					return c, err
+				}
+			}
+			if kind == "panels" && (c.Frame == FrameNative || m.Execution == ExecutionTrustedNative) {
+				if c.DefaultEnabled == nil || *c.DefaultEnabled || c.UI != "" {
+					return c, errors.New("原生页面须禁用侧栏面板，设置 defaultEnabled: false")
+				}
+				return c, m.validatePanelEntry(t, c.Entry, c.Frame)
+			}
 			if kind == "panels" && (c.Frame == "react" || c.Frame == "declarative" || m.Execution == "declarative") {
 				return c, m.validatePanelEntry(t, c.Entry, c.Frame)
 			}

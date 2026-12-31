@@ -20,6 +20,7 @@ import (
 // Opt-in native integration. No user project, plugin registry, AI provider or
 // scheduler is opened. The optional market test also binds a stub shell.
 var nativePlugins *PluginService
+var nativeTestShell any = nativeMarketShell{}
 
 func TestMain(m *testing.M) {
 	root, err := os.MkdirTemp("", "work-plugin-host-test-")
@@ -38,7 +39,7 @@ func TestMain(m *testing.M) {
 	nativePlugins.db.AutoCheck = false
 	mygo.Bind(nativePlugins)
 	if os.Getenv("WORK_PLUGIN_DIST") != "" {
-		mygo.BindAs("AppService", nativeMarketShell{})
+		mygo.BindAs("AppService", nativeTestShell)
 	}
 	mygo.App.OnWindowAllClosed(func() {})
 	done := make(chan int, 1)

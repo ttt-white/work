@@ -144,19 +144,19 @@ func (r *RemoteService) Configure(ctx context.Context, s remote.Settings, token 
 	}
 	return n.Configure(s, token)
 }
-func (r *RemoteService) Invite(ctx context.Context) (string, error) {
+func (r *RemoteService) Invite(ctx context.Context) (remote.PairingLink, error) {
 	n, err := r.local(ctx)
 	if err != nil {
-		return "", err
+		return remote.PairingLink{}, err
 	}
-	return n.Invite()
+	return n.IssueInvite()
 }
-func (r *RemoteService) Request(ctx context.Context) (string, error) {
+func (r *RemoteService) Request(ctx context.Context) (remote.PairingLink, error) {
 	n, err := r.local(ctx)
 	if err != nil {
-		return "", err
+		return remote.PairingLink{}, err
 	}
-	return n.Request()
+	return n.IssueRequest()
 }
 func (r *RemoteService) Inspect(link string) (remote.Approval, error) { return remote.Inspect(link) }
 func (r *RemoteService) Grant(ctx context.Context, link string) (string, error) {
@@ -166,12 +166,12 @@ func (r *RemoteService) Grant(ctx context.Context, link string) (string, error) 
 	}
 	return n.Grant(link)
 }
-func (r *RemoteService) CancelPair(ctx context.Context, kind string) error {
+func (r *RemoteService) CancelPair(ctx context.Context, kind string, revision uint64) error {
 	n, err := r.local(ctx)
 	if err != nil {
 		return err
 	}
-	return n.CancelPair(kind)
+	return n.CancelPairAt(kind, revision)
 }
 func (r *RemoteService) Decide(ctx context.Context, id string, allow bool) error {
 	n, err := r.local(ctx)

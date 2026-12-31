@@ -72,16 +72,19 @@ type SessionDetailMessage struct {
 }
 
 type SessionDetailResult struct {
-	Effort      string                 `json:"effort,omitempty"`
-	Usage       *TurnUsage             `json:"usage,omitempty"`
-	UpdatedAt   int64                  `json:"updatedAt"`
-	ID          string                 `json:"id"`
-	Agent       string                 `json:"agent"`
-	Title       string                 `json:"title"`
-	Model       string                 `json:"model"`
-	ProjectPath string                 `json:"projectPath"`
-	FilePath    string                 `json:"filePath"`
-	Messages    []SessionDetailMessage `json:"messages"`
+	ChangeConversationID string                 `json:"changeConversationId,omitempty"`
+	ChangeTurn           int                    `json:"changeTurn,omitempty"`
+	ChangeOffset         int                    `json:"changeOffset,omitempty"`
+	Effort               string                 `json:"effort,omitempty"`
+	Usage                *TurnUsage             `json:"usage,omitempty"`
+	UpdatedAt            int64                  `json:"updatedAt"`
+	ID                   string                 `json:"id"`
+	Agent                string                 `json:"agent"`
+	Title                string                 `json:"title"`
+	Model                string                 `json:"model"`
+	ProjectPath          string                 `json:"projectPath"`
+	FilePath             string                 `json:"filePath"`
+	Messages             []SessionDetailMessage `json:"messages"`
 }
 
 type SessionCandidate struct {
@@ -250,13 +253,22 @@ func (s *AppService) scanProjectSessions(ctx context.Context, project string, de
 
 // SessionDetail loads the complete, untruncated conversation transcript for a session .jsonl file,
 // preserving full user/skill markdown, interleaved assistant thinking blocks, tool runs, and timestamps.
-func (s *AppService) SessionDetail(_ context.Context, filePath string, agent string) (SessionDetailResult, error) {
+func (s *AppService) SessionDetail(ctx context.Context, filePath string, agent string) (SessionDetailResult, error) {
 	file, _, err := openLocalSessionFile(filePath, agent)
 	if err != nil {
 		return SessionDetailResult{}, err
 	}
 	defer file.Close()
-	return parseFullSessionFile(file, filePath, agent)
+	fi, err := file.Stat()
+	if err != nil {
+		return SessionDetailResult{}, err
+	}
+	var history sessionChangeHistory
+	detail, err := parseSessionSnapshot(file, filePath, agent, fi, &history)
+	if err == nil && workspaceWindowID(ctx) >= 0 {
+		_ = s.restoreSessionChanges(ctx, &detail, &history)
+	}
+	return detail, err
 }
 
 // Codex may journal one message twice, as both an event and a response item,
@@ -414,6 +426,9 @@ func parseFullSessionFile(f *os.File, path, agent string) (SessionDetailResult, 
 // Read only the snapshot we inspected. In particular an append during a
 // content scan must not bypass the byte budget or shift its message indices.
 func ParseSessionSnapshot(f *os.File, path, agent string, fi os.FileInfo) (SessionDetailResult, error) {
+	return parseSessionSnapshot(f, path, agent, fi, nil)
+}
+func parseSessionSnapshot(f *os.File, path, agent string, fi os.FileInfo, changes *sessionChangeHistory) (SessionDetailResult, error) {
 	fallbackTS := fi.ModTime().UnixMilli()
 
 	var (
@@ -511,6 +526,9 @@ func ParseSessionSnapshot(f *os.File, path, agent string, fi os.FileInfo) (Sessi
 		if ts == 0 {
 			ts = fallbackTS
 		}
+		if changes != nil {
+			changes.nextTurn()
+		}
 		if title == "" && trimmed != "" {
 			title = truncateRunes(cleanSessionHeadline(trimmed), 140)
 		}
@@ -557,7 +575,9 @@ func ParseSessionSnapshot(f *os.File, path, agent string, fi os.FileInfo) (Sessi
 		updateSessionSelection(agent, row, &model, &effort)
 		ts := extractTimestampFromRow(row)
 		rowType, _ := row["type"].(string)
-
+		if changes != nil {
+			changes.capture(agent, rowType, row, cwd, ts)
+		}
 		switch agent {
 		case "pi":
 			if rowType != "message" {

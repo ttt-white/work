@@ -10,6 +10,39 @@ import QRCode from 'qrcode';
 const { webkit, chromium } = createRequire(import.meta.url)('playwright');
 
 for (const [name, engine] of Object.entries({ webkit, chromium })) {
+  test(
+    'H5 ' + name + ' 应用内窗口在加载设备身份之前停止，重试也不启动 Worker',
+    { skip: process.platform === 'win32' },
+    async (t) => {
+      const host = await fixture(t);
+      const browser = await engine.launch();
+      t.after(() => browser.close());
+      for (const bridge of ['mygo', '__mygo', 'webkit']) {
+        const page = await browser.newPage({ ignoreHTTPSErrors: true });
+        await page.addInitScript((bridge) => {
+          Object.defineProperty(window, bridge, { value: { runtime: {}, messageHandlers: {} } });
+          window.workerStarts = 0;
+          window.Worker = class {
+            constructor() {
+              window.workerStarts++;
+              throw new Error('unexpected identity worker');
+            }
+          };
+        }, bridge);
+        await page.goto(host.url + '#pair=temporary');
+        const warning = page.getByText(/请用独立的 Safari/);
+        await warning.waitFor();
+        assert.equal(page.url(), host.url);
+        await page.getByRole('button', { name: '重新加载' }).click();
+        await warning.waitFor();
+        assert.equal(await page.evaluate(() => window.workerStarts), 0);
+        await page.close();
+      }
+    },
+  );
+}
+
+for (const [name, engine] of Object.entries({ webkit, chromium })) {
   for (const [operation, fault, message] of [
     [
       '写入',
@@ -294,6 +327,83 @@ for (const [name, engine] of Object.entries({ webkit, chromium }))
       await host.act('revoke');
     },
   );
+
+for (const [name, engine] of Object.entries({ webkit, chromium }))
+  test('H5 ' + name + ' 异地申请过期、重新申请及授权连接', { timeout: 90000, skip: process.platform === 'win32' }, async (t) => {
+    const host = await fixture(t);
+    const browser = await engine.launch({ headless: process.env.WORK_MOBILE_NATIVE_WINDOW !== '1' });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      isMobile: true,
+      hasTouch: true,
+      viewport: { width: 390, height: 844 },
+    });
+    page.setDefaultTimeout(12000);
+    const button = (label) => page.getByRole('button', { name: label, exact: true });
+    // Shorten only the displayed deadline. Leave actual signed links, storage,
+    // device identity and the machine clock untouched.
+    await page.addInitScript(() => {
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          let deadline;
+          let firstGrant = true;
+          this.addEventListener('message', ({ data: { value } }) => {
+            if (value?.requestRevision === 1 && value.requestExpires) {
+              deadline ??= Math.floor(Date.now() / 1000) + 3;
+              value.requestExpires = deadline;
+            }
+            if (value?.kind === 'invite' && value.expires) value.expires = Math.floor(Date.now() / 1000) + 3;
+            if (firstGrant && value?.kind === 'grant' && value.expires) {
+              value.expires = Math.floor(Date.now() / 1000) + 3;
+              firstGrant = false;
+            }
+          });
+        }
+      };
+    });
+    await page.goto(host.url);
+    await button('不在电脑旁？生成异地申请').click();
+    await button('生成异地申请').click();
+    const field = page.getByLabel('异地申请', { exact: true });
+    const first = await field.inputValue();
+    await page.getByText(/申请已过期/).waitFor({ timeout: 5500 });
+    assert.equal(await button('复制申请').count(), 0);
+    assert.equal(await field.count(), 0);
+    assert.equal(await button('撤销申请').count(), 0);
+    await button('生成异地申请').click();
+    const request = await field.inputValue();
+    assert.ok(request && request !== first, 'retry must replace the expired link');
+    assert.equal(await page.getByText(/申请已过期/).count(), 0);
+    await button('复制申请').waitFor();
+    await host.write('request', request);
+    await host.act('grant');
+    await button('粘贴电脑返回的授权').click();
+    const paste = async (key) => {
+      await page.getByLabel('配对链接或异地授权').fill(await host.read(key));
+      await button('查看主机').click();
+    };
+    await paste('invite');
+    await button('请求连接').waitFor();
+    await page.getByText(/配对链接已过期/).waitFor({ timeout: 5500 });
+    assert.equal(await button('请求连接').count(), 0);
+    assert.equal(await page.getByLabel('配对链接或异地授权').inputValue(), '');
+    await paste('grant');
+    await button('导入授权并连接').waitFor();
+    await page.getByLabel('显示名称').fill('旧授权名称');
+    await page.getByText(/异地授权已过期/).waitFor({ timeout: 5500 });
+    assert.equal(await button('导入授权并连接').count(), 0);
+    assert.equal(await page.getByLabel('配对链接或异地授权').inputValue(), '');
+    await paste('grant');
+    assert.equal(await page.getByLabel('显示名称').inputValue(), '');
+    await button('导入授权并连接').click();
+    await page
+      .getByRole('button', { name: /手机工作区/ })
+      .first()
+      .waitFor();
+    await host.act('revoke');
+  });
 
 test('H5 拒绝配对、撤销申请和设备隔离', { timeout: 90000, skip: process.platform === 'win32' }, async (t) => {
   const host = await fixture(t);
@@ -617,9 +727,7 @@ for (const [engineName, engine] of Object.entries({ webkit, chromium }))
   );
 
 async function openGit(t, engineName, engine, action, init) {
-  const host = await fixture(t);
-  await host.act(action);
-  const browser = await engine.launch();
+  const browser = await engine.launch({ headless: process.env.WORK_MOBILE_NATIVE_WINDOW !== '1' });
   const context = await browser.newContext({
     ignoreHTTPSErrors: true, // One-time local test server only.
     isMobile: true,
@@ -646,8 +754,11 @@ async function openGit(t, engineName, engine, action, init) {
   t.after(async () => {
     if (!t.passed) await screenshot('end').catch(() => {});
     await browser.close();
-    assert.deepEqual(issues, []);
   });
+  // Close the browser even when the host's shutdown assertion fails.
+  const host = await fixture(t);
+  t.after(() => assert.deepEqual(issues, []));
+  await host.act(action);
   await page.goto(host.url + '#pair=' + (await host.read('invite')).split('#')[1]);
   await button('请求连接').click();
   let id = 'waiting';

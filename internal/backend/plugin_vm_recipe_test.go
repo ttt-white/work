@@ -81,6 +81,51 @@ func TestPluginLanguagePackLifecycle(t *testing.T) {
 	}
 }
 
+func TestPluginVMRecipePartialStatus(t *testing.T) {
+	s := pluginTestService(t)
+	m := pluginInstallSource(t, s, desktopResourceSource(t)).Manifest
+	var name string
+	var list string
+	var writes []string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] == "list" {
+			return []byte(list), nil
+		}
+		writes = append(writes, args[0])
+		if args[0] == "launch" {
+			name = args[3]
+			list = fmt.Sprintf(`{"list":[{"name":%q,"state":"Running"}]}`, name)
+		}
+		return nil, nil
+	}
+	list = `{"list":[]}`
+	call := func(op string) PluginVMStatus {
+		t.Helper()
+		v, err := s.manageVMRecipe(t.Context(), m.Key, m.Hash, "build", op, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := call("launch"); v.State != "running" || v.Name != name {
+		t.Fatal(v)
+	}
+	for _, tc := range []struct{ action, raw string }{
+		{"launch", `{"list":[{"state":"Stopped"}]}`},
+		{"launch", `{"list":[null]}`},
+		{"stop", fmt.Sprintf(`{"list":[{"name":%[1]q,"state":"Running"},{"name":%[1]q,"state":"Stopped"}]}`, name)},
+	} {
+		list = tc.raw
+		if v := call(tc.action); v.State != "unknown" || !strings.Contains(v.Problem, "无法读取 Multipass") {
+			t.Errorf("invalid status authorized %s: %+v", tc.action, v)
+		}
+	}
+	list = fmt.Sprintf(`{"list":[{"name":%q,"state":"Suspended"}]}`, name)
+	if v := call("status"); v.State != "suspended" || v.Problem != "" || v.Name != name || !slices.Equal(writes, []string{"launch"}) {
+		t.Fatal(v, writes)
+	}
+}
+
 func TestPluginVMRecipeLifecycle(t *testing.T) {
 	s := pluginTestService(t)
 	m := pluginInstallSource(t, s, desktopResourceSource(t)).Manifest
@@ -89,7 +134,8 @@ func TestPluginVMRecipeLifecycle(t *testing.T) {
 		t.Fatal("non-desktop caller", err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if v, err := s.manageVMRecipe(ctx, m.Key, m.Hash, "build", "status", multipass); err != nil || !strings.Contains(v.Problem, "未找到 Multipass") || v.Recipe.CPUs != 2 || v.Name != "" {
+	v, err := s.manageVMRecipe(ctx, m.Key, m.Hash, "build", "status", multipass)
+	if err != nil || v.State != "unknown" || !strings.Contains(v.Problem, "未找到 Multipass") || v.Recipe.CPUs != 2 || v.Name != "" {
 		t.Fatal(v, err)
 	}
 	var name, state string

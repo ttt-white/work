@@ -24,10 +24,11 @@ import (
 )
 
 type ContinueInTerminalRequest struct {
-	WorkspacePath string `json:"workspacePath"`
-	Agent         string `json:"agent"`
-	SessionID     string `json:"sessionId"`
-	Model         string `json:"model"`
+	AgentSession  *AgentSessionRef `json:"agentSession,omitempty"`
+	WorkspacePath string           `json:"workspacePath"`
+	Agent         string           `json:"agent"`
+	SessionID     string           `json:"sessionId"`
+	Model         string           `json:"model"`
 }
 
 type ContinueInTerminalResult struct {
@@ -37,6 +38,7 @@ type ContinueInTerminalResult struct {
 }
 
 type TerminalStartRequest struct {
+	AgentSession     *AgentSessionRef        `json:"agentSession,omitempty"`
 	AgentArgs        string                  `json:"agentArgs,omitempty"`
 	InitialDirectory string                  `json:"initialDirectory,omitempty"`
 	Handoff          *TerminalHandoffOptions `json:"handoff,omitempty"`
@@ -208,6 +210,27 @@ func hasClaudeSession(home, sessionID string) bool {
 	return found
 }
 
+// ACP references belong to a particular agent, profile and workspace. Check
+// both the command preview and the later PTY launch: selection may change.
+func (s *AppService) validateTerminalSession(ctx context.Context, ref *AgentSessionRef, agent, dir, legacyID string) error {
+	spec, ok := specFor(agent)
+	if !ok || spec.ResumeFlag == "" || !sessionModelAgent(agent) || legacyID != "" || strings.TrimSpace(ref.ID) != ref.ID {
+		return errors.New("无法在终端中恢复此智能体会话")
+	}
+	if err := ref.validate(agent, dir); err != nil {
+		return err
+	}
+	if s.Projects == nil {
+		return errWorkspaceChanged
+	}
+	s.Projects.Mu.Lock()
+	defer s.Projects.Mu.Unlock()
+	if s.Projects.activePath(ctx) != dir {
+		return errWorkspaceChanged
+	}
+	return nil
+}
+
 func buildTerminalResumeParts(home string, req ContinueInTerminalRequest) (string, []string) {
 	agent := strings.ToLower(strings.TrimSpace(req.Agent))
 	if agent == "" {
@@ -215,6 +238,9 @@ func buildTerminalResumeParts(home string, req ContinueInTerminalRequest) (strin
 	}
 	model := strings.TrimSpace(req.Model)
 	sessionID := stripAgentPrefix(req.SessionID)
+	if req.AgentSession != nil {
+		sessionID = req.AgentSession.ID // opaque, even when it resembles a prefixed legacy ID
+	}
 
 	switch agent {
 	case "pi":
@@ -553,6 +579,14 @@ func (s *AppService) TerminalStart(ctx context.Context, req TerminalStartRequest
 		return TerminalStartResult{}, errors.New("项目目录不可用，请先选择有效的本地工作区")
 	}
 	workspace := dir
+	if req.AgentSession != nil {
+		if req.Command != "" || req.AgentArgs != "" || req.Handoff != nil || req.InheritCwdFrom != "" {
+			return TerminalStartResult{}, errors.New("恢复智能体会话时不能同时指定其他启动选项")
+		}
+		if err := s.validateTerminalSession(ctx, req.AgentSession, req.Agent, workspace, req.SessionID); err != nil {
+			return TerminalStartResult{}, err
+		}
+	}
 	if req.InitialDirectory != "" {
 		if s.Projects == nil || req.Agent != "" || req.Command != "" || req.InheritCwdFrom != "" {
 			return TerminalStartResult{}, errors.New("无效的终端启动目录")
@@ -606,6 +640,7 @@ func (s *AppService) TerminalStart(ctx context.Context, req TerminalStartRequest
 		displayCmd = custom
 	} else if strings.TrimSpace(req.Agent) != "" {
 		bin, args := buildTerminalResumeParts(home, ContinueInTerminalRequest{
+			AgentSession:  req.AgentSession,
 			WorkspacePath: dir,
 			Agent:         req.Agent,
 			SessionID:     req.SessionID,
@@ -886,6 +921,11 @@ func (s *AppService) ContinueInTerminal(ctx context.Context, req ContinueInTermi
 		return ContinueInTerminalResult{}, errors.New("项目目录不可用，请先选择有效的本地工作区")
 	}
 	req.WorkspacePath = dir
+	if req.AgentSession != nil {
+		if err := s.validateTerminalSession(ctx, req.AgentSession, req.Agent, dir, req.SessionID); err != nil {
+			return ContinueInTerminalResult{}, err
+		}
+	}
 	home, _ := os.UserHomeDir()
 	command := BuildTerminalResumeCommand(home, req)
 	return ContinueInTerminalResult{

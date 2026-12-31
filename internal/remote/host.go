@@ -28,12 +28,12 @@ func (n *Node) startHost() {
 	if s.Mode != "relay" {
 		l, err := net.Listen("tcp", ":"+strconv.Itoa(s.Port))
 		if err != nil {
-			h.warning = "局域网监听失败，请检查端口是否占用"
+			h.lanWarning = "局域网监听失败，请检查端口是否占用"
 		} else {
 			h.listener = l
 			h.route.LAN = lanCandidates(s.Port)
 			if len(h.route.LAN) == 0 {
-				h.warning = "未找到可用的局域网地址"
+				h.lanWarning = "未找到可用的局域网地址"
 			}
 			go n.listen(h, l)
 		}
@@ -110,8 +110,11 @@ func (n *Node) registerHost(h *sharing) {
 		if h.online {
 			delay = time.Second
 		}
-		h.online = false
-		h.warning = err.Error()
+		if h.online || h.relayWarning != err.Error() {
+			h.online = false
+			h.relayWarning = err.Error()
+			n.notify()
+		}
 		n.mu.Unlock()
 		if !waitRetry(h.ctx, &delay) {
 			return
@@ -149,8 +152,12 @@ func (n *Node) control(h *sharing, c *websocket.Conn) error {
 		}
 		if msg.Ready {
 			n.mu.Lock()
-			h.online = true
-			h.warning = ""
+			// A heartbeat also receives Ready. Only wake the UI on a transition.
+			if n.share == h && !h.online {
+				h.online = true
+				h.relayWarning = ""
+				n.notify()
+			}
 			n.mu.Unlock()
 			continue
 		}
@@ -240,6 +247,7 @@ func (n *Node) authenticate(h *sharing, hello greeting, peer string, conn net.Co
 			if err := n.authorize(a, ""); err != nil {
 				return "", err
 			}
+			n.notify() // The first connection completed an offline grant.
 		}
 		session := n.sessions[conn]
 		session.peer = peer

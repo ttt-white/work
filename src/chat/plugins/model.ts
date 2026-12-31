@@ -37,6 +37,7 @@ export const pluginKinds: Record<string, string> = {
   vmRecipes: '虚拟机配方',
 };
 export const permissions: Record<string, string> = {
+  'native:view': '以当前系统账户运行独立原生程序，并在 Work 中显示画面',
   'testing:web': '网页自动化测试 · 管理用例、录制、执行和回放，共用本地运行环境',
   'testing:trial': '网页试跑 · 管理测试用例和回放，操作网页、调用测试模型或运行本机脚本',
   'testing:desktop': '管理 Work 项目的本机测试方案和脱敏记录，读取选定窗口，控制该窗口',
@@ -82,6 +83,15 @@ export function hasReactUI(manifest: Manifest) {
 }
 export function trustsReact(install: PluginInstall) {
   return !!install.reactTrustHash && install.reactTrustHash === install.current.manifest.hash;
+}
+export function trustsNative(install: PluginInstall) {
+  const { manifest } = install.current;
+  return (
+    manifest.execution === 'trusted-native' &&
+    !!install.nativeTrustHash &&
+    install.nativeTrustHash === manifest.hash &&
+    hasAuthorization(install, 'native:view')
+  );
 }
 export const versionKey = (m: Manifest) => m.key + '@' + m.hash;
 export const contributionKey = (m: Manifest, c: Contribution) => m.key + '/' + c.id;
@@ -202,7 +212,11 @@ export function enabledTasks(install: PluginInstall) {
 export function featureItems(manifest: Manifest) {
   return manifest.items.flatMap((item) => {
     if (item.kind === 'settings' || item.kind === 'keybindings') return [];
-    const rows = [{ kind: item.kind, item, title: item.title || item.family || item.text || item.id }];
+    // Native contributions only describe the full-page entry. They cannot be enabled on the right.
+    const rows =
+      item.kind === 'panels' && item.frame === 'native'
+        ? []
+        : [{ kind: item.kind, item, title: item.title || item.family || item.text || item.id }];
     if (item.kind === 'panels' && item.leftSidebarTitle) rows.push({ kind: 'leftSidebar', item, title: item.leftSidebarTitle });
     return rows;
   });
@@ -214,6 +228,7 @@ export function contributions(snapshot: PluginSnapshot | null, kind: string): Ex
     const { manifest } = install.current;
     return manifest.items
       .filter((item) => {
+        if (kind === 'panels' && item.frame === 'native') return false;
         if (kind === 'leftSidebar' ? item.kind !== 'panels' || !item.leftSidebarTitle : item.kind !== kind) return false;
         if (kind === 'keybindings') return featureEnabled(install, 'commands', item.command);
         return featureEnabled(install, kind, item.id);

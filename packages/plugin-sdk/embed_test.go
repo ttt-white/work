@@ -34,6 +34,7 @@ func unpack(t *testing.T) string {
 		paths = append(paths, strings.TrimPrefix(f.Name, "work-plugin/"))
 	}
 	want := []string{
+		"native/Wire.swift", "native/include/transport.h", "native/transport.c", "native/sdk.ts", "native/build.mjs",
 		".agents/skills/work-plugin-ui/SKILL.md", ".agents/skills/work-plugin-ui/agents/openai.yaml",
 		"work-ui.json", "check-work-ui.mjs", "ui/work-ui.css", "ui/work-ui-interactions.css",
 		"AGENTS.md", "README.md", "build.mjs", "check-ui.mjs", "components.json", "package.json", "pnpm-lock.yaml", "styles.mjs", "tsconfig.json", "ui-build.json",

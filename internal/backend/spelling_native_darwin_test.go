@@ -34,9 +34,16 @@ func TestNativeMarkdownSpelling(t *testing.T) {
 	run(editor + `const toggle=await wait(()=>$('[data-left-view="files"]'));
  if(!$('[role="tree"][aria-label="工作区文件"]')?.getClientRects().length)toggle.click();
  (await wait(()=>$('[data-tree-file="spell.md"]'))).click();await wait(()=>edit()?.isContentEditable&&edit().spellcheck);`)
+	run(editor + `const pane=edit().closest('.workbench-pane');
+ if(pane.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2})))throw Error('missing pane menu');
+ const menu=await wait(()=>$('[aria-label="窗格菜单"][role="menu"]'));
+ if(!menu.textContent.includes('打开终端'))throw Error('missing pane commands');
+ menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+ await wait(()=>!$('[aria-label="窗格菜单"][role="menu"]'));`)
 	const switchPref = `const spell=()=>$('[aria-label="Markdown 拼写检查（富文本）"]');
  (await wait(()=>$('[data-app-rail-item="account"]'))).click();
  (await wait(()=>$('[data-settings-nav="general"]'))).click();
+ (await wait(()=>[...document.querySelectorAll('button,[role="button"]')].find(b=>b.textContent.includes('保存、编辑器、差异与 Markdown 选项')))).click();
  (await wait(spell)).click();
  await wait(()=>JSON.parse(localStorage.getItem('work.editor.preferences.v1')).spellcheck===enabled);
  (await wait(()=>$('[aria-label="关闭设置"]'))).click();
@@ -44,8 +51,12 @@ func TestNativeMarkdownSpelling(t *testing.T) {
 	run(editor + "const enabled=false;" + switchPref)
 	run(editor + "const enabled=true;" + switchPref)
 	t.Log("Markdown settings toggled spellcheck off/on, confirmed persisted preferences and the editable DOM property")
+	w.Show()
+	defer w.Hide()
+	run(`await wait(()=>document.hasFocus())`)
 	run(editor + `const el=edit();el.focus();const range=document.createRange();range.selectNodeContents(el);window.getSelection().removeAllRanges();window.getSelection().addRange(range);
- document.execCommand('insertText',false,'speling ');await wait(()=>el.textContent.trim()==='speling');`)
+ document.execCommand('insertText',false,'This is a sentence to test English speling');
+ document.execCommand('insertText',false,' in this document.');await wait(()=>el.textContent.includes('speling'));`)
 	const script = `import AppKit
 let checker = NSSpellChecker.shared
 let tag = NSSpellChecker.uniqueSpellDocumentTag()
@@ -55,7 +66,7 @@ let miss = checker.checkSpelling(of: sample, startingAt: 0, language: language, 
 let alternatives = checker.guesses(forWordRange: miss, in: sample, language: language, inSpellDocumentWithTag: tag) ?? []
 checker.closeSpellDocument(withTag: tag)
 guard miss == NSRange(location:0, length:7), alternatives.contains("spelling") else {exit(1)}`
-	got, err := w.Page().EvalContext(t.Context(), `document.querySelector('[role="textbox"][aria-label="富文本编辑器"]').textContent.trim()`)
+	got, err := w.Page().EvalContext(t.Context(), `document.querySelector('[role="textbox"][aria-label="富文本编辑器"]').textContent.split(' ')[7]`)
 	if err != nil || got != "speling" {
 		t.Fatal("unexpected editor content")
 	}
@@ -83,7 +94,8 @@ guard miss == NSRange(location:0, length:7), alternatives.contains("spelling") e
 		}
 	})
 	defer off()
-	raw, err := w.Page().EvalContext(t.Context(), `(()=>{const p=document.querySelector('[role="textbox"][aria-label="富文本编辑器"] p');const r=document.createRange();r.selectNodeContents(p);const {x,y,width,height}=r.getBoundingClientRect();return [x+width/2,y+height/2,innerHeight]})()`)
+	run(`document.addEventListener('contextmenu',e=>setTimeout(()=>{window.foundMenu=[e.target.isContentEditable,e.defaultPrevented,e.target.tagName]},10),{capture:true,once:true});`)
+	raw, err := w.Page().EvalContext(t.Context(), `(()=>{const p=document.querySelector('[role="textbox"][aria-label="富文本编辑器"] p');const r=document.createRange();const at=p.textContent.indexOf('speling');r.setStart(p.firstChild,at);r.setEnd(p.firstChild,at+7);const {x,y,width,height}=r.getBoundingClientRect();return [x+width/2,y+height/2,innerHeight]})()`)
 	coords, ok := raw.([]any)
 	if err != nil || !ok || len(coords) != 3 {
 		t.Fatal("missing coordinates", err)
@@ -111,7 +123,8 @@ guard miss == NSRange(location:0, length:7), alternatives.contains("spelling") e
 			t.Fatal("WebKit did not suggest spelling")
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("no WebKit context menu")
+		seen, _ := w.Page().EvalContext(t.Context(), "window.foundMenu")
+		t.Fatal("no WebKit context menu", seen)
 	}
 	t.Log("WebKit provided the spelling correction via the editable context menu")
 }

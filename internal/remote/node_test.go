@@ -203,6 +203,113 @@ func TestImmediatePairAndDuplicate(t *testing.T) {
 		t.Fatal("handler repeated")
 	}
 }
+func TestRelayHostStatusChanges(t *testing.T) {
+	secret := randomID()
+	relay, err := NewRelay(secret, 8, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(relay)
+	defer srv.Close()
+	defer relay.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	s := Settings{Enabled: true, Mode: "relay", Name: "office", Port: 48989, Relay: "wss" + strings.TrimPrefix(srv.URL, "https"), Pin: hex.EncodeToString(sum[:])}
+	host := testNode(t, &memoryStore{})
+	changes := make(chan Status, 1)
+	go host.WatchChanges(func() {
+		select {
+		case changes <- host.Status():
+		case <-t.Context().Done():
+		}
+	})
+	// The settings screen consumes events, not a tight polling loop.
+	await := func(online, warning bool) {
+		t.Helper()
+		timeout := time.After(4 * time.Second)
+		for {
+			select {
+			case status := <-changes:
+				if status.RelayOnline == online && (status.Warning != "") == warning {
+					return
+				}
+			case <-timeout:
+				t.Fatalf("no relay status notification: want online=%t warning=%t, actual status online=%t warning=%t", online, warning, host.Status().RelayOnline, host.Status().Warning != "")
+			}
+		}
+	}
+	await(false, false)
+	if err = host.Configure(s, randomID()); err != nil {
+		t.Fatal(err)
+	}
+	await(false, true)
+	if err = host.Configure(s, secret); err != nil {
+		t.Fatal(err)
+	}
+	await(true, false)
+	relay.Close()
+	await(false, true)
+}
+
+func TestAutoRelayIndependentWarnings(t *testing.T) {
+	secret := randomID()
+	relay, err := NewRelay(secret, 8, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(relay)
+	defer srv.Close()
+	defer relay.Close()
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	// Reserve the same wildcard address as the LAN listener. Some systems
+	// allow a wildcard bind alongside an existing loopback-only listener.
+	occupied, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	s := Settings{Enabled: true, Mode: "auto", Name: "office", Port: occupied.Addr().(*net.TCPAddr).Port,
+		Relay: "wss" + strings.TrimPrefix(srv.URL, "https"), Pin: hex.EncodeToString(sum[:])}
+	host := testNode(t, &memoryStore{})
+	if err = host.Configure(s, randomID()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return strings.Contains(host.Status().Warning, "中继密钥不正确") })
+	checkLAN := func() {
+		t.Helper()
+		status := host.Status()
+		if len(status.Addresses) != 0 || !strings.Contains(status.Warning, "局域网监听失败") {
+			t.Fatalf("missing LAN error: %q", status.Warning)
+		}
+	}
+	checkLAN()
+	if err = host.Configure(s, secret); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return host.Status().RelayOnline })
+	checkLAN()
+	if strings.Contains(host.Status().Warning, "中继密钥不正确") {
+		t.Fatal("stale relay error after reconnect")
+	}
+	if _, err = host.Invite(); err != nil {
+		t.Fatal(err)
+	}
+	s.Name = "renamed"
+	if err = host.Configure(s, ""); err != nil {
+		t.Fatal(err)
+	}
+	if status := host.Status(); !status.RelayOnline || status.InviteExpires == 0 {
+		t.Fatal("renaming with a LAN warning interrupted the working relay")
+	}
+	s.Mode = "relay"
+	if err = host.Configure(s, ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return host.Status().RelayOnline })
+	if host.Status().Warning != "" {
+		t.Fatal("stale LAN warning in relay-only mode")
+	}
+}
+
 func TestRelayEndToEnd(t *testing.T) {
 	secret := randomID()
 	relay, err := NewRelay(secret, 16, 8<<20)

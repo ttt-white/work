@@ -49,11 +49,12 @@ const githubDeleteMergedBranchMutation = `mutation WorkDeleteMergedBranch($repo:
 }`
 
 type githubMergedBranch struct {
-	ID, HeadRefName, HeadRefOid, BaseRefName          string
-	Number                                            int
-	Merged, IsCrossRepository, ViewerCanDeleteHeadRef bool
-	HeadRepository                                    struct{ ID string }
-	Repository                                        struct {
+	ID, HeadRefName, HeadRefOid, BaseRefName  string
+	Number                                    int
+	Merged                                    bool
+	IsCrossRepository, ViewerCanDeleteHeadRef *bool
+	HeadRepository                            struct{ ID string }
+	Repository                                struct {
 		ID, NameWithOwner string
 		DefaultBranchRef  struct{ Name string }
 		Dependents        struct{ TotalCount *int }
@@ -64,16 +65,17 @@ type githubMergedBranch struct {
 type githubBranchRef struct {
 	Name, Prefix           string
 	Target                 struct{ Oid string }
-	RefUpdateRule          *struct{ AllowsDeletions bool }
+	RefUpdateRule          json.RawMessage
 	AssociatedPullRequests struct{ TotalCount *int }
 }
 
 // A nonempty repository ID authorizes the exact ref update below. A missing
 // ref is success only for an explicit null in an otherwise complete reply.
+// Empty ID and empty result mean the read could not establish the outcome.
 func inspectMergedGitHubBranch(ctx context.Context, target GitHubMergeTarget, pull GitHubPullRequest) (string, GitHubMergeResult) {
 	host, slug, _ := strings.Cut(target.Repository, "/")
 	ref := "refs/heads/" + pull.Head
-	unverified := GitHubMergeResult{BranchWarning: "无法核实远程来源分支，已跳过删除。请在 GitHub 查看。"}
+	var unverified GitHubMergeResult
 	data, err := runGitHub(ctx, host != "github.com", "api", "graphql", "--hostname", host, "-f", "query="+githubMergedBranchQuery, "-f", "id="+pull.nodeID, "-f", "ref="+ref, "-f", "branch="+pull.Head)
 	var result struct {
 		Errors []json.RawMessage
@@ -92,18 +94,28 @@ func inspectMergedGitHubBranch(ctx context.Context, target GitHubMergeTarget, pu
 		repo.ID == "" || pr.HeadRepository.ID != repo.ID || !strings.EqualFold(repo.NameWithOwner, slug) || !strings.EqualFold(pull.HeadRepository, target.Repository) {
 		return "", unverified
 	}
-	if reason := githubKeepBranchReason(pr.HeadRefName, pr.BaseRefName, repo.DefaultBranchRef.Name, pr.IsCrossRepository); reason != "" {
-		return "", GitHubMergeResult{BranchWarning: reason}
-	}
 	var branch *githubBranchRef
-	if json.Unmarshal(repo.Ref, &branch) != nil || repo.Dependents.TotalCount == nil {
+	if json.Unmarshal(repo.Ref, &branch) != nil || repo.Dependents.TotalCount == nil || *repo.Dependents.TotalCount < 0 ||
+		pr.IsCrossRepository == nil || pr.ViewerCanDeleteHeadRef == nil || repo.DefaultBranchRef.Name == "" {
 		return "", unverified
 	}
+	reason := githubKeepBranchReason(pr.HeadRefName, pr.BaseRefName, repo.DefaultBranchRef.Name, *pr.IsCrossRepository)
 	if branch == nil {
+		if reason != "" {
+			return "", unverified
+		}
 		return "", GitHubMergeResult{BranchDeleted: true}
 	}
-	if branch.Prefix != "refs/heads/" || branch.Name != pull.Head || branch.Target.Oid == "" || branch.AssociatedPullRequests.TotalCount == nil {
+	// Only an explicit null means the ref has no rule. An omitted field or a
+	// partially decoded rule does not give us permission to delete the ref.
+	var rule *struct{ AllowsDeletions *bool }
+	if branch.Prefix != "refs/heads/" || branch.Name != pull.Head || !githubHeadSHA.MatchString(branch.Target.Oid) ||
+		branch.AssociatedPullRequests.TotalCount == nil || *branch.AssociatedPullRequests.TotalCount < 0 ||
+		json.Unmarshal(branch.RefUpdateRule, &rule) != nil || (rule != nil && rule.AllowsDeletions == nil) {
 		return "", unverified
+	}
+	if reason != "" {
+		return "", GitHubMergeResult{BranchWarning: reason}
 	}
 	if branch.Target.Oid != pull.HeadSHA {
 		return "", GitHubMergeResult{BranchWarning: "远程来源分支已有新提交，已保留该分支。"}
@@ -111,7 +123,7 @@ func inspectMergedGitHubBranch(ctx context.Context, target GitHubMergeTarget, pu
 	if *repo.Dependents.TotalCount != 0 || *branch.AssociatedPullRequests.TotalCount != 0 {
 		return "", GitHubMergeResult{BranchWarning: "其他进行中的 PR 仍在使用此分支，已保留该分支。"}
 	}
-	if !pr.ViewerCanDeleteHeadRef || (branch.RefUpdateRule != nil && !branch.RefUpdateRule.AllowsDeletions) {
+	if !*pr.ViewerCanDeleteHeadRef || (rule != nil && !*rule.AllowsDeletions) {
 		return "", GitHubMergeResult{BranchWarning: "当前权限或分支保护规则不允许删除远程来源分支。"}
 	}
 	return repo.ID, GitHubMergeResult{}
@@ -124,6 +136,9 @@ func (p *ProjectStore) deleteMergedGitHubBranch(ctx context.Context, target GitH
 	defer cancel()
 	repoID, status := inspectMergedGitHubBranch(ctx, target, pull)
 	if repoID == "" {
+		if !status.BranchDeleted && status.BranchWarning == "" {
+			status.BranchWarning = "无法核实远程来源分支，已跳过删除。请在 GitHub 查看。"
+		}
 		return status
 	}
 	p.Mu.Lock()
@@ -145,7 +160,7 @@ func (p *ProjectStore) deleteMergedGitHubBranch(ctx context.Context, target GitH
 		// Auto-deletion may have won the race, or a successful write may
 		// have lost its response. Reconcile once without retrying the write.
 		if ctx.Err() == nil && err != errGitHubRate && err != errGitHubLogin {
-			if _, after := inspectMergedGitHubBranch(ctx, target, pull); after.BranchDeleted {
+			if _, after := inspectMergedGitHubBranch(ctx, target, pull); after.BranchDeleted || after.BranchWarning != "" {
 				return after
 			}
 		}

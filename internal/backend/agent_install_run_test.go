@@ -109,7 +109,7 @@ func TestCLIInstallationProgressLockAndRetainedLogs(t *testing.T) {
 	if _, err := s.InstallAgentCLI(ctx, "zcode", "fixture"); err == nil {
 		t.Fatal("a second installer ran concurrently")
 	}
-	if _, err := s.UpdateAgentCLI(ctx, "zcode", "1"); err == nil || !strings.Contains(err.Error(), "正在") {
+	if _, err := s.UpdateAgentCLI(ctx, "zcode", "1", ""); err == nil || !strings.Contains(err.Error(), "正在") {
 		t.Fatal("update was not locked", err)
 	}
 	other := context.WithValue(ctx, remoteWindowKey{}, -3)

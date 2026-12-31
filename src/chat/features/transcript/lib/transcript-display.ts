@@ -138,43 +138,19 @@ export function firstRealCommandLine(script: string): string {
 }
 
 function isTurnDetail(block: TranscriptBlock): block is Exclude<TranscriptBlock, { kind: 'text' }> {
-  return block.kind === 'tool-run'
-    ? block.run.lines.length > 0 || !!block.run.diffs?.length
-    : block.kind === 'reasoning' && !!block.text.trim();
+  return block.kind === 'tool-run' ? block.run.lines.length > 0 : block.kind === 'reasoning' && !!block.text.trim();
 }
 
 export function hasTurnDetails(message: ChatMessage) {
-  return !!(
-    message.toolRun?.lines.length ||
-    message.toolRun?.diffs?.length ||
-    message.reasoning?.trim() ||
-    message.blocks?.some(isTurnDetail)
-  );
+  return !!(message.toolRun?.lines.length || message.reasoning?.trim() || message.blocks?.some(isTurnDetail));
 }
 
-/** Ordered calls and diffs can be missing independently. Fall back once for each. */
+/** History can include both ordered blocks and an aggregate run. Keep one source for the entire turn. */
 export function turnDetails(message: ChatMessage) {
   const blocks = message.blocks?.filter(isTurnDetail) ?? [];
   if (!blocks.length && message.reasoning?.trim()) blocks.push({ kind: 'reasoning', text: message.reasoning });
-  const aggregate = message.toolRun;
-  if (!aggregate?.lines.length && !aggregate?.diffs?.length) return blocks;
-  let last = -1;
-  let lines = aggregate.lines;
-  let diffs = aggregate.diffs;
-  blocks.forEach((block, i) => {
-    if (block.kind !== 'tool-run') return;
-    last = i;
-    if (block.run.lines.length) lines = [];
-    if (block.run.diffs?.length) diffs = undefined;
-  });
-  const block = blocks[last];
-  if (block?.kind !== 'tool-run') {
-    blocks.push({ kind: 'tool-run', run: aggregate });
-  } else if (lines.length || diffs?.length) {
-    const run = { ...block.run };
-    if (lines.length) run.lines = lines;
-    if (diffs?.length) run.diffs = diffs;
-    blocks[last] = { kind: 'tool-run', run };
+  if (message.toolRun?.lines.length && !blocks.some((block) => block.kind === 'tool-run')) {
+    blocks.push({ kind: 'tool-run', run: message.toolRun });
   }
   return blocks;
 }
@@ -203,7 +179,7 @@ export function turnActivity(message: ChatMessage, agent: string) {
   }
   if (message.streamingPhase === 'connecting' && !message.markdown && !message.reasoning && !lines.length)
     return '正在连接 ' + agent + '…';
-  return !message.markdown ? '正在思考' : '正在回复';
+  return message.streamingPhase === 'thinking' || !message.markdown ? '正在思考' : '正在回复';
 }
 
 export function turnStatus(message: ChatMessage) {

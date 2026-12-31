@@ -157,7 +157,14 @@ export function PluginFeatures({
         } else if (kind === 'panels' || kind === 'leftSidebar') {
           const page = kind === 'leftSidebar';
           const mode = panelFrame(item, page);
-          description = mode === 'declarative' ? '声明式 · 内置组件' : mode === 'react' ? 'React · 默认信任' : 'iframe · 沙箱';
+          description =
+            mode === 'native'
+              ? '独立原生程序 · 首次打开需授权'
+              : mode === 'declarative'
+                ? '声明式 · 内置组件'
+                : mode === 'react'
+                  ? 'React · 默认信任'
+                  : 'iframe · 沙箱';
           action = {
             label: page ? '打开页面' : '打开面板',
             run: () => requestPlugin({ kind: page ? 'page' : 'panel', manifest, item }),

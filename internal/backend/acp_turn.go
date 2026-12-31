@@ -227,6 +227,7 @@ func acpTurn(ctx context.Context, req TurnRequest, send func(string) error, usag
 		}
 	}
 	captureUsageSession(ctx, c.session.SessionID)
+	rememberChatSource(ctx, req.Agent, c.session.SessionID)
 	c.permissionMode = req.PermissionMode
 	if req.Plan {
 		c.permissionMode = ""

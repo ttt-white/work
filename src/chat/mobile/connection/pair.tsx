@@ -1,8 +1,9 @@
 import { useConfirm } from '../shared/confirm';
 import { Check, Clipboard, Copy, Fingerprint, Laptop, LoaderCircle, ScanQrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Device, Status } from '../../../mygo';
+import type { Device, PairingLink, Status } from '../../../mygo';
 import { mobilePairLink } from '../../features/remote/lib/mobile-link';
+import { usePairingExpiry } from '../../features/remote/lib/use-pairing-deadline';
 import { platformLabel } from '../../shared/lib/remote-window';
 import { fingerprint, message, type Client, type Preview } from './client';
 import { Scanner } from './scanner';
@@ -57,13 +58,35 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
   const [input, setInput] = useState('');
   const [view, setView] = useState<Preview>();
   const [name, setName] = useState('');
-  const [request, setRequest] = useState('');
+  const [issued, setIssued] = useState<PairingLink>();
+  const [expiredRevision, setExpiredRevision] = useState(0);
   const [copied, setCopied] = useState(false);
   const [previewError, setPreviewError] = useState('');
   const [checking, setChecking] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const version = useRef(0);
   const { busy, run, error, setError } = useAction();
+  // Issuing a request and receiving a status event are independent. Keep the
+  // signed link paired with its own deadline until the worker catches up.
+  const revision = Math.max(issued?.revision ?? 0, status.requestRevision);
+  const requestExpires =
+    revision <= expiredRevision ? 0 : issued && issued.revision > status.requestRevision ? issued.expires : status.requestExpires;
+  const request = requestExpires && issued?.revision === revision ? issued.link : '';
+  const expireRequest = () => {
+    setExpiredRevision(revision);
+    setIssued(undefined);
+    setCopied(false);
+    if (screen === 'request') setError('申请已过期，请重新生成异地申请。');
+  };
+  const expireReview = () => {
+    setScreen('paste');
+    setView(undefined);
+    setName('');
+    setInput('');
+    setPreviewError(view?.kind === 'grant' ? '异地授权已过期，请重新申请授权。' : '配对链接已过期，请粘贴新链接。');
+  };
+  usePairingExpiry(requestExpires, expireRequest);
+  usePairingExpiry(screen === 'review' ? view?.expires : undefined, expireReview);
   const preview = useCallback(
     async (code: string) => {
       const key = ++version.current;
@@ -115,6 +138,8 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
   };
   const confirm = () =>
     void run(async () => {
+      // A tap can run before a suspended tab's overdue timer.
+      if (!view || view.expires * 1000 <= Date.now()) return expireReview();
       const abort = new AbortController();
       controller.current = abort;
       setScreen('waiting');
@@ -125,6 +150,8 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
         if (!abort.signal.aborted) {
           setScreen('paste');
           setInput('');
+          setView(undefined);
+          setName('');
           throw e;
         }
       } finally {
@@ -240,10 +267,12 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
                 />
                 <button
                   className="action"
+                  disabled={busy}
                   onClick={() =>
                     void run(async () => {
+                      if (requestExpires * 1000 <= Date.now()) return expireRequest();
                       await navigator.clipboard.writeText(request);
-                      setCopied(true);
+                      if (requestExpires * 1000 > Date.now()) setCopied(true);
                     })
                   }
                 >
@@ -252,10 +281,8 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
                 </button>
               </>
             )}
-            {status.requestExpires > 0 && (
-              <p className="hint">
-                已生成申请，请在 {when(status.requestExpires * 1000)} 前完成首次连接。重新生成会使之前的申请失效。
-              </p>
+            {requestExpires > 0 && (
+              <p className="hint">已生成申请，请在 {when(requestExpires * 1000)} 前完成首次连接。重新生成会使之前的申请失效。</p>
             )}
             {!request && (
               <button
@@ -264,30 +291,40 @@ export function Pair({ client, status, initial, incoming, close, connected }: Pa
                 onClick={() =>
                   void run(async () => {
                     if (
-                      status.requestExpires &&
+                      requestExpires * 1000 > Date.now() &&
                       !(await confirmAction('重新生成会使原申请失效。确定继续？', {
                         title: '重新生成申请',
                         confirmLabel: '重新生成',
                       }))
                     )
                       return;
-                    setRequest(await client.request());
+                    const next = await client.request();
+                    setCopied(false);
+                    setError('');
+                    setIssued(next);
                   })
                 }
               >
-                {status.requestExpires ? '重新生成申请' : '生成异地申请'}
+                {requestExpires ? '重新生成申请' : '生成异地申请'}
               </button>
             )}
-            <button className="action secondary" onClick={() => setScreen('paste')}>
+            <button
+              className="action secondary"
+              onClick={() => {
+                setError('');
+                setScreen('paste');
+              }}
+            >
               粘贴电脑返回的授权
             </button>
-            {(request || status.requestExpires > 0) && (
+            {requestExpires > 0 && (
               <button
                 disabled={busy}
                 className="quiet text-bad w-full"
                 onClick={() =>
                   void run(async () => {
-                    await client.cancelRequest();
+                    if (requestExpires * 1000 <= Date.now()) return expireRequest();
+                    await client.cancelRequest(revision);
                     leave();
                   })
                 }

@@ -156,6 +156,8 @@ export type QuickCommand = {
 );
 
 export type ChatMessage = {
+  /** Monotonic within the local conversation, even across a rewind. */
+  changeTurn?: number;
   id: string;
   role: 'user' | 'assistant';
   kind?: 'message' | 'harness-switch';
@@ -174,7 +176,7 @@ export type ChatMessage = {
   toolRun?: ToolRun;
   blocks?: TranscriptBlock[];
   streaming?: boolean;
-  streamingPhase?: 'connecting' | 'streaming';
+  streamingPhase?: 'connecting' | 'thinking' | 'streaming';
   stopped?: boolean;
   failed?: boolean;
   workedSeconds?: number;

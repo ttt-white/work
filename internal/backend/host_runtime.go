@@ -25,23 +25,14 @@ func newHostRuntime(profile string) (*hostRuntime, error) {
 	s := &AppService{Projects: newProjectStore(profile, false), Models: &ModelCatalog{}, Commands: NewCommandCatalog(), Terminals: NewTerminalManager()}
 	h := &hostRuntime{app: s, path: filepath.Join(profile, "remote.v2.json")}
 	if _, err := os.Stat(h.path); err == nil {
-		if _, err = h.load(); err != nil {
+		h.node, err = remote.New(&remoteStore{path: h.path}, newRemoteRouter(h.app))
+		if err != nil {
 			return nil, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return h, nil
-}
-func (h *hostRuntime) load() (*remote.Node, error) {
-	if h.node == nil {
-		n, err := remote.New(&remoteStore{path: h.path}, newRemoteRouter(h.app))
-		if err != nil {
-			return nil, err
-		}
-		h.node = n
-	}
-	return h.node, nil
 }
 func (h *hostRuntime) handle(ctx context.Context, c hostcontrol.Command) (hostcontrol.Result, error) {
 	h.mu.Lock()
@@ -56,17 +47,18 @@ func (h *hostRuntime) handle(ctx context.Context, c hostcontrol.Command) (hostco
 		if c.Operation != "configure" && h.node == nil {
 			return r, errors.New("请先运行 work host setup 或 work host configure")
 		}
-		n, err := h.load()
-		if err != nil {
-			return r, err
-		}
+		var err error
 		switch c.Operation {
 		case "configure":
-			err = n.Configure(c.Settings, c.Token)
+			if h.node == nil {
+				h.node, err = remote.NewHost(&remoteStore{path: h.path}, newRemoteRouter(h.app), c.Settings, c.Token)
+			} else {
+				err = h.node.Configure(c.Settings, c.Token)
+			}
 		case "authorize":
-			r.Grant, err = n.Grant(c.Link)
+			r.Grant, err = h.node.Grant(c.Link)
 		case "revoke":
-			err = n.Revoke(c.ID)
+			err = h.node.Revoke(c.ID)
 		}
 		if err != nil {
 			return r, err

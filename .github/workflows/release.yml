@@ -31,6 +31,7 @@ jobs:
         run: |
           pnpm plugin:pack
           pnpm exec mygo native build -target host ./internal/dictation
+          pnpm exec mygo native build -target host ./internal/nativeview
           CGO_ENABLED=0 go test ./...
           pnpm test:unit
       - name: Save default branch cache

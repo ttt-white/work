@@ -5,7 +5,7 @@ import { resumeRemoteTurn, sendRemoteTurn } from './service';
 import { turnContent } from '@/chat/features/chat/lib/turn-content';
 import { turnSkills } from '@/chat/features/composer/lib/slash-picker';
 import { Channel } from 'mygo-runtime';
-import type { Attachment, ChatMessage, QueuedMessage, ToolDiffFile, ToolLine } from '@/chat/types';
+import type { Attachment, ChatMessage, QueuedMessage, ToolLine } from '@/chat/types';
 import {
   AppService,
   type CodexResume,
@@ -68,7 +68,6 @@ const CODEX_WARNING_PREFIX = '\x1eCODEX_WARNING:';
 
 export type StreamedToolUpdate = {
   line: ToolLine;
-  diff?: ToolDiffFile;
 };
 
 function parseToolChunk(raw: string): StreamedToolUpdate | null {
@@ -89,23 +88,9 @@ function parseToolChunk(raw: string): StreamedToolUpdate | null {
     if (typeof output === 'string' && output) line.output = output;
     if (state === 'running' || state === 'completed' || state === 'failed') line.lifecycle = state;
     if (state === 'failed') line.isError = true;
-    const diffRaw = r['diff'];
-    let diff: ToolDiffFile | undefined;
-    if (diffRaw && typeof diffRaw === 'object') {
-      const d = diffRaw as Record<string, unknown>;
-      const path = typeof d['path'] === 'string' ? d['path'] : '';
-      const changeKind = d['changeKind'] === 'added' || d['changeKind'] === 'deleted' ? d['changeKind'] : 'modified';
-      if (path) {
-        diff = {
-          path,
-          changeKind,
-          added: typeof d['added'] === 'number' ? d['added'] : 0,
-          removed: typeof d['removed'] === 'number' ? d['removed'] : 0,
-          ...(Array.isArray(d['lines']) ? { lines: d['lines'].filter((item): item is string => typeof item === 'string') } : {}),
-        };
-      }
-    }
-    return diff ? { line, diff } : { line };
+    // The transcript retains tool activity only. Confirmed patches are
+    // read from the local journal and never stored with streamed messages.
+    return { line };
   } catch {
     return null;
   }
@@ -133,6 +118,8 @@ export function requestReply(
   agentSession?: AgentSessionRef | null,
   onSession?: (ref: AgentSessionRef) => void,
   onModels?: (catalog: AgentSessionModels) => void,
+  changes?: { conversationId: string; changeTurn: number },
+  onChangeTurn?: (turn: number) => void,
 ) {
   const codex = item.targetAgent === 'codex';
   const skills = codex ? turnSkills(item.markdown, item.pickedSkills ?? []) : [];
@@ -143,6 +130,7 @@ export function requestReply(
   // Stream each fragment straight into the transcript; the row's paced-text hook
   // schedules how much of it reaches the markdown tree on the display's frames.
   const output = new Channel<TurnUpdate>((update) => {
+    if (changes && !isRemote && update.changeTurn && update.changeTurn > 0) onChangeTurn?.(update.changeTurn);
     if (update.session?.agent === item.targetAgent) onSession?.(update.session);
     if (update.models?.agent === item.targetAgent) onModels?.(update.models);
     if (update.approval) {
@@ -182,7 +170,7 @@ export function requestReply(
   const request: TurnRequest = {
     ...item.settings,
     displayPrompt: item.markdown || '请分析附件',
-    ...(messageId && !isRemote ? { messageId } : {}),
+    ...(messageId && !isRemote ? { messageId, ...changes } : {}),
     ...(previousMessageId ? { previousMessageId } : {}),
     tabId,
     ...(agentSession ? { agentSession } : {}),

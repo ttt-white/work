@@ -1,3 +1,5 @@
+import { ChatChangeBar } from '../../chat/components/chat-change-bar';
+import { isRemote } from '@/chat/shared/lib/remote-window';
 import { useChatExtension } from '../../chat/lib/chat-extension';
 import { ReplyStrip } from './composer-reply';
 import { retryableDialog, retryableLazy } from '../../../shared/components/retryable-lazy';
@@ -25,7 +27,12 @@ import { ComposerNotices } from './composer-notices';
 import { applyMarkdownKeyEdit, completePrompt, PromptEditor } from '@/chat/features/composer/components/prompt-editor';
 import { promptLeafText } from '@/chat/features/composer/lib/prompt-document';
 import type { MarkdownKey } from '@/chat/features/markdown/lib/markdown-line-edits';
-import { mentionHistoryFor, rankMentionFiles, rememberMentionFile, withFolderPaths } from '@/chat/features/composer/lib/mention-files';
+import {
+  mentionHistoryFor,
+  rankMentionFiles,
+  rememberMentionFile,
+  withFolderPaths,
+} from '@/chat/features/composer/lib/mention-files';
 import { WorkspaceBar } from '@/chat/features/workspace/components/workspace-bar';
 import {
   slashItems,
@@ -51,7 +58,9 @@ const ComposerAttachments = retryableLazy('附件', async () => ({
 }));
 const ComposerQueue = retryableLazy('待发送消息', async () => ({ default: (await import('./composer-chrome')).ComposerQueue }));
 
-const NativeChatMcpTray = retryableLazy('MCP 面板', async () => ({ default: (await import('../../settings/components/mcp-tray')).NativeChatMcpTray }));
+const NativeChatMcpTray = retryableLazy('MCP 面板', async () => ({
+  default: (await import('../../settings/components/mcp-tray')).NativeChatMcpTray,
+}));
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -868,57 +877,70 @@ export function Composer({ fileInsertion }: { fileInsertion?: RefObject<((paths:
           {state.mcpTrayOpen && <NativeChatMcpTray onClose={actions.closeMcpTray} onLoadErrorClose={actions.closeMcpTray} />}
           {state.queue.length > 0 && <ComposerQueue />}
           {state.approval && <TurnApprovalCard key={state.approval.id} approval={state.approval} />}
-          <div data-native-chat-dock-pinned="" className="group/composer native-chat-input native-chat-composer-card relative">
-            <ReplyStrip onDone={focusComposer} />
-            {state.attachments.length > 0 && <ComposerAttachments />}
-            <PromptEditor
-              agent={composerAgent}
-              value={state.draft}
-              pickedSkills={state.pickedSkills}
-              onChange={actions.setDraft}
-              onCaretChange={(_text, nextCaret) => setCaret(nextCaret)}
-              onFiles={(files) => void actions.addFiles(files)}
-              onKeyDown={handleKeyDown}
-              placeholder={placeholder}
-              editorRef={editorRef}
-              ariaExpanded={visible}
-              ariaControls={visible ? listboxId : undefined}
-              ariaActiveDescendant={visible && items.length > 0 ? `${listboxId}-option-${safeIndex}` : undefined}
-              className={cn(
-                'native-chat-editor-height min-h-12 pointer-coarse:min-h-14',
-                state.attachments.length > 0 && 'native-chat-editor-with-attachments',
-              )}
-            >
-              {visible ? (
-                <AutocompletePanel
-                  anchorRef={composerAnchorRef}
-                  mode={autocomplete.mode}
-                  grouped={autocomplete.mode === 'slash' && autocomplete.trigger === '/'}
-                  status={scan.status}
-                  onRetry={scan.retry}
-                  items={items}
-                  activeIndex={safeIndex}
-                  selectionSource={pickerSelection.source}
-                  listboxId={listboxId}
-                  emptyText={
-                    autocomplete.mode === 'slash'
-                      ? autocomplete.trigger === '$'
-                        ? '没有匹配的技能'
-                        : '没有匹配的命令或技能'
-                      : '没有匹配的文件'
-                  }
-                  onPick={pickItem}
-                  onHover={(index) => setPickerSelection({ id: items[index]?.id, source: 'pointer' })}
+          <div data-native-chat-dock-pinned="" className="group/composer native-chat-input relative p-0!">
+            {!extension &&
+              !isRemote &&
+              !!state.workspace.path &&
+              (state.changeTurn > 0 || state.messages.some((message) => message.role === 'user')) && (
+                <ChatChangeBar
+                  path={state.workspace.path}
+                  conversationId={state.changeId}
+                  groupId={state.groupId}
+                  tabId={state.tabId}
                 />
-              ) : null}
-            </PromptEditor>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <ComposerActions
-                dictation={dictation}
-                focusComposer={focusComposer}
-                steerPreview={steerChord.preview}
-                onSteerPreview={steerChord.runPreview}
-              />
+              )}
+            <div className="native-chat-composer-card py-2">
+              <ReplyStrip onDone={focusComposer} />
+              {state.attachments.length > 0 && <ComposerAttachments />}
+              <PromptEditor
+                agent={composerAgent}
+                value={state.draft}
+                pickedSkills={state.pickedSkills}
+                onChange={actions.setDraft}
+                onCaretChange={(_text, nextCaret) => setCaret(nextCaret)}
+                onFiles={(files) => void actions.addFiles(files)}
+                onKeyDown={handleKeyDown}
+                placeholder={placeholder}
+                editorRef={editorRef}
+                ariaExpanded={visible}
+                ariaControls={visible ? listboxId : undefined}
+                ariaActiveDescendant={visible && items.length > 0 ? `${listboxId}-option-${safeIndex}` : undefined}
+                className={cn(
+                  'native-chat-editor-height min-h-12 pointer-coarse:min-h-14',
+                  state.attachments.length > 0 && 'native-chat-editor-with-attachments',
+                )}
+              >
+                {visible ? (
+                  <AutocompletePanel
+                    anchorRef={composerAnchorRef}
+                    mode={autocomplete.mode}
+                    grouped={autocomplete.mode === 'slash' && autocomplete.trigger === '/'}
+                    status={scan.status}
+                    onRetry={scan.retry}
+                    items={items}
+                    activeIndex={safeIndex}
+                    selectionSource={pickerSelection.source}
+                    listboxId={listboxId}
+                    emptyText={
+                      autocomplete.mode === 'slash'
+                        ? autocomplete.trigger === '$'
+                          ? '没有匹配的技能'
+                          : '没有匹配的命令或技能'
+                        : '没有匹配的文件'
+                    }
+                    onPick={pickItem}
+                    onHover={(index) => setPickerSelection({ id: items[index]?.id, source: 'pointer' })}
+                  />
+                ) : null}
+              </PromptEditor>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <ComposerActions
+                  dictation={dictation}
+                  focusComposer={focusComposer}
+                  steerPreview={steerChord.preview}
+                  onSteerPreview={steerChord.runPreview}
+                />
+              </div>
             </div>
           </div>
           {!extension && <WorkspaceBar />}

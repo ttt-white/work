@@ -27,10 +27,11 @@ export async function fixture(t) {
   };
   // Accept a previously compiled fixture for release compatibility checks.
   const binary = process.env.WORK_MOBILE_HOST_BINARY;
+  const nativeWindow = binary && process.env.WORK_MOBILE_NATIVE_WINDOW === '1';
   const child = spawn(
     binary || 'go',
     binary
-      ? ['-test.run=^TestMobileBrowser$', '-test.timeout=6m']
+      ? [nativeWindow ? '-test.run=^TestMobileNativeDesktop$' : '-test.run=^TestMobileBrowser$', '-test.timeout=6m']
       : ['test', '-timeout', '6m', '-run', '^TestMobileBrowser$', '-count=1', './internal/backend'],
     {
       ...(binary ? { cwd: 'internal/backend' } : {}),

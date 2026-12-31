@@ -6,7 +6,15 @@ import { Input } from '@/chat/ui/input';
 import { SplitHandle, dividerRect, gridPosition } from '../shared/components/split-handle';
 import { QuickCommandDialog, QuickCommandPopover, useProjectQuickCommands } from '../features/composer/components/quick-commands';
 import { ChatPaneMenu } from '../features/chat/components/chat-pane-header';
-import { gridPlacements, movePane, resizeGrid, splitOptions, splitPane, visiblePanes, type PaneRect } from '@/chat/shared/lib/pane-grid';
+import {
+  gridPlacements,
+  movePane,
+  resizeGrid,
+  splitOptions,
+  splitPane,
+  visiblePanes,
+  type PaneRect,
+} from '@/chat/shared/lib/pane-grid';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +28,14 @@ import {
 } from '@/chat/ui/dropdown-menu';
 import { Folder, LocateFixed, MessageSquarePlus, Play, PanelsTopLeft } from 'lucide-react';
 import { hasFileDrag, readFileDrag } from '@/chat/features/workspace/lib/workspace-drag';
-import { fileName, fileNameError, fileParent, fileScopeOf, isMarkdown, joinFile } from '@/chat/features/files/lib/workspace-files';
+import {
+  fileName,
+  fileNameError,
+  fileParent,
+  fileScopeOf,
+  isMarkdown,
+  joinFile,
+} from '@/chat/features/files/lib/workspace-files';
 import { openKeyboardContextMenu } from '@/chat/shared/lib/keyboard-context-menu';
 import { AppService } from '@/mygo';
 import {
@@ -83,6 +98,7 @@ import {
   chatActivity,
   groupWindowMoveBlockReason,
   isDirtyFileTab,
+  terminalResumeSource,
   tabTitle,
   useShell,
   type FileTabState,
@@ -107,8 +123,12 @@ const PluginTaskPane = retryableLazy('插件任务', () => import('../plugins/wo
 const SplitPaneLanding = retryableLazy('拆分面板', async () => ({
   default: (await import('../features/workspace/components/split-pane-landing')).SplitPaneLanding,
 }));
-const TerminalPane = retryableLazy('终端', async () => ({ default: (await import('../features/terminal/components/terminal-pane')).TerminalPane }));
-const GitReviewPane = retryableLazy('Git 审查', async () => ({ default: (await import('../features/source-control/components/git-review-pane')).GitReviewPane }));
+const TerminalPane = retryableLazy('终端', async () => ({
+  default: (await import('../features/terminal/components/terminal-pane')).TerminalPane,
+}));
+const GitReviewPane = retryableLazy('Git 审查', async () => ({
+  default: (await import('../features/source-control/components/git-review-pane')).GitReviewPane,
+}));
 const NewTabMenu = retryableLazy('新标签菜单', () => import('../features/workspace/components/new-tab-menu'));
 const FilePane = retryableLazy('文件', () => import('../features/files/components/file-pane'));
 
@@ -552,25 +572,29 @@ const TAB_COLORS = [
   { value: '#9ca3af', label: '灰色' },
 ] as const;
 
+// Use the unstyled Radix item so swatches don't inherit the full-width menu row layout.
+const TabColorSwatch = ContextMenuPrimitive.ContextMenuRadioItem;
+
 function TabColorPicker({ color, onSelect }: { color: string | null; onSelect: (color: string | null) => void }) {
   const [highlight, setHighlight] = useState<string | null>(null);
   const label = highlight ?? TAB_COLORS.find((entry) => entry.value && entry.value === color)?.label;
   return (
-    <ContextMenuPrimitive.Group className="w-0 min-w-full px-2.5 pt-1.5 pb-1">
-      <ContextMenuPrimitive.Label className="text-2xs text-muted-foreground mb-1 flex justify-between gap-2 font-semibold">
+    <ContextMenuPrimitive.Group className="px-2.5 pt-1.5 pb-1">
+      <ContextMenuPrimitive.Label className="text-2xs text-muted-foreground mb-1 flex justify-between gap-2 p-0 font-semibold">
         标签页颜色 <span className="truncate font-medium">{label}</span>
       </ContextMenuPrimitive.Label>
       <ContextMenuPrimitive.RadioGroup
         value={color ?? ''}
         onValueChange={(value) => onSelect(value || null)}
-        className="-mx-1 flex h-[26px] scrollbar-none items-center gap-2 overflow-x-auto px-1"
+        className="-mx-1 flex flex-wrap items-center gap-2 p-1"
         data-tab-color-track=""
       >
         {TAB_COLORS.map(({ value, label: name }) => (
-          <ContextMenuPrimitive.RadioItem
+          <TabColorSwatch
             key={name}
             value={value ?? ''}
             aria-label={name}
+            data-slot="tab-color-swatch"
             data-empty={value === null}
             className="tab-color-swatch"
             style={value ? { backgroundColor: value } : undefined}
@@ -613,6 +637,8 @@ function TabContextMenu({
       <ContextMenuPrimitive.Content
         aria-label="标签页菜单"
         className="tab-context-menu tab-context-positioned"
+        collisionStrategy="shift"
+        collisionPadding={8}
         onCloseAutoFocus={onCloseAutoFocus}
         onContextMenu={(event) => event.stopPropagation()}
       >
@@ -667,7 +693,7 @@ function TabContextMenu({
                 void actions.continueInTerminal({
                   workspacePath: shell.workspace.path,
                   agent,
-                  sessionId: tab.session.sourceSessionId ?? '',
+                  ...terminalResumeSource(tab.session, agent),
                   model: modelId,
                 });
               }}
@@ -1203,6 +1229,8 @@ function GroupView({ group, rect }: { group: WorkbenchGroup; rect: PaneRect }) {
       }}
       onContextMenu={(event) => {
         if (event.defaultPrevented || group.pluginTask) return;
+        // Leave editing commands and spelling suggestions to the WebView.
+        if (event.target instanceof Element && event.target.matches(':read-write')) return;
         event.preventDefault();
         if (shell.activeGroupId !== group.id) actions.setActiveGroup(group.id);
         setMenuOpen(true);

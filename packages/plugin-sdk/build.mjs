@@ -213,7 +213,7 @@ function validateDeclarative(bytes, entry) {
 function developmentFiles(runtime) {
   const files = new Map();
   for (const [name, data] of runtime) files.set('src/' + name, data);
-  for (const dir of ['ui', 'tests', ...(stat(join(root, 'examples')) ? ['examples'] : [])]) {
+  for (const dir of ['ui', 'tests', ...['examples', 'native'].filter((dir) => stat(join(root, dir)))]) {
     for (const [name, data] of readSource(join(root, dir))) files.set(dir + '/' + name, data);
   }
   for (const name of [

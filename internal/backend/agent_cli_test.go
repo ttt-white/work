@@ -56,6 +56,7 @@ func TestCLIReleaseChannel(t *testing.T) {
 		{"codex", "node_modules/@openai/codex/bin/codex.js", "0.125.0", "/@openai%2fcodex/latest", "npm install -g @openai/codex@latest", true},
 		{"codex", "WinGet/Packages/OpenAI.Codex_123/codex.exe", "0.180.0", "/openai/codex/releases/latest", "winget upgrade --id OpenAI.Codex -e", true},
 		{"antigravity", "bin/agy", "1.6.4", ".json", "agy update", false},
+		{"antigravity", "Caskroom/antigravity-cli/1.6.5,6320729260687360/.homebrew-command-wrappers/agy", "1.6.5", "/cask/antigravity-cli.json", "brew upgrade --cask antigravity-cli", false},
 	} {
 		row := AgentCLI{Agent: tc.agent, Version: tc.version, Path: filepath.Join(home, tc.path)}
 		source := cliRelease(&row, home)
@@ -68,6 +69,27 @@ func TestCLIReleaseChannel(t *testing.T) {
 	}
 	if got := claudeChannel(home); got != "latest" {
 		t.Fatal(got)
+	}
+}
+
+func TestCLIAntigravityCaskRelease(t *testing.T) {
+	const feed = "https://formulae.brew.sh/api/cask/antigravity-cli.json"
+	previous := cliReleaseClient
+	t.Cleanup(func() { cliReleaseClient = previous })
+	for version, want := range map[string]string{
+		"1.6.6,5246849309868032": "1.6.6", "1.6.6": "1.6.6",
+		"1.6.6,": "", "1.6.6,1,2": "", "1.6.6,abc": "", "1.6.x,42": "", "1.6.6,1 --flag": "",
+	} {
+		body := `{"version":"` + version + `"}`
+		cliReleaseClient = &http.Client{Transport: cliFeed(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		if got := cliLatest(t.Context(), feed); got != want {
+			t.Errorf("%q -> %q, want %q", version, got, want)
+		}
+		if strings.Contains(version, ",") && cliLatest(t.Context(), "https://formulae.brew.sh/api/cask/codex.json") != "" {
+			t.Errorf("unexpected composite version accepted for Codex: %s", version)
+		}
 	}
 }
 
@@ -147,35 +169,44 @@ esac`)
 	if err != nil || calls.Load() != 3 || rows[0].UpdateAvailable || !rows[1].UpdateAvailable || rows[2].UpdateAvailable || rows[3].Problem == "" {
 		t.Fatal(rows, err, calls.Load())
 	}
-	if _, err := s.UpdateAgentCLI(ctx, "cursor", ""); err == nil {
+	target := rows[1].UpdateTarget
+	if _, err := s.UpdateAgentCLI(ctx, "cursor", "", ""); err == nil {
 		t.Fatal("unsupported agent")
 	}
-	if _, err := s.UpdateAgentCLI(context.WithValue(ctx, remoteOwnerKey{}, true), "claude", "2.1.9"); err == nil {
+	if _, err := s.UpdateAgentCLI(context.WithValue(ctx, remoteOwnerKey{}, true), "claude", "2.1.9", target); err == nil {
 		t.Fatal("remote update")
 	}
 	s.cliUpdate.Lock()
-	_, err = s.UpdateAgentCLI(ctx, "claude", "2.1.9")
+	_, err = s.UpdateAgentCLI(ctx, "claude", "2.1.9", target)
 	s.cliUpdate.Unlock()
 	if err == nil {
 		t.Fatal("concurrent update")
 	}
-	if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.8"); err == nil {
+	if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.8", target); err == nil {
 		t.Fatal("stale request")
+	}
+	for _, wrong := range []string{"", rows[0].UpdateTarget} {
+		if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9", wrong); err == nil || !strings.Contains(err.Error(), "请刷新") {
+			t.Fatal("missing or mismatched update target", err)
+		}
 	}
 	for result, want := range map[string]string{"fail": "更新失败", "unchanged": "未检测到版本变化"} {
 		t.Setenv("TEST_UPDATE_RESULT", result)
-		if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9"); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9", target); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("TEST_UPDATE_RESULT", "ok")
-	updated, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9")
+	updated, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9", target)
 	if err != nil || updated.Version != "2.1.10" || updated.UpdateAvailable || updated.Problem != "" {
 		t.Fatal(updated, err)
 	}
 	t.Setenv("TEST_UPDATE_RESULT", "fail")
-	if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9"); err != nil {
+	if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.9", target); err != nil {
 		t.Fatal("already up-to-date", err)
+	}
+	if _, err := s.UpdateAgentCLI(ctx, "claude", "2.1.11", target); err == nil || !strings.Contains(err.Error(), "请刷新") {
+		t.Fatal("a lower local version with no available update must not be reported as a successful upgrade", err)
 	}
 }
 
@@ -238,6 +269,7 @@ func TestCLIHomebrewPi(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(home, "brew"), []byte(`#!/bin/sh
 case "$*" in
+  '--cellar') echo "$BREW_TEST_CELLAR" ;;
   'info --json=v2 --formula pi-coding-agent')
     [ "$HOMEBREW_NO_AUTO_UPDATE" = 1 ] || exit 1
     [ "$INFO" != fail ] || exit 1
@@ -254,6 +286,7 @@ esac
 		t.Errorf("Homebrew formula must not use the public feed: %s", r.URL)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"versions":{"stable":"1.12.0"}}`))}, nil
 	})}
+	t.Setenv("BREW_TEST_CELLAR", filepath.Join(home, "Cellar"))
 	const current = `{"formulae":[{"name":"pi-coding-agent","versions":{"stable":"1.11.0"},"outdated":false}]}`
 	const upgrade = `{"formulae":[{"name":"pi-coding-agent","versions":{"stable":"1.12.0"},"outdated":true}]}`
 	for _, tc := range []struct {
@@ -278,7 +311,8 @@ esac
 	}
 	s := &AppService{}
 	t.Setenv("INFO", current)
-	row, err := s.UpdateAgentCLI(t.Context(), "pi", "1.11.0")
+	target := inspectCLI(t.Context(), "pi", home, false).UpdateTarget
+	row, err := s.UpdateAgentCLI(t.Context(), "pi", "1.11.0", target)
 	if err != nil || row.UpdateAvailable || row.Version != "1.11.0" {
 		t.Fatal(row, err)
 	}
@@ -287,7 +321,16 @@ esac
 	}
 	t.Setenv("INFO", upgrade)
 	t.Setenv("AFTER", current)
-	row, err = s.UpdateAgentCLI(t.Context(), "pi", "1.11.0")
+	other := t.TempDir()
+	t.Setenv("BREW_TEST_CELLAR", other)
+	if _, err = s.UpdateAgentCLI(t.Context(), "pi", "1.11.0", target); err == nil || !strings.Contains(err.Error(), "Homebrew") {
+		t.Errorf("wrong Homebrew prefix accepted: %v", err)
+	}
+	if _, err = os.Stat(filepath.Join(home, "upgraded")); !os.IsNotExist(err) {
+		t.Fatal("upgrade ran against another Homebrew installation")
+	}
+	t.Setenv("BREW_TEST_CELLAR", filepath.Join(home, "Cellar"))
+	row, err = s.UpdateAgentCLI(t.Context(), "pi", "1.11.0", target)
 	if err != nil || row.UpdateAvailable || row.Latest != "1.11.0" || row.Problem != "" {
 		t.Fatal(row, err)
 	}

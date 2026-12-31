@@ -11,7 +11,7 @@ import { type FileTabState, useShellActions } from '@/chat/store';
 import { Button } from '@/chat/ui/button';
 import { openKeyboardContextMenu } from '@/chat/shared/lib/keyboard-context-menu';
 import { containImage, fitImage, zoomImage, type ImageView } from '@/chat/features/editor/lib/image-viewport';
-import { asPNG } from '../../editor/components/media-viewer';
+import { asPNG } from '../../editor/lib/image-render';
 
 function sizeLabel(bytes: number) {
   if (bytes < 1024) return bytes + ' B';

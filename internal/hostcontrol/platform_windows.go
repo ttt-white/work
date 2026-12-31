@@ -64,7 +64,11 @@ func dialLocal(ctx context.Context) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return winio.DialPipeContext(ctx, name)
+	conn, err := winio.DialPipeContext(ctx, name)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		return nil, ErrStopped
+	}
+	return conn, err
 }
 func hostExecutable() (string, error) {
 	self, err := os.Executable()

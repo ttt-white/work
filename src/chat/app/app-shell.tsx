@@ -1,3 +1,4 @@
+import { ChangePanelContext, type ChangePanelTarget } from '../features/chat/lib/use-chat-changes';
 import { PanelButton, PluginPanel } from '../plugins/panel';
 import { PendingContext, usePendingSource } from '../features/sidebar/lib/use-pending-activity';
 import { pluginCenterPage, settingsPage } from './page-loader';
@@ -42,7 +43,11 @@ import { SidebarToggleGlyph } from '../features/sidebar/components/sidebar-toggl
 import type { ChangeScope } from '@/chat/features/source-control/lib/source-control';
 import { WorkbenchSurface } from '@/chat/app/workbench';
 import { WorkspaceLanding } from '@/chat/features/workspace/components/workspace-landing';
-import { WorktreeCatalogContext, useWorktreeCatalog, type WorktreeCatalog } from '@/chat/features/workspace/lib/use-worktree-catalog';
+import {
+  WorktreeCatalogContext,
+  useWorktreeCatalog,
+  type WorktreeCatalog,
+} from '@/chat/features/workspace/lib/use-worktree-catalog';
 import { AGENT_NAMES } from '@/chat/data';
 import {
   useShell,
@@ -64,6 +69,9 @@ import { LineBlameStatus } from '../features/source-control/components/line-blam
 import { WorktreePopover } from '../features/workspace/components/worktree-popover';
 import { NativeMenuCommands } from './native-menu-commands';
 
+const ChatChangePanel = retryableLazy('对话变更', async () => ({
+  default: (await import('../features/chat/components/chat-change-panel')).ChatChangePanel,
+}));
 const RightAiVaultPanel = retryableLazy('历史会话', async () => ({
   default: (await import('../features/sidebar/components/right-sidebar-ai-vault')).RightAiVaultPanel,
 }));
@@ -357,19 +365,45 @@ const RightSidebarContent = memo(function RightSidebarContent({ repository }: { 
   );
 });
 
-function RightSidebar({ repository }: { repository: string }) {
+function RightSidebar({
+  repository,
+  visible,
+  changes,
+}: {
+  repository: string;
+  visible: boolean;
+  changes: ChangePanelTarget | null;
+}) {
   const { width, maxWidth } = useSidebarSize('right');
   const actions = useShellActions();
   const [{ side }] = useSidebarPreferences('work:activity-bar', activityPreferences);
   return (
     <aside
-      className="app-right-sidebar-shell"
-      data-right-sidebar-open=""
+      className={
+        visible
+          ? 'app-right-sidebar-shell'
+          : 'bg-sidebar fixed inset-y-0 right-0 z-[55] flex w-[min(440px,calc(100vw-24px))] shadow-2xl motion-safe:transition-transform motion-safe:starting:translate-x-4'
+      }
+      data-right-sidebar-open={visible ? '' : undefined}
+      data-chat-change-drawer={!visible || undefined}
       aria-label="右侧边栏"
-      style={{ width: width + (side ? 40 : 0) }}
+      style={visible ? { width: width + (side ? 40 : 0) } : undefined}
     >
-      <SidebarResizeHandle side="right" width={width} maxWidth={maxWidth} setWidth={actions.setRightSidebarWidth} />
-      <RightSidebarContent repository={repository} />
+      {visible && (
+        <>
+          <SidebarResizeHandle side="right" width={width} maxWidth={maxWidth} setWidth={actions.setRightSidebarWidth} />
+          <Activity mode={changes ? 'hidden' : 'visible'}>
+            <RightSidebarContent repository={repository} />
+          </Activity>
+        </>
+      )}
+      {changes && (
+        <ChatChangePanel
+          key={changes.tabId + changes.scope.conversationId}
+          target={changes}
+          loadingFallback={<PanelLoading label="对话变更" />}
+        />
+      )}
     </aside>
   );
 }
@@ -649,6 +683,7 @@ function RailPage({ catalog }: { catalog: WorktreeCatalog }) {
 }
 
 function AppFrame() {
+  const changes = useState<ChangePanelTarget | null>(null);
   useAutomationTerminals();
   const catalog = useWorktreeCatalog();
   useWorkerReports(catalog);
@@ -691,39 +726,43 @@ function AppFrame() {
           <div className="app-shell-frame app-layout-frame" data-shell-card="">
             <WorktreeCatalogContext value={catalog}>
               <ReviewNotesContext value={review}>
-                <ExplorerDock>
-                  <div className="app-shell-main">
-                    <div className="app-shell-row">
-                      <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
-                      {/* Keep connected pages alive after first use, including their iframe and draft state. */}
-                      {localPlugins() && (shell.pluginPage || pluginPages.cached) && (
-                        <PluginPages
-                          target={shell.pluginPage}
-                          onLoadErrorClose={actions.closePluginPage}
-                          loadingFallback={shell.pluginPage ? <PanelLoading label="插件页面" /> : null}
-                        />
-                      )}
-                      {!shell.pluginPage && pageOpen && <RailPage catalog={catalog} />}
-                      <Activity mode={pageOpen ? 'hidden' : 'visible'}>
-                        <WorkspaceContent catalog={catalog} />
-                      </Activity>
+                <ChangePanelContext value={changes}>
+                  <ExplorerDock>
+                    <div className="app-shell-main">
+                      <div className="app-shell-row">
+                        <AppLeftColumn catalog={catalog} pageOpen={pageOpen} />
+                        {/* Keep connected pages alive after first use, including their iframe and draft state. */}
+                        {localPlugins() && (shell.pluginPage || pluginPages.cached) && (
+                          <PluginPages
+                            target={shell.pluginPage}
+                            onLoadErrorClose={actions.closePluginPage}
+                            loadingFallback={shell.pluginPage ? <PanelLoading label="插件页面" /> : null}
+                          />
+                        )}
+                        {!shell.pluginPage && pageOpen && <RailPage catalog={catalog} />}
+                        <Activity mode={pageOpen ? 'hidden' : 'visible'}>
+                          <WorkspaceContent catalog={catalog} />
+                        </Activity>
+                      </div>
                     </div>
-                  </div>
-                  {!pageOpen && review.confirmation && <ClearReviewNotes onLoadErrorClose={review.dismiss} />}
-                  {!pageOpen && shell.conversationPreview && (
-                    <ConversationFileDialog
-                      preview={shell.conversationPreview}
-                      onLoadErrorClose={actions.closeConversationPreview}
-                    />
-                  )}
-                  {shell.rightSidebarOpen && (
-                    <Activity mode={pageOpen ? 'hidden' : 'visible'}>
-                      <RightSidebar
-                        repository={catalog.byPath.get(shell.workspace.path)?.repository.path ?? shell.workspace.path}
+                    {!pageOpen && review.confirmation && <ClearReviewNotes onLoadErrorClose={review.dismiss} />}
+                    {!pageOpen && shell.conversationPreview && (
+                      <ConversationFileDialog
+                        preview={shell.conversationPreview}
+                        onLoadErrorClose={actions.closeConversationPreview}
                       />
-                    </Activity>
-                  )}
-                </ExplorerDock>
+                    )}
+                    {(shell.rightSidebarOpen || changes[0]) && (
+                      <Activity mode={pageOpen ? 'hidden' : 'visible'}>
+                        <RightSidebar
+                          changes={changes[0]}
+                          visible={shell.rightSidebarOpen}
+                          repository={catalog.byPath.get(shell.workspace.path)?.repository.path ?? shell.workspace.path}
+                        />
+                      </Activity>
+                    )}
+                  </ExplorerDock>
+                </ChangePanelContext>
               </ReviewNotesContext>
             </WorktreeCatalogContext>
           </div>

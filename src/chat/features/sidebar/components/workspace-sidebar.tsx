@@ -963,7 +963,9 @@ export function WorkspaceSidebar({ catalog }: { catalog: WorktreeCatalog }) {
   return (
     <div ref={sidebarRef} className="app-sidebar-shell" data-sidebar-content-shell="" hidden={!shell.sidebarOpen}>
       <div className="app-sidebar-mobile-header">
-        <span className="app-sidebar-mobile-title min-w-0 flex-1 truncate">{inbox ? navigation.activity : navigation.workspaces}</span>
+        <span className="app-sidebar-mobile-title min-w-0 flex-1 truncate">
+          {inbox ? navigation.activity : navigation.workspaces}
+        </span>
         {single ? (
           <Button
             variant="plain"
@@ -972,7 +974,7 @@ export function WorkspaceSidebar({ catalog }: { catalog: WorktreeCatalog }) {
             tooltip
             onClick={() => requestPlugin({ kind: 'page', ...single.panel })}
           >
-            <PanelIcon name={single.panel.item.icon} />
+            <PanelIcon name={single.panel.item.icon} manifest={single.panel.manifest} />
           </Button>
         ) : visible.length > 1 ? (
           <DropdownMenu>

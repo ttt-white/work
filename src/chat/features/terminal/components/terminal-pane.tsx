@@ -387,6 +387,7 @@ export function TerminalPane({
                   ...(tab.initialDirectory ? { initialDirectory: tab.initialDirectory } : {}),
                   agent: tab.agent ?? '',
                   sessionId: tab.sessionId ?? '',
+                  ...(tab.agentSession ? { agentSession: tab.agentSession } : {}),
                   model: tab.model ?? '',
                   command: tab.launchCommand ?? '',
                   ...(tab.agentArgs ? { agentArgs: tab.agentArgs } : {}),

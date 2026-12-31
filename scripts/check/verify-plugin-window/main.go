@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	_ "ttjl/work/internal/noninteractive"
 	"ttjl/work/internal/pluginwindow"
 
 	"github.com/egoist/mygo"

@@ -8,6 +8,7 @@ import { Input } from '@/chat/ui/input';
 import { SelectField } from '@/chat/ui/select';
 import { Textarea } from '@/chat/ui/textarea';
 import { cn } from '@/lib/class-names';
+import { settingsForSave } from '../lib/connection-settings';
 
 const modes = [
   { value: 'auto', label: '自动选择（局域网 + 中继）' },
@@ -16,13 +17,25 @@ const modes = [
 ];
 const explain = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function RemoteHostSetup({ close, added, initial }: { close: () => void; added: () => Promise<void>; initial: Settings }) {
+export function RemoteHostSetup({
+  close,
+  refresh,
+  initial,
+  requestRevision,
+}: {
+  close: () => void;
+  refresh: () => Promise<void>;
+  initial: Settings;
+  requestRevision: number;
+}) {
   const [settings, setSettings] = useState<Settings>({ ...initial, name: 'Windows 主机', enabled: true, mode: 'auto' });
-  const [setup, setSetup] = useState<HostSetup>();
+  const [prepared, setPrepared] = useState<HostSetup>();
+  const setup = prepared?.revision === requestRevision ? prepared : undefined;
   const [grant, setGrant] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const feedback = prepared && !setup ? '异地申请已过期、已撤销或已被替换，请重新生成安装命令。' : error;
   const step = !setup ? 0 : grant.trim() ? 2 : 1;
   const edit = (next: Partial<Settings>) => setSettings({ ...settings, ...next });
   const run = async (action: () => Promise<void>) => {
@@ -192,9 +205,9 @@ export function RemoteHostSetup({ close, added, initial }: { close: () => void; 
             </p>
           </div>
         )}
-        {error && (
+        {feedback && (
           <p role="alert" className="text-destructive text-sm">
-            {error}
+            {feedback}
           </p>
         )}
         <DialogFooter>
@@ -207,7 +220,7 @@ export function RemoteHostSetup({ close, added, initial }: { close: () => void; 
               onClick={() =>
                 void run(async () => {
                   await RemoteService.pair(settings.name, grant.trim());
-                  await added();
+                  await refresh();
                   close();
                 })
               }
@@ -217,7 +230,17 @@ export function RemoteHostSetup({ close, added, initial }: { close: () => void; 
           ) : (
             <Button
               disabled={busy || !settings.name.trim()}
-              onClick={() => void run(async () => setSetup(await RemoteService.prepareHostSetup(settings)))}
+              onClick={() =>
+                void run(async () => {
+                  setPrepared(undefined);
+                  setGrant('');
+                  setCopied(false);
+                  const next = await RemoteService.prepareHostSetup(settingsForSave(settings, initial));
+                  // The request is already active even if the user closes here.
+                  await refresh();
+                  setPrepared(next);
+                })
+              }
             >
               {busy && <LoaderCircle data-icon="inline-start" className="animate-spin" />}生成安装命令
             </Button>

@@ -172,12 +172,16 @@ func TestLinksNativePluginSource(t *testing.T) {
     window.detail=()=>document.querySelector('[data-plugin-details="ttt-white.chat-dingtalk"]');
     window.tab=label=>[...detail().querySelectorAll('[role="tab"]')].find(b=>b.innerText.trim()===label);
     await wait(()=>detail()?.innerText.includes('0.1.3'));
-    tab('版本与来源').click();
+    tab('版本与来源').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
     await wait(()=>detail().innerText.includes('` + commit + `')&&detail().innerText.includes('` + digest + `')&&detail().innerText.includes('dingtalk/src'));
-    tab('详情').click();
+    tab('详情').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
     window.external=label=>[...detail().querySelectorAll('button')].find(b=>b.innerText.trim()===label);
     (await wait(()=>external('仓库'))).click();`)
 	verifyExternalLink(t, opened, repo, `location.pathname==='/ttt-white/work-plugin' && document.title.includes('ttt-white/work-plugin') && document.body.innerText.includes('work-catalog.json')`)
 	run(`external('在 GitHub 上阅读 README').click()`)
 	verifyExternalLink(t, opened, repo+"/tree/"+commit+"/dingtalk/src#readme", `location.pathname.endsWith('/dingtalk/src') && document.body.innerText.includes('work-plugin.json')`)
+	run(`(await wait(()=>$('[data-plugin-key="demo.test-theme"] [data-plugin-row-name]'))).click();
+    const local=await wait(()=>$('[data-plugin-details="demo.test-theme"]'));
+    await wait(()=>local.innerText.includes('1.0.0'));
+    if(local.innerText.includes('仓库') || local.innerText.includes('GitHub'))throw Error('local fixture exposed an external URL');`)
 }

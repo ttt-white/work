@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { createElement } from 'react';
 import { brandIcons } from './brand-icon';
+import { PackageIcon } from './package-icon';
+import type { Manifest } from '../../../mygo';
 
 export const PluginsIcon = Blocks;
 
@@ -66,6 +68,7 @@ export function resolvePanelIcon(name: string) {
   return Object.hasOwn(pluginIcons, name) ? pluginIcons[name]! : Puzzle;
 }
 
-export function PanelIcon({ name }: { name: string }) {
-  return createElement(resolvePanelIcon(name));
+export function PanelIcon({ name, manifest, className }: { name: string; manifest: Manifest; className?: string | undefined }) {
+  if (name === 'icon.png') return createElement(PackageIcon, { manifest, className });
+  return createElement(resolvePanelIcon(name), { className });
 }

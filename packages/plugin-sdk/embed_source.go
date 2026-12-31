@@ -39,6 +39,7 @@ import (
 //go:embed ui/work-ui-interactions.css
 //go:embed ui/components/ui/page-state.tsx
 //go:embed examples/mcp/README.md examples/mcp/work-plugin.json examples/mcp/notes.json examples/mcp/worker.mjs tests/mcp.test.mjs
+//go:embed native/Wire.swift native/include/transport.h native/transport.c native/sdk.ts native/build.mjs
 var sourceFiles embed.FS
 
 func development() fs.FS { return sourceFiles }

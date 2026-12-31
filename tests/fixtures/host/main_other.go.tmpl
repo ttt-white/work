@@ -1,0 +1,44 @@
+//go:build !windows
+
+// A short-lived host process in a test-only directory. The regular Windows
+// launcher needs a user SID and ACLs, unavailable on a macOS test runner.
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"ttjl/work/internal/backend"
+	"ttjl/work/internal/hostcontrol"
+)
+
+func main() {
+	root, err := hostcontrol.ProfileDir()
+	if err != nil {
+		panic(err)
+	}
+	if err = os.MkdirAll(root, 0700); err != nil {
+		panic(err)
+	}
+	lock := filepath.Join(filepath.Dir(root), "running")
+	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	defer os.Remove(lock)
+	defer f.Close()
+	out, err := os.OpenFile(filepath.Join(root, "host.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		panic(err)
+	}
+	defer out.Close()
+	log.SetOutput(out)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if err = backend.RunHost(ctx, root); err != nil {
+		log.Print(err)
+	}
+}

@@ -178,11 +178,11 @@ func TestRemoteTaskApprovalAfterGap(t *testing.T) {
 	}
 }
 
-func TestRemoteTaskCodexCompletedPatch(t *testing.T) {
+func codexPatchFixture(t *testing.T) (TurnRequest, string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fixture")
 	}
-	_, w, turn, ctx := testObservedTurn(t)
 	root := t.TempDir()
 	t.Setenv("HOME", root)
 	t.Setenv("CODEX_HOME", filepath.Join(root, ".codex"))
@@ -213,17 +213,24 @@ printf '%s\n' '{"method":"item/started","params":{"threadId":"here","turnId":"t"
 printf '%s\n' '{"method":"item/fileChange/patchUpdated","params":{"threadId":"here","turnId":"t","itemId":"edit","changes":[{"path":"updated","diff":"+preview"}]}}'
 printf '%s\n' '{"method":"item/completed","params":{"threadId":"here","turnId":"t","item":{"type":"fileChange","id":"failed","status":"failed","changes":[{"path":"failed","diff":"+bad"}]}}}'
 printf '%s\n' '{"method":"item/completed","params":{"threadId":"here","turnId":"other","item":{"type":"fileChange","id":"foreign","status":"completed","changes":[{"path":"foreign","diff":"+bad"}]}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"here","turnId":"t","item":{"type":"fileChange","id":"declined","status":"declined","changes":[{"path":"declined","diff":"+bad"}]}}}'
 for i in 1 2; do
 printf '%s\n' '{"method":"item/completed","params":{"threadId":"here","turnId":"t","item":{"type":"fileChange","id":"edit","status":"completed","changes":[{"path":"main.go","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-old\n+new\n"},{"path":"new.go","kind":{"type":"add"},"diff":"a\nb\n"},{"path":"gone.go","kind":{"type":"delete"},"diff":"-end\n"},{"path":"file.go","kind":{"type":"update"}}]}}}'
 done
+printf '%s\n' '{"method":"item/agentMessage/delta","params":{"threadId":"here","turnId":"t","itemId":"answer","delta":"done"}}'
 printf '%s\n' '{"method":"turn/completed","params":{"threadId":"here","turn":{"id":"t","status":"completed"}}}'
 `
 	if err := os.WriteFile(filepath.Join(root, "codex"), []byte(strings.ReplaceAll(script, "here", thread)), 0700); err != nil {
 		t.Fatal(err)
 	}
+	return TurnRequest{Path: root, Agent: "codex", Model: "fixture", Prompt: "review", PermissionMode: permissionAsk}, thread
+}
+
+func TestRemoteTaskCodexCompletedPatch(t *testing.T) {
+	_, w, turn, ctx := testObservedTurn(t)
+	req, _ := codexPatchFixture(t)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req := TurnRequest{Path: root, Agent: "codex", Model: "fixture", Prompt: "review", PermissionMode: permissionAsk}
 	if err := codexServerTurn(ctx, req, Model{}, func(string) error { return nil }, &TurnUsage{}, nil); err != nil {
 		t.Fatal(err)
 	}

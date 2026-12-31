@@ -29,6 +29,21 @@ func TestHostProfileLazyIdentityAndRestart(t *testing.T) {
 	if h.app.Projects.Current != "" || h.app.Projects.File != filepath.Join(profile, "projects.json") {
 		t.Fatal("desktop/launch profile leaked")
 	}
+	for _, invalid := range []remote.Settings{
+		{Name: "Host", Mode: "lan", Port: 0},
+		{Name: "Host", Mode: "relay", Enabled: true, Port: 48438, Relay: "relay.invalid:443"},
+	} {
+		if _, err = h.handle(t.Context(), hostcontrol.Command{Operation: "configure", Settings: invalid}); err == nil {
+			t.Fatal("accepted invalid initial settings")
+		}
+		status, err = h.handle(t.Context(), hostcontrol.Command{Operation: "status"})
+		if err != nil || status.Configured || status.Status != nil {
+			t.Fatal("failed first configuration reported configured", err)
+		}
+		if _, err = os.Stat(h.path); !os.IsNotExist(err) {
+			t.Fatal("failed first configuration persisted an identity", err)
+		}
+	}
 	status, err = h.handle(t.Context(), hostcontrol.Command{Operation: "configure", Settings: remote.Settings{Name: "Host", Mode: "lan", Port: 48438}})
 	if err != nil {
 		t.Fatal(err)

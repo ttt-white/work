@@ -53,8 +53,10 @@ func TestHostPackageUnavailable(t *testing.T) {
 	if _, err := fetchHostPackage(context.Background(), "1.2.3", client); err == nil || !strings.Contains(err.Error(), "尚无可用") {
 		t.Fatal(err)
 	}
-	if _, err := fetchHostPackage(context.Background(), "dev", client); err == nil {
-		t.Fatal("development download")
+	for _, version := range []string{"dev", "1x2x3", "1.2-3", "1.2.3-rc1"} {
+		if _, err := fetchHostPackage(context.Background(), version, client); err == nil {
+			t.Fatal("unexpected release download", version)
+		}
 	}
 	if requests != 1 {
 		t.Fatal(requests)

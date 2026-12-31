@@ -81,7 +81,7 @@ ssh -o StrictHostKeyChecking=yes relay-admin 'cat /etc/work-relay/token' | \
   "$HOME/Applications/Work.app/Contents/MacOS/Work" --init-relay 203.0.113.10:8443 '<SHA-256 指纹>'
 ```
 
-这条命令先验证证书并尝试注册，成功后才创建加密配置。它不会覆盖已有的设备身份或自动授权任何客户端。启动安装版 Work 后就可以生成配对链接。若改用 TCP 443，请先确认端口空闲，替换 systemd 覆盖配置中的端口，并在同一个 [Service] 段增加 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 和 `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`，继续以低权限账户运行。
+这条命令先验证证书并尝试注册，成功后才在本机用户目录创建配置文件。文件依赖用户权限保护，未单独加密。它不会覆盖已有的设备身份或自动授权任何客户端。启动安装版 Work 后就可以生成配对链接。若改用 TCP 443，请先确认端口空闲，替换 systemd 覆盖配置中的端口，并在同一个 [Service] 段增加 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 和 `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`，继续以低权限账户运行。
 
 ## 公司 Windows 共享主机
 

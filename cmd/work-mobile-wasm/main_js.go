@@ -34,6 +34,7 @@ type request struct {
 	Action     string
 	Host       string
 	Generation uint64
+	Revision   uint64
 	Method     string
 	Link       string
 	Name       string
@@ -53,9 +54,9 @@ func dispatch(ctx context.Context, n *remote.Node, r request) (any, error) {
 		}
 		return n.Pair(ctx, r.Name, r.Link)
 	case "request":
-		return n.Request()
+		return n.IssueRequest()
 	case "cancelRequest":
-		return nil, n.CancelPair("request")
+		return nil, n.CancelPairAt("request", r.Revision)
 	case "forget":
 		return nil, n.Forget(r.Host)
 	case "reconnect":

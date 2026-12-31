@@ -77,6 +77,7 @@ export interface AgentCLI {
   latest: string;
   updateAvailable: boolean;
   updateCommand: string;
+  updateTarget: string;
   manual: boolean;
   problem: string;
 }
@@ -310,6 +311,40 @@ export interface CatalogListing {
   addedAt: number;
 }
 
+export interface ChatChangeRecord {
+  id: string;
+  turn: number;
+  callId: string;
+  path: string;
+  kind: string;
+  at: number;
+  added: number;
+  removed: number;
+  hasPatch: boolean;
+  revision: number;
+  truncated: boolean;
+  withdrawn: boolean;
+  restored: boolean;
+}
+
+/**
+ * A conversation outlives its tab, its current provider thread and the bounded
+ * transcript cache. The only writers of patches are structured tool handlers.
+ */
+export interface ChatChangeScope {
+  path: string;
+  conversationId: string;
+}
+
+export interface ChatChangeSummary {
+  files: number;
+  edits: number;
+  added: number;
+  removed: number;
+  lastTurn: number;
+  truncated: boolean;
+}
+
 /**
  * Content stays in the local process. The renderer receives relative names
  * and a receipt, never the snapshots or a write API accepting arbitrary paths.
@@ -354,6 +389,7 @@ export interface CommitMessageRecipe {
 }
 
 export interface ContinueInTerminalRequest {
+  agentSession?: AgentSessionRef;
   workspacePath: string;
   agent: string;
   sessionId: string;
@@ -947,6 +983,7 @@ export interface HostSetup {
   version: string;
   size: number;
   expires: number;
+  revision: number;
   device: Device;
 }
 
@@ -1279,6 +1316,13 @@ export interface OrchestrationWorker {
   exchanges: WorkerExchange[];
 }
 
+export interface PairingLink {
+  link: string;
+  expires: number;
+  revision: number;
+  device: Device;
+}
+
 export interface PendingWork {
   kind: string;
   project: string;
@@ -1365,6 +1409,7 @@ export interface PluginInstall {
   directories?: PluginDirectory[];
   projectLinks?: string[];
   reactTrustHash?: string;
+  nativeTrustHash?: string;
   trusted: boolean;
   running: boolean;
   grants: PluginGrant[];
@@ -1377,6 +1422,30 @@ export interface PluginLog {
   time: number;
   key: string;
   message: string;
+}
+
+/**
+ * Geometry comes from the trusted workbench in CSS pixels. MyGo converts
+ * top-left window points to the platform's coordinate system.
+ */
+export interface PluginNativeBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PluginNativeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  occlusions?: PluginNativeBounds[];
+}
+
+export interface PluginNativeSession {
+  id: string;
+  reason?: string;
 }
 
 /**
@@ -1692,6 +1761,9 @@ export interface SessionDetailMessage {
 }
 
 export interface SessionDetailResult {
+  changeConversationId?: string;
+  changeTurn?: number;
+  changeOffset?: number;
   effort?: string;
   usage?: TurnUsage;
   updatedAt: number;
@@ -1825,6 +1897,8 @@ export interface Status {
   pending?: Approval;
   inviteExpires: number;
   requestExpires: number;
+  inviteRevision: number;
+  requestRevision: number;
 }
 
 export interface TaskCommand {
@@ -1870,6 +1944,7 @@ export interface TerminalPort {
 }
 
 export interface TerminalStartRequest {
+  agentSession?: AgentSessionRef;
   agentArgs?: string;
   initialDirectory?: string;
   handoff?: TerminalHandoffOptions;
@@ -1924,6 +1999,9 @@ export interface TurnRejection {
 }
 
 export interface TurnRequest {
+  /** Local review metadata. Never include it in prompts or provider arguments. */
+  conversationId?: string;
+  changeTurn?: number;
   messageId?: string;
   /**
    * The previous assistant message connects successive local turns, even
@@ -1970,6 +2048,7 @@ export interface TurnSkill {
  * when the user interrupts the stream before the RPC can return a result.
  */
 export interface TurnUpdate {
+  changeTurn?: number;
   session?: AgentSessionRef;
   models?: AgentSessionModels;
   approval?: TurnApproval;
@@ -2550,6 +2629,9 @@ export const AppService = {
   cancelOrchestration: bind<[string, string], void>("AppService.CancelOrchestration", (id: string, workerID: string) => [id, workerID]),
   catalog: bind<[], Catalog>("AppService.Catalog", () => []),
   chat: bind<[TurnRequest, Channel<TurnUpdate>], TurnResult>("AppService.Chat", (req: TurnRequest, output: Channel<TurnUpdate>) => [req, output]),
+  chatChangePatch: bind<[ChatChangeScope, string], string>("AppService.ChatChangePatch", (scope: ChatChangeScope, id: string) => [scope, id]),
+  chatChangeSummary: bind<[ChatChangeScope], ChatChangeSummary>("AppService.ChatChangeSummary", (scope: ChatChangeScope) => [scope]),
+  chatChanges: bind<[ChatChangeScope], ChatChangeRecord[]>("AppService.ChatChanges", (scope: ChatChangeScope) => [scope]),
   checkAgentCLIs: bind<[boolean], AgentCLI[]>("AppService.CheckAgentCLIs", (updates: boolean) => [updates]),
   checkForAppUpdates: bind<[], void>("AppService.CheckForAppUpdates", () => []),
   checkGitHubMerge: bind<[GitHubMergeTarget], GitHubMergeOptions>("AppService.CheckGitHubMerge", (target: GitHubMergeTarget) => [target]),
@@ -2611,6 +2693,11 @@ export const AppService = {
   finishBlankMarkdown: bind<[string, boolean], void>("AppService.FinishBlankMarkdown", (receipt: string, discard: boolean) => [receipt, discard]),
   finishDictation: bind<[string], void>("AppService.FinishDictation", (id: string) => [id]),
   followMobileChatTurn: bind<[string, Channel<TurnUpdate>], TurnResult>("AppService.FollowMobileChatTurn", (id: string, out: Channel<TurnUpdate>) => [id, out]),
+  /**
+   * A fork gets independent records. Later edits or rewinds of either side must
+   * not change the other. The cutoff is a turn number, not a visible row index.
+   */
+  forkChatChanges: bind<[ChatChangeScope, string, number], void>("AppService.ForkChatChanges", (scope: ChatChangeScope, target: string, through: number) => [scope, target, through]),
   generateCommitMessage: bind<[string, string, CommitMessageRecipe], string>("AppService.GenerateCommitMessage", (path: string, branch: string, recipe: CommitMessageRecipe) => [path, branch, recipe]),
   getAgentCLIInstallation: bind<[string], AgentCLIInstallation>("AppService.GetAgentCLIInstallation", (id: string) => [id]),
   getAwakeStatus: bind<[], AwakeStatus>("AppService.GetAwakeStatus", () => []),
@@ -2835,6 +2922,11 @@ export const AppService = {
   revealWorkspaceItem: bind<[string, string], void>("AppService.RevealWorkspaceItem", (projectPath: string, path: string) => [projectPath, path]),
   reviewGitChanges: bind<[string, GitChangeAction], string>("AppService.ReviewGitChanges", (projectPath: string, action: GitChangeAction) => [projectPath, action]),
   reviewWorkspaceFolder: bind<[string, string], WorkspaceFolderReview>("AppService.ReviewWorkspaceFolder", (projectPath: string, path: string) => [projectPath, path]),
+  /**
+   * Rewinding a conversation alone leaves the workspace untouched. Keep that
+   * distinct from a successful file restore and retain the original patch.
+   */
+  rewindChatChanges: bind<[ChatChangeScope, number, number, boolean], void>("AppService.RewindChatChanges", (scope: ChatChangeScope, from: number, through: number, restored: boolean) => [scope, from, through, restored]),
   runAutomation: bind<[string, number, string], AutomationRun>("AppService.RunAutomation", (id: string, revision: number, rerunOf: string) => [id, revision, rerunOf]),
   runGitRemote: bind<[string, GitRemoteRequest], GitRemoteResult>("AppService.RunGitRemote", (path: string, req: GitRemoteRequest) => [path, req]),
   /**
@@ -2982,7 +3074,7 @@ export const AppService = {
    * Only local, explicit clicks can update. A second window may already have
    * changed the installation since the card was rendered.
    */
-  updateAgentCLI: bind<[string, string], AgentCLI>("AppService.UpdateAgentCLI", (agent: string, version: string) => [agent, version]),
+  updateAgentCLI: bind<[string, string, string], AgentCLI>("AppService.UpdateAgentCLI", (agent: string, version: string, target: string) => [agent, version, target]),
   /**
    * UpdateWorkspaceColumns migrates all affected cards (including filtered and
    * closed repositories) in the same atomic save as the column definitions.
@@ -3049,7 +3141,7 @@ export const RemoteService = {
   addProject: bind<[string], Workspace>("RemoteService.AddProject", (path: string) => [path]),
   browseDirectory: bind<[string, number], RemoteDirectory>("RemoteService.BrowseDirectory", (path: string, offset: number) => [path, offset]),
   call: bind<[string, string], string>("RemoteService.Call", (method: string, args: string) => [method, args]),
-  cancelPair: bind<[string], void>("RemoteService.CancelPair", (kind: string) => [kind]),
+  cancelPair: bind<[string, number], void>("RemoteService.CancelPair", (kind: string, revision: number) => [kind, revision]),
   chat: bind<[string, TurnRequest, Channel<TurnUpdate>], TurnResult>("RemoteService.Chat", (task: string, req: TurnRequest, out: Channel<TurnUpdate>) => [task, req, out]),
   configure: bind<[Settings, string], void>("RemoteService.Configure", (s: Settings, token: string) => [s, token]),
   decide: bind<[string, boolean], void>("RemoteService.Decide", (id: string, allow: boolean) => [id, allow]),
@@ -3057,7 +3149,7 @@ export const RemoteService = {
   forget: bind<[string], void>("RemoteService.Forget", (id: string) => [id]),
   grant: bind<[string], string>("RemoteService.Grant", (link: string) => [link]),
   inspect: bind<[string], Approval>("RemoteService.Inspect", (link: string) => [link]),
-  invite: bind<[], string>("RemoteService.Invite", () => []),
+  invite: bind<[], PairingLink>("RemoteService.Invite", () => []),
   /**
    * Compatibility for older desktop clients. Paired devices now have full
    * workspace control; access is removed by revoking the device as a whole.
@@ -3073,7 +3165,7 @@ export const RemoteService = {
    */
   prepareHostSetup: bind<[Settings], HostSetup>("RemoteService.PrepareHostSetup", (settings: Settings) => [settings]),
   reconnect: bind<[string], void>("RemoteService.Reconnect", (id: string) => [id]),
-  request: bind<[], string>("RemoteService.Request", () => []),
+  request: bind<[], PairingLink>("RemoteService.Request", () => []),
   resumeTurn: bind<[string, Channel<TurnUpdate>], TurnResult>("RemoteService.ResumeTurn", (task: string, out: Channel<TurnUpdate>) => [task, out]),
   revoke: bind<[string], void>("RemoteService.Revoke", (id: string) => [id]),
   status: bind<[], Status>("RemoteService.Status", () => []),
@@ -3146,6 +3238,10 @@ export const PluginService = {
   /** Only the local workbench can act. A recipe is data, not a plugin host method. */
   manageVMRecipe: bind<[string, string, string, string], PluginVMStatus>("PluginService.ManageVMRecipe", (key: string, hash: string, id: string, action: string) => [key, hash, id, action]),
   methods: bind<[PluginRef, string, string, string], string[]>("PluginService.Methods", (ref: PluginRef, surface: string, entry: string, instance: string) => [ref, surface, entry, instance]),
+  /** Explicit page close only. Page-cache eviction uses NativeLayout(false). */
+  nativeClose: bind<[string], void>("PluginService.NativeClose", (session: string) => [session]),
+  nativeLayout: bind<[string, PluginNativeRect, boolean, boolean], void>("PluginService.NativeLayout", (session: string, rect: PluginNativeRect, visible: boolean, focus: boolean) => [session, rect, visible, focus]),
+  nativeOpen: bind<[PluginRef, string, string, PluginNativeRect], PluginNativeSession>("PluginService.NativeOpen", (ref: PluginRef, panel: string, instance: string, rect: PluginNativeRect) => [ref, panel, instance, rect]),
   openIsolated: bind<[string], void>("PluginService.OpenIsolated", (token: string) => [token]),
   previewAutomationBuild: bind<[string, string, string], ActionPreview>("PluginService.PreviewAutomationBuild", (action: string, hash: string, input: string) => [action, hash, input]),
   /**
@@ -3204,6 +3300,7 @@ export const events = {
   appUpdateChanged: event<boolean>("app-update-changed"),
   orchestrationChanged: event<boolean>("orchestration-changed"),
   automationsChanged: event<boolean>("automations-changed"),
+  chatChangesChanged: event<ChatChangeScope>("chat-changes-changed"),
   awakeChanged: event<AwakeStatus>("awake-changed"),
   editorCloseRequested: event<EditorCloseRequest>("editor-close-requested"),
   editorQuitCanceled: event<boolean>("editor-quit-canceled"),

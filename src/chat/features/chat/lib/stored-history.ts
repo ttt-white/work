@@ -118,6 +118,8 @@ function readMessage(row: unknown, transfer: boolean): ChatMessage | undefined {
   if (!text(id) || !id || (role !== 'user' && role !== 'assistant') || !text(markdown)) return;
   if (typeof timestamp !== 'number' || !Number.isFinite(new Date(timestamp).getTime())) return;
   const message: ChatMessage = { id, role, markdown, timestamp };
+  if (typeof row.changeTurn === 'number' && Number.isSafeInteger(row.changeTurn) && row.changeTurn > 0)
+    message.changeTurn = row.changeTurn;
   if (agent(row.agent)) message.agent = row.agent;
   if (row.kind === 'message') message.kind = row.kind;
   for (const field of ['reasoning', 'sourceWorkspacePath', 'model', 'modelLabel'] as const) {

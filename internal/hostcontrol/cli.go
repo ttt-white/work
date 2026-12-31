@@ -56,8 +56,19 @@ func start(ctx context.Context) (Result, error) {
 	if !errors.Is(err, ErrStopped) {
 		return r, err
 	}
-	if err := StartProcess(); err != nil {
+	// A live host may still be opening its control pipe. Wait for that
+	// instance instead of launching a second process against its lock.
+	running, err := IsProcessRunning()
+	if err != nil {
 		return Result{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if !running {
+		if err := StartProcess(); err != nil {
+			return Result{}, err
+		}
 	}
 	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -70,16 +81,49 @@ func start(ctx context.Context) (Result, error) {
 		if err == nil {
 			return r, nil
 		}
+		if !errors.Is(err, ErrStopped) && !errors.Is(err, context.DeadlineExceeded) {
+			return Result{}, err
+		}
 		select {
 		case <-wait.Done():
-			return Result{}, ErrStopped
+			return Result{}, fmt.Errorf("等待后台主机就绪：%w", wait.Err())
 		case <-tick.C:
 		}
 	}
 }
+
+// The lifetime lock outlives the control pipe at both startup and shutdown.
+// Retry only a missing pipe: in that case no command reached the host. A
+// timeout or a lost reply must never cause a stop command to be replayed.
+func callExisting(ctx context.Context, command Command) (Result, error) {
+	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	for {
+		r, err := Call(wait, command)
+		if !errors.Is(err, ErrStopped) {
+			return r, err
+		}
+		running, err := IsProcessRunning()
+		if err != nil {
+			return Result{}, err
+		}
+		if !running {
+			return Result{}, ErrStopped
+		}
+		select {
+		case <-wait.Done():
+			return Result{}, fmt.Errorf("后台主机正在启动或停止，控制管道尚不可用：%w", wait.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
 func stopHost(ctx context.Context) error {
-	_, err := Call(ctx, Command{Operation: "stop"})
-	if err != nil && !errors.Is(err, ErrStopped) {
+	_, err := callExisting(ctx, Command{Operation: "stop"})
+	if errors.Is(err, ErrStopped) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -96,7 +140,7 @@ func stopHost(ctx context.Context) error {
 		}
 		select {
 		case <-wait.Done():
-			return errors.New("主机仍在停止，请稍后重试，未强制终止进程")
+			return fmt.Errorf("主机仍在停止，请稍后重试，未强制终止进程：%w", wait.Err())
 		case <-tick.C:
 		}
 	}
@@ -126,7 +170,7 @@ func runCLI(ctx context.Context, args []string, input io.Reader, output, errout 
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--json") {
 			return errors.New(help)
 		}
-		r, err := Call(ctx, Command{Operation: "status"})
+		r, err := callExisting(ctx, Command{Operation: "status"})
 		if err != nil && !errors.Is(err, ErrStopped) {
 			return err
 		}
@@ -155,7 +199,7 @@ func runCLI(ctx context.Context, args []string, input io.Reader, output, errout 
 		return authorize(ctx, link, input, output)
 	case "devices":
 		if len(args) == 2 && args[1] == "list" {
-			r, err := Call(ctx, Command{Operation: "status"})
+			r, err := callExisting(ctx, Command{Operation: "status"})
 			if err != nil {
 				return err
 			}
@@ -249,7 +293,7 @@ func decodeSetup(value string) (Setup, error) {
 	}
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.DisallowUnknownFields()
-	if d.Decode(&s) != nil || s.Request == "" {
+	if d.Decode(&s) != nil || d.Decode(new(any)) != io.EOF || s.Request == "" {
 		return s, errors.New("安装配置无效，请重新从 Mac 生成")
 	}
 	if _, err = remote.Inspect(s.Request); err != nil {
@@ -359,7 +403,10 @@ func configure(ctx context.Context, args []string, input io.Reader, output, erro
 		if err = SetAutostart(true); err != nil {
 			return err
 		}
-		fmt.Fprintln(output, "已启用当前用户登录自启。可关闭 PowerShell；注销、休眠、关机后将离线。局域网连不上时检查防火墙 TCP 48438，程序不会自动提权修改规则。")
+		fmt.Fprintln(output, "已启用当前用户登录自启。可关闭 PowerShell；注销、休眠、关机后将离线。")
+		if s.Mode != "relay" {
+			fmt.Fprintf(output, "局域网连不上时检查防火墙 TCP %d，程序不会自动提权修改规则。\n", s.Port)
+		}
 	}
 	r, err = Call(ctx, Command{Operation: "status"})
 	if err != nil {

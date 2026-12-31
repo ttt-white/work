@@ -71,6 +71,7 @@ func multipass(ctx context.Context, args ...string) ([]byte, error) {
 
 // Never return information about other instances to the renderer.
 func (v *PluginVMStatus) refresh(ctx context.Context, run vmCommand) error {
+	v.State = "unknown"
 	raw, err := run(ctx, "list", "--format", "json")
 	if err != nil {
 		return err
@@ -78,18 +79,29 @@ func (v *PluginVMStatus) refresh(ctx context.Context, run vmCommand) error {
 	var result struct {
 		List []struct{ Name, State string }
 	}
+	invalid := errors.New("无法读取 Multipass 实例列表。")
 	if json.Unmarshal(raw, &result) != nil || result.List == nil {
-		return errors.New("无法读取 Multipass 实例列表。")
+		return invalid
 	}
-	v.State = "missing"
+	// A nameless row may be our instance. Do not offer a second launch or
+	// act on a conflicting state until the full list has been checked.
+	var state string
 	for _, item := range result.List {
-		if v.Name != "" && v.Name == item.Name {
-			v.State = strings.ToLower(item.State)
-			if !slices.Contains([]string{"running", "stopped", "suspended"}, v.State) {
-				v.State = "unknown"
-			}
-			break
+		if item.Name == "" || item.Name != strings.TrimSpace(item.Name) {
+			return invalid
 		}
+		if v.Name == item.Name {
+			if state != "" || strings.TrimSpace(item.State) == "" {
+				return invalid
+			}
+			state = strings.ToLower(item.State)
+		}
+	}
+	switch state {
+	case "":
+		v.State = "missing"
+	case "running", "stopped", "suspended":
+		v.State = state
 	}
 	return nil
 }
@@ -156,8 +168,11 @@ func (s *PluginService) manageVMRecipe(ctx context.Context, key, hash, id, actio
 	}
 	_, commandErr := run(ctx, args...)
 	if err := v.refresh(ctx, run); err != nil {
-		v.State = "unknown"
 		v.Problem = err.Error()
+		// A failed follow-up read must not hide why the operation failed.
+		if commandErr != nil && commandErr.Error() != v.Problem {
+			v.Problem = commandErr.Error() + "；" + v.Problem
+		}
 	} else if commandErr != nil {
 		v.Problem = commandErr.Error()
 	} else if action == "stop" && v.State != "stopped" || action != "stop" && v.State != "running" {

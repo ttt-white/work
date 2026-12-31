@@ -151,6 +151,50 @@ func TestGitHubMergeMethods(t *testing.T) {
 	}
 }
 
+func TestGitHubMergeStaleInbox(t *testing.T) {
+	s, target, dir := mergeFixture(t)
+	if _, err := s.MergeGitHubPull(t.Context(), target, "merge", "SUCCESS", false); err != nil {
+		t.Fatal(err)
+	}
+	p := s.Projects
+	sub := p.github[target.Path]
+	confirmed := s.ListGitHubProjects()[0].Pulls[0]
+	read := func(data string, want int) GitHubProject {
+		t.Helper()
+		page, err := decodeGitHubGraphQL([]byte(data), "github.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := p.finishGitHub(target.Path, sub, page, nil, time.Now()); n != want {
+			t.Fatalf("got %d updates, want %d", n, want)
+		}
+		return s.ListGitHubProjects()[0]
+	}
+	other := strings.NewReplacer("PR_one", "PR_two", `"number":1`, `"number":2`, "10:00:00", "10:02:00").Replace(mergeTestPR)
+	stale := strings.Replace(mergeTestInbox, mergeTestPR, mergeTestPR+`},{`+other, 1)
+	want := 1 // Only the second PR is new.
+	for _, data := range []string{stale, strings.Replace(stale, `"OPEN"`, `"OPEN","isDraft":true`, 1), strings.Replace(stale, "OPEN", "CLOSED", 1)} {
+		project := read(data, want)
+		want = 0
+		row := project.Pulls[0]
+		if row.State != "merged" || row.Requested || row.Version != confirmed.Version || row.Unread || !project.Pulls[1].Unread {
+			t.Fatal(project)
+		}
+	}
+	if _, err := s.MergeGitHubPull(t.Context(), target, "merge", "SUCCESS", false); !errors.Is(err, errGitHubPullChanged) || mergeLog(t, dir) != "read method=MERGE" {
+		t.Fatal("stale refresh permitted a second merge", err, mergeLog(t, dir))
+	}
+	// The terminal state can carry across an account switch for the same
+	// global ID, but no content from the earlier login should cross over.
+	changed := strings.NewReplacer(`"me"`, `"other"`, "Private update", "New title", "update/one", "different", "APPROVED", "", "SUCCESS", "PENDING").Replace(mergeTestInbox)
+	if row := read(changed, 0).Pulls[0]; row.State != "merged" || row.Title != "New title" || row.Head != "different" || row.Review != "" || row.Checks != "PENDING" || row.Version != row.version("other") {
+		t.Fatal("carried stale PR fields into another login", row)
+	}
+	if row := read(strings.Replace(changed, "PR_one", "PR_replacement", 1), 1).Pulls[0]; row.State != "open" {
+		t.Fatal("suppressed an unrelated PR", row)
+	}
+}
+
 func TestGitHubMergeKeepsIneligibleBranches(t *testing.T) {
 	for _, tc := range []struct{ name, from, to, reason string }{
 		{"default", `"defaultBranchRef":{"name":"main"}`, `"defaultBranchRef":{"name":"update/one"}`, "默认分支"},
@@ -201,6 +245,9 @@ func TestGitHubMergeRechecksBranchAfterSuccess(t *testing.T) {
 		{"open base", `"dependents":{"totalCount":0}`, `"dependents":{"totalCount":1}`, "进行中的 PR"},
 		{"open head", `"associatedPullRequests":{"totalCount":0}`, `"associatedPullRequests":{"totalCount":1}`, "进行中的 PR"},
 		{"missing checks", `"dependents":{"totalCount":0}`, `"dependents":null`, "核实"},
+		{"missing rule", `"refUpdateRule":null,`, "", "核实"},
+		{"missing cross repository", `"isCrossRepository":false,`, "", "核实"},
+		{"missing permission", `"viewerCanDeleteHeadRef":true,`, "", "核实"},
 		{"partial response", `{"data":`, `{"errors":[{"message":"private diagnostic"}],"data":`, "核实"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,6 +299,31 @@ func TestGitHubMergeBranchAutoDeletedDuringCleanup(t *testing.T) {
 	}
 	if log := mergeLog(t, dir); log != "read method=MERGE branch delete branch" {
 		t.Fatal(log)
+	}
+}
+
+func TestGitHubMergeCleanupRechecksRetention(t *testing.T) {
+	for _, tc := range []struct{ name, from, to, reason string }{
+		{"new tip", `"oid":"` + mergeTestSHA + `"`, `"oid":"` + strings.Repeat("7", 40) + `"`, "新提交"},
+		{"new PR", `"dependents":{"totalCount":0}`, `"dependents":{"totalCount":1}`, "进行中的 PR"},
+		{"new rule", `"refUpdateRule":null`, `"refUpdateRule":{"allowsDeletions":false}`, "保护规则"},
+		{"viewer changed", `"login":"me"`, `"login":"other"`, "无法确认"},
+		{"missing ref", `"ref":`, `"omitted":`, "无法确认"},
+		{"invalid oid", `"oid":"` + mergeTestSHA + `"`, `"oid":"bad"`, "无法确认"},
+		{"missing default", `"defaultBranchRef":{"name":"main"}`, `"defaultBranchRef":null`, "无法确认"},
+		{"incomplete rule", `"refUpdateRule":null`, `"refUpdateRule":{}`, "无法确认"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, target, dir := mergeFixture(t)
+			after := strings.Replace(mergeTestBranch, tc.from, tc.to, 1)
+			if err := os.WriteFile(filepath.Join(dir, "race"), []byte(after), 0600); err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.MergeGitHubPull(t.Context(), target, "squash", "SUCCESS", true)
+			if err != nil || result.BranchDeleted || !strings.Contains(result.BranchWarning, tc.reason) || mergeLog(t, dir) != "read method=SQUASH branch delete branch" {
+				t.Fatal(result, err, mergeLog(t, dir))
+			}
+		})
 	}
 }
 

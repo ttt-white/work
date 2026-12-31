@@ -181,6 +181,12 @@ func (m *Manifest) validatePanelEntry(t *Tree, entry, frame string) error {
 	if m.Execution == "declarative" && frame != "declarative" {
 		return errors.New("声明式插件只能使用声明式界面")
 	}
+	if m.Execution == ExecutionTrustedNative || frame == FrameNative {
+		if m.Execution != ExecutionTrustedNative || frame != FrameNative || entry != nativeEntry {
+			return errors.New("原生页面仅支持 trusted-native、native 和 native.json")
+		}
+		return nil
+	}
 	switch frame {
 	case "declarative":
 		return m.validateDeclarative(t, entry)

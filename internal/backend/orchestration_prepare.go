@@ -125,8 +125,10 @@ func (s *AppService) PlanOrchestration(ctx context.Context, c OrchestrationReque
 	branch, _ := CurrentBranch(ctx, target.path)
 	prompt := orchestrationInstructions() + `
 
-你当前是协调者。只做规划，不执行任务。按用户的目标拆分 1 至 16 项可验收的工作。仅输出一个 JSON 对象，优先给出依赖图，例如 {"mode":"graph","prompts":["实现","验证"],"dependencies":[[],[0]],"assignments":[{"agent":"claude"},{"agent":"codex"}]}。dependencies 按 0 开始编号。mode 也可以是 handoff（单项移交）、sequence（分阶段）、parallel（并行只读）或 worktrees（独立工作树）。
-assignments 和 prompts 一一对应。按用户明确指定的分工填写 agent（pi、claude、codex、antigravity），不要把多人合为一个任务。只有用户点名具体模型或推理强度时才填写 model 或 effort，保留原值。未指定的任务用 {} 继承当前协调者。不要照抄示例的分工，不要输出工作目录、命令行参数或授权。交接上下文仅供参考。
+你当前是协调者。只做规划，不执行任务。按用户的目标拆分 1 至 16 项可验收的工作。仅输出一个 JSON 对象，优先使用 graph 依赖图。mode 也可以是 handoff（单项移交）、sequence（分阶段）、parallel（并行只读）或 worktrees（独立工作树）。
+dependencies 的每一项只列出前置任务的编号，从 0 开始。无依赖写 []，禁止依赖自己。不要输出工作目录、命令行参数或授权。交接上下文仅供参考。
+只有用户明确指定分工时才加 assignments 数组。它和 prompts 一一对应，元素为包含 agent（pi、claude、codex、antigravity）的对象，未指定的任务填 {}。不要把多人合为一个任务。只有用户点名具体模型或推理强度时才填写 model 或 effort，保留原值。
+未指定分工时省略 assignments。例如先实现再验证，格式为 {"mode":"graph","prompts":["实现功能","验证功能"],"dependencies":[[],[0]]}。
 
 参考上下文：
 ` + c.Context + "\n\n用户目标：\n" + c.Goal

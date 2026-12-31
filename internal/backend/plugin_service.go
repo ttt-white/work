@@ -60,6 +60,7 @@ type PluginInstall struct {
 	Directories      []pluginDirectory     `json:"directories,omitempty"`
 	ProjectLinks     []string              `json:"projectLinks,omitempty"`
 	ReactTrustHash   string                `json:"reactTrustHash,omitempty"`
+	NativeTrustHash  string                `json:"nativeTrustHash,omitempty"`
 	Trusted          bool                  `json:"trusted"`
 	Running          bool                  `json:"running"`
 	Grants           []PluginGrant         `json:"grants"`
@@ -154,6 +155,7 @@ type PluginService struct {
 	startedScopes            map[int]pluginScope
 	typography               map[int]json.RawMessage
 	frames                   map[string]pluginFrame
+	nativeViews              map[string]*pluginNativeView
 	logsChanged              bool
 	isolation                pluginIsolation
 	ctx                      context.Context
@@ -217,6 +219,7 @@ func (s *PluginService) closeWindow(id int) {
 	}
 	delete(s.windows, id)
 	delete(s.startedScopes, id)
+	s.stopNativeLocked(func(v *pluginNativeView) bool { return v.scope.window == id })
 	for _, w := range s.workers {
 		w.mu.Lock()
 		for token, c := range w.connections {
@@ -243,6 +246,7 @@ func (s *PluginService) closeWindow(id int) {
 func (s *PluginService) shutdown() {
 	s.mu.Lock()
 	s.closed = true
+	s.stopNativeLocked(func(*pluginNativeView) bool { return true })
 	s.journal.configure(nil)
 	s.stopEditorsLocked(func(pluginPending) bool { return true })
 	s.cancel()
@@ -328,6 +332,8 @@ func (s *PluginService) openLocked() error {
 			return errors.New("其他 Work 实例正在管理插件")
 		}
 		s.lock = lock
+		// Only the registry owner may clean up runtimes left by an interrupted exit.
+		s.cleanNativeCacheLocked()
 	}
 	data, err := os.ReadFile(filepath.Join(s.root, "registry.json"))
 	db := pluginState{Version: -1} // A missing version must not decode as protocol zero.
@@ -376,7 +382,7 @@ func (s *PluginService) openLocked() error {
 		}
 		r, _, e := item.Current.Verify(s.versions)
 		if e != nil || r.Manifest.Key != key {
-			accessChanged = accessChanged || item.Enabled || item.Trusted || item.ReactTrustHash != "" || item.Transition != nil
+			accessChanged = accessChanged || item.Enabled || item.Trusted || item.ReactTrustHash != "" || item.NativeTrustHash != "" || item.Transition != nil
 			item.Transition, item.Draining = nil, ""
 			item.Enabled = false
 			item.Trusted = false
@@ -393,6 +399,10 @@ func (s *PluginService) openLocked() error {
 			if len(adaptIsolation(r, true).Manifest.Problems) > 0 {
 				item.Enabled = false
 			}
+		}
+		if !item.Enabled || !item.trustsNative() {
+			accessChanged = accessChanged || item.NativeTrustHash != "" || item.authorized(plugins.CapabilityNativeView)
+			item.clearNativeTrust()
 		}
 		db.Installed[key] = item
 	}
@@ -446,8 +456,11 @@ func (i *PluginInstall) defaultAccess() {
 	m := i.Current.Manifest
 	i.Trusted = defaultWorkerTrust(m) && !slices.Contains(i.Denied, "trust:worker")
 	i.ReactTrustHash = ""
+	i.NativeTrustHash = ""
 	i.Grants = []PluginGrant{}
-	if len(m.Problems) != 0 {
+	// A native process and its initial working directory require explicit
+	// approval, including on an update, rollback or re-enable.
+	if len(m.Problems) != 0 || m.Execution == plugins.ExecutionTrustedNative {
 		i.WorklogSince = 0
 		return
 	}
@@ -537,6 +550,7 @@ func (s *PluginService) commitLocked(db pluginState, key, message string, invali
 	}
 	if invalidate {
 		s.revisions[key]++
+		s.stopNativeLocked(func(v *pluginNativeView) bool { return v.key == key })
 		s.revokeActionsLocked(key, "")
 		s.webRevokeLocked(key)
 		for id, f := range s.frames {
@@ -627,6 +641,9 @@ func (s *PluginService) snapshotLocked(id int) PluginSnapshot {
 				i.Draining = "正在等待已接收任务完成"
 			}
 			i.Status = slices.Clone(w.status)
+		}
+		if i.Current.Manifest.Execution == plugins.ExecutionTrustedNative {
+			i.Running = s.nativeRunningLocked(k, scope)
 		}
 		out.Installed = append(out.Installed, i)
 	}
@@ -869,6 +886,7 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 	case "disable":
 		item.Enabled = false
 		item.ReactTrustHash = ""
+		item.clearNativeTrust()
 		message = "已停用"
 	case "untrust-react":
 		item.setDenied("trust:react", true)
@@ -964,6 +982,21 @@ func (s *PluginService) Asset(ctx context.Context, key, hash, kind, id string) (
 	return s.asset(key, hash, kind, id)
 }
 func (s *PluginService) asset(key, hash, kind, id string) (string, error) {
+	// Package artwork is visible before trust and while disabled. Only the
+	// declared, verified PNG is available here, never the native entry point.
+	if kind == "panelIcon" {
+		s.mu.Lock()
+		item, err := s.currentLocked(key, hash, false)
+		s.mu.Unlock()
+		if err != nil {
+			return "", err
+		}
+		r, t, err := item.Current.Verify(s.versions)
+		if err != nil {
+			return "", err
+		}
+		return t.PanelIcon(r.Manifest, id)
+	}
 	s.mu.Lock()
 	item, err := s.currentLocked(key, hash, true)
 	s.mu.Unlock()
@@ -972,6 +1005,9 @@ func (s *PluginService) asset(key, hash, kind, id string) (string, error) {
 	}
 	if !item.featureEnabled(kind, id) {
 		return "", errPluginFeatureDisabled
+	}
+	if item.Current.Manifest.Execution == plugins.ExecutionTrustedNative {
+		return "", errPluginChanged
 	}
 	r, t, err := item.Current.Verify(s.versions)
 	if err != nil {

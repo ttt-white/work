@@ -51,18 +51,29 @@ type Approval struct {
 	Device  Device `json:"device"`
 	Expires int64  `json:"expires"`
 }
+
+// PairingLink binds a local dialog to the exact link it issued. Revisions
+// are local to this node and are not part of the signed link or stored profile.
+type PairingLink struct {
+	Link     string `json:"link"`
+	Expires  int64  `json:"expires"`
+	Revision uint64 `json:"revision"`
+	Device   Device `json:"device"`
+}
 type Status struct {
-	Self           Device     `json:"self"`
-	Settings       Settings   `json:"settings"`
-	HasToken       bool       `json:"hasToken"`
-	RelayOnline    bool       `json:"relayOnline"`
-	Warning        string     `json:"warning"`
-	Addresses      []string   `json:"addresses"`
-	Hosts          []Host     `json:"hosts"`
-	Authorized     []Approval `json:"authorized"`
-	Pending        *Approval  `json:"pending,omitempty"`
-	InviteExpires  int64      `json:"inviteExpires"`
-	RequestExpires int64      `json:"requestExpires"`
+	Self            Device     `json:"self"`
+	Settings        Settings   `json:"settings"`
+	HasToken        bool       `json:"hasToken"`
+	RelayOnline     bool       `json:"relayOnline"`
+	Warning         string     `json:"warning"`
+	Addresses       []string   `json:"addresses"`
+	Hosts           []Host     `json:"hosts"`
+	Authorized      []Approval `json:"authorized"`
+	Pending         *Approval  `json:"pending,omitempty"`
+	InviteExpires   int64      `json:"inviteExpires"`
+	RequestExpires  int64      `json:"requestExpires"`
+	InviteRevision  uint64     `json:"inviteRevision"`
+	RequestRevision uint64     `json:"requestRevision"`
 }
 type credential struct {
 	Device  Device
@@ -88,15 +99,26 @@ type client struct {
 	bulkMu     sync.Mutex
 }
 type sharing struct {
-	ctx      context.Context
-	stop     context.CancelFunc
-	update   chan struct{}
-	route    Route
-	token    string
-	listener net.Listener
-	online   bool
-	warning  string
+	ctx                      context.Context
+	stop                     context.CancelFunc
+	update                   chan struct{}
+	route                    Route
+	token                    string
+	listener                 net.Listener
+	online                   bool
+	lanWarning, relayWarning string
 }
+
+func (h *sharing) warning() string {
+	if h.lanWarning == "" {
+		return h.relayWarning
+	}
+	if h.relayWarning == "" {
+		return h.lanWarning
+	}
+	return h.lanWarning + " · " + h.relayWarning
+}
+
 type confirmation struct {
 	approval Approval
 	answer   chan bool
@@ -107,21 +129,23 @@ type peerSession struct {
 	stop context.CancelFunc
 }
 type Node struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	cancel   context.CancelFunc
-	store    Storage
-	handler  Handler
-	state    savedState
-	identity identity
-	share    *sharing
-	invite   *pairing
-	pending  *confirmation
-	clients  map[string]*client
-	sessions map[net.Conn]peerSession
-	slots    chan struct{}
-	changed  chan struct{}
-	seen     replayCache
+	mu              sync.Mutex
+	ctx             context.Context
+	cancel          context.CancelFunc
+	store           Storage
+	handler         Handler
+	state           savedState
+	identity        identity
+	share           *sharing
+	invite          *pairing
+	inviteRevision  uint64
+	requestRevision uint64
+	pending         *confirmation
+	clients         map[string]*client
+	sessions        map[net.Conn]peerSession
+	slots           chan struct{}
+	changed         chan struct{}
+	seen            replayCache
 }
 
 func initialState() savedState {
@@ -144,6 +168,16 @@ func initialState() savedState {
 }
 
 func New(store Storage, handler Handler) (*Node, error) {
+	return newNode(store, handler, nil, "")
+}
+
+// NewHost publishes the initial identity and validated host configuration
+// together. A failed first configure must not leave a default identity on disk.
+func NewHost(store Storage, handler Handler, settings Settings, token string) (*Node, error) {
+	return newNode(store, handler, &settings, token)
+}
+
+func newNode(store Storage, handler Handler, initial *Settings, token string) (*Node, error) {
 	raw, err := store.Load()
 	if err != nil {
 		return nil, err
@@ -151,10 +185,12 @@ func New(store Storage, handler Handler) (*Node, error) {
 	var state savedState
 	if raw == nil {
 		state = initialState()
+	} else if initial != nil {
+		return nil, errors.New("主机配置已更改，请重新启动后台主机")
 	} else if json.Unmarshal(raw, &state) != nil || state.Hosts == nil || state.Authorized == nil || state.Used == nil {
 		return nil, errors.New("远程配置已损坏，已停止共享")
 	}
-	if runtime.GOOS == "js" && (state.Settings.Enabled || state.Token != "" || len(state.Authorized) != 0) {
+	if runtime.GOOS == "js" && (initial != nil || state.Settings.Enabled || state.Token != "" || len(state.Authorized) != 0) {
 		return nil, errors.New("浏览器只支持客户端身份")
 	}
 	id, err := newIdentity(state.Seed)
@@ -163,6 +199,16 @@ func New(store Storage, handler Handler) (*Node, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &Node{ctx: ctx, cancel: cancel, store: store, handler: handler, state: state, identity: id, slots: make(chan struct{}, 24), clients: map[string]*client{}, sessions: map[net.Conn]peerSession{}, changed: make(chan struct{})}
+	if state.Request != nil {
+		n.requestRevision = 1
+	}
+	if initial != nil {
+		if err := n.Configure(*initial, token); err != nil {
+			cancel()
+			return nil, err
+		}
+		return n, nil
+	}
 	if raw == nil {
 		if err = n.save(state); err != nil {
 			cancel()
@@ -248,7 +294,7 @@ func (n *Node) Status() Status {
 	s := Status{Self: n.self(), Settings: n.state.Settings, HasToken: n.state.Token != "", Hosts: []Host{}, Authorized: []Approval{}, Addresses: []string{}}
 	if h := n.share; h != nil {
 		s.RelayOnline = h.online
-		s.Warning = h.warning
+		s.Warning = h.warning()
 		s.Addresses = append(s.Addresses, h.route.LAN...)
 	}
 	for _, c := range n.clients {
@@ -266,9 +312,11 @@ func (n *Node) Status() Status {
 	}
 	if n.invite != nil && n.invite.Expires > now {
 		s.InviteExpires = n.invite.Expires
+		s.InviteRevision = n.inviteRevision
 	}
 	if r := n.state.Request; r != nil && r.Expires > now {
 		s.RequestExpires = r.Expires
+		s.RequestRevision = n.requestRevision
 	}
 	return s
 }
@@ -310,8 +358,13 @@ func (n *Node) Configure(s Settings, token string) error {
 	}
 	// Display changes never interrupt active terminals or AI. Even changing
 	// transports just drops the sockets, like an ordinary network outage.
+	retry := previous == s && n.share != nil && n.share.warning() != ""
 	previous.Name = s.Name
-	if previous == s && oldToken == next.Token && (n.share == nil || n.share.warning == "") {
+	if s.Mode == "relay" {
+		// A saved LAN port is unused until a LAN-capable mode is selected.
+		previous.Port = s.Port
+	}
+	if previous == s && oldToken == next.Token && !retry {
 		return nil
 	}
 	if previous.Enabled && !s.Enabled {
@@ -324,28 +377,43 @@ func (n *Node) Configure(s Settings, token string) error {
 	return nil
 }
 func (n *Node) Invite() (string, error) {
+	issued, err := n.IssueInvite()
+	return issued.Link, err
+}
+func (n *Node) IssueInvite() (PairingLink, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.share == nil {
-		return "", errors.New("请先开启共享")
+		return PairingLink{}, errors.New("请先开启共享")
 	}
 	if err := n.share.route.validate(); err != nil {
-		return "", err
+		return PairingLink{}, err
 	}
 	n.clearInvite()
 	n.invite = &pairing{Kind: "invite", Device: n.self(), Route: n.share.route, Proof: randomID(), Nonce: randomID(), Expires: time.Now().Add(inviteTTL).Unix()}
+	n.inviteRevision++
 	n.refresh()
-	return n.identity.sign(*n.invite), nil
+	n.notify()
+	return n.issued(n.invite, n.inviteRevision), nil
 }
 func (n *Node) Request() (string, error) {
+	issued, err := n.IssueRequest()
+	return issued.Link, err
+}
+func (n *Node) IssueRequest() (PairingLink, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	next := n.state
 	next.Request = &pairing{Kind: "request", Device: n.self(), Nonce: randomID(), Expires: time.Now().Add(requestTTL).Unix()}
 	if err := n.save(next); err != nil {
-		return "", err
+		return PairingLink{}, err
 	}
-	return n.identity.sign(*next.Request), nil
+	n.requestRevision++
+	n.notify()
+	return n.issued(next.Request, n.requestRevision), nil
+}
+func (n *Node) issued(p *pairing, revision uint64) PairingLink {
+	return PairingLink{Link: n.identity.sign(*p), Device: p.Device, Expires: p.Expires, Revision: revision}
 }
 func Inspect(link string) (Approval, error) {
 	p, err := parseLink(link, time.Now())
@@ -408,6 +476,7 @@ func (n *Node) authorize(c credential, nonce string) error {
 	return nil
 }
 func (n *Node) clearInvite() {
+	changed := n.invite != nil || n.pending != nil
 	n.invite = nil
 	if n.pending != nil {
 		select {
@@ -415,6 +484,8 @@ func (n *Node) clearInvite() {
 		default:
 		}
 		n.pending = nil
+	}
+	if changed {
 		n.notify()
 	}
 	n.refresh()
@@ -433,14 +504,34 @@ func (n *Node) Decide(id string, accept bool) error {
 	}
 }
 func (n *Node) CancelPair(kind string) error {
+	return n.cancelPair(kind, nil)
+}
+
+// CancelPairAt checks and revokes under one lock. Two windows can issue
+// different links with an identical expiration timestamp.
+func (n *Node) CancelPairAt(kind string, revision uint64) error {
+	return n.cancelPair(kind, &revision)
+}
+
+func (n *Node) cancelPair(kind string, revision *uint64) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch kind {
 	case "request":
+		if revision != nil && (n.state.Request == nil || *revision != n.requestRevision) {
+			return errExpired
+		}
 		next := n.state
 		next.Request = nil
-		return n.save(next)
+		if err := n.save(next); err != nil {
+			return err
+		}
+		n.notify()
+		return nil
 	case "invite":
+		if revision != nil && (n.invite == nil || *revision != n.inviteRevision) {
+			return errExpired
+		}
 		n.clearInvite()
 		return nil
 	}

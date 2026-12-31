@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"ttjl/work/internal/plugins"
 )
 
 // A fresh port gets a new instance ID. Disposing the port also disposes its
@@ -67,7 +69,7 @@ func (s *PluginService) registerFrameLocked(id int, ref PluginRef, surface, entr
 	if err != nil {
 		return nil, err
 	}
-	if (!isPanelSurface(surface) && surface != "customEditors") || len(instance) < 12 || len(instance) > 128 || len(s.frames) >= 128 || s.frames[instance].key != "" {
+	if i.Current.Manifest.Execution == plugins.ExecutionTrustedNative || (!isPanelSurface(surface) && surface != "customEditors") || len(instance) < 12 || len(instance) > 128 || len(s.frames) >= 128 || s.frames[instance].key != "" {
 		return nil, errPluginChanged
 	}
 	if !i.featureEnabled(surface, entry) {

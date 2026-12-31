@@ -23,6 +23,8 @@ import (
 type interruptedReplyHost struct {
 	*remoteRouter
 	lost     atomic.Bool
+	refused  atomic.Bool
+	merged   atomic.Bool
 	accepted atomic.Int32
 	stale    atomic.Int32
 }
@@ -48,18 +50,31 @@ func (f *interruptedReplyHost) Handle(ctx context.Context, peer, method string, 
 	default:
 		return nil, errRemoteUnsupported
 	}
-	result, err := f.remoteRouter.Handle(ctx, peer, method, body)
-	if method == "startTurn" && err == nil {
+	if method == "startTurn" {
 		var args []json.RawMessage
 		var req TurnRequest
-		if json.Unmarshal(body, &args) == nil && len(args) == 2 && json.Unmarshal(args[1], &req) == nil && req.DisplayPrompt == "native-queued" {
+		if json.Unmarshal(body, &args) != nil || len(args) != 2 || json.Unmarshal(args[1], &req) != nil {
+			return nil, errors.New("invalid request")
+		}
+		if req.DisplayPrompt == "refuse-first" && !f.refused.Swap(true) {
+			return nil, errors.New("not yet accepted")
+		}
+		result, err := f.remoteRouter.Handle(ctx, peer, method, body)
+		if err != nil {
+			return nil, err
+		}
+		if req.DisplayPrompt == "native-queued" {
 			f.accepted.Add(1)
 			if !f.lost.Swap(true) {
 				return nil, errors.New("host response unavailable")
 			}
 		}
+		if strings.Contains(req.DisplayPrompt, "part-one") && !f.merged.Swap(true) {
+			return nil, errors.New("batch response unavailable")
+		}
+		return result, nil
 	}
-	return result, err
+	return f.remoteRouter.Handle(ctx, peer, method, body)
 }
 
 func TestRemoteNativeRecovery(t *testing.T) {
@@ -80,7 +95,15 @@ request=sys.stdin.readline()
 if 'inbox-error' in request:
     print(json.dumps(dict(type='result',subtype='error_during_execution',is_error=True,result='REMOTE_TASK_FAILED')))
     sys.exit(1)
-if 'native-queued' in request:
+if 'part-two' in request:
+    assert 'part-one' in request
+    text='MERGED_SENT'
+elif 'block-merge' in request:
+    time.sleep(12)
+    text='NOT_CANCELLED'
+elif 'refuse-first' in request:
+    text='SUCCESS_AFTER_REFUSAL'
+elif 'native-queued' in request:
     with Path('receipts').open('a') as receipt:
         print('accepted',file=receipt)
     text='QUEUE_DELIVERED'
@@ -153,6 +176,24 @@ print(json.dumps(dict(type='result',subtype='success',result=text)))
 	} else {
 		t.Log("host accepted the queued turn once; manual retry recovered the retained reply")
 	}
+	run(`await sendText('refuse-first');
+ const held=await wait(()=>$('[data-queued-message-state="failed"]'));
+ if((await mygo.call('RemoteService.Tasks')).some(t=>t.prompt==='refuse-first'))throw Error('rejected task started');
+ held.querySelector('[data-queued-message-send]').click();
+ await wait(()=>document.body.innerText.includes('SUCCESS_AFTER_REFUSAL')&&!$('[data-queued-message-id]'));`)
+	t.Log("a request which had not reached the executor could be submitted on explicit retry")
+	run(`await sendText('block-merge');await wait(()=>$('[aria-label="停止生成"]'));
+ await sendText('part-one');await sendText('part-two');
+ await wait(()=>document.querySelectorAll('[data-queued-message-id]').length===2);
+ $('[aria-label="停止生成"]').click();
+ (await wait(()=>[...document.querySelectorAll('button:not(:disabled)')].find(b=>b.textContent.trim()==='合并发送'))).click();
+ const failed=await wait(()=>$('[data-queued-message-state="failed"]'));
+ if(document.querySelectorAll('[data-queued-message-id]').length!==1||!failed.textContent.includes('part-two'))throw Error('batch split');
+ failed.querySelector('[data-queued-message-send]').click();
+ await wait(()=>document.body.innerText.includes('MERGED_SENT')&&!$('[data-queued-message-id]'));
+ const tasks=await mygo.call('RemoteService.Tasks');
+ if(tasks.filter(t=>t.prompt.includes('part-one')||t.prompt.includes('part-two')).length!==1)throw Error('duplicate batch');`)
+	t.Log("one merged retry recovered both queued drafts from the same host execution")
 	for _, key := range []string{"obsolete-remote-task", "visible-remote-task"} {
 		req := TurnRequest{Agent: "claude", Model: "default", Prompt: "inbox-error-" + key, Path: project, PermissionMode: permissionAsk}
 		mustRemote[any](t, ctx, client, id, "startTurn", key, req)

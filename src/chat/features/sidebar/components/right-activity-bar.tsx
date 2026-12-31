@@ -14,7 +14,7 @@ import { useKeyboardBindings } from '@/chat/shared/lib/use-keyboard-bindings';
 import { useRailReorder } from '@/chat/features/sidebar/lib/use-rail-reorder';
 import { useSidebarPreferences } from '@/chat/shared/lib/use-sidebar-preferences';
 import { requestPlugin, selectPanel } from '@/chat/plugins/client';
-import { resolvePanelIcon } from '@/chat/plugins/appearance/icons';
+import { PanelIcon } from '@/chat/plugins/appearance/icons';
 import { useNavigationLabels } from '@/chat/plugins/appearance/appearance';
 import { contributionKey, type Extension, type RailPanel } from '@/chat/plugins/model';
 import { useRailPanels } from '@/chat/plugins/panels/rail';
@@ -87,7 +87,7 @@ export function useActivityBar(panel?: Extension) {
   function describe(tab: ActivityId) {
     if (builtIn(tab)) {
       const item = panels[tab];
-      return { ...item, name: navigation[item.label] };
+      return { ...item, name: navigation[item.label], icon: <item.icon /> };
     }
     const {
       panel: { manifest, item },
@@ -97,7 +97,7 @@ export function useActivityBar(panel?: Extension) {
     const named = label === prefix || (label.startsWith(prefix) && /^[\s:：·–—-]/.test(label.slice(prefix.length)));
     const reserved = Object.values(panels).some((entry) => navigation[entry.label] === label);
     const name = named && !reserved ? label : prefix + ' · ' + label;
-    return { id: tab, label, name, icon: resolvePanelIcon(item.icon), shortcut: undefined };
+    return { id: tab, label, name, icon: <PanelIcon name={item.icon} manifest={manifest} />, shortcut: undefined };
   }
   function choose(tab: ActivityId, fromKeyboard: boolean) {
     if (!builtIn(tab)) {
@@ -143,7 +143,7 @@ export function useActivityBar(panel?: Extension) {
         className={cn('flex shrink-0 items-center', side ? 'flex-col' : 'gap-0.5')}
       >
         {visible.map((tab, index) => {
-          const { id, name, icon: Icon, shortcut } = describe(tab);
+          const { id, name, icon, shortcut } = describe(tab);
           const selected = tab === active;
           return (
             <ContextMenu.Root key={tab} modal={false} onOpenChange={(open) => setMenu(open ? tab : undefined)}>
@@ -204,7 +204,7 @@ export function useActivityBar(panel?: Extension) {
                       side && '[&>svg]:size-[18px]!',
                     )}
                   >
-                    <Icon />
+                    {icon}
                   </span>
                 </Button>
               </ContextMenu.Trigger>
@@ -284,10 +284,10 @@ export function useActivityBar(panel?: Extension) {
             className="max-w-[min(22rem,90vw)]"
           >
             {overflow.map((id) => {
-              const { name, icon: Icon, shortcut } = describe(id);
+              const { name, icon, shortcut } = describe(id);
               return (
                 <DropdownMenuItem key={id} onSelect={() => choose(id, false)}>
-                  <Icon />
+                  {icon}
                   <span className="min-w-0 truncate">{name}</span>
                   {shortcut && labels[shortcut] && <DropdownMenuShortcut>{labels[shortcut]}</DropdownMenuShortcut>}
                 </DropdownMenuItem>

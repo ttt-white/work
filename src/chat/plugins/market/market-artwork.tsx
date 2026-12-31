@@ -23,6 +23,7 @@ export function ThemeColorSwatch({ background, accent }: { background: string; a
 // releases get their icon directly from the verified package manifest.
 function panelIcon(entry: PluginListEntry) {
   const { items, listing } = entry.row.release.manifest;
+  if (items.some((item) => item.kind === 'panels' && item.icon === 'icon.png')) return 'icon.png';
   const contributions = items.length ? items : listing?.contributes;
   return contributions?.find((item) => item.kind === 'panels' && item.icon && Object.hasOwn(pluginIcons, item.icon))?.icon;
 }
@@ -48,7 +49,7 @@ export function PluginMark({
   const icon = panelIcon(entry);
   // Keep covers in the gallery. In a square slot they are only a fallback.
   if (!icon && fallback) return fallback;
-  const brand = icon && Object.hasOwn(brandIcons, icon);
+  const brand = icon && (icon === 'icon.png' || Object.hasOwn(brandIcons, icon));
   const first = entry.palettes[0];
   const [kind] = pluginFilterKinds(entry);
   const tint = kind === 'editors' ? 'text-status-success' : kind === 'icons' ? 'text-status-warning-text' : 'text-foreground/80';
@@ -66,7 +67,7 @@ export function PluginMark({
           : undefined
       }
     >
-      {icon ? <PanelIcon name={icon} /> : <PluginGlyph entry={entry} />}
+      {icon ? <PanelIcon name={icon} manifest={entry.row.release.manifest} /> : <PluginGlyph entry={entry} />}
     </span>
   );
 }
@@ -112,7 +113,7 @@ export function CoverPreview({ entry, detail = false }: { entry: PluginListEntry
       ) : (
         <div className="flex min-w-0 flex-col items-center justify-center gap-2 px-4">
           <span className="bg-background text-foreground border-border/70 grid aspect-square h-[38%] place-items-center rounded-[23%] border shadow-xs [&>svg]:size-1/2">
-            {icon ? <PanelIcon name={icon} /> : <PluginGlyph entry={entry} />}
+            {icon ? <PanelIcon name={icon} manifest={entry.row.release.manifest} /> : <PluginGlyph entry={entry} />}
           </span>
           {hint && <span className="max-w-full truncate font-mono text-xs">{hint}</span>}
         </div>

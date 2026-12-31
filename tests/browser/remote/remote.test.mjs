@@ -16,6 +16,8 @@ function desktop() {
     hasToken: false,
     inviteExpires: 0,
     requestExpires: 0,
+    inviteRevision: 0,
+    requestRevision: 0,
   };
   const project = { path: 'D:\\应用\\样例 项目', name: '样例 项目', branch: 'main' };
   const workspace = { ...project, recent: [project], files: [], changes: [], branches: [], detached: false };
@@ -39,7 +41,9 @@ function desktop() {
       switch (method) {
         case 'RemoteService.PrepareHostSetup':
           if (window.testHostPackageMissing) throw new Error('当前版本尚无可用的 Windows 主机包，请在正式发布后重试');
+          state.requestExpires = expires;
           return {
+            revision: ++state.requestRevision,
             version: '0.3.7',
             size: 12_600_000,
             device: self,
@@ -74,7 +78,7 @@ function desktop() {
           return state.pending ?? null;
         case 'RemoteService.Request':
           state.requestExpires = expires;
-          return 'work://pair/v1#request';
+          return { link: 'work://pair/v1#request', revision: ++state.requestRevision, expires, device: self };
         case 'RemoteService.Pair':
           state.hosts = [host];
           state.requestExpires = 0;
@@ -85,7 +89,7 @@ function desktop() {
           break;
         case 'RemoteService.Invite':
           state.inviteExpires = expires;
-          return 'work://pair/v1#invite';
+          return { link: 'work://pair/v1#invite', revision: ++state.inviteRevision, expires, device: self };
         case 'RemoteService.Inspect':
           return { device: peer, expires };
         case 'RemoteService.Grant':

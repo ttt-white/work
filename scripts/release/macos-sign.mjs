@@ -33,7 +33,12 @@ export function verifyMacUpdate(archive) {
 export function signMacApp(app) {
   const args = ['--force', '--sign', '-', '--timestamp=none'];
   const contents = join(app, 'Contents');
-  for (const path of ['Frameworks/libDictation.dylib', 'Resources/libSqlitecore.dylib', 'Resources/bin/work']) {
+  for (const path of [
+    'Frameworks/libDictation.dylib',
+    'Frameworks/libNativeview.dylib',
+    'Resources/libSqlitecore.dylib',
+    'Resources/bin/work',
+  ]) {
     codesign([...args, '--preserve-metadata=entitlements', join(contents, path)]);
   }
   codesign([...args, '--identifier', identifier, app]);

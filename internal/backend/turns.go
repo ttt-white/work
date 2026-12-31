@@ -22,7 +22,10 @@ type TurnSkill struct {
 }
 
 type TurnRequest struct {
-	MessageID string `json:"messageId,omitempty"`
+	// Local review metadata. Never include it in prompts or provider arguments.
+	ConversationID string `json:"conversationId,omitempty"`
+	ChangeTurn     int    `json:"changeTurn,omitempty"`
+	MessageID      string `json:"messageId,omitempty"`
 	// The previous assistant message connects successive local turns, even
 	// when two unrelated conversations contain identical prompts.
 	PreviousMessageID string `json:"previousMessageId,omitempty"`
@@ -77,6 +80,7 @@ type TurnResult struct {
 // Thread identity travels separately from untrusted model output, including
 // when the user interrupts the stream before the RPC can return a result.
 type TurnUpdate struct {
+	ChangeTurn       int                 `json:"changeTurn,omitempty"`
 	Session          *AgentSessionRef    `json:"session,omitempty"`
 	Models           *AgentSessionModels `json:"models,omitempty"`
 	Approval         *TurnApproval       `json:"approval,omitempty"`
@@ -205,9 +209,23 @@ func runTargetTurn(s *AppService, ctx context.Context, req TurnRequest, send fun
 	}
 	defer closeMCP()
 	if target == nil && ctx.Value(desktopChatKey{}) != nil && ctx.Value(remoteChangeKey{}) == nil {
-		if capture := p.startChatCheckpoint(ctx, req, detached); capture != nil {
-			defer capture.finish()
+		checkpoint := p.startChatCheckpoint(ctx, req, detached)
+		if checkpoint != nil {
+			defer checkpoint.finish()
+		}
+		if validChangeID(req.ConversationID) && req.ChangeTurn > 0 && validChangeID(req.MessageID) {
+			capture := &chatChangeCapture{app: s, scope: ChatChangeScope{req.Path, req.ConversationID}, turn: req.ChangeTurn, message: req.MessageID, checkpoint: checkpoint}
 			ctx = context.WithValue(ctx, remoteChangeKey{}, capture)
+			if capture.reserveTurn(ctx) {
+				defer func() {
+					var rejection *TurnRejection
+					if errors.As(err, &rejection) {
+						capture.releaseRejectedTurn()
+					}
+				}()
+			}
+		} else if checkpoint != nil {
+			ctx = context.WithValue(ctx, remoteChangeKey{}, checkpoint)
 		}
 	}
 	usage.Window = model.ContextWindow
@@ -768,6 +786,7 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 	return frames(ctx, cmd, start, func(line []byte, enc *json.Encoder) (bool, error) {
 		var e struct {
 			Type, Result, Subtype, PermissionMode string
+			SessionID                             string          `json:"session_id"`
 			IsError                               bool            `json:"is_error"`
 			ToolUseResult                         json.RawMessage `json:"tool_use_result"`
 			ParentToolUseID                       string          `json:"parent_tool_use_id"`
@@ -795,6 +814,9 @@ func ClaudeTurn(ctx context.Context, req TurnRequest, send func(string) error, u
 		}
 		if json.Unmarshal(line, &e) != nil {
 			return false, nil
+		}
+		if e.Type == "system" && e.Subtype == "init" && e.ParentToolUseID == "" {
+			rememberChatSource(ctx, "claude", e.SessionID)
 		}
 		if mode != "" && e.Type == "system" && (e.Subtype == "init" || e.Subtype == "status") && e.ParentToolUseID == "" && e.PermissionMode != "" && e.PermissionMode != mode && !(mode == "default" && e.PermissionMode == "manual") {
 			return false, errPermissionUnavailable

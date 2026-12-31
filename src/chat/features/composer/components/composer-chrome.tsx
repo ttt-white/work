@@ -24,7 +24,8 @@ import {
 
 import { AgentIcon } from '@/chat/features/agents/components/agent-icon';
 import { agentLabel } from '@/chat/features/agents/lib/option-copy';
-import { MediaViewer, type ViewerImage } from '@/chat/features/editor/components/media-viewer';
+import { applyImageEdit } from '../lib/image-draft';
+import { MediaViewer } from '@/chat/features/editor/components/media-viewer';
 import { applyMarkdownKeyEdit, PromptEditor } from '@/chat/features/composer/components/prompt-editor';
 import { IS_MAC } from '@/chat/shared/lib/workbench-shortcuts';
 import type { MarkdownKey } from '@/chat/features/markdown/lib/markdown-line-edits';
@@ -101,7 +102,7 @@ function FileAttachmentPreview({ attachment, onRemove }: { attachment: Attachmen
 
 export function ComposerAttachments() {
   const { state, actions } = useChat();
-  const [viewing, setViewing] = useState<ViewerImage | null>(null);
+  const [viewing, setViewing] = useState<Attachment | null>(null);
   if (state.attachments.length === 0) {
     return null;
   }
@@ -114,7 +115,7 @@ export function ComposerAttachments() {
               key={attachment.id}
               attachment={attachment}
               onRemove={() => actions.removeAttachment(attachment.id)}
-              onOpen={attachment.dataUrl ? () => setViewing({ name: attachment.name, dataUrl: attachment.dataUrl }) : undefined}
+              onOpen={attachment.dataUrl ? () => setViewing(attachment) : undefined}
             />
           ) : (
             <FileAttachmentPreview
@@ -125,7 +126,7 @@ export function ComposerAttachments() {
           ),
         )}
       </div>
-      <MediaViewer image={viewing} onClose={() => setViewing(null)} />
+      <MediaViewer image={viewing} original={viewing} onClose={() => setViewing(null)} />
     </>
   );
 }
@@ -424,7 +425,7 @@ function QueuedMessageInlineEditor({
   const [draft, setDraft] = useState(item.markdown);
   const [skills, setSkills] = useState(item.pickedSkills ?? []);
   const [attachments, setAttachments] = useState<Attachment[]>(item.images);
-  const [viewing, setViewing] = useState<ViewerImage | null>(null);
+  const [viewing, setViewing] = useState<Attachment | null>(null);
   const [, setCaret] = useState(item.markdown.length);
   const editorRef = useRef<Editor | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -546,9 +547,7 @@ function QueuedMessageInlineEditor({
                     key={attachment.id}
                     attachment={attachment}
                     onRemove={() => setAttachments((prev) => prev.filter((entry) => entry.id !== attachment.id))}
-                    onOpen={
-                      attachment.dataUrl ? () => setViewing({ name: attachment.name, dataUrl: attachment.dataUrl }) : undefined
-                    }
+                    onOpen={attachment.dataUrl ? () => setViewing(attachment) : undefined}
                   />
                 ) : (
                   <FileAttachmentPreview
@@ -623,7 +622,16 @@ function QueuedMessageInlineEditor({
           </div>
         </div>
       </div>
-      <MediaViewer image={viewing} onClose={() => setViewing(null)} />
+      <MediaViewer
+        image={viewing}
+        original={viewing}
+        onClose={() => setViewing(null)}
+        onApply={(edit) => {
+          const next = applyImageEdit(attachments, draft, edit);
+          setAttachments(next.attachments);
+          setDraft(next.draft);
+        }}
+      />
     </li>
   );
 }

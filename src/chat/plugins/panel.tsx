@@ -15,7 +15,7 @@ import { usePlugins, requestPlugin, selectPanel, useWorkerStarting } from './cli
 import { PanelIcon, PluginsIcon } from './appearance/icons';
 import { retryableLazy } from '../shared/components/retryable-lazy';
 import { contributionKey, panelFrame, pluginRef, versionKey, type Extension } from './model';
-import { DeclarativePanel, Frame, ReactPanel, type PanelRenderProps } from './panels/panel-loader';
+import { DeclarativePanel, Frame, NativePage, ReactPanel, type PanelRenderProps } from './panels/panel-loader';
 import type { PageLifecycle } from './panels/page-lifecycle';
 import type { useRailPanels } from './panels/rail';
 import { cn } from '@/lib/class-names';
@@ -62,7 +62,7 @@ export function PanelButton({
               if (id !== active) requestPlugin({ kind: 'panel', ...ext });
             }}
           >
-            <PanelIcon name={ext.item.icon} />
+            <PanelIcon name={ext.item.icon} manifest={ext.manifest} />
             <span className="min-w-0 truncate">{label}</span>
             {label !== ext.manifest.name && (
               <span className="text-muted-foreground ml-auto max-w-32 truncate text-xs">{ext.manifest.name}</span>
@@ -95,7 +95,7 @@ export function PanelButton({
                     toggle(id);
                   }}
                 >
-                  <PanelIcon name={ext.item.icon} />
+                  <PanelIcon name={ext.item.icon} manifest={ext.manifest} />
                   <span className="min-w-0 flex-1 truncate">{label}</span>
                   <Check className={cn('text-muted-foreground size-3.5', !checked && 'invisible')} />
                 </DropdownMenuItem>
@@ -146,6 +146,7 @@ export function PanelView({ scope, extension, page, lifecycle, previewTheme }: P
   const title = (page && extension.item.leftSidebarTitle) || extension.item.title;
   const props = { scope, extension, page, lifecycle, previewTheme, loadingFallback: <PanelLoading label={title} /> };
   const mode = panelFrame(extension.item, page);
+  if (mode === 'native') return page && lifecycle?.visible && !previewTheme ? <NativePage key={key} {...props} /> : null;
   if (mode === 'declarative') return <DeclarativePanel key={key} {...props} />;
   if (mode === 'react') return <ReactPanel key={key} {...props} />;
   return <Frame key={key} {...props} />;

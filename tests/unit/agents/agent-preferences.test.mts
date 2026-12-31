@@ -12,7 +12,18 @@ import {
 import type { AgentCLI, Model } from '../../../src/mygo.ts';
 
 function cli(agent: string, path: string): AgentCLI {
-  return { agent, path, version: '', latest: '', updateAvailable: false, updateCommand: '', manual: false, problem: '' };
+  return {
+    agent,
+    path,
+    installMethod: '',
+    version: '',
+    latest: '',
+    updateAvailable: false,
+    updateCommand: '',
+    updateTarget: '',
+    manual: false,
+    problem: '',
+  };
 }
 
 test('未安装、禁用和已隐藏的智能体不进入启动列表，已安装但未登录时可以打开 CLI', () => {

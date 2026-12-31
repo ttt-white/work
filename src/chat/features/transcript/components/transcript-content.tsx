@@ -31,9 +31,6 @@ import {
   ChevronRight,
   Copy,
   Eye,
-  FileMinus2,
-  FilePen,
-  FilePlus2,
   GitFork,
   History,
   Loader2,
@@ -70,7 +67,7 @@ import {
   useNativeChatReplyReveals,
 } from '@/chat/features/transcript/lib/native-chat-reply-reveals';
 import { useChat, useShellFields, useTranscriptMessages } from '@/chat/store';
-import type { ChatMessage, HarnessSwitchInfo, ReplyQuote, ToolDiffFile, ToolLine, ToolRun } from '@/chat/types';
+import type { ChatMessage, HarnessSwitchInfo, ReplyQuote, ToolLine, ToolRun } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
 import { Checkbox } from '@/chat/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogDescription, DialogFooter } from '@/chat/ui/dialog';
@@ -949,93 +946,6 @@ function expandedWrapClass(open: boolean, isCommand: boolean, showFullCommand: b
   return open && isCommand && !showFullCommand ? 'whitespace-normal break-words' : '';
 }
 
-function DiffCardView({ file, onLeaveEnd }: { file: ToolDiffFile; onLeaveEnd: () => void }) {
-  const [open, setOpen] = useState(false);
-  const hasLines = Boolean(file.lines && file.lines.length > 0);
-  const verb = file.changeKind === 'added' ? '新增' : file.changeKind === 'deleted' ? '删除' : '编辑';
-  const Icon = file.changeKind === 'added' ? FilePlus2 : file.changeKind === 'deleted' ? FileMinus2 : FilePen;
-  const baseName = file.path.split('/').pop() || file.path;
-  const patchText = file.lines?.join('\n') ?? '';
-
-  return (
-    <div data-native-chat-diff-card={file.path} className="my-1 min-w-0">
-      <div className="flex min-w-0 items-center gap-2">
-        <Button
-          variant="plain"
-          type="button"
-          onClick={() => {
-            if (hasLines) {
-              onLeaveEnd();
-              setOpen((v) => !v);
-            }
-          }}
-          aria-expanded={hasLines ? open : undefined}
-          className={cn(
-            'group/timeline-row focus-visible:ring-ring flex min-h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left font-sans text-sm focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-            hasLines ? 'hover:bg-accent/30 cursor-pointer' : 'cursor-default',
-          )}
-        >
-          <Icon aria-hidden className="text-chat-foreground-faint size-3.5 shrink-0" />
-          <span className="text-chat-foreground-faint shrink-0 text-xs">{verb}</span>
-          <span
-            className="text-chat-foreground min-w-0 truncate font-mono text-xs"
-            title={file.path !== baseName ? file.path : undefined}
-            ref={titleOnOverflow(file.path === baseName ? file.path : undefined)}
-          >
-            {baseName}
-          </span>
-          {file.path !== baseName ? (
-            <span
-              className="text-chat-foreground-faint hidden min-w-0 truncate text-xs sm:inline"
-              ref={titleOnOverflow(file.path)}
-            >
-              {file.path}
-            </span>
-          ) : null}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
-            {file.added > 0 ? <span className="text-chat-diff-added">+{file.added}</span> : null}
-            {file.removed > 0 ? <span className="text-chat-diff-removed">-{file.removed}</span> : null}
-          </span>
-          {hasLines ? (
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                'text-chat-foreground-faint size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none',
-                open && 'rotate-90',
-              )}
-            />
-          ) : null}
-        </Button>
-        {hasLines ? <CopyButton text={patchText} className="text-chat-hint" /> : null}
-      </div>
-      {hasLines && file.lines ? (
-        <TranscriptDisclosure open={open}>
-          <pre className="bg-chat-code-surface scrollbar-sleek mt-1 max-h-64 overflow-x-auto overflow-y-auto rounded-md p-2 font-mono text-xs leading-5">
-            {file.lines.map((line, i) => {
-              const added = line.startsWith('+') && !line.startsWith('+++');
-              const removed = line.startsWith('-') && !line.startsWith('---');
-              const hunk = line.startsWith('@@');
-              return (
-                <div
-                  key={i}
-                  className={cn(
-                    'px-1.5 whitespace-pre',
-                    added && 'text-chat-diff-added bg-green-500/10',
-                    removed && 'text-chat-diff-removed bg-red-500/10',
-                    hunk && 'text-chat-foreground-faint',
-                  )}
-                >
-                  {line}
-                </div>
-              );
-            })}
-          </pre>
-        </TranscriptDisclosure>
-      ) : null}
-    </div>
-  );
-}
-
 function ToolRunView({
   navigate,
   landing,
@@ -1054,9 +964,6 @@ function ToolRunView({
   const { shell } = useShellFields('workspace');
   const workspacePath = sourceWorkspacePath ?? shell.workspace.path;
   const [viewing, setViewing] = useState<ViewerImage | null>(null);
-  const diffs = run.diffs ?? [];
-  const totalAdded = diffs.reduce((acc, d) => acc + d.added, 0);
-  const totalRemoved = diffs.reduce((acc, d) => acc + d.removed, 0);
   const viewedImages = useMemo(() => collectToolRunViewedImages(run.lines), [run.lines]);
 
   return (
@@ -1067,13 +974,6 @@ function ToolRunView({
           className="text-chat-foreground-faint min-w-0 truncate text-sm"
         >
           {formatToolRunSummary(run, live)}
-          {diffs.length > 0 && (
-            <span className="ml-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums">
-              <span>· {diffs.length} 个文件</span>
-              {totalAdded > 0 && <span className="text-chat-diff-added">+{totalAdded}</span>}
-              {totalRemoved > 0 && <span className="text-chat-diff-removed">-{totalRemoved}</span>}
-            </span>
-          )}
         </div>
         {navigate}
       </div>
@@ -1097,13 +997,6 @@ function ToolRunView({
           </li>
         ))}
       </ul>
-      {diffs.length > 0 ? (
-        <div data-native-chat-turn-diff-rollup="" className="mt-1 space-y-0.5">
-          {diffs.map((file, idx) => (
-            <DiffCardView key={`${file.path}:${idx}`} file={file} onLeaveEnd={onLeaveEnd} />
-          ))}
-        </div>
-      ) : null}
       <MediaViewer image={viewing} onClose={() => setViewing(null)} />
     </div>
   );

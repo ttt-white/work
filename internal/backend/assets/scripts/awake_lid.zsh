@@ -13,9 +13,15 @@ sleep_disabled() {
     $1 == "SleepDisabled" { found=1; value=$2 }
     END { if (found) print value; else if (valid) print 0; else exit 1 }'
 }
+verify_sleep_disabled() {
+  # A failed pmset can still print a partial listing. Check its exit status
+  # before comparing the value, especially the fallback 0 for a missing key.
+  local observed
+  observed=$(sleep_disabled) && [[ $observed == "$1" ]]
+}
 restore() {
   if (( changed )); then
-    /usr/bin/pmset -a disablesleep 0 && [[ $(sleep_disabled) == 0 ]] || return 1
+    /usr/bin/pmset -a disablesleep 0 && verify_sleep_disabled 0 || return 1
     changed=0
   fi
 }
@@ -29,7 +35,7 @@ while read -r -k 1 -u "$socketfd" request; do
       case $previous in
         0)
           changed=1
-          /usr/bin/pmset -a disablesleep 1 && [[ $(sleep_disabled) == 1 ]] || exit 1
+          /usr/bin/pmset -a disablesleep 1 && verify_sleep_disabled 1 || exit 1
           ;;
         1) ;; # Already disabled by the user or another app. Leave it alone.
         *) exit 1 ;;

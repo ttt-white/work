@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"ttjl/work/internal/appinfo"
+	_ "ttjl/work/internal/noninteractive"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
@@ -18,6 +19,7 @@ import (
 // AppService is callable from the frontend: `mygo generate` turns its methods
 // into typed TypeScript functions in src/mygo.ts.
 type AppService struct {
+	changeMu          sync.Mutex
 	desktopChats      remoteWorkspace
 	mobile            mobileGrants
 	ledger            usageStore

@@ -30,6 +30,7 @@ import {
   sourceName,
   releaseKey,
   hasReactUI,
+  trustsNative,
   trustsReact,
 } from '../model';
 
@@ -42,18 +43,27 @@ export function Permissions({ manifest: m }: { manifest: Manifest }) {
         <p key={c} className="flex items-center justify-between gap-2">
           <span>{permissions[c] ?? c}</span>
           <span className="text-muted-foreground shrink-0">
-            {c === 'worklog:manage'
-              ? '默认开启'
-              : isRead(c)
-                ? '默认授权全部项目'
-                : c.endsWith(':own')
-                  ? '仅限此插件'
-                  : c === 'notifications:show'
-                    ? '本机通知'
-                    : '默认授权'}
+            {c === 'native:view'
+              ? '首次打开时确认'
+              : m.execution === 'trusted-native' && c === 'workspace:read'
+                ? '可选'
+                : c === 'worklog:manage'
+                  ? '默认开启'
+                  : isRead(c)
+                    ? '默认授权全部项目'
+                    : c.endsWith(':own')
+                      ? '仅限此插件'
+                      : c === 'notifications:show'
+                        ? '本机通知'
+                        : '默认授权'}
           </span>
         </p>
       ))}
+      {m.execution === 'trusted-native' && (
+        <p className="bg-status-warning/10 text-status-warning-text rounded-md p-3 leading-5">
+          原生程序可以读写本机文件、执行命令。仅在确认信任后启动，插件内容变化后需要重新授权。
+        </p>
+      )}
       {hasReactUI(m) && (
         <p className="bg-status-warning/10 text-status-warning-text rounded-md p-3 leading-5">
           React 界面默认信任并直接加载。插件代码在 Work 主窗口内运行，可读取工作台数据、调用本机接口。
@@ -492,6 +502,25 @@ export function Details({
               <div className="py-3">
                 <Permissions manifest={m} />
               </div>
+              {i && !readOnly && m.execution === 'trusted-native' && (
+                <div className={rowClass}>
+                  <span className="text-muted-foreground min-w-40 flex-1 text-xs leading-5">
+                    {trustsNative(i)
+                      ? '已授权此版本。撤销将结束该插件在所有窗口中的会话和正在运行的任务。'
+                      : '尚未授权。请从左侧菜单打开插件页面，确认后运行。'}
+                  </span>
+                  {trustsNative(i) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => run(() => PluginService.grant(ref, 'native:view', false))}
+                    >
+                      撤销原生运行授权
+                    </Button>
+                  )}
+                </div>
+              )}
               {i && !readOnly && m.main && (
                 <div className={rowClass}>
                   <span className="text-muted-foreground min-w-40 flex-1 text-xs leading-5">

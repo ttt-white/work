@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -92,11 +93,13 @@ func TestPluginNativeMarket(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	w := newAppWindow(mygo.WindowOptions{Title: "Work plugin market", Width: 527, Height: 429, Hidden: true,
-		Page: mygo.PageOptions{Session: mygo.NewEphemeralSession(), BackgroundThrottling: mygo.ThrottlingOff, PreloadScript: `
+		Page: mygo.PageOptions{Session: mygo.NewEphemeralSession(), BackgroundThrottling: mygo.ThrottlingOff, PreloadAllFrames: true, PreloadScript: sdkFramePreload + `
+ if (self===top) {
     localStorage.setItem('work-shell-preferences', '{"theme":"light"}');
     window.issues = [];
     addEventListener('error', e => issues.push(String(e.message)));
-    addEventListener('unhandledrejection', e => issues.push(String(e.reason)));`}})
+    addEventListener('unhandledrejection', e => issues.push(String(e.reason)));
+ }`}})
 	w.OnClosed(func() { nativePlugins.closeWindow(w.ID()) })
 	defer w.Destroy()
 	ready := make(chan struct{}, 1)
@@ -329,36 +332,126 @@ set -eu
 file="$0.vm"
 case "$1" in
   list)
-    if [ -f "$file" ]; then
+    if [ -s "$file.partial" ]; then
+      : > "$file.partial"
+      printf '{"list":[{"state":"Stopped"}]}'
+    elif [ -s "$file.broken" ]; then
+      : > "$file.broken"
+      printf 'truncated'
+    elif [ -f "$file" ]; then
       read -r name state < "$file"
       printf '{"list":[{"name":"%s","state":"%s"}]}' "$name" "$state"
+      # Simulate a guest stopped outside Work just after the launch reply.
+      if [ ! -f "$file.external" ]; then
+        : > "$file.external"
+        printf '%s Stopped\n' "$name" > "$file"
+      fi
     else
       printf '{"list":[]}'
     fi ;;
-  launch) printf '%s Running\n' "$4" > "$file" ;;
-  stop) printf '%s Stopped\n' "$2" > "$file" ;;
+  launch)
+    printf 'launch %s\n' "$4" >> "$file.actions"
+    if [ ! -f "$file.attempted" ]; then
+      : > "$file.attempted"
+      i=0
+      while [ ! -f "$file.resume" ] && [ "$i" -lt 200 ]; do
+        /bin/sleep 0.05
+        i=$((i+1))
+      done
+      exit 1
+    fi
+    printf '%s Running\n' "$4" > "$file" ;;
+  start)
+    printf 'start %s\n' "$2" >> "$file.actions"
+    # Both a failed and a successful start can lose the next status reply.
+    printf '1' > "$file.broken"
+    if [ ! -f "$file.started" ]; then
+      : > "$file.started"
+      exit 1
+    fi
+    printf '%s Running\n' "$2" > "$file" ;;
+  stop)
+    printf 'stop %s\n' "$2" >> "$file.actions"
+    printf '%s Stopped\n' "$2" > "$file" ;;
   *) exit 3 ;;
 esac
 `
 		if err := os.WriteFile(filepath.Join(bin, "multipass"), []byte(driver), 0700); err != nil {
 			t.Fatal(err)
 		}
-		t.Log(run(`
-   const button = name => [...document.querySelectorAll('[data-vm-recipe="build"] button')].find(b => b.textContent === name && !b.disabled);
+		const vmControls = `
+   const vm = () => $('[data-vm-recipe="build"]');
+   const button = name => [...vm().querySelectorAll('button')].find(b => b.textContent === name && !b.disabled);
+   const problem = () => vm()?.querySelector('[role="alert"]')?.textContent ?? '';
+   const status = () => vm()?.querySelector('[role="status"]')?.textContent ?? '';
+   const uncertain = () => status().includes('状态未确定') && !status().includes('multipass shell') && !button('停止虚拟机') && !button('启动虚拟机');
+`
+		run(vmControls + `
    button('刷新状态').click();
    await until(() => button('创建并启动'));
    button('创建并启动').click();
-   await until(() => button('停止虚拟机') && $('[data-vm-recipe="build"]').textContent.includes('multipass shell work-'));
+   await until(() => status().includes('正在创建并启动'));
+   if (button('刷新状态') || button('创建并启动')) throw Error('duplicate action available');
+ `)
+		file := filepath.Join(bin, "multipass.vm")
+		if err := os.WriteFile(file+".resume", nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(run(vmControls + `
+   await until(() => problem().includes('launch 失败'));
+   if (button('创建并启动')) throw Error('retry before checking status');
+   button('刷新状态').click();
+   await until(() => button('创建并启动'));
+   button('创建并启动').click();
+   await until(() => button('停止虚拟机') && status().includes('multipass shell work-'));
    button('停止虚拟机').click();
-   await until(() => button('启动虚拟机') && $('[data-vm-recipe="build"]').textContent.includes('已停止'));
-   return 'verified native VM launch and stop controls with a temporary Multipass CLI fixture';
+   await until(() => problem().includes('实例状态已变化'));
+   if (!uncertain()) throw Error('stale status: ' + vm().textContent);
+   button('刷新状态').click();
+   await until(() => button('启动虚拟机') && status().includes('已停止'));
+   button('启动虚拟机').click();
+   await until(() => problem().includes('无法读取 Multipass'));
+   if (!uncertain() || !problem().includes('start 失败')) throw Error('lost start error: ' + vm().textContent);
+   button('刷新状态').click();
+   await until(() => button('启动虚拟机') && status().includes('已停止'));
+   button('启动虚拟机').click();
+   await until(() => problem().includes('无法读取 Multipass'));
+   if (!uncertain()) throw Error('unconfirmed status: ' + vm().textContent);
+   button('刷新状态').click();
+   await until(() => button('停止虚拟机') && status().includes('multipass shell work-'));
+   button('停止虚拟机').click();
+   await until(() => button('启动虚拟机') && status().includes('已停止'));
+   return 'verified VM launch progress, failed launch retry, external stop, failed start plus interrupted status read, recovery and final stop';
  `))
+		if err := os.WriteFile(file+".partial", []byte("1"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(run(vmControls + `
+   button('刷新状态').click();
+   await until(() => problem() || button('创建并启动'));
+   if (!uncertain() || button('创建并启动') || !problem().includes('无法读取 Multipass')) throw Error('missing identity offered recreation: ' + vm().textContent);
+   button('刷新状态').click();
+   await until(() => button('启动虚拟机') && status().includes('已停止'));
+   return 'verified incomplete VM identity never offered recreation and recovered the stopped instance';
+ `))
+		actions, err := os.ReadFile(file + ".actions")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := strings.Fields(string(actions))
+		if len(fields) != 10 || !vmNamePattern.MatchString(fields[1]) || string(actions) != fmt.Sprintf("launch %[1]s\nlaunch %[1]s\nstart %[1]s\nstart %[1]s\nstop %[1]s\n", fields[1]) {
+			t.Fatalf("unexpected VM commands or instance name changed: %q", actions)
+		}
 		shot("vm-stopped")
 	}
 	run(`
    $('[data-vm-recipe="build"] [aria-label="关闭"]').click();
    await until(() => !$('[data-vm-recipe="build"]'));
  `)
+	w.SetSize(1170, 440)
+	if path := os.Getenv("WORK_PLUGIN_SDK_DIST"); path != "" {
+		verifySDKPanel(t, run, path)
+	}
 	t.Log(run(`
    const {project,identity,epoch} = await mygo.call('PluginService.List');
    const path = await mygo.call('PluginService.CreatePlugin',{project,identity,epoch,id:'react-note',name:'React 便签',menuFrame:'react'});
@@ -376,16 +469,17 @@ esac
    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(initial,'保留 React 草稿');
    initial.dispatchEvent(new Event('input',{bubbles:true,composed:true}));
    await until(()=>initial.getRootNode().textContent.includes('尚未保存'));
+   ` + sdkReactTheme + `
    $('[aria-label="关闭 React 便签"]').click();
    await until(()=>!$('#plugin-page'));
    menu().click();
-   await until(()=>$('#plugin-page'));
+   await until(()=>$('#plugin-page') && host.scrollTop===scroll);
    if(note()!==initial || note().value!=='保留 React 草稿' || $('#plugin-page iframe')) throw Error('React page was remounted');
    await mygo.call('PluginService.Manage',key,hash,'untrust-react');
    await until(()=>button('启用 React 界面'));
    if (initial.isConnected || issues.length) throw Error('React teardown: '+JSON.stringify(issues));
    await mygo.call('PluginService.Manage',key,hash,'uninstall');
-   return 'verified native React default trust, hooks, cached draft and revocation';
+   return 'verified native React default trust, hooks, dark/light palette, cached draft, scroll position and revocation';
  `))
 	t.Log(run(`
    const {project,identity,epoch} = await mygo.call('PluginService.List');

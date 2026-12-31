@@ -32,7 +32,7 @@ func navigationHost(t *testing.T, ctx context.Context, app *AppService) string {
 	return navigationHostRouter(t, ctx, router)
 }
 
-func navigationHostRouter(t *testing.T, ctx context.Context, router remote.Handler) string {
+func nativeRelayHost(t *testing.T, ctx context.Context, router remote.Handler) (*remote.Node, remote.Route) {
 	t.Helper()
 	key := strings.Repeat("a", 48)
 	relay, err := remote.NewRelay(key, 16, 1024*1024)
@@ -58,6 +58,12 @@ func navigationHostRouter(t *testing.T, ctx context.Context, router remote.Handl
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	return host, remote.Route{Relay: settings.Relay, Pin: settings.Pin}
+}
+
+func navigationHostRouter(t *testing.T, ctx context.Context, router remote.Handler) string {
+	t.Helper()
+	host, _ := nativeRelayHost(t, ctx, router)
 	client, err := remote.New(&memoryIdentity{}, newRemoteRouter(nativeRoadmap))
 	if err != nil {
 		t.Fatal(err)

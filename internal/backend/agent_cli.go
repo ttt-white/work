@@ -2,8 +2,10 @@ package backend
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -28,6 +30,7 @@ type AgentCLI struct {
 	Latest          string `json:"latest"`
 	UpdateAvailable bool   `json:"updateAvailable"`
 	UpdateCommand   string `json:"updateCommand"`
+	UpdateTarget    string `json:"updateTarget"`
 	Manual          bool   `json:"manual"`
 	Problem         string `json:"problem"`
 }
@@ -50,7 +53,7 @@ func parseCLIVersion(text string) string {
 	return version[1]
 }
 
-func readCLI(ctx context.Context, agent, home string) AgentCLI {
+func readCLIVersion(ctx context.Context, agent, home string) AgentCLI {
 	row := AgentCLI{Agent: agent}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -77,8 +80,79 @@ func readCLI(ctx context.Context, agent, home string) AgentCLI {
 	if row.Version == "" {
 		row.Problem = "无法读取本机版本，请检查命令是否能正常运行"
 	}
-	cliRelease(&row, home)
 	return row
+}
+
+func readCLI(ctx context.Context, agent, home string) AgentCLI {
+	row := readCLIVersion(ctx, agent, home)
+	source := cliRelease(&row, home)
+	if row.Version != "" && !row.Manual {
+		_, row.UpdateTarget = cliUpdateCommand(ctx, home, row, source)
+	}
+	return row
+}
+
+// A launcher may be redirected to a different installation of the same version.
+// Bind a card to both the CLI and its updater (which can be a separate brew),
+// including the resolved links and release channel. No client path is executed.
+func cliUpdateCommand(ctx context.Context, home string, row AgentCLI, source cliSource) (*exec.Cmd, string) {
+	args := strings.Fields(row.UpdateCommand)
+	if row.Manual || len(args) == 0 {
+		return nil, ""
+	}
+	cmd := agentCommand(ctx, args[0], home, args[1:]...)
+	if row.InstallMethod != "brew" && cliEntryPath(cmd) != row.Path {
+		return nil, ""
+	}
+	entry, err := filepath.EvalSymlinks(row.Path)
+	if err != nil {
+		return nil, ""
+	}
+	updater, err := filepath.EvalSymlinks(cmd.Path)
+	if err != nil {
+		return nil, ""
+	}
+	key := strings.Join([]string{row.Agent, row.Path, entry, row.InstallMethod, row.UpdateCommand, cmd.Path, updater, source.url, source.formula}, "\x00")
+	return cmd, fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
+// A PATH may mix /usr/local and /opt/homebrew, or point at a wrapper
+// that switches installations without changing its own path. Ask the exact
+// updater that will run where it keeps this kind of package.
+func brewOwnsCLI(ctx context.Context, cmd *exec.Cmd, entry string) bool {
+	if len(cmd.Args) != 4 || cmd.Args[1] != "upgrade" {
+		return false
+	}
+	var option string
+	switch cmd.Args[2] {
+	case "--formula":
+		option = "--cellar"
+	case "--cask":
+		option = "--caskroom"
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	probe := exec.CommandContext(ctx, cmd.Path, option)
+	backgroundCommand(probe)
+	probe.Dir, probe.WaitDelay = cmd.Dir, cmd.WaitDelay
+	probe.Env = append(slices.Clone(cmd.Env), "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ANALYTICS=1")
+	out := &cappedWriter{limit: 16 << 10}
+	probe.Stdout = out
+	if probe.Run() != nil || out.exceeded {
+		return false
+	}
+	root := strings.TrimSpace(out.buffer.String())
+	if !filepath.IsAbs(root) {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	path, err := filepath.EvalSymlinks(entry)
+	return err == nil && strings.HasPrefix(path, filepath.Join(root, cmd.Args[3])+string(filepath.Separator))
 }
 
 // A Windows npm shim resolves to node plus its script. A native CLI may also
@@ -142,6 +216,7 @@ func cliRelease(row *AgentCLI, home string) cliSource {
 	for _, keg := range []struct{ agent, kind, name string }{
 		{"pi", "formula", "pi-coding-agent"}, {"codex", "cask", "codex"}, {"codex", "formula", "codex"},
 		{"claude", "cask", "claude-code"}, {"claude", "cask", "claude-code@latest"},
+		{"antigravity", "cask", "antigravity-cli"},
 	} {
 		dir := "/Cellar/"
 		if keg.kind == "cask" {
@@ -279,6 +354,18 @@ func cliLatest(ctx context.Context, url string) string {
 	if err != nil || len(data) > 1<<20 {
 		return ""
 	}
+	if url == "https://formulae.brew.sh/api/cask/antigravity-cli.json" {
+		// The cask appends a numeric build ID that agy --version omits.
+		var cask struct{ Version string }
+		if json.Unmarshal(data, &cask) != nil {
+			return ""
+		}
+		version, build, ok := strings.Cut(cask.Version, ",")
+		if ok && (build == "" || strings.Trim(build, "0123456789") != "") {
+			return ""
+		}
+		return validCLIRelease(version)
+	}
 	return parseCLIRelease(data)
 }
 
@@ -301,6 +388,10 @@ func parseCLIRelease(data []byte) string {
 			value = strings.TrimPrefix(release.Tag, "rust-v")
 		}
 	}
+	return validCLIRelease(value)
+}
+
+func validCLIRelease(value string) string {
 	if !semver.IsValid("v"+value) || parseCLIVersion(value) != value {
 		return ""
 	}
@@ -344,7 +435,7 @@ func (s *AppService) CheckAgentCLIs(ctx context.Context, updates bool) ([]AgentC
 
 // Only local, explicit clicks can update. A second window may already have
 // changed the installation since the card was rendered.
-func (s *AppService) UpdateAgentCLI(ctx context.Context, agent, version string) (AgentCLI, error) {
+func (s *AppService) UpdateAgentCLI(ctx context.Context, agent, version, target string) (AgentCLI, error) {
 	if !slices.Contains(cliAgents, agent) || ctx.Value(remoteOwnerKey{}) != nil {
 		return AgentCLI{}, errors.New("不支持此智能体更新")
 	}
@@ -360,16 +451,38 @@ func (s *AppService) UpdateAgentCLI(ctx context.Context, agent, version string) 
 	if before.Version == "" || before.Latest == "" {
 		return AgentCLI{}, errors.New("无法确认 CLI 版本，请刷新后重试")
 	}
+	stale := errors.New("CLI 安装位置、方式或版本已变化，请刷新后重试")
 	if !before.UpdateAvailable {
+		// Another window may have upgraded the CLI already, but a rollback
+		// must never be returned to the card as a successful upgrade.
+		if semver.Compare("v"+before.Version, "v"+version) < 0 {
+			return AgentCLI{}, stale
+		}
 		return before, nil
 	}
-	if before.Manual || before.Version != version || before.UpdateCommand == "" {
-		return AgentCLI{}, errors.New("安装方式或版本已变化，请刷新后重试")
+	if before.Version != version || target == "" || before.UpdateTarget != target {
+		return AgentCLI{}, stale
 	}
-	args := strings.Fields(before.UpdateCommand)
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	cmd := agentCommand(ctx, args[0], home, args[1:]...)
+	if before.InstallMethod == "brew" {
+		source := cliRelease(&before, home)
+		cmd, key := cliUpdateCommand(ctx, home, before, source)
+		if cmd == nil || key != target {
+			return AgentCLI{}, stale
+		}
+		if !brewOwnsCLI(ctx, cmd, before.Path) {
+			return AgentCLI{}, errors.New("无法确认当前 Homebrew 管理此 CLI，请检查 PATH 中的安装位置后重试")
+		}
+	}
+	// Another updater can replace the binary in place during the network
+	// lookup. Re-read the version as well as the launcher and update channel.
+	current := readCLIVersion(ctx, agent, home)
+	source := cliRelease(&current, home)
+	cmd, currentTarget := cliUpdateCommand(ctx, home, current, source)
+	if cmd == nil || current.Version != version || currentTarget != target {
+		return AgentCLI{}, stale
+	}
 	if err := cmd.Run(); err != nil {
 		return AgentCLI{}, errors.New("更新失败，请在终端运行 " + before.UpdateCommand + " 查看详情")
 	}

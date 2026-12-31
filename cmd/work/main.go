@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/signal"
 	"ttjl/work/internal/hostcontrol"
+	_ "ttjl/work/internal/noninteractive"
 	"ttjl/work/internal/orchestration"
 	"ttjl/work/internal/pluginmcp"
 )

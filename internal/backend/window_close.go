@@ -83,10 +83,14 @@ func (s *AppService) SetWindowCloseMode(mode string) (WindowCloseSettings, error
 }
 
 func (s *AppService) setupWindowClose() {
+	s.setupWindowCloseFor(runtime.GOOS)
+}
+
+func (s *AppService) setupWindowCloseFor(platform string) {
 	s.loadWindowCloseSettings()
 	s.editorClose.closeWindow = func(w *mygo.Window) {
 		if s.windowClose.Mode == "background" {
-			if runtime.GOOS != "darwin" && s.windowClose.tray == nil {
+			if platform != "darwin" && s.windowClose.tray == nil {
 				w.Minimize()
 			} else {
 				w.Hide()
@@ -102,7 +106,7 @@ func (s *AppService) setupWindowClose() {
 		answer, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Type: mygo.MessageWarning, Title: "退出 " + appName,
 			Message: "仍有任务正在执行，确定退出？",
-			Detail:  "退出后，所有窗口中的聊天、终端、笔记本以及后台自动化和编排任务都会停止。",
+			Detail:  "退出后，所有窗口中的聊天、终端、原生插件会话、笔记本以及后台自动化和编排任务都会停止。",
 			Buttons: []string{"取消", "停止任务并退出"}, DefaultButton: 0, CancelButton: 0, DestructiveButtons: []int{1},
 		})
 		return err == nil && answer.Button == 1
@@ -112,7 +116,7 @@ func (s *AppService) setupWindowClose() {
 			s.showBackgroundWindows()
 		}
 	})
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+	if platform == "windows" || platform == "linux" {
 		tray, err := mygo.NewTray(mygo.TrayOptions{ID: "work", Icon: resources.Icon, ToolTip: appName, Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "打开 " + appName, Click: func(*mygo.MenuItem, *mygo.Window) { s.showBackgroundWindows() }},
 			mygo.Separator(),
@@ -127,20 +131,48 @@ func (s *AppService) setupWindowClose() {
 }
 
 func (s *AppService) showBackgroundWindows() {
-	for w := range s.editorClose.windows {
-		if !w.IsDestroyed() {
-			w.Show()
-			if w.IsMinimized() {
-				w.Restore()
-			}
-			w.Focus()
+	// Showing every window in map order can cover the unanswered quit
+	// dialog. Restore the other workbenches without taking its focus.
+	watched := s.editorClose.windows
+	front := s.editorClose.pending
+	if !watched[front] || front.IsDestroyed() {
+		front = mygo.FocusedWindow()
+	}
+	if !watched[front] || front.IsDestroyed() {
+		front = nil
+	}
+	for _, w := range mygo.Windows() {
+		if !watched[w] || w.IsDestroyed() {
+			continue
 		}
+		if front == nil {
+			front = w
+		}
+		if w == front {
+			continue
+		}
+		if !w.IsVisible() {
+			w.ShowInactive()
+		}
+		if w.IsMinimized() {
+			w.Restore()
+		}
+	}
+	if front != nil && !front.IsDestroyed() {
+		front.Show()
+		if front.IsMinimized() {
+			front.Restore()
+		}
+		front.Focus()
 	}
 }
 
 // Run off the UI thread: terminal process inspection can take time, and task
 // owners may need the UI thread while holding their own locks.
 func (s *AppService) hasRunningWork() bool {
+	if s.plugins != nil && s.plugins.hasNativeSessions() {
+		return true
+	}
 	s.activity.mu.Lock()
 	active := len(s.activity.turns) > 0
 	s.activity.mu.Unlock()

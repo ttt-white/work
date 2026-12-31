@@ -48,7 +48,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		fmt.Println("已验证中继并保存加密配置。打开 Work，在「设置 → 远程主机」生成配对链接。")
+		fmt.Println("已验证中继并将配置保存到本机用户目录。打开 Work，在「设置 → 远程主机」生成配对链接。")
 		return
 	}
 	service := backend.NewAppService()

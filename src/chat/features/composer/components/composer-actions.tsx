@@ -27,7 +27,7 @@ function AttachButton({ onAttach }: { onAttach: () => void }) {
 }
 
 function DictationButton({ dictation }: { dictation: ComposerDictation }) {
-  const { view, unavailable, hold, start, finish, toggle } = dictation;
+  const { view, unavailable, hold, start, releasePointer, toggle } = dictation;
   const label = view ? '停止听写' : hold ? '按住听写' : '开始听写';
   return (
     <Button
@@ -45,16 +45,10 @@ function DictationButton({ dictation }: { dictation: ComposerDictation }) {
       onPointerDown={(event) => {
         if (!hold || event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
-        start();
-      }}
-      onPointerUp={(event) => {
-        if (hold && event.isPrimary && event.button === 0) finish();
-      }}
-      onPointerCancel={() => {
-        if (hold) finish();
+        start(event.pointerId);
       }}
       onPointerLeave={(event) => {
-        if (hold && event.buttons === 1) finish();
+        if (hold && (event.buttons & 1) !== 0) releasePointer(event.pointerId);
       }}
       className="pointer-coarse:size-11"
     >

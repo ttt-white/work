@@ -3,7 +3,12 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefO
 import type { Editor } from '@tiptap/react';
 import { isMyGo } from 'mygo-runtime';
 import { getEditorText, promptLeafText } from '@/chat/features/composer/lib/prompt-document';
-import { spacedTranscript, startDictationRun, type DictationIntent, type DictationView } from '@/chat/features/composer/lib/dictation';
+import {
+  spacedTranscript,
+  startDictationRun,
+  type DictationIntent,
+  type DictationView,
+} from '@/chat/features/composer/lib/dictation';
 import { useChat, useShell } from '@/chat/store';
 import { AppService, type DictationCapability } from '@/mygo';
 
@@ -15,6 +20,24 @@ const nativeDictation = {
   finish: AppService.finishDictation,
   cancel: AppService.cancelDictation,
 };
+
+// macOS may send only the modifier's keyup for a shortcut. Only modifiers
+// held when dictation started belong to that shortcut.
+function dictationPress({ key, code, metaKey, ctrlKey, altKey, shiftKey }: KeyboardEvent) {
+  const matchesKey = (event: KeyboardEvent) =>
+    code && event.code ? code === event.code : key.toLowerCase() === event.key.toLowerCase();
+  return {
+    at: performance.now(),
+    matchesKey,
+    releasedBy(event: KeyboardEvent) {
+      if (event.key === 'Meta') return metaKey && !event.metaKey;
+      if (event.key === 'Control') return ctrlKey && !event.ctrlKey;
+      if (event.key === 'Alt') return altKey && !event.altKey;
+      if (event.key === 'Shift') return shiftKey && !event.shiftKey;
+      return matchesKey(event);
+    },
+  };
+}
 
 export function useVoiceCapability(check: boolean, preference: string) {
   const language = preference === 'auto' ? navigator.language : preference;
@@ -87,7 +110,8 @@ export function usePromptDictation(
   const { language, reason } = useVoiceCapability(voice.enabled, voice.language);
   const [view, setView] = useState<DictationView | null>(null);
   const current = useRef<ReturnType<typeof startDictationRun> | null>(null);
-  const held = useRef<{ key: string; at: number } | null>(null);
+  const held = useRef<ReturnType<typeof dictationPress> | null>(null);
+  const heldPointer = useRef<number | null>(null);
   const unavailable = !voice.enabled ? '在“设置 → 聊天与语音”中开启听写' : reason || blocked;
 
   useLayoutEffect(
@@ -101,7 +125,7 @@ export function usePromptDictation(
     if (!active) current.current?.cancel();
   }, [active]);
 
-  function start() {
+  function start(pointerId?: number) {
     const editor = editorRef.current;
     if (unavailable || current.current || !editor || editor.isDestroyed || editor.view.composing) return;
     const ownsDraft = capture();
@@ -112,11 +136,13 @@ export function usePromptDictation(
       editor.commands.setTextSelection(editor.state.doc.content.size - 1);
     }
     editor.view.focus();
+    heldPointer.current = pointerId ?? null;
     current.current = startDictationRun(nativeDictation, language, {
       change(next) {
         if (!next) {
           current.current = null;
           held.current = null;
+          heldPointer.current = null;
         }
         setView(next);
       },
@@ -139,6 +165,11 @@ export function usePromptDictation(
   function finish() {
     current.current?.finish();
   }
+  function releasePointer(pointerId: number) {
+    if (heldPointer.current !== pointerId) return;
+    heldPointer.current = null;
+    current.current?.finish();
+  }
   function cancel() {
     current.current?.cancel();
   }
@@ -153,6 +184,13 @@ export function usePromptDictation(
 
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
     if (!active || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    // Pressing Space or Enter on the microphone moves focus into the draft.
+    // Repeats of the initiating key still belong to push-to-talk.
+    if (event.repeat && held.current?.matchesKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape' && current.current) {
       event.preventDefault();
       event.stopPropagation();
@@ -175,17 +213,17 @@ export function usePromptDictation(
     if (target instanceof Element && target.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat || held.current) return;
+    if (event.repeat || held.current || heldPointer.current !== null) return;
     if (current.current) return finish();
     start();
-    if (current.current && voice.mode !== 'toggle') held.current = { key: event.key.toLowerCase(), at: performance.now() };
+    if (current.current && voice.mode !== 'toggle') held.current = dictationPress(event);
   });
   const release = useEffectEvent((event?: KeyboardEvent) => {
     const press = held.current;
-    if (press && event && event.key.toLowerCase() !== press.key && !['Control', 'Alt', 'Shift', 'Meta'].includes(event.key))
-      return;
+    if (press && event && !press.releasedBy(event)) return;
     held.current = null;
-    if (voice.mode === 'hold' || (press && performance.now() - press.at >= 300)) finish();
+    // Losing focus can swallow keyup. Only an actual short release counts as a tap.
+    if (voice.mode === 'hold' || (press && (!event || performance.now() - press.at >= 300))) finish();
   });
   useEffect(() => {
     const down = (event: KeyboardEvent) => keyDown(event);
@@ -193,18 +231,24 @@ export function usePromptDictation(
       if (held.current) release(event);
     };
     const blur = () => release();
+    // The toolbar can move or collapse before the pointer is released.
+    const pointerEnd = (event: PointerEvent) => releasePointer(event.pointerId);
     const hidden = () => {
       if (document.hidden) current.current?.cancel();
     };
     const leave = () => current.current?.cancel();
     window.addEventListener('keydown', down, true);
     window.addEventListener('keyup', up, true);
+    window.addEventListener('pointerup', pointerEnd, true);
+    window.addEventListener('pointercancel', pointerEnd, true);
     window.addEventListener('blur', blur);
     window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', hidden);
     return () => {
       window.removeEventListener('keydown', down, true);
       window.removeEventListener('keyup', up, true);
+      window.removeEventListener('pointerup', pointerEnd, true);
+      window.removeEventListener('pointercancel', pointerEnd, true);
       window.removeEventListener('blur', blur);
       window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', hidden);
@@ -216,6 +260,7 @@ export function usePromptDictation(
     hold: voice.mode === 'hold',
     unavailable: view ? '' : unavailable,
     start,
+    releasePointer,
     finish,
     toggle,
     cancel,

@@ -56,7 +56,13 @@ export function PluginStatus({ enabled }: { enabled: boolean }) {
 }
 
 export function PluginAccess({ manifest }: { manifest: Manifest }) {
-  if (manifest.execution !== 'trusted-worker' && !manifest.main && !hasReactUI(manifest)) return null;
+  if (
+    manifest.execution !== 'trusted-native' &&
+    manifest.execution !== 'trusted-worker' &&
+    !manifest.main &&
+    !hasReactUI(manifest)
+  )
+    return null;
   return (
     <Badge className="plugin-security-chrome bg-secondary text-foreground border-border shrink-0 border whitespace-nowrap">
       完全访问

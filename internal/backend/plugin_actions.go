@@ -52,6 +52,13 @@ func (s *PluginService) pruneScopeLocked(scope pluginScope) {
 	}
 	s.stopEditorsLocked(func(r pluginPending) bool { return stale(r.scope) })
 	s.invalidateFramesLocked(func(f pluginFrame) bool { return stale(f.scope) })
+	// Keep the process while navigating between projects. Reattaching requires
+	// a fresh PluginRef for the same local project identity and window.
+	for _, v := range s.nativeViews {
+		if stale(v.scope) && v.visible {
+			s.hideNativeLocked(v)
+		}
+	}
 	for k, w := range s.workers {
 		if !w.application && stale(w.scope) {
 			s.stopLocked(k)

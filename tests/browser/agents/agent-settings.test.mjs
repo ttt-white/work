@@ -25,6 +25,7 @@ function desktop({ ids, overrides = {} }) {
     latest: agent === 'claude' ? '2.1.358' : '1.2.3',
     updateAvailable: ['claude', 'cursor'].includes(agent),
     updateCommand: agent + ' update',
+    updateTarget: 'preview-' + agent,
     manual: false,
     problem: '',
     ...overrides[agent],
@@ -150,7 +151,7 @@ test('CLI 更新显示更高版本，失败可重试，更新成功移除提示'
   await indicator.waitFor({ state: 'detached' });
   assert.deepEqual(
     await page.evaluate(() => window.calls.filter(([name]) => name === 'UpdateAgentCLI')),
-    Array(2).fill(['UpdateAgentCLI', 'claude', '2.1.348']),
+    Array(2).fill(['UpdateAgentCLI', 'claude', '2.1.348', 'preview-claude']),
   );
 });
 

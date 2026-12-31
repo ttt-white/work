@@ -28,16 +28,16 @@ export function usePageRetention(page: PageLifecycle | undefined, connected: boo
   return visible;
 }
 
-// Cached pages keep their live scroll position. Only a new DOM node needs the
-// saved offset. In particular, don't reset the scroll when merely unhiding it.
+// WebKit can reset a retained scroll container when its parent uses display:none.
+// Restore only a lost offset; other engines can preserve the live position.
 export function usePageScroll(host: RefObject<HTMLElement | null>, page: PageLifecycle | undefined, ready: boolean) {
   const state = useEffectEvent(() => page?.state);
-  const visible = useEffectEvent(() => page?.visible);
+  const visible = page?.visible;
   useLayoutEffect(() => {
     const node = host.current;
     const memory = state();
-    if (!ready || !node || !memory) return;
-    const offset = memory.getScroll();
+    if (!ready || !visible || !node || !memory) return;
+    const offset = node.scrollTop ? 0 : memory.getScroll();
     const root = offset && node.shadowRoot?.querySelector('[data-work-react-root]');
     let observer: ResizeObserver | undefined;
     let timer: number | undefined;
@@ -48,7 +48,7 @@ export function usePageScroll(host: RefObject<HTMLElement | null>, page: PageLif
     // Suspense content may be shorter than the original scroll position.
     if (offset && root && node.scrollHeight - node.clientHeight < offset) {
       observer = new ResizeObserver(() => {
-        if (!visible() || node.scrollTop) return stop();
+        if (node.scrollTop) return stop();
         if (node.scrollHeight - node.clientHeight >= offset) {
           node.scrollTo({ top: offset });
           stop();
@@ -58,12 +58,12 @@ export function usePageScroll(host: RefObject<HTMLElement | null>, page: PageLif
       timer = window.setTimeout(stop, 2000);
     } else if (offset) node.scrollTo({ top: offset });
     const save = () => {
-      if (visible()) memory.setScroll(node.scrollTop);
+      if (node.clientHeight) memory.setScroll(node.scrollTop);
     };
     node.addEventListener('scroll', save, { passive: true });
     return () => {
       stop();
       node.removeEventListener('scroll', save);
     };
-  }, [ready, host]);
+  }, [ready, host, visible]);
 }

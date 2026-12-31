@@ -104,6 +104,50 @@ async function jumpScreenshot(page, name) {
   await page.screenshot({ path: process.env.WORK_APPLE_SHOTS + '/workspace-jump-' + name + '.png', animations: 'disabled' });
 }
 
+test('标签页颜色在同一行完整显示，首尾选中框不被裁切且可清除颜色', async (t) => {
+  const { page } = await open(t);
+  const tab = page.locator('[data-tab-id]').first();
+  const menu = page.getByRole('menu', { name: '标签页菜单' });
+  const track = menu.locator('[data-tab-color-track]');
+  const dot = tab.locator('[data-tab-color-dot]');
+  for (const [width, current, next] of [
+    [1280, '无颜色', '灰色'],
+    [320, '灰色', '无颜色'],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await tab.click({ button: 'right' });
+    const selected = track.getByRole('menuitemradio', { name: current, checked: true });
+    if (current === '无颜色') {
+      await selected.hover();
+    } else {
+      await page.keyboard.press('End');
+      await selected.and(page.locator(':focus-visible')).waitFor();
+    }
+    await menu.getByText(current, { exact: true }).waitFor();
+    const swatches = track.getByRole('menuitemradio');
+    assert.equal(await swatches.count(), 9);
+    const bounds = await track.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width, '窄窗口内整排色块不能超出视口');
+    const boxes = await swatches.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().toJSON()));
+    for (const box of boxes) {
+      assert.ok(box.width > 0 && box.width === box.height, '圆形色块应等宽等高');
+      assert.equal(box.y, boxes[0].y);
+      assert.ok(box.left >= bounds.x && box.right <= bounds.x + bounds.width, '无需横向滚动即可看到全部颜色');
+    }
+    const ring = await selected.evaluate((item) => {
+      const style = getComputedStyle(item);
+      return parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    });
+    const box = await selected.boundingBox();
+    assert.ok(ring > 0, '鼠标悬停和键盘聚焦时均保留选中外圈');
+    assert.ok(box.x - ring >= bounds.x && box.x + box.width + ring <= bounds.x + bounds.width, '选中框左右完整');
+    assert.ok(box.y - ring >= bounds.y && box.y + box.height + ring <= bounds.y + bounds.height, '选中框上下完整');
+    await track.getByRole('menuitemradio', { name: next }).click();
+    await menu.waitFor({ state: 'hidden' });
+    await dot.waitFor({ state: next === '无颜色' ? 'detached' : 'visible' });
+  }
+});
+
 test('快速交替点击项目和分支时，只保留最后打开的菜单及其搜索焦点', async (t) => {
   const { page, project, branch } = await open(t);
   const menu = page.locator('[data-slot="popover-content"]');

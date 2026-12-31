@@ -14,6 +14,7 @@ export type PanelRenderProps = {
 };
 
 export const ReactPanel = retryableLazy<PanelRenderProps>('插件 React 界面', () => import('./react-panel'));
+export const NativePage = retryableLazy<PanelRenderProps>('插件原生页面', () => import('./native-page'));
 export const Frame = retryableLazy<PanelRenderProps>('插件面板', () => import('./frame'));
 export const DeclarativePanel = retryableLazy<PanelRenderProps>('声明式界面', () => import('./declarative-panel'));
 export const pluginPages = cachedModule(() => import('./pages'));
@@ -21,6 +22,7 @@ export const pluginPages = cachedModule(() => import('./pages'));
 export function preloadPluginPage(panel: Extension, trigger: HTMLElement) {
   void pluginPages.load().catch(() => {});
   const mode = panelFrame(panel.item, true);
+  if (mode === 'native') return NativePage.preload();
   if (mode === 'react') ReactPanel.preload();
   else if (mode === 'declarative') DeclarativePanel.preload();
   else Frame.preload();

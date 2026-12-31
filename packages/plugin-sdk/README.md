@@ -5,6 +5,7 @@
 | 想实现什么 | 从哪里开始 |
 | --- | --- |
 | 笔记、清单、表单、仪表盘 | [声明式界面](#声明式界面)，只写包内 JSON |
+| 原生 GPU 页面 | 使用独立的 [原生 SDK](#原生-gpu-页面)，不需要 JavaScript 运行时 |
 | 自定义页面 | [iframe 或宿主 React](#选择-iframe-或宿主-react)，iframe 可加载由不同框架构建的包内 HTML、CSS 和 JS |
 | 让面板调用后台逻辑 | [调用宿主接口](#调用宿主接口)，用 `work.plugin.request` 连接本插件的 Node.js Worker |
 | 预览文件或支持新格式 | [共享文件预览](#共享文件预览)，调用内置或已安装的预览器，或注册自己的只读预览入口 |
@@ -209,9 +210,7 @@ async function showFile(work: PanelAPI, path: string, signal: AbortSignal) {
 {
   "execution": "sandboxed-ui",
   "contributes": {
-    "previewProviders": [
-      { "id": "drawing", "title": "图纸预览", "extensions": [".draw"], "entry": "drawing.html" }
-    ]
+    "previewProviders": [{ "id": "drawing", "title": "图纸预览", "extensions": [".draw"], "entry": "drawing.html" }]
   }
 }
 ```
@@ -611,3 +610,11 @@ const openHistory = (sessionRef: string) => work.host.call('work.openSession', {
 Worker 固定注册 `work.mcp.<服务ID>.<工具名>`。TypeScript 可使用 `MCPServerContribution`、`MCPToolContribution`、`MCPHandler` 以及 `registerMCPTools(work, server, handlers)`，返回 `Disposable`。清单声明和注册必须匹配；处理函数自行校验参数，只读、响应取消、返回有界 JSON。宿主将工具标注为只读，最多返回 256 KiB，调用最多 45 秒；这不是通用命令执行入口。
 
 启用后，下一轮应用内 Codex、Claude、Pi、ACP 编程对话获得带插件前缀的工具。模型按问题决定是否调用。关闭功能、替换版本或撤销信任会拒绝调用并丢弃在途结果。每轮使用临时本机连接，不改全局 MCP 配置。插件仅实现业务检索和数据权限，不自行启动 MCP 进程、自动发送提示或重复实现宿主开关。
+
+## 原生 GPU 页面
+
+要在左侧菜单和已安装插件的列表、详情中显示自带图标，在面板声明中设置 `"icon": "icon.png"`，并把 16 至 512 像素的正方形 PNG 放在 `src/icon.png`（最大 128 KiB）。宿主只读取当前安装包中已校验的图片，无需运行插件。也可以选择内置图标名。
+
+macOS Apple 芯片专用。使用 [native/sdk.ts](native/sdk.ts) 的 `NativePlugin` 和 `NativeManifest` 声明两个文件。程序由插件自己编译、签名，放入 `src/runtime/darwin-arm64/`，资源放入 `src/resources/`。在插件的构建脚本中从 `work-plugin/native/build.mjs` 导入 `buildNative`，传入项目绝对路径，生成平铺的 `dist/`。原生入口不用 React、Node Worker 或网页开发模板。安装不会启动程序。首次打开左侧菜单时授权，包内容变化后重新授权。原生进程拥有本机用户的文件和系统访问权限，宿主不提供操作系统沙箱。
+
+宿主以 `--work-native-v0 <服务名>` 启动进程。标准输入输出专用于 [二进制控制协议](native/Wire.swift)，日志写标准错误。尺寸、鼠标和光标使用左上原点的逻辑点，按比例换成实际像素。使用 [transport.h](native/include/transport.h) 与 [transport.c](native/transport.c) 打开服务，GPU 完成写入后发送 BGRA IOSurface 和尺寸代次。等待相应的 `release` 再复用帧。隐藏时停止提交，恢复时重绘。收到 `close` 或管道 EOF 要清理子进程并退出。正常结束前返回 `ended`。只在收到 `requestAccessibility` 时返回可见文本。宿主对 `notification` 单独检查通知权限。

@@ -5,9 +5,37 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestTerminalResumeRechecksWindowSelection(t *testing.T) {
+	alpha, beta := t.TempDir(), t.TempDir()
+	store := &ProjectStore{Current: alpha, Paths: []string{alpha, beta}, WindowPaths: map[int]string{-2: beta}}
+	s := &AppService{Projects: store}
+	profile := t.TempDir()
+	t.Setenv("KIMI_CODE_HOME", profile)
+	ref := &AgentSessionRef{Agent: "kimi", ID: "pi:opaque-session", Workspace: alpha, Profile: profile}
+	preview := ContinueInTerminalRequest{WorkspacePath: alpha, Agent: ref.Agent, AgentSession: ref}
+	result, err := s.ContinueInTerminal(t.Context(), preview)
+	if err != nil || !strings.Contains(result.Command, "--session 'pi:opaque-session'") {
+		t.Fatalf("lost opaque session: %q %v", result.Command, err)
+	}
+	other := context.WithValue(t.Context(), remoteWindowKey{}, -2)
+	if _, err = s.ContinueInTerminal(other, preview); !errors.Is(err, errWorkspaceChanged) {
+		t.Fatalf("preview from another workspace: %v", err)
+	}
+	// Change the main window's selection between preview and the embedded
+	// PTY start. Cancellation guards the fixture if validation ever regresses.
+	store.Current = beta
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	launch := TerminalStartRequest{WorkspacePath: alpha, Agent: ref.Agent, AgentSession: ref}
+	if _, err = s.TerminalStart(ctx, launch); !errors.Is(err, errWorkspaceChanged) {
+		t.Fatalf("stale PTY launch: %v", err)
+	}
+}
 
 func TestChatHandoffRequiresSameOwnerAndCheckout(t *testing.T) {
 	ctx := t.Context()

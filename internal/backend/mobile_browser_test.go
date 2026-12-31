@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,7 +96,19 @@ func (f *mobileFixture) Handle(ctx context.Context, peer, method string, body js
 	}
 	return result, err
 }
+
+type mobilePairing interface {
+	Decide(string, bool) error
+	Revoke(string) error
+	Grant(string) (string, error)
+}
+
 func TestMobileBrowser(t *testing.T) {
+	runMobileBrowser(t, nil)
+}
+
+func runMobileBrowser(t *testing.T, desktop func(*remote.Node) mobilePairing) {
+	t.Helper()
 	control := os.Getenv("WORK_MOBILE_BROWSER_FIXTURE")
 	if control == "" {
 		t.Skip("run tests/browser/mobile/mobile.test.mjs with the mobile site built")
@@ -284,6 +297,10 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 		}
 		emit("invite", value)
 	}
+	var pairing mobilePairing = host
+	if desktop != nil {
+		pairing = desktop(host)
+	}
 	invite()
 	git := func(args ...string) string {
 		t.Helper()
@@ -296,6 +313,12 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 	emit("otherProject", other)
 	var desktopResult chan string
 	var releaseThread func()
+	var batchPaths []string
+	paths := func(raw string) []string {
+		names := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
+		slices.Sort(names)
+		return names
+	}
 	emit("url", origin+"/mobile/")
 	for ctx.Err() == nil {
 		path := filepath.Join(control, "action")
@@ -316,14 +339,14 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 				emit("result", "waiting")
 				continue
 			}
-			if e = host.Decide(status.Pending.Device.ID, string(data) == "approve"); e != nil {
+			if e = pairing.Decide(status.Pending.Device.ID, string(data) == "approve"); e != nil {
 				t.Fatal(e)
 			}
 			emit("result", status.Pending.Device.ID)
 			continue
 		case "revoke":
 			for _, a := range status.Authorized {
-				if e = host.Revoke(a.Device.ID); e != nil {
+				if e = pairing.Revoke(a.Device.ID); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -592,14 +615,35 @@ printf 'docs: 补充手机配对步骤\n\n说明如何在主机上确认配对�
 			write(file, "磁盘编辑\n")
 			write(filepath.Join(project, "新增 文件.txt"), "new file\n")
 			write(filepath.Join(project, "[hello].txt"), "literal path\n")
+			batchPaths = paths(git("diff", "--name-only", "-z") + git("ls-files", "--others", "--exclude-standard", "-z"))
+			if len(batchPaths) != 67 || git("diff", "--cached", "--name-only") != "" {
+				t.Fatal("unexpected initial batch or index")
+			}
 		case "batchLate":
 			write(filepath.Join(project, "README.md"), "created after reading the list\n")
 		case "batchOverlap":
+			if !slices.Equal(paths(git("diff", "--cached", "--name-only", "-z")), batchPaths) || git("diff", "--name-only") != "README.md" {
+				t.Fatal("staged files differ from the original 67 paths")
+			}
 			// Two long groups make it possible to fold a pinned header mid-scroll.
 			for i := range 24 {
 				write(filepath.Join(project, fmt.Sprintf("example-%02d.go", i)), "edited after staging\n")
 			}
 		case "batchPartial":
+			// This fixture is reused to set up a later discard conflict. Only
+			// the first call follows the unstage operation.
+			if batchPaths != nil {
+				if git("diff", "--cached", "--name-only") != "" {
+					t.Fatal("unstage left changes in the index")
+				}
+				for i := range 24 {
+					data, err := os.ReadFile(filepath.Join(project, fmt.Sprintf("example-%02d.go", i)))
+					if err != nil || string(data) != "edited after staging\n" {
+						t.Fatalf("unstage lost a later edit to example-%02d.go", i)
+					}
+				}
+				batchPaths = nil
+			}
 			git("restore", "--worktree", "--", "README.md")
 			write(file, "暂存版本\n")
 			git("add", "--", "文档/说明 文件.md")
@@ -657,7 +701,7 @@ printf 'docs: 补充手机配对步骤\n\n说明如何在主机上确认配对�
 			if e != nil {
 				t.Fatal(e)
 			}
-			grant, e := host.Grant(string(request))
+			grant, e := pairing.Grant(string(request))
 			if e != nil {
 				t.Fatal(e)
 			}

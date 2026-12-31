@@ -274,8 +274,8 @@ func RunGitGenerator(s *AppService, ctx context.Context, agent string, args []st
 	}
 
 	// Saved recipes can omit {basePrompt}. Include the same rules on retry.
-	rule := "请仅输出 Git 提交信息。首行必须为 type: 描述 或 type(scope): 描述，按主要改动从 " +
-		strings.Join(commitMessageTypes, "、") + " 中选择一个小写类型，英文冒号后加一个空格。描述和正文用简体中文，保留必要的代码标识符、路径和专有名词。"
+	rule := "请仅输出 Git 提交信息。首行格式为 type: 描述 或 type(scope): 描述。必须将 type 替换为以下最符合主要改动的一个小写类型：" +
+		strings.Join(commitMessageTypes, "、") + "。模块名可省略。用英文冒号、空格和简体中文描述，不要输出占位词或引号。正文用简体中文，保留必要的代码标识符、路径和专有名词。"
 	if purpose == "分支名称" {
 		rule = "请只输出一行简短的简体中文 Git 分支名称，不加前缀或解释。"
 	}

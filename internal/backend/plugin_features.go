@@ -68,6 +68,9 @@ func (s *PluginService) setFeatureEnabledLocked(key, hash, kind, id string, enab
 		return err
 	}
 	name := kind + "/" + id
+	if i.Current.Manifest.Execution == plugins.ExecutionTrustedNative && kind == "panels" {
+		return errors.New("原生视图仅支持左侧菜单独立页面")
+	}
 	if _, ok := featureDefaults(i.Current.Manifest)[name]; !ok || strings.Contains(kind, "/") {
 		return errors.New("插件功能不存在")
 	}
@@ -96,6 +99,9 @@ func (s *PluginService) setFeatureEnabledLocked(key, hash, kind, id string, enab
 	// Retire just this entry after the write succeeds. Other frames may have
 	// unsaved changes and still need their shared Worker and project grants.
 	if !enabled {
+		if kind == "leftSidebar" {
+			s.stopNativeLocked(func(v *pluginNativeView) bool { return v.key == key && v.panel == id })
+		}
 		// A rapid off/on must not revive an in-flight file read.
 		if kind == "mcpServers" || kind == "previewProviders" {
 			s.revisions[key]++

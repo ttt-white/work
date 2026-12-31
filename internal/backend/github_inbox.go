@@ -29,6 +29,8 @@ type githubSubscription struct {
 	next                time.Time
 	dirty               bool
 	refreshPending      bool
+	notificationCtx     context.Context
+	cancelNotifications context.CancelFunc
 	notificationProblem string
 }
 type githubReceipt struct {
@@ -69,8 +71,29 @@ func registeredGitHub(items map[string]*githubSubscription, paths []string) map[
 	return valid
 }
 
+// Under ProjectStore.Mu, capture the notification setting when a poll starts.
+// A toggle invalidates pending deliveries and clicks without losing inbox data.
+func (sub *githubSubscription) notificationContext(parent context.Context) context.Context {
+	if sub.notificationCtx == nil || sub.notificationCtx.Err() != nil {
+		sub.notificationCtx, sub.cancelNotifications = context.WithCancel(parent)
+	}
+	return sub.notificationCtx
+}
+
+func (sub *githubSubscription) stopNotifications() {
+	if sub.cancelNotifications != nil {
+		sub.cancelNotifications()
+		sub.notificationCtx, sub.cancelNotifications = nil, nil
+	}
+	sub.notificationProblem = ""
+}
+
 func (sub *githubSubscription) stop() {
-	if sub != nil && sub.cancel != nil {
+	if sub == nil {
+		return
+	}
+	sub.stopNotifications()
+	if sub.cancel != nil {
 		sub.cancel()
 	}
 }
@@ -169,8 +192,8 @@ func (s *AppService) SetGitHubProject(ctx context.Context, path, previous, repos
 	}
 	if p.github[path] != old {
 		old.stop()
-	} else if old != nil && !notifications {
-		old.notificationProblem = ""
+	} else if old != nil && priorNotify != notifications {
+		old.stopNotifications()
 	}
 	p.signalGitHub()
 	return nil
@@ -238,11 +261,28 @@ func (s *AppService) MarkGitHubPulls(targets []GitHubReadTarget, read bool) erro
 // A nil map means the first successful read, including a legitimately empty
 // repository. Restarting the app must keep the distinction between {} and null.
 func (sub *githubSubscription) apply(page githubPage, now time.Time) (changed bool, updates int) {
+	// Even a refresh started after a successful merge can hit a stale replica.
+	// Only the same immutable PR can inherit its terminal state. Use the new
+	// page's fields, not the old account's title, branches or review details.
+	merged := map[int]*GitHubPullRequest{}
+	for i := range sub.snapshot.Pulls {
+		row := &sub.snapshot.Pulls[i]
+		if row.State == "merged" && row.nodeID != "" {
+			merged[row.Number] = row
+		}
+	}
+	rows := slices.Clone(page.rows)
 	seen := map[int]githubReceipt{}
 	var latest int64
-	for _, row := range page.rows {
-		latest = max(latest, row.UpdatedAt)
+	for i, row := range rows {
 		receipt := sub.Seen[row.Number]
+		if prior := merged[row.Number]; prior != nil && prior.nodeID == row.nodeID && (row.State != "merged" || row.UpdatedAt < prior.UpdatedAt) {
+			row.State, row.Requested, row.UpdatedAt = "merged", false, prior.UpdatedAt
+			row.Version = row.version(page.viewer)
+			receipt.Version = row.Version
+			rows[i] = row
+		}
+		latest = max(latest, row.UpdatedAt)
 		if receipt.Version != row.Version {
 			// Signing in adds review and CI fields to an existing public PR. A
 			// newly visible older PR can also fill a vacated open-list slot.
@@ -260,7 +300,7 @@ func (sub *githubSubscription) apply(page githubPage, now time.Time) (changed bo
 	changed = sub.Seen == nil || !maps.Equal(seen, sub.Seen)
 	sub.LatestUpdate = latest
 	sub.Seen = seen
-	sub.snapshot = GitHubProject{Pulls: page.rows, Viewer: page.viewer, More: page.more, SyncedAt: now.UnixMilli()}
+	sub.snapshot = GitHubProject{Pulls: rows, Viewer: page.viewer, More: page.more, SyncedAt: now.UnixMilli()}
 	return changed, updates
 }
 
@@ -299,6 +339,7 @@ func (p *ProjectStore) startGitHub(window *mygo.Window, read func(context.Contex
 					continue
 				}
 				task, stop := context.WithTimeout(ctx, 24*time.Second)
+				notifyCtx := sub.notificationContext(ctx)
 				sub.cancel = stop
 				active++
 				changed = true
@@ -310,7 +351,7 @@ func (p *ProjectStore) startGitHub(window *mygo.Window, read func(context.Contex
 					}
 					updates := p.finishGitHub(path, sub, page, err, time.Now())
 					if updates > 0 {
-						p.notifyGitHub(ctx, window, path, sub.Repository, updates)
+						p.notifyGitHub(notifyCtx, window, path, sub, updates)
 					}
 				})
 			}
@@ -444,39 +485,57 @@ func (p *ProjectStore) githubWindow(primary *mygo.Window, path string) *mygo.Win
 	}
 	return selected
 }
-func (p *ProjectStore) notifyGitHub(ctx context.Context, w *mygo.Window, path, repo string, updates int) {
-	current := func() bool {
-		p.Mu.Lock()
-		defer p.Mu.Unlock()
-		sub := p.github[path]
-		return sub != nil && sub.Repository == repo && sub.Notifications
+
+// Disconnecting and reconnecting the same repository creates a new subscription.
+// Neither an old notification nor its delivery result belongs to the new one.
+func (p *ProjectStore) githubNotificationsEnabled(ctx context.Context, path string, sub *githubSubscription) bool {
+	p.Mu.Lock()
+	defer p.Mu.Unlock()
+	return ctx.Err() == nil && sub != nil && p.github[path] == sub && sub.Notifications && slices.Contains(p.Paths, path)
+}
+
+func (p *ProjectStore) githubNotification(ctx context.Context, primary *mygo.Window, path string, sub *githubSubscription, updates int) (mygo.NotificationOptions, func()) {
+	options := mygo.NotificationOptions{
+		ID:    "github-" + ProjectFingerprint(path),
+		Title: filepath.Base(path),
+		Body:  fmt.Sprintf("GitHub 有 %d 个 PR 更新", updates),
 	}
-	if !current() || p.githubWindow(w, path) == nil || mygo.FocusedWindow() != nil {
+	return options, func() {
+		w := p.githubWindow(primary, path)
+		if w == nil || !p.githubNotificationsEnabled(ctx, path, sub) {
+			return
+		}
+		w.Show()
+		if w.IsMinimized() {
+			w.Restore()
+		}
+		w.Focus()
+		_ = GitHubInboxClicked.Emit(w, path)
+	}
+}
+
+func (p *ProjectStore) notifyGitHub(ctx context.Context, w *mygo.Window, path string, sub *githubSubscription, updates int) {
+	if !p.githubNotificationsEnabled(ctx, path, sub) || p.githubWindow(w, path) == nil || mygo.FocusedWindow() != nil {
 		return
 	}
 	problem := ""
 	if !mygo.NotificationsSupported() {
 		problem = "当前系统不支持桌面通知，PR 更新仍会显示在「活动」里。"
 	} else {
-		note := mygo.NewNotification(mygo.NotificationOptions{
-			ID: "github-" + ProjectFingerprint(path), Title: filepath.Base(path), Body: fmt.Sprintf("GitHub 有 %d 个 PR 更新", updates),
-		})
-		note.OnClick(func() {
-			w := p.githubWindow(w, path)
-			if w == nil || !current() {
-				return
-			}
-			w.Show()
-			w.Focus()
-			_ = GitHubInboxClicked.Emit(w, path)
-		})
+		options, click := p.githubNotification(ctx, w, path, sub, updates)
+		note := mygo.NewNotification(options)
+		note.OnClick(click)
 		if err := note.ShowContext(ctx); err != nil && ctx.Err() == nil {
 			problem = "未能发送桌面通知，请检查系统是否允许 Work 发送通知。"
 		}
 	}
+	p.recordGitHubNotification(ctx, path, sub, problem)
+}
+
+func (p *ProjectStore) recordGitHubNotification(ctx context.Context, path string, sub *githubSubscription, problem string) {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	if sub := p.github[path]; sub != nil && sub.Repository == repo && sub.Notifications && sub.notificationProblem != problem {
+	if ctx.Err() == nil && p.github[path] == sub && sub.Notifications && sub.notificationProblem != problem {
 		sub.notificationProblem = problem
 		p.signalGitHub()
 	}

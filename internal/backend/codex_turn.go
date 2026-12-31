@@ -248,6 +248,7 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 			return nil // Retry on the next lifecycle event, or after stdio flush.
 		}
 		thread := *pending
+		rememberChatSource(ctx, "codex", thread.ThreadID)
 		pending = nil
 		if onThread != nil {
 			return onThread(thread)
@@ -343,6 +344,7 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 					if err != nil || path != resumePath || threadID != req.Resume.ThreadID || rpc.Result.Thread.Cwd != req.Path || rpc.Result.Thread.Ephemeral {
 						return false, errors.New("Codex 返回的会话与所选记录不符，消息未发送")
 					}
+					rememberChatSource(ctx, "codex", threadID)
 				} else if isExecutionTurn(ctx) {
 					if !rpc.Result.Thread.Ephemeral || rpc.Result.Thread.Cwd != req.Path {
 						return false, errors.New("Codex 未提供当前工作区的临时会话，请检查本机 CLI")
@@ -473,14 +475,37 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 				}
 				return false, updateToolCall(ctx, calls, send, tool, item.AggregatedOutput)
 			case "fileChange":
+				// One provider call can edit multiple files. The disclosure tracks the
+				// call, while the journal receives one completed patch per file.
+				_, desktop := ctx.Value(remoteChangeKey{}).(*chatChangeCapture)
+				tool := StreamedToolEvent{CallID: item.ID, Kind: "edit", Label: "编辑文件", State: "running"}
+				if len(item.Changes) == 1 {
+					tool.Detail = item.Changes[0].Path
+				} else if len(item.Changes) > 1 {
+					paths := make([]string, 0, len(item.Changes))
+					for _, change := range item.Changes {
+						paths = append(paths, change.Path)
+					}
+					tool.Detail = workerText(strings.Join(paths, "、"), 512)
+				}
 				if !done {
 					if req.PermissionMode != "" && item.ID != "" {
 						edits[item.ID] = codexEditDetail(item.Changes)
 					}
+					if desktop && item.ID != "" {
+						return false, updateToolCall(ctx, calls, send, tool, nil)
+					}
 					return false, nil
 				}
 				delete(edits, item.ID)
+				if desktop && calls[item.ID].State == "failed" {
+					return false, nil
+				}
 				if !successfulFileChange(item.Status) {
+					if desktop {
+						tool.State = "failed"
+						return false, updateToolCall(ctx, calls, send, tool, nil)
+					}
 					return false, nil
 				}
 				for _, change := range item.Changes {
@@ -494,9 +519,16 @@ func codexServerTurn(ctx context.Context, req TurnRequest, model Model, send fun
 						kind = "deleted"
 					}
 					recordCodexChange(ctx, item.ID, change.Path, kind, change.Diff)
+					if desktop {
+						continue
+					}
 					if err := emitToolEvent(send, StreamedToolEvent{Kind: "edit", Label: "编辑文件", Detail: change.Path, Diff: &streamedToolDiff{Path: change.Path, ChangeKind: kind}}); err != nil {
 						return false, err
 					}
+				}
+				if desktop {
+					tool.State = "completed"
+					return false, updateToolCall(ctx, calls, send, tool, nil)
 				}
 			}
 		case "turn/completed":

@@ -1,9 +1,11 @@
+import { isMyGo } from 'mygo-runtime';
 import type {
   AcceptanceFile,
   AppService,
   CodexResume,
   Device,
   OrchestrationSummary,
+  PairingLink,
   RemoteTask,
   SessionMessagePreview,
   SessionRecord,
@@ -155,6 +157,7 @@ type Request = {
   action: string;
   host?: string;
   generation?: number;
+  revision?: number;
   link?: string;
   name?: string;
   method?: string;
@@ -164,6 +167,15 @@ export class UnknownOutcome extends Error {}
 type Listener = (result: { value?: unknown; error?: string; unknownOutcome?: boolean }) => void;
 
 export function connect(progress: (percent: number) => void, changed?: () => void) {
+  // A WKWebView can ask the host for its WebCrypto master key even with an
+  // ephemeral session. Check before creating the worker, including on retry.
+  if (
+    isMyGo() ||
+    window !== window.top ||
+    (window as Window & { webkit?: { messageHandlers?: unknown } }).webkit?.messageHandlers
+  ) {
+    throw new Error('请用独立的 Safari 或 Chrome 浏览器打开手机页面。应用内窗口不会读取或保存配对身份。');
+  }
   if (!window.isSecureContext || location.protocol !== 'https:' || !('subtle' in crypto) || !('WebAssembly' in window)) {
     throw new Error('请使用最新版 Safari 或 Chrome，通过受信任的 HTTPS 地址打开。');
   }
@@ -228,8 +240,8 @@ export function connect(progress: (percent: number) => void, changed?: () => voi
     status: () => send<Status>({ action: 'status' }),
     preview: (link: string) => send<Preview>({ action: 'preview', link }),
     pair: (link: string, name: string, signal: AbortSignal) => send<string>({ action: 'pair', link, name }, signal),
-    request: () => send<string>({ action: 'request' }),
-    cancelRequest: () => send<void>({ action: 'cancelRequest' }),
+    request: () => send<PairingLink>({ action: 'request' }),
+    cancelRequest: (revision: number) => send<void>({ action: 'cancelRequest', revision }),
     reconnect: (host: string) => send<void>({ action: 'reconnect', host }),
     forget: (host: string) => send<void>({ action: 'forget', host }),
     call:

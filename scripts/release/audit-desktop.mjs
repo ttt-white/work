@@ -16,6 +16,7 @@ const files = {
     'Work.app/Contents/MacOS/Work',
     'Work.app/Contents/_CodeSignature/CodeResources',
     'Work.app/Contents/Frameworks/libDictation.dylib',
+    'Work.app/Contents/Frameworks/libNativeview.dylib',
     ...[...common, 'AppIcon.icns', 'libSqlitecore.dylib', 'bin/work'].map((name) => 'Work.app/Contents/Resources/' + name),
   ],
   windows: [...common, '.mygo-files', 'Work.exe', 'Sqlitecore.dll', 'bin/work.exe'],

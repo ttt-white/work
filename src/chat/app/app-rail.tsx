@@ -2,7 +2,7 @@ import { usePendingActivity } from '../features/sidebar/lib/use-pending-activity
 import { useSidebarPreferences } from '../shared/lib/use-sidebar-preferences';
 import { activityMarks } from '../features/sidebar/lib/activity';
 import { localPlugins, requestPlugin, usePlugins } from '../plugins/client';
-import { PluginsIcon, resolvePanelIcon } from '../plugins/appearance/icons';
+import { PanelIcon, PluginsIcon } from '../plugins/appearance/icons';
 import { preloadPluginPage } from '../plugins/panels/panel-loader';
 import { useRailPanels } from '../plugins/panels/rail';
 import { useNavigationLabels } from '../plugins/appearance/appearance';
@@ -46,15 +46,22 @@ import {
 } from '@/chat/ui/dropdown-menu';
 import { cn } from '@/lib/class-names';
 
-import { moveRail, railDestinations, partitionRail, type RailDestination, type SidebarBody } from '@/chat/features/sidebar/lib/rail-layout';
+import {
+  moveRail,
+  railDestinations,
+  partitionRail,
+  type RailDestination,
+  type SidebarBody,
+} from '@/chat/features/sidebar/lib/rail-layout';
 const icons = { automations: CalendarClock, plugins: PluginsIcon };
 function pageIntent(row: RailDestination) {
   if ('panel' in row) return (event: { currentTarget: HTMLElement }) => preloadPluginPage(row.panel, event.currentTarget);
   return row.id === 'plugins' ? preloadMarket : undefined;
 }
-function destinationIcon(row: RailDestination) {
-  if (!('panel' in row)) return icons[row.id];
-  return resolvePanelIcon(row.panel.item.icon);
+function DestinationIcon({ row, className }: { row: RailDestination; className?: string }) {
+  if ('panel' in row) return <PanelIcon name={row.panel.item.icon} manifest={row.panel.manifest} className={className} />;
+  const Icon = icons[row.id];
+  return <Icon className={className} />;
 }
 function PluginBadge({ pluginKey }: { pluginKey: string }) {
   const { snapshot } = usePlugins();
@@ -255,7 +262,6 @@ export function AppRail() {
             );
           })}
       {extensions.panels.map((row) => {
-        const Icon = destinationIcon(row);
         const checked = !extensions.hidden.includes(row.id);
         return (
           <DropdownMenuItem
@@ -264,11 +270,11 @@ export function AppRail() {
             aria-checked={checked}
             onSelect={(event) => {
               event.preventDefault();
-              if (current === row.id) actions.closePluginPage();
-              extensions.toggle(row.id);
+              if (current === row.id) actions.closePluginPage(() => extensions.toggle(row.id));
+              else extensions.toggle(row.id);
             }}
           >
-            <Icon className="size-3.5" />
+            <DestinationIcon row={row} className="size-3.5" />
             <span className="min-w-0 flex-1 truncate">{row.label}</span>
             <Check className={cn('text-muted-foreground size-3.5', !checked && 'invisible')} />
           </DropdownMenuItem>
@@ -393,7 +399,6 @@ export function AppRail() {
                 );
               }
               const { id, label } = row;
-              const Icon = destinationIcon(row);
               return (
                 <RailButton
                   item={id}
@@ -407,7 +412,7 @@ export function AppRail() {
                   onPointerEnter={pageIntent(row)}
                   onFocus={pageIntent(row)}
                 >
-                  <Icon />
+                  <DestinationIcon row={row} />
                   {'panel' in row && <PluginBadge pluginKey={row.panel.manifest.key} />}
                 </RailButton>
               );
@@ -444,7 +449,6 @@ export function AppRail() {
                   <>
                     {folded.map((row) => {
                       const { id, label } = row;
-                      const Icon = destinationIcon(row);
                       return (
                         <DropdownMenuItem
                           key={id}
@@ -456,7 +460,7 @@ export function AppRail() {
                           }}
                           aria-current={current === id ? 'page' : undefined}
                         >
-                          <Icon className="size-3.5" />
+                          <DestinationIcon row={row} className="size-3.5" />
                           <span className="max-w-64 truncate">{label}</span>
                         </DropdownMenuItem>
                       );

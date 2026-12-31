@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import { Check, Copy, Ellipsis, KeyRound, Laptop, Link2, LoaderCircle, Plus, Server, ShieldCheck, Wifi } from 'lucide-react';
-import { events, RemoteService, type Approval, type Device, type Settings, type Status } from '@/mygo';
+import { events, RemoteService, type Approval, type Device, type PairingLink, type Settings, type Status } from '@/mygo';
 import { Button } from '@/chat/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/chat/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/chat/ui/dropdown-menu';
@@ -12,6 +12,8 @@ import { SettingsCard, SettingsRow, SettingsToggle } from '../../settings/compon
 import { RemoteConnectionGuide } from './remote-connection-guide';
 import { RemoteMobileQR } from './remote-mobile-qr';
 import { RemoteHostSetup } from './remote-host-setup';
+import { settingsForSave } from '../lib/connection-settings';
+import { usePairingDeadline } from '../lib/use-pairing-deadline';
 import { mobileEntry } from '../lib/mobile-link';
 import { linkLabel, platformLabel } from '../../../shared/lib/remote-window';
 
@@ -99,10 +101,12 @@ export function RemoteSettings() {
   const [token, setToken] = useState('');
   const [panel, setPanel] = useState<Panel>();
   const [device, setDevice] = useState<Device>();
-  const [review, setReview] = useState<Approval>();
+  const [review, setReview] = useState<Approval | 'expired'>();
   const [name, setName] = useState('');
   const [link, setLink] = useState('');
-  const [output, setOutput] = useState('');
+  const [issued, setIssued] = useState<PairingLink>();
+  const [grant, setGrant] = useState('');
+  const output = issued?.link ?? grant;
   const [error, setError] = useState('');
   const [loadingError, setLoadingError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -182,27 +186,16 @@ export function RemoteSettings() {
       cancelWaiting();
     };
   }, [refresh, cancelWaiting]);
-  // A pairing link may expire without a network event. Refresh at the
-  // boundary so an open dialog never has to wait for the fallback sample.
-  useEffect(() => {
-    const next = Math.min(
-      ...[status?.requestExpires, status?.inviteExpires].filter((time): time is number => !!time && time * 1000 > Date.now()),
-    );
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(
-      () => {
-        if (!document.hidden) void refresh();
-      },
-      next * 1000 - Date.now() + 100,
-    );
-    return () => window.clearTimeout(timer);
-  }, [status?.requestExpires, status?.inviteExpires, refresh]);
+  const inviteExpired = usePairingDeadline(status?.inviteExpires, refresh);
+  const requestExpired = usePairingDeadline(status?.requestExpires, refresh);
+  const reviewExpired = usePairingDeadline(review && review !== 'expired' ? review.expires : undefined, refresh);
   const close = () => {
     cancelWaiting();
     setPanel(undefined);
     setReview(undefined);
     setLink('');
-    setOutput('');
+    setIssued(undefined);
+    setGrant('');
     setName('');
     setError('');
     setDevice(undefined);
@@ -255,19 +248,22 @@ export function RemoteSettings() {
   const enabled = status.settings.enabled;
   const dirty = !!draft || !!token;
   const ready = enabled && (status.addresses.length > 0 || status.relayOnline);
-  const awaiting = status.pending;
-  const approval = panel === 'approve' || panel === 'invite' ? awaiting : review;
+  // A pending approval may belong to another window's replacement invite.
+  const invalidInvite = inviteExpired || !status.inviteExpires || issued?.revision !== status.inviteRevision;
+  const awaiting = panel === 'invite' && invalidInvite ? undefined : status.pending;
+  const approval =
+    panel === 'approve' || panel === 'invite' ? awaiting : review === 'expired' || reviewExpired ? undefined : review;
   const current = panel === 'invite' && awaiting ? 'approve' : panel;
   const save = (enable: boolean) =>
     run(async () => {
-      await RemoteService.configure({ ...settings, enabled: enable }, token);
+      await RemoteService.configure({ ...settingsForSave(settings, status.settings), enabled: enable }, token);
       if (mounted.current) pendingSave.current = { draft, token, after: seq.current };
     });
   const generate = (kind: 'invite' | 'request') =>
     void run(async () => {
       const value = await RemoteService[kind]();
       show(kind);
-      setOutput(value);
+      setIssued(value);
     });
   const confirm = () =>
     void run(async () => {
@@ -288,11 +284,12 @@ export function RemoteSettings() {
         case 'grant':
           if (!review) {
             setReview(await RemoteService.inspect(link.trim()));
-            return;
+          } else if (review === 'expired' || Date.now() >= review.expires * 1000) {
+            setReview('expired');
           } else {
-            setOutput(await RemoteService.grant(link.trim()));
-            return;
+            setGrant(await RemoteService.grant(link.trim()));
           }
+          return;
         case 'approve':
           if (awaiting) await RemoteService.decide(awaiting.device.id, true);
           break;
@@ -313,7 +310,10 @@ export function RemoteSettings() {
       close();
     });
   const destructive = current === 'disable' || current === 'forget' || current === 'revoke';
-  const expired = (current === 'invite' && !status.inviteExpires) || (current === 'request' && !status.requestExpires);
+  const expired =
+    (current === 'invite' && invalidInvite) ||
+    (current === 'request' && (requestExpired || !status.requestExpires || issued?.revision !== status.requestRevision)) ||
+    (current === 'grant' && (review === 'expired' || reviewExpired));
   const feedback = error || loadingError;
   return (
     <div className="space-y-6" data-remote-settings="">
@@ -479,12 +479,16 @@ export function RemoteSettings() {
             }
           />
         )}
-        {status.inviteExpires > 0 && !awaiting && (
+        {status.inviteExpires > 0 && !inviteExpired && !awaiting && (
           <SettingsRow
             title="即时配对链接已生成"
             description={`${until(status.inviteExpires)} 前有效`}
             control={
-              <Button size="xs" variant="outline" onClick={() => void run(() => RemoteService.cancelPair('invite'))}>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void run(() => RemoteService.cancelPair('invite', status.inviteRevision))}
+              >
                 撤销链接
               </Button>
             }
@@ -512,12 +516,16 @@ export function RemoteSettings() {
           </div>
         }
       >
-        {status.requestExpires > 0 && (
+        {status.requestExpires > 0 && !requestExpired && (
           <SettingsRow
             title="等待异地授权"
             description={`请在 ${until(status.requestExpires)} 前添加主机。重新生成申请会使旧申请失效。`}
             control={
-              <Button size="xs" variant="outline" onClick={() => void run(() => RemoteService.cancelPair('request'))}>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void run(() => RemoteService.cancelPair('request', status.requestRevision))}
+              >
                 撤销申请
               </Button>
             }
@@ -585,7 +593,14 @@ export function RemoteSettings() {
           ))}
         </SettingsCard>
       )}
-      {hostSetup && <RemoteHostSetup initial={status.settings} close={() => setHostSetup(false)} added={refresh} />}
+      {hostSetup && (
+        <RemoteHostSetup
+          requestRevision={requestExpired ? 0 : status.requestRevision}
+          initial={status.settings}
+          close={() => setHostSetup(false)}
+          refresh={refresh}
+        />
+      )}
       <Dialog
         open={!!current}
         onOpenChange={(open) => {
@@ -660,7 +675,9 @@ export function RemoteSettings() {
               <RemoteMobileQR entry={entry} link={output} fingerprint={fingerprint(status.self) ?? ''} />
             )}
             {expired ? (
-              <p className="text-sm">已过期或已撤销，请重新生成。</p>
+              <p role="status" className="text-sm">
+                {current === 'grant' ? '异地申请已过期，请在申请设备上重新生成并导入。' : '已过期或已撤销，请重新生成。'}
+              </p>
             ) : (
               output &&
               current !== 'approve' && (
@@ -689,7 +706,7 @@ export function RemoteSettings() {
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      await RemoteService.cancelPair(current);
+                      if (issued) await RemoteService.cancelPair(current, issued.revision);
                       close();
                     })
                   }
@@ -713,10 +730,13 @@ export function RemoteSettings() {
                 </Button>
               ) : (
                 <Button size="sm" variant="outline" disabled={busy && current !== 'add'} onClick={close}>
-                  {output || current === 'approve' ? '关闭' : busy ? '取消等待' : '取消'}
+                  {output || expired || current === 'approve' ? '关闭' : busy ? '取消等待' : '取消'}
                 </Button>
               )}
-              {((current === 'approve' && awaiting) || current === 'add' || (current === 'grant' && !output) || destructive) && (
+              {((current === 'approve' && awaiting) ||
+                current === 'add' ||
+                (current === 'grant' && !output && !expired) ||
+                destructive) && (
                 <Button
                   size="sm"
                   variant={destructive ? 'destructive' : 'default'}

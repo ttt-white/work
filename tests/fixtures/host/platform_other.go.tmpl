@@ -1,0 +1,88 @@
+//go:build !windows
+
+// Test-only platform adapter used via go build -overlay. The test runner
+// substitutes an absolute private directory for the placeholder before build.
+package hostcontrol
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"time"
+)
+
+const sandbox = "WORK_HOST_TEST_ROOT"
+
+func exists(name string) bool { _, err := os.Stat(sandbox + "/" + name); return err == nil }
+func IsProcessRunning() (bool, error) {
+	if exists("lock-error") {
+		return false, errors.New("fixture: lock check failed")
+	}
+	return exists("running"), nil
+}
+func listenLocal() (net.Listener, error) { return net.Listen("unix", sandbox+"/control.sock") }
+func dialLocal(ctx context.Context) (net.Conn, error) {
+	if exists("pipe-error") {
+		return nil, os.ErrPermission
+	}
+	// A launcher owns its lifetime lock before its control pipe is ready.
+	if os.Remove(sandbox+"/pipe-pending") == nil {
+		return nil, ErrStopped
+	}
+	if os.Remove(sandbox+"/slow-reply") == nil {
+		client, host := net.Pipe()
+		time.AfterFunc(time.Second, func() { _ = host.Close() })
+		return client, nil
+	}
+	if os.Remove(sandbox+"/lost-reply") == nil {
+		client, host := net.Pipe()
+		go func() {
+			defer host.Close()
+			_, _ = host.Read(make([]byte, 4096)) // Consume the command, then drop its reply.
+		}()
+		return client, nil
+	}
+	conn, err := new(net.Dialer).DialContext(ctx, "unix", sandbox+"/control.sock")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrStopped
+	}
+	return conn, err
+}
+func StartProcess() error {
+	if exists("running") {
+		return errors.New("fixture: duplicate launch")
+	}
+	cmd := exec.Command(sandbox + "/work-host")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+func AutostartStatus() (bool, error) {
+	if exists("read-error") {
+		return false, errors.New("fixture: registry read failed")
+	}
+	return exists("autostart"), nil
+}
+func SetAutostart(on bool) error {
+	if exists("write-error") {
+		return errors.New("fixture: registry write failed")
+	}
+	if on {
+		return os.WriteFile(sandbox+"/autostart", []byte("enabled"), 0600)
+	}
+	if exists("autostart") {
+		return os.Remove(sandbox + "/autostart")
+	}
+	return nil
+}
+func ReadSecret(io.Reader) (string, error) { return "", errors.New("fixture: expected --token-stdin") }
+func RemoveInstallation() error {
+	if exists("remove-error") {
+		return errors.New("fixture: remove failed")
+	}
+	return os.Remove(sandbox + "/work-host")
+}

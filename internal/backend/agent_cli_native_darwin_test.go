@@ -5,6 +5,7 @@ package backend
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,16 +22,12 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Use real npm and the published DSH package. Never use a login shell,
-// inherited npm settings or an existing installation. The profile and prefix
-// belong to the test. Only the installer can reach the public registry.
-func TestNativeCLIInstallRetry(t *testing.T) {
+// Use real npm but never a login shell, inherited npm settings or an existing
+// installation. The prefix, npm config, cache and profile belong to the test.
+func isolatedNativeNPM(t *testing.T) (string, string, string) {
+	t.Helper()
 	if os.Getenv("WORK_TEST_ISOLATED_NPM") != "1" || os.Getenv("WORK_AUDIT_DIST") == "" {
 		t.Skip("requires WORK_TEST_ISOLATED_NPM=1 and WORK_AUDIT_DIST")
-	}
-	method, err := installMethodFor("dsh", "npm", "darwin")
-	if err != nil || method.Command != "npm install -g @deepseek-ai/dsh@latest" {
-		t.Fatal("unexpected installation registry", err)
 	}
 	resolve := func(name string) string {
 		t.Helper()
@@ -68,6 +65,131 @@ func TestNativeCLIInstallRetry(t *testing.T) {
 		}
 	}
 	profile := fmt.Sprintf("(version 1)(allow default)(deny file-read-data (subpath %q))(allow file-read* (literal %q))(deny file-write*)(allow file-write* (subpath %q)(literal \"/dev/null\"))", home, node, tmp)
+	return node, tmp, profile
+}
+
+func isolatedNativeNPMEnv(tmp, registry string) []string {
+	path := func(name string) string { return filepath.Join(tmp, name) }
+	return []string{"PATH=/usr/bin:/bin", "TMPDIR=" + tmp, "npm_config_prefix=" + path("prefix"), "npm_config_cache=" + path("cache"),
+		"npm_config_userconfig=" + path("empty.npmrc"), "npm_config_globalconfig=" + path("global.npmrc"), "npm_config_registry=" + registry,
+		"npm_config_ignore_scripts=true", "npm_config_fetch_retries=1", "npm_config_fetch_retry_mintimeout=250", "npm_config_fetch_timeout=45000", "npm_config_audit=false", "npm_config_fund=false", "npm_config_update_notifier=false"}
+}
+
+// Real Pi self-update with the documented, profile-local selfUpdateCommand.
+// Work can only invoke the private launcher; npm writes into the test prefix.
+func TestNativePiSelfUpdate(t *testing.T) {
+	node, tmp, profile := isolatedNativeNPM(t)
+	path := func(name string) string { return filepath.Join(tmp, name) }
+	const old = "1.11.0"
+	const pkg = "@earendil-works/pi-coding-agent"
+	const registry = "https://registry.npmjs.org/"
+	env := isolatedNativeNPMEnv(tmp, registry)
+	ctx, stop := context.WithTimeout(t.Context(), 8*time.Minute)
+	defer stop()
+	npm := path("npm/bin/npm-cli.js")
+	install := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", "-p", profile, node, npm, "install", "-g", pkg+"@"+old)
+	install.Dir = tmp
+	install.Env = env
+	if logs, err := install.CombinedOutput(); err != nil {
+		t.Fatalf("private Pi install: %v: %s", err, logs[max(0, len(logs)-500):])
+	}
+	settings, err := json.Marshal(Frame{"selfUpdateCommand": []string{node, npm, "install", "-g", pkg + "@{version}"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(path("pi-profile"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path("pi-profile/settings.json"), settings, 0600); err != nil {
+		t.Fatal(err)
+	}
+	env = append(env, "PI_CODING_AGENT_DIR="+path("pi-profile"), "PI_SKIP_VERSION_CHECK=1")
+	encoded, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var misses atomic.Int32
+	unavailable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		misses.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(unavailable.Close)
+	nativeOfflineCLI(t, "pi", fmt.Sprintf(`
+import os,sys
+os.chdir(%q)
+args=sys.argv[1:]
+assert args in [['--version'],['update','--self']]
+env=dict(v.split('=',1) for v in %s)
+policy=%q
+if args==['--version']:
+    policy+='(deny network*)'
+else:
+    if not os.path.exists('updater.log'):
+        env['npm_config_registry']=%q
+    output=os.open('updater.log',os.O_CREAT|os.O_WRONLY|os.O_APPEND,0o600)
+    os.dup2(output,1)
+    os.dup2(output,2)
+os.execve('/usr/bin/sandbox-exec',['sandbox-exec','-p',policy,%q,%q]+args,env)
+`, tmp, encoded, profile, unavailable.URL+"/", node, path("prefix/bin/pi")))
+	before := inspectCLI(ctx, "pi", tmp, true)
+	if before.Version != old || before.UpdateCommand != "pi update --self" || before.Manual || !before.UpdateAvailable {
+		t.Fatalf("expected Pi update for %s, version=%q latest=%q method=%s", old, before.Version, before.Latest, before.InstallMethod)
+	}
+	t.Logf("isolated Pi: %s, npm offers %s", before.Version, before.Latest)
+	t.Cleanup(func() {
+		if t.Failed() {
+			if logs, err := os.ReadFile(path("updater.log")); err == nil {
+				t.Logf("last update output: %s", logs[max(0, len(logs)-540):])
+			}
+		}
+	})
+	var count atomic.Int32
+	fixture := func(c context.Context, call mygo.CallInfo, next func(context.Context) (any, error)) (any, error) {
+		switch call.Method {
+		case "AppService.CheckAgentCLIs":
+			return nativeCLIInventory(inspectCLI(c, "pi", tmp, true)), nil
+		case "AppService.UpdateAgentCLI":
+			if call.Args[0] != "pi" || call.Args[1] != old || call.Args[2] != before.UpdateTarget || agentCommand(c, "pi", tmp).Path != before.Path || count.Add(1) > 2 {
+				return nil, errors.New("unexpected Pi update target")
+			}
+		}
+		return next(c)
+	}
+	_, run := offlineWorkWindow(t, func(call mygo.CallInfo) bool { return call.Method == "AppService.UpdateAgentCLI" }, fixture)
+	run(fmt.Sprintf(`
+ (await wait(()=>$('[data-app-rail-item="account"]'))).click();
+ (await wait(()=>$('[data-settings-nav="agents"]'))).click();
+ (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
+ const row=()=>$('[data-agent-settings="pi"]');const update=()=>row()?.querySelector('[aria-label="更新 Pi"]:not(:disabled)');
+ (await wait(()=>row()?.textContent.includes(%q)&&update(),22000)).click();
+ await wait(()=>row()?.textContent.includes('更新失败')&&update()?.textContent.includes('重试'),120000);`, old+" → "+before.Latest))
+	if misses.Load() == 0 || count.Load() != 1 || readCLI(ctx, "pi", tmp).Version != old {
+		t.Fatal("expected a failed npm request with the original Pi still installed")
+	}
+	t.Log("Pi update --self received npm 404; original version retained and Work offered retry")
+	run(fmt.Sprintf(`
+ const row=()=>$('[data-agent-settings="pi"]');const update=()=>row()?.querySelector('[aria-label="更新 Pi"]:not(:disabled)');
+ update().click();
+ await wait(()=>!row().textContent.includes('更新失败') || !update());
+ await wait(()=>{const text=row()?.textContent||'';if(/更新失败|未检测到版本变化|无法确认 CLI 版本/.test(text))throw Error(text);return text.includes(%q)&&!text.includes(%q)&&!update()},240000);
+ (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
+ await wait(()=>row().querySelector('[title="已是最新版本"]')&&!update(),20000);`, before.Latest, old))
+	after := readCLI(ctx, "pi", tmp)
+	info, err := os.ReadFile(path("prefix/lib/node_modules/" + pkg + "/package.json"))
+	var manifest struct{ Name, Version string }
+	if err != nil || json.Unmarshal(info, &manifest) != nil || manifest.Name != pkg || manifest.Version != before.Latest || count.Load() != 2 || after.Version != before.Latest {
+		t.Fatalf("package=%q CLI=%q expected=%q", manifest.Version, after.Version, before.Latest)
+	}
+	t.Logf("Work retried real pi update --self; npm package and CLI now report %s", after.Version)
+}
+
+func TestNativeCLIInstallRetry(t *testing.T) {
+	node, tmp, profile := isolatedNativeNPM(t)
+	method, err := installMethodFor("dsh", "npm", "darwin")
+	if err != nil || method.Command != "npm install -g @deepseek-ai/dsh@latest" {
+		t.Fatal("unexpected installation registry", err)
+	}
+	path := func(name string) string { return filepath.Join(tmp, name) }
 	// The new package can only answer --version. No inherited credentials,
 	// network or fallback to a pre-existing dsh.
 	quote := ShellSingleQuote
@@ -130,9 +252,7 @@ func TestNativeCLIInstallRetry(t *testing.T) {
 			args := append([]string{"-p", profile, node, path("npm/bin/npm-cli.js")}, strings.Fields(method.Command)[1:]...)
 			cmd := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", args...)
 			cmd.Dir = tmp
-			cmd.Env = []string{"PATH=/usr/bin:/bin", "TMPDIR=" + tmp, "npm_config_prefix=" + path("prefix"), "npm_config_cache=" + path("cache"),
-				"npm_config_userconfig=" + path("empty.npmrc"), "npm_config_globalconfig=" + path("global.npmrc"), "npm_config_registry=" + registry,
-				"npm_config_ignore_scripts=true", "npm_config_fetch_retries=1", "npm_config_fetch_retry_mintimeout=250", "npm_config_fetch_timeout=45000", "npm_config_audit=false", "npm_config_fund=false", "npm_config_update_notifier=false"}
+			cmd.Env = isolatedNativeNPMEnv(tmp, registry)
 			return s.startCLIInstallation(c, "dsh", method, tmp, cmd)
 		default:
 			return next(c)
@@ -330,7 +450,18 @@ func TestNativeCLIUpdateRoute(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(pi, `case "$*" in
+	const original = `[ "$*" = --version ] || exit 1
+echo 1.9.1`
+	write(filepath.Join(dir, "original"), original)
+	write(filepath.Join(dir, "external"), `case "$*" in
+        --version) echo 1.9.2 ;;
+        'update --self') : > dispatched; exit 1 ;;
+        *) exit 2 ;;
+    esac`)
+	if err := os.Symlink("original", pi); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(dir, "replacement"), `case "$*" in
         --version) echo 1.9.1 ;;
         'update --self')
             if [ ! -f failed ]; then : > failed; exit 1; fi
@@ -347,9 +478,19 @@ echo 1.9.2`)
 	}
 	previous := cliReleaseClient
 	t.Cleanup(func() { cliReleaseClient = previous })
+	var replaceDuringCheck, withdrawn atomic.Bool
 	cliReleaseClient = &http.Client{Transport: cliFeed(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "registry.npmjs.org" || r.URL.Path != "/@earendil-works/pi-coding-agent/latest" {
 			return nil, errors.New("unexpected release feed")
+		}
+		// A separate updater completed after --version but before the reply.
+		if replaceDuringCheck.Swap(false) {
+			if err := os.Rename(filepath.Join(dir, "external"), filepath.Join(dir, "original")); err != nil {
+				return nil, err
+			}
+		}
+		if withdrawn.Load() {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"version":"1.9.0"}`))}, nil
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"version":"1.9.2"}`))}, nil
 	})}
@@ -362,7 +503,7 @@ echo 1.9.2`)
 			if call.Args[0] != "pi" || call.Args[1] != "1.9.1" || agentCommand(c, "pi", dir).Path != pi {
 				return nil, errors.New("unexpected update target")
 			}
-			attempts.Add(1)
+			replaceDuringCheck.Store(attempts.Add(1) == 1)
 		}
 		return next(c)
 	}
@@ -373,14 +514,163 @@ echo 1.9.2`)
     (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
     const row=()=>$('[data-agent-settings="pi"]');
     const update=()=>row()?.querySelector('button[aria-label="更新 Pi"]:not(:disabled)');
-    (await wait(()=>row()?.textContent.includes('1.9.1 → 1.9.2') && update())).click();
+    await wait(()=>row()?.textContent.includes('1.9.1 → 1.9.2') && update());`)
+	run(`const row=()=>$('[data-agent-settings="pi"]');
+    row().querySelector('button[aria-label="更新 Pi"]').click();
+    await wait(()=>row().textContent.includes('请刷新后重试') || row().textContent.includes('更新失败'));`)
+	if _, err := os.Stat(filepath.Join(dir, "dispatched")); !os.IsNotExist(err) || readCLI(t.Context(), "pi", dir).Version != "1.9.2" {
+		t.Fatal("stale update card dispatched after a version change at the same path")
+	}
+	write(filepath.Join(dir, "original"), original)
+	run(`const row=()=>$('[data-agent-settings="pi"]');
+    await wait(()=>row().textContent.includes('请刷新后重试'));
+    (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
+    await wait(()=>!row().textContent.includes('请刷新后重试') && row().querySelector('button[aria-label="更新 Pi"]:not(:disabled)'));`)
+	// An external rollback and a withdrawn release leave no upgrade to run.
+	// Returning that older version as a successful result would announce it
+	// as an upgrade. The same card should still allow a no-op after recovery.
+	withdrawn.Store(true)
+	write(filepath.Join(dir, "original"), strings.Replace(original, "1.9.1", "1.9.0", 1))
+	run(`const row=()=>$('[data-agent-settings="pi"]');
+    row().querySelector('button[aria-label="更新 Pi"]').click();
+    await wait(()=>{if($('.app-toast')?.textContent.includes('已更新至 1.9.0'))throw Error('rollback reported as an upgrade');
+      return row().textContent.includes('请刷新后重试') && row().querySelector('button[aria-label="更新 Pi"]:not(:disabled)')});`)
+	write(filepath.Join(dir, "original"), original)
+	run(`const row=()=>$('[data-agent-settings="pi"]');
+    row().querySelector('button[aria-label="更新 Pi"]').click();
+    await wait(()=>$('.app-toast')?.textContent.includes('当前没有可用更新') && !row().querySelector('button[aria-label="更新 Pi"]'));`)
+	withdrawn.Store(false)
+	run(`(await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
+    await wait(()=>$('[data-agent-settings="pi"] button[aria-label="更新 Pi"]:not(:disabled)'));`)
+	t.Log("Rejected external rollback to 1.9.0; retry with original 1.9.1 and no offer displayed no update")
+	// The launcher path, version and update verb all stay the same, but
+	// a different installation now owns the symlink shown on the card.
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("replacement", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(link, pi); err != nil {
+		t.Fatal(err)
+	}
+	run(`const row=()=>$('[data-agent-settings="pi"]');
+    const update=()=>row()?.querySelector('button[aria-label="更新 Pi"]:not(:disabled)');
+    update().click();
+    await wait(()=>row().textContent.includes('请刷新后重试') || row().textContent.includes('更新失败'));`)
+	if _, err := os.Stat(filepath.Join(dir, "failed")); !os.IsNotExist(err) {
+		t.Fatal("stale update card ran the replacement installation")
+	}
+	run(`const row=()=>$('[data-agent-settings="pi"]');
+    const update=()=>row()?.querySelector('button[aria-label="更新 Pi"]:not(:disabled)');
+    await wait(()=>row().textContent.includes('请刷新后重试'));
+    (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
+    (await wait(()=>!row().textContent.includes('请刷新后重试') && update())).click();
     await wait(()=>row().textContent.includes('更新失败') && update()?.textContent.includes('重试'));
     update().click();
     await wait(()=>row().textContent.includes('1.9.2') && !row().textContent.includes('1.9.1') && !update());
     (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
     await wait(()=>row().querySelector('[title="已是最新版本"]') && !update());`)
-	if attempts.Load() != 2 || readCLI(t.Context(), "pi", dir).Version != "1.9.2" {
-		t.Fatal("expected two update attempts and a new executable")
+	if attempts.Load() != 6 || readCLI(t.Context(), "pi", dir).Version != "1.9.2" {
+		t.Fatal("expected three stale rejections, one no-op, two further attempts and a new executable")
 	}
-	t.Log("Temporary Pi updater: observed failure, UI retry, replacement executable, inventory refresh and no remaining update")
+	t.Log("Temporary Pi updater: rejected a version change during release lookup and a same-version symlink change, refreshed, observed failure, UI retry, replacement executable and no remaining update")
+}
+
+// Exercise real vendor updaters that may not currently have a newer release.
+// The release feed alone is synthetic. Each signed CLI copy runs offline, with
+// no profile, no IPC with an installed agent and writes confined to its temp dir.
+func TestNativeVendorUpdateOffline(t *testing.T) {
+	sources := os.Getenv("WORK_TEST_ISOLATED_UPDATERS")
+	if sources == "" || os.Getenv("WORK_AUDIT_DIST") == "" {
+		t.Skip("requires a disposable directory of signed standalone CLIs and WORK_AUDIT_DIST")
+	}
+	profileDir, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(profileDir) || !filepath.IsAbs(sources) {
+		t.Fatal("absolute directories required")
+	}
+	for _, tc := range []struct{ agent, binary, label string }{{"codex", "codex", "Codex"}, {"claude", "claude", "Claude"}, {"antigravity", "agy", "Antigravity"}} {
+		t.Run(tc.agent, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil || strings.HasPrefix(root, profileDir+"/") {
+				t.Fatal("requires separate temporary directory")
+			}
+			path := func(file string) string { return filepath.Join(root, file) }
+			app := path(tc.binary)
+			source := filepath.Join(sources, tc.binary)
+			if st, err := os.Lstat(source); err != nil || !st.Mode().IsRegular() {
+				t.Fatal("requires a standalone executable", err)
+			}
+			if err := exec.Command("/bin/cp", "-c", source, app).Run(); err != nil {
+				t.Fatal(err)
+			}
+			if err := exec.Command("/usr/bin/codesign", "--verify", app).Run(); err != nil {
+				t.Fatal("requires a signed CLI", err)
+			}
+			policy := fmt.Sprintf(`(version 1)(allow default)(deny network*)(deny signal)(allow signal (target self))(deny appleevent-send)(deny mach-lookup)(deny file-read* (subpath %q))(deny file-write*)(allow file-write* (subpath %q)(literal "/dev/null"))`, profileDir, root)
+			t.Setenv("CLAUDE_CONFIG_DIR", path("settings"))
+			t.Setenv("CLAUDE_CODE_MANAGED_SETTINGS_PATH", path("managed"))
+			nativeOfflineCLI(t, tc.binary, fmt.Sprintf(`
+import os,sys,subprocess
+root=%q
+os.chdir(root)
+args=sys.argv[1:]
+assert args in [['--version'],['update']]
+env=dict(PATH='/usr/bin:/bin',TMPDIR=root,XDG_CACHE_HOME=root+'/cache',XDG_DATA_HOME=root+'/data',XDG_CONFIG_HOME=root+'/config',CLAUDE_CONFIG_DIR=root+'/settings',NO_COLOR='1')
+command=['/usr/bin/sandbox-exec','-p',%q,%q]+args
+if args==['--version']:
+    env.update(AGY_CLI_DISABLE_AUTO_UPDATE='true',DISABLE_AUTOUPDATER='1')
+    os.execve(command[0],command,env)
+result=subprocess.run(command,env=env,timeout=20,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+with open('result','a') as f:f.write(str(result.returncode))
+sys.exit(result.returncode)
+`, root, policy, app))
+			ctx := t.Context()
+			cli := readCLI(ctx, tc.agent, root)
+			if cli.Version == "" || cli.UpdateCommand != tc.binary+" update" || cli.Manual || cli.UpdateTarget == "" {
+				t.Fatal(cli)
+			}
+			sourceURL := cliRelease(&cli, root).url
+			old := cliReleaseClient
+			t.Cleanup(func() { cliReleaseClient = old })
+			var current atomic.Bool
+			cliReleaseClient = &http.Client{Transport: cliFeed(func(r *http.Request) (*http.Response, error) {
+				if r.URL.String() != sourceURL || sourceURL == "" {
+					return nil, errors.New("unplanned request")
+				}
+				version := "999.0.0"
+				if current.Load() {
+					version = cli.Version
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(version))}, nil
+			})}
+			fixture := func(c context.Context, call mygo.CallInfo, next func(context.Context) (any, error)) (any, error) {
+				switch call.Method {
+				case "AppService.CheckAgentCLIs":
+					return nativeCLIInventory(inspectCLI(c, tc.agent, root, true)), nil
+				case "AppService.UpdateAgentCLI":
+					if call.Args[0] != tc.agent || call.Args[1] != cli.Version || call.Args[2] != cli.UpdateTarget || agentCommand(c, tc.binary, root).Path != cli.Path {
+						return nil, errors.New("unexpected updater")
+					}
+				}
+				return next(c)
+			}
+			_, run := offlineWorkWindow(t, func(c mygo.CallInfo) bool { return c.Method == "AppService.UpdateAgentCLI" }, fixture)
+			row := fmt.Sprintf(`const row=()=>$('[data-agent-settings="%s"]');const update=()=>row()?.querySelector('[aria-label="更新 %s"]:not(:disabled)');`, tc.agent, tc.label)
+			run(row + `
+ (await wait(()=>$('[data-app-rail-item="account"]'))).click();
+ (await wait(()=>$('[data-settings-nav="agents"]'))).click();
+ (await wait(()=>$('button[aria-label="刷新安装状态、版本和模型"]:not(:disabled)'))).click();
+ (await wait(()=>row()?.textContent.includes('→ 999.0.0')&&update())).click();
+ await wait(()=>/更新失败|未检测到版本变化/.test(row().textContent)&&update()?.textContent.includes('重试'),28000);`)
+			code, err := os.ReadFile(path("result"))
+			if err != nil || len(code) == 0 || strings.HasPrefix(string(code), "-") || readCLI(ctx, tc.agent, root).Version != cli.Version {
+				t.Fatal("no normal exit or original version changed", string(code), err)
+			}
+			current.Store(true)
+			run(row + `update().click();await wait(()=>row()?.querySelector('[title="已是最新版本"]')&&!update()&&!row()?.textContent.includes('重试'));`)
+			if oldCode, e := os.ReadFile(path("result")); e != nil || string(oldCode) != string(code) {
+				t.Fatal("second invocation after withdrawal")
+			}
+			t.Logf("signed %s %s offline updater exited %s; original version retained and stale offer cleared on retry", tc.binary, cli.Version, code)
+		})
+	}
 }

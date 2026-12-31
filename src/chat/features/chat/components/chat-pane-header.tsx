@@ -1,6 +1,6 @@
 import { ChatAppearanceMenu } from './chat-appearance-menu';
 import { FolderOpen, MessageSquareShare, SquareTerminal, ChartNoAxesColumn } from 'lucide-react';
-import { useChat, useShellFields } from '@/chat/store';
+import { terminalResumeSource, useChat, useShellFields } from '@/chat/store';
 import {
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -80,7 +80,7 @@ export function ChatPaneMenu({ trigger }: { trigger: React.RefObject<HTMLButtonE
             void shellActions.continueInTerminal({
               workspacePath: state.workspace.path,
               agent,
-              sessionId: state.sourceSessionId ?? '',
+              ...terminalResumeSource(state, agent),
               model,
             })
           }

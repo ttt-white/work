@@ -191,6 +191,14 @@ func recordRemoteChange(ctx context.Context, callID, path, kind, patch string) {
 		t.recordChange(callID, path, kind, patch)
 	}
 }
+func boundedToolPatch(patch string, remaining int) (string, bool) {
+	limit := max(0, min(maxTaskPatch, remaining))
+	if len(patch) > limit {
+		return strings.ToValidUTF8(patch[:limit], ""), true
+	}
+	return patch, false
+}
+
 func (t *remoteTurn) recordChange(callID, path, kind, patch string) {
 	t.mu.Lock()
 	if t.task.Done {
@@ -230,11 +238,7 @@ func (t *remoteTurn) recordChange(callID, path, kind, patch string) {
 		}
 	}
 	change := remoteTaskChange{ID: strconv.Itoa(pos + 1), callID: strings.Clone(callID), Path: strings.Clone(path), Kind: kind}
-	limit := min(maxTaskPatch, maxTaskPatches-t.patchBytes+len(old.Patch))
-	if len(patch) > limit {
-		change.Truncated = true
-		patch = strings.ToValidUTF8(patch[:limit], "")
-	}
+	patch, change.Truncated = boundedToolPatch(patch, maxTaskPatches-t.patchBytes+len(old.Patch))
 	change.Patch = strings.Clone(patch)
 	change.HasPatch = patch != ""
 	change.Added, change.Removed = toolPatchLines(patch)

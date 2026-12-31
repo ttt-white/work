@@ -14,7 +14,7 @@ test('macOS 无需证书即可签署安装包和更新归档，拒绝错误标�
   for (const path of ['MacOS', 'Frameworks', 'Resources/bin']) mkdirSync(join(contents, path), { recursive: true });
   const dylib = join(dir, 'fixture.dylib');
   execFileSync('xcrun', ['clang', '-dynamiclib', '-x', 'c', '-', '-o', dylib], { input: 'int fixture(void) { return 1; }' });
-  for (const path of ['Frameworks/libDictation.dylib', 'Resources/libSqlitecore.dylib']) {
+  for (const path of ['Frameworks/libDictation.dylib', 'Frameworks/libNativeview.dylib', 'Resources/libSqlitecore.dylib']) {
     copyFileSync(dylib, join(contents, path));
   }
   const binary = join(contents, 'MacOS/Work');

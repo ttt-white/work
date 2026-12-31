@@ -111,21 +111,38 @@ func Serve(ctx context.Context, listener net.Listener, handle func(context.Conte
 func Call(ctx context.Context, command Command) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	conn, err := dialLocal(ctx)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w", ErrStopped)
+		// Only a missing pipe permits start to launch another host. A busy
+		// pipe, denied access or an interrupted probe says nothing about it.
+		if ctx.Err() != nil {
+			return Result{}, ctx.Err()
+		}
+		if errors.Is(err, ErrStopped) {
+			return Result{}, ErrStopped
+		}
+		return Result{}, fmt.Errorf("无法连接 Windows 后台主机：%w", err)
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
+	// The context already bounds the exchange. Closing a stalled pipe can
+	// return a transport-specific error; the caller needs the cause to retry.
+	transportError := func(err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
 	if err := json.NewEncoder(conn).Encode(command); err != nil {
-		return Result{}, err
+		return Result{}, transportError(err)
 	}
 	var reply response
 	if err := json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&reply); err != nil {
-		return Result{}, err
+		return Result{}, transportError(err)
 	}
 	if reply.Error != "" {
 		return reply.Result, errors.New(reply.Error)

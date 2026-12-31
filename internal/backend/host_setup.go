@@ -22,7 +22,7 @@ import (
 const hostReleaseBase = "https://github.com/ttt-white/work/releases/download/"
 const hostReleasePublicKey = "/LvhYmLotIs8JRxeYM6FW+D0DNEeH53uEpKQM8z2evM="
 
-var hostStable = regexp.MustCompile(`^(0|[1-9][0-9]*).(0|[1-9][0-9]*).(0|[1-9][0-9]*)$`)
+var hostStable = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 var hostSHA256 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type hostPackageManifest struct {
@@ -75,7 +75,7 @@ func fetchHostPackage(ctx context.Context, version string, client *http.Client) 
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if d.Decode(&m) != nil {
+	if d.Decode(&m) != nil || d.Decode(new(any)) != io.EOF {
 		return m, errors.New("Windows 主机包清单无效")
 	}
 	key, _ := base64.StdEncoding.DecodeString(hostReleasePublicKey)
@@ -83,11 +83,12 @@ func fetchHostPackage(ctx context.Context, version string, client *http.Client) 
 }
 
 type HostSetup struct {
-	Command string        `json:"command"`
-	Version string        `json:"version"`
-	Size    int64         `json:"size"`
-	Expires int64         `json:"expires"`
-	Device  remote.Device `json:"device"`
+	Command  string        `json:"command"`
+	Version  string        `json:"version"`
+	Size     int64         `json:"size"`
+	Expires  int64         `json:"expires"`
+	Revision uint64        `json:"revision"`
+	Device   remote.Device `json:"device"`
 }
 
 func hostSetupCommand(m hostPackageManifest, s hostcontrol.Setup) string {
@@ -101,6 +102,12 @@ func hostSetupCommand(m hostPackageManifest, s hostcontrol.Setup) string {
 // PrepareHostSetup is a local MyGo binding, deliberately absent from the
 // remote router. The relay secret is entered on Windows and never returned here.
 func (r *RemoteService) PrepareHostSetup(ctx context.Context, settings remote.Settings) (HostSetup, error) {
+	return r.prepareHostSetup(ctx, settings, func(ctx context.Context) (hostPackageManifest, error) {
+		return fetchHostPackage(ctx, appVersion(), http.DefaultClient)
+	})
+}
+
+func (r *RemoteService) prepareHostSetup(ctx context.Context, settings remote.Settings, release func(context.Context) (hostPackageManifest, error)) (HostSetup, error) {
 	if r.window(ctx) != "" {
 		return HostSetup{}, errRemoteUnsupported
 	}
@@ -110,7 +117,7 @@ func (r *RemoteService) PrepareHostSetup(ctx context.Context, settings remote.Se
 	if settings.Mode != "lan" && strings.TrimSpace(settings.Relay) == "" {
 		return HostSetup{}, errors.New("请填写 Windows 主机使用的中继地址；密钥稍后在 Windows 输入")
 	}
-	m, err := fetchHostPackage(ctx, appVersion(), http.DefaultClient)
+	m, err := release(ctx)
 	if err != nil {
 		return HostSetup{}, err
 	}
@@ -118,11 +125,13 @@ func (r *RemoteService) PrepareHostSetup(ctx context.Context, settings remote.Se
 	if err != nil {
 		return HostSetup{}, err
 	}
-	request, err := n.Request()
+	request, err := n.IssueRequest()
 	if err != nil {
 		return HostSetup{}, err
 	}
 	settings.Enabled = true
-	status := n.Status()
-	return HostSetup{Command: hostSetupCommand(m, hostcontrol.Setup{Settings: settings, Request: request}), Version: m.Version, Size: m.Size, Expires: status.RequestExpires, Device: status.Self}, nil
+	return HostSetup{
+		Command: hostSetupCommand(m, hostcontrol.Setup{Settings: settings, Request: request.Link}),
+		Version: m.Version, Size: m.Size, Expires: request.Expires, Device: request.Device, Revision: request.Revision,
+	}, nil
 }

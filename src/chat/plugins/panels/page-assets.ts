@@ -34,7 +34,12 @@ function clear(entry: Prepared, cancel = true) {
 
 export function preparePageAsset({ manifest, item }: Extension, trigger: HTMLElement) {
   const snapshot = getPlugins();
-  if (!snapshot || panelFrame(item, true) === 'react' || manifest.main || manifest.capabilities.includes('worklog:manage'))
+  if (
+    !snapshot ||
+    ['react', 'native'].includes(panelFrame(item, true)) ||
+    manifest.main ||
+    manifest.capabilities.includes('worklog:manage')
+  )
     return;
   const scope = pluginRef(snapshot, manifest);
   const target = { scope, panel: item.id };

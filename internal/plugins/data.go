@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"math"
 	"path"
 	"regexp"
@@ -136,6 +137,38 @@ func iconTheme(t *Tree, c Contribution) (iconData, error) {
 	}
 	return d, nil
 }
+
+// A panel can opt into one package-local PNG. Never interpret an arbitrary
+// icon name as a path or a URL, including in the trusted workbench.
+const panelIconFile = "icon.png"
+
+func (t *Tree) validatePanelIcon() error {
+	b := t.Files[panelIconFile]
+	if len(b) > 128<<10 {
+		return errors.New("插件图标 icon.png 超过 128 KiB")
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil || cfg.Width != cfg.Height || cfg.Width > 512 || cfg.Width < 16 {
+		return errors.New("插件图标 icon.png 须为 16 至 512 像素的正方形 PNG")
+	}
+	return nil
+}
+
+func (t *Tree) PanelIcon(m Manifest, id string) (string, error) {
+	c, err := m.Find("panels", id)
+	if err != nil || c.Icon != panelIconFile {
+		return "", errors.New("未声明插件图标")
+	}
+	if err := t.validatePanelIcon(); err != nil {
+		return "", err
+	}
+	b := t.Files[panelIconFile]
+	if _, err := png.Decode(bytes.NewReader(b)); err != nil {
+		return "", errors.New("插件图标已损坏")
+	}
+	return imageURL(panelIconFile, b, false)
+}
+
 func imageURL(name string, b []byte, svg bool) (string, error) {
 	mime := ""
 	switch {
