@@ -3,7 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f8f2" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f8f2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
     <title>Work · 多智能体开发工作台</title>
     <meta
       name="description"
@@ -21,8 +23,8 @@
     <link rel="canonical" href="https://ttt-white.github.io/work/" />
     <link rel="icon" href="./icon.png" />
     <link rel="preload" as="font" type="font/woff2" href="./assets/work-display-nuXlabVk.woff2" crossorigin />
-    <script type="module" crossorigin src="./assets/index-DGzFe7D-.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CM9na1en.css">
+    <script type="module" crossorigin src="./assets/index-CHe2fgkp.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CysAkW7Q.css">
   </head>
   <body id="top">
     <svg aria-hidden="true" class="absolute size-0 overflow-hidden" xmlns="http://www.w3.org/2000/svg">
@@ -116,8 +118,8 @@
       <section class="hero shell" aria-labelledby="hero-title">
         <div class="hero-inner">
           <div class="hero-copy">
-            <a class="version" href="https://github.com/ttt-white/work/releases/tag/v0.3.6"
-              ><span></span>Work 0.3.6 已发布<svg><use href="#arrow" /></svg
+            <a class="version" href="https://github.com/ttt-white/work/releases/tag/v0.4.0"
+              ><span></span>Work 0.4.0 已发布<svg><use href="#arrow" /></svg
             ></a>
             <p class="hero-eyebrow" lang="en">A little less switching. A lot more building.</p>
             <h1 id="hero-title">多个智能体<br /><span>一个工作台</span><i aria-hidden="true">↗</i></h1>
@@ -469,8 +471,8 @@
         <div class="section-heading">
           <h2 id="download-title">
             好想法，即刻开工。
-            <a href="https://github.com/ttt-white/work/releases/tag/v0.3.6"
-              >v0.3.6 <svg><use href="#out" /></svg
+            <a href="https://github.com/ttt-white/work/releases/tag/v0.4.0"
+              >v0.4.0 <svg><use href="#out" /></svg
             ></a>
           </h2>
           <div class="segmented" role="group" aria-label="选择下载类型">
@@ -478,42 +480,38 @@
             <button data-type="cli" aria-pressed="false">命令行工具</button>
           </div>
         </div>
-        <p class="download-intro">选好你的平台，把下一个想法变成现实。支持 Apple 芯片、Intel、x64 与 ARM64。</p>
-        <div id="packages" class="grid gap-3 md:grid-cols-3 md:gap-4"><article data-os="darwin">
+        <p class="download-intro">选好你的平台，把下一个想法变成现实。提供 macOS Apple 芯片和 Windows x64 版本。</p>
+        <div id="packages" class="grid gap-3 md:grid-cols-2 md:gap-4"><article data-os="darwin">
         <div class="platform-name"><svg><use href="#mac"/></svg><h3>macOS</h3></div>
-        <div data-mode="desktop"><p>macOS 13 或更高版本</p><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-0.3.6-arm64.dmg" aria-label="下载 macOS 桌面应用 Apple 芯片 DMG"><span>Apple 芯片</span> <em>DMG</em><svg><use href="#download"/></svg></a><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-0.3.6-amd64.dmg" aria-label="下载 macOS 桌面应用 Intel DMG"><span>Intel</span> <em>DMG</em><svg><use href="#download"/></svg></a></div>
-        <div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-cli-0.3.6-darwin-arm64.zip" aria-label="下载 macOS 命令行工具 Apple 芯片 ZIP"><span>Apple 芯片</span> <em>ZIP</em><svg><use href="#download"/></svg></a><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-cli-0.3.6-darwin-amd64.zip" aria-label="下载 macOS 命令行工具 Intel ZIP"><span>Intel</span> <em>ZIP</em><svg><use href="#download"/></svg></a></div>
+        <div data-mode="desktop"><p>macOS 13 或更高版本</p><a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-0.4.0-arm64.dmg" aria-label="下载 macOS 桌面应用 Apple 芯片 DMG"><span>Apple 芯片</span> <em>DMG</em><svg><use href="#download"/></svg></a></div>
+        <div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p><a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-cli-0.4.0-darwin-arm64.zip" aria-label="下载 macOS 命令行工具 Apple 芯片 ZIP"><span>Apple 芯片</span> <em>ZIP</em><svg><use href="#download"/></svg></a></div>
       </article><article data-os="windows">
         <div class="platform-name"><svg><use href="#win"/></svg><h3>Windows</h3></div>
-        <div data-mode="desktop"><p>Windows 11 · WebView2</p><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-setup-0.3.6-amd64.exe" aria-label="下载 Windows 桌面应用 x64 EXE"><span>x64</span> <em>EXE</em><svg><use href="#download"/></svg></a><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-setup-0.3.6-arm64.exe" aria-label="下载 Windows 桌面应用 ARM64 EXE"><span>ARM64</span> <em>EXE</em><svg><use href="#download"/></svg></a></div>
-        <div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-cli-0.3.6-windows-amd64.zip" aria-label="下载 Windows 命令行工具 x64 ZIP"><span>x64</span> <em>ZIP</em><svg><use href="#download"/></svg></a><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-cli-0.3.6-windows-arm64.zip" aria-label="下载 Windows 命令行工具 ARM64 ZIP"><span>ARM64</span> <em>ZIP</em><svg><use href="#download"/></svg></a></div>
-      </article><article data-os="linux">
-        <div class="platform-name"><svg><use href="#terminal"/></svg><h3>Linux</h3></div>
-        <div data-mode="desktop"><p>GTK 4.14+ · WebKitGTK 6.0</p><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-0.3.6-linux-amd64.tar.gz" aria-label="下载 Linux 桌面应用 x64 TAR.GZ"><span>x64</span> <em>TAR.GZ</em><svg><use href="#download"/></svg></a><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-0.3.6-linux-arm64.tar.gz" aria-label="下载 Linux 桌面应用 ARM64 TAR.GZ"><span>ARM64</span> <em>TAR.GZ</em><svg><use href="#download"/></svg></a></div>
-        <div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-cli-0.3.6-linux-amd64.zip" aria-label="下载 Linux 命令行工具 x64 ZIP"><span>x64</span> <em>ZIP</em><svg><use href="#download"/></svg></a><a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-cli-0.3.6-linux-arm64.zip" aria-label="下载 Linux 命令行工具 ARM64 ZIP"><span>ARM64</span> <em>ZIP</em><svg><use href="#download"/></svg></a></div>
+        <div data-mode="desktop"><p>Windows 10 1809+ / 11 · WebView2</p><a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-setup-0.4.0-amd64.exe" aria-label="下载 Windows 桌面应用 x64 EXE"><span>x64</span> <em>EXE</em><svg><use href="#download"/></svg></a></div>
+        <div data-mode="cli"><p>Work CLI · 需要本机桌面服务</p><a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-cli-0.4.0-windows-amd64.zip" aria-label="下载 Windows 命令行工具 x64 ZIP"><span>x64</span> <em>ZIP</em><svg><use href="#download"/></svg></a></div>
       </article></div>
         <p class="install-tip" data-guide="desktop">
-          macOS 版尚未经过 Apple 公证，Windows 安装包未签名。Linux 用户可将
-          <a href="https://github.com/ttt-white/work/releases/download/v0.3.6/install.sh">install.sh</a> 与压缩包放在同一目录，运行 <code>sh install.sh</code>。
+          macOS 版尚未经过 Apple 公证，Windows 安装包未签名。Windows 也可只安装
+          <a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-host-0.4.0-windows-amd64.zip">Windows x64 无界面主机</a>，通过 Mac 的远程主机向导配置配对与登录自启。
         </p>
         <p class="install-tip" data-guide="cli">
           先启动 Work 桌面应用，再将解压后的可执行文件加入 PATH。在终端运行 <code>work orchestration --help</code> 查看命令。
         </p>
         <div class="kits grid gap-3 md:grid-cols-2 md:gap-4">
-          <a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-plugin-1.14.0.zip"
-            ><svg><use href="#plugin" /></svg><span><b>插件开发包</b><small>SDK v1.14.0 · 示例与开发指南</small></span
+          <a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-plugin-0.1.0.zip"
+            ><svg><use href="#plugin" /></svg><span><b>插件开发包</b><small>SDK v0.1.0 · 示例与开发指南</small></span
             ><em>ZIP</em><svg><use href="#download" /></svg
           ></a>
-          <a href="https://github.com/ttt-white/work/releases/download/v0.3.6/work-relay-linux.tar.gz"
+          <a href="https://github.com/ttt-white/work/releases/download/v0.4.0/work-relay-linux.tar.gz"
             ><svg><use href="#relay" /></svg><span><b>中继工具包</b><small>自建 Linux 中继 · x64 和 ARM64</small></span
             ><em>TAR.GZ</em><svg><use href="#download" /></svg
           ></a>
         </div>
         <div class="links flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
-          <a href="https://github.com/ttt-white/work/releases/download/v0.3.6/SHA256SUMS"
+          <a href="https://github.com/ttt-white/work/releases/download/v0.4.0/SHA256SUMS"
             >SHA-256 校验值 <svg><use href="#download" /></svg
           ></a>
-          <a href="https://github.com/ttt-white/work/releases/tag/v0.3.6"
+          <a href="https://github.com/ttt-white/work/releases/tag/v0.4.0"
             >全部文件与更新日志 <svg><use href="#out" /></svg
           ></a>
         </div>
@@ -578,16 +576,18 @@
       <p class="footer-note">为多智能体协作而生的开发工作台。macOS · Windows · Linux</p>
     </footer>
     <dialog id="chooser" aria-labelledby="chooser-title">
-      <div class="flex items-center justify-between gap-3">
+      <div class="chooser-heading">
         <h2 id="chooser-title">下载 Work</h2>
         <button aria-label="关闭下载选择" data-close>
           <svg><use href="#close" /></svg>
         </button>
       </div>
-      <div class="options"></div>
-      <a href="#downloads" data-close
-        >查看所有平台和工具包 <svg><use href="#arrow" /></svg
-      ></a>
+      <div class="chooser-content">
+        <div class="options"></div>
+        <a href="#downloads" data-close
+          >查看所有平台和工具包 <svg><use href="#arrow" /></svg
+        ></a>
+      </div>
     </dialog>
   </body>
 </html>
