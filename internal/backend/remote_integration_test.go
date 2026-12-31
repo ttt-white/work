@@ -221,9 +221,18 @@ printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","tex
 	if app.TerminalWrite(ctx, term.ID, "oops") == nil {
 		t.Fatal("terminal crossed owner boundary")
 	}
-	first := mustRemote[remoteBatch](t, ctx, client, id, "terminalOutput", term.ID, 0)
-	if data, _ := base64.StdEncoding.DecodeString(first.Data); !bytes.Contains(data, []byte("ready")) {
-		t.Fatalf("unexpected prompt %q", data)
+	var first remoteBatch
+	var initial []byte
+	for !bytes.Contains(initial, []byte("ready")) {
+		first = mustRemote[remoteBatch](t, ctx, client, id, "terminalOutput", term.ID, first.Next)
+		data, decodeErr := base64.StdEncoding.DecodeString(first.Data)
+		if decodeErr != nil {
+			t.Fatal(decodeErr)
+		}
+		initial = append(initial, data...)
+		if first.Gap || first.Done {
+			t.Fatalf("terminal ended before prompt: %q", initial)
+		}
 	}
 	turn := "remote-turn-123456789"
 	req := TurnRequest{Path: project, Branch: "main", Agent: "claude", Model: "fixture", Prompt: "hello"}

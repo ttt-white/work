@@ -153,6 +153,9 @@ func openTerminal(cmd *exec.Cmd, workspace string, cols, rows uint16) (*terminal
 	}
 	var si windows.StartupInfoEx
 	si.Cb = uint32(unsafe.Sizeof(si))
+	// Explicitly leave the standard handles empty so Windows binds them to
+	// ConPTY instead of inheriting a CLI or host process's redirected streams.
+	si.Flags = windows.STARTF_USESTDHANDLES
 	si.ProcThreadAttributeList = attrs.List()
 	path, err := windows.UTF16PtrFromString(cmd.Path)
 	if err != nil {
