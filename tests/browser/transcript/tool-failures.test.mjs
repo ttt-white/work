@@ -45,7 +45,10 @@ for (const theme of ['light', 'dark']) {
       );
     });
     await page.goto(url);
-    await page.locator('[data-native-chat-turn-status]').click();
+    const status = page.locator('[data-native-chat-turn-status]').first();
+    await status.waitFor();
+    assert.equal(await status.getAttribute('aria-expanded'), 'false');
+    assert.match(await status.innerText(), /已中断 · 1 分 2 秒/);
     const failure = page.locator('[data-native-chat-tool-run-failures="1"]');
     const summary = page.getByText('已运行 12 条命令 和 已读取 2 个文件', { exact: true });
     const color = (node) => node.evaluate((el) => getComputedStyle(el).color);
@@ -58,15 +61,16 @@ for (const theme of ['light', 'dark']) {
       ref.remove();
       return value;
     });
-    assert.match(await failure.innerText(), /1 个失败/);
+    assert.match(await failure.innerText(), /1 个工具失败/);
     assert.equal(await color(failure), red);
     assert.ok(await failure.evaluate((el) => Number(getComputedStyle(el).fontWeight) >= 600));
-    assert.notEqual(await color(summary), red);
+    assert.notEqual(await color(status), red);
     assert.notEqual(await color(page.locator('[data-native-chat-tool-run-interrupted]')), red);
     assert.equal(await page.locator('[data-native-chat-tool-run-failures]').count(), 1);
     await failure.hover();
     assert.equal(await color(failure), red);
     await failure.click();
+    assert.notEqual(await color(summary), red);
     const rows = page.locator('[data-native-chat-tool-run-members]');
     const failed = rows.getByText('pnpm test', { exact: true });
     await failed.hover();
@@ -74,8 +78,8 @@ for (const theme of ['light', 'dark']) {
     assert.notEqual(await color(rows.getByText('echo 0', { exact: true })), red);
     await failed.click();
     assert.equal(await color(rows.getByText('exit code 1', { exact: true })), red);
-    await summary.click();
-    assert.equal(await summary.evaluate((el) => el.closest('button').getAttribute('aria-expanded')), 'false');
+    await status.click();
+    assert.equal(await status.getAttribute('aria-expanded'), 'false');
     await page.waitForFunction(() => {
       const panel = document.querySelector('[data-native-chat-tool-run-members]')?.closest('.native-chat-disclosure');
       return panel?.inert && panel.getBoundingClientRect().height === 0;

@@ -1,3 +1,5 @@
+import { usePromptFold } from '../lib/use-prompt-fold';
+import { useChatCopy } from '../lib/use-chat-copy';
 import { RotateCcw } from 'lucide-react';
 import { useChatExtension } from '../../chat/lib/chat-extension';
 import { inlineImage } from '@/chat/features/editor/lib/preview-bytes';
@@ -11,7 +13,10 @@ import {
   formatTime,
   formatToolRunSummary,
   formatUserMessageForDisplay,
-  shouldFoldUserMessage,
+  hasTurnDetails,
+  turnDetails,
+  toolOutcome,
+  turnActivity,
   turnStatus,
 } from '@/chat/features/transcript/lib/transcript-display';
 import { ConversationPlan, ConversationWorkflow } from '../../orchestration/components/conversation';
@@ -49,15 +54,23 @@ import { RAIL_MIN_WIDTH } from '@/chat/features/transcript/lib/message-rail';
 import { MessageTurnRail } from '@/chat/features/transcript/components/message-turn-rail';
 import { useNativeChatPacedText } from '@/chat/features/transcript/lib/use-native-chat-paced-text';
 import { ChatMarkdown, isLocalRasterImagePath } from '@/chat/features/markdown/components/markdown';
-import { TranscriptWindow, useTranscriptPosition, type TranscriptNavigation } from './transcript-window';
+import { FindAnchor, TranscriptWindow, useTranscriptPosition, type TranscriptNavigation } from './transcript-window';
 import { TranscriptFindBar } from '@/chat/features/transcript/components/transcript-find-bar';
 import { MediaViewer, type ViewerImage } from '@/chat/features/editor/components/media-viewer';
 import { agentLabel } from '@/chat/features/agents/lib/option-copy';
 import { formatNativeChatQuote } from '@/chat/features/composer/lib/quote';
-import { focusChatComposer, NATIVE_CHAT_REVEAL_EVENT, announceNativeChatMessagesChanged } from '@/chat/features/chat/lib/message-reveal';
-import { NativeChatReplyRevealsContext, useNativeChatReplyReveals } from '@/chat/features/transcript/lib/native-chat-reply-reveals';
+import {
+  focusChatComposer,
+  requestNativeChatMessageReveal,
+  NATIVE_CHAT_REVEAL_EVENT,
+  announceNativeChatMessagesChanged,
+} from '@/chat/features/chat/lib/message-reveal';
+import {
+  NativeChatReplyRevealsContext,
+  useNativeChatReplyReveals,
+} from '@/chat/features/transcript/lib/native-chat-reply-reveals';
 import { useChat, useShellFields, useTranscriptMessages } from '@/chat/store';
-import type { AgentId, ChatMessage, HarnessSwitchInfo, ReplyQuote, ToolDiffFile, ToolLine, ToolRun } from '@/chat/types';
+import type { ChatMessage, HarnessSwitchInfo, ReplyQuote, ToolDiffFile, ToolLine, ToolRun } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
 import { Checkbox } from '@/chat/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle, DialogHeader, DialogDescription, DialogFooter } from '@/chat/ui/dialog';
@@ -171,37 +184,77 @@ export function RewindConfirmDialog({
   );
 }
 
-function WorkingStatus({ startedAt }: { startedAt: number }) {
+function TurnClock({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [startedAt]);
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  return (
-    <div
-      data-native-chat-turn-status="active"
-      aria-label="智能体，智能体正在回复"
-      className="text-chat-foreground-faint flex min-h-6 items-center gap-1 text-sm tabular-nums"
-    >
-      <span>已工作 {formatDuration(seconds)}</span>
-    </div>
-  );
+  return <span className="min-w-0 truncate"> · {formatDuration((now - startedAt) / 1000)}</span>;
 }
 
-function SendingStatusLine({ agent }: { agent: AgentId | undefined }) {
+function TurnStatusLine({
+  message,
+  expandable,
+  expanded,
+  onToggle,
+}: {
+  message: ChatMessage;
+  expandable: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const extension = useChatExtension();
-  const name = extension?.title ?? agentLabel(agent ?? 'pi');
+  const { status, failed, interrupted, failureLabel, interruptedLabel } = turnStatus(message);
+  const live = !!message.streaming;
+  const activity = live ? turnActivity(message, extension?.title ?? agentLabel(message.agent ?? 'pi')) : '';
+  if (!live && !status && !extension) return null;
+  const connecting = live && message.streamingPhase === 'connecting';
+  const label = live ? activity : status || '已完成';
+  const Icon = live ? Loader2 : message.failed || message.stopped || interrupted ? AlertCircle : Check;
+  const Trigger = expandable ? Button : 'div';
   return (
-    <div
-      data-native-chat-turn-activity="true"
-      aria-live="polite"
-      aria-atomic="true"
-      className="text-chat-foreground flex min-h-6 items-center gap-1.5 text-sm leading-relaxed"
+    <Trigger
+      {...(expandable
+        ? { variant: 'plain' as const, type: 'button' as const, 'aria-expanded': expanded, onClick: onToggle }
+        : {})}
+      data-native-chat-turn-status={live ? 'active' : 'settled'}
+      aria-label={expandable ? label + failureLabel + interruptedLabel : undefined}
+      data-native-chat-turn-activity={live || undefined}
+      data-native-chat-find-skip={live ? '' : undefined}
+      className={cn(
+        'text-chat-foreground-faint flex min-h-[24px] w-fit max-w-full min-w-0 items-center gap-1.5 rounded-md text-left text-sm leading-snug whitespace-nowrap tabular-nums',
+        expandable &&
+          'hover:text-chat-foreground focus-visible:ring-ring cursor-pointer transition-colors focus-visible:ring-2 focus-visible:outline-none',
+      )}
     >
-      <Loader2 className="text-chat-foreground-faint size-3.5 shrink-0 animate-spin" aria-hidden />
-      <span className="min-w-0 truncate">{extension ? '正在检索 ' + name + '…' : '正在发送给 ' + name + '...'}</span>
-    </div>
+      <Icon
+        aria-hidden
+        className={cn('size-3.5 shrink-0', live && 'motion-safe:animate-spin', message.failed && 'text-destructive')}
+      />
+      <span className="min-w-0 truncate" aria-live={live ? 'polite' : undefined} ref={titleOnOverflow(label)}>
+        {label}
+      </span>
+      {live && !connecting && <TurnClock startedAt={message.timestamp} />}
+      {failed > 0 && (
+        <span data-native-chat-tool-run-failures={failed} className="text-destructive shrink-0 text-xs font-semibold">
+          <span className="@max-[32em]/turn:hidden">{failureLabel}</span>
+          <span className="hidden @max-[32em]/turn:inline">失败 {failed}</span>
+        </span>
+      )}
+      {interrupted > 0 && (
+        <span data-native-chat-tool-run-interrupted={interrupted} className="shrink-0 text-xs">
+          <span className="@max-[32em]/turn:hidden">{interruptedLabel}</span>
+          <span className="hidden @max-[32em]/turn:inline">中断 {interrupted}</span>
+        </span>
+      )}
+      {expandable && (
+        <ChevronRight
+          aria-hidden
+          className={cn('size-3.5 shrink-0 opacity-70 motion-safe:transition-transform', expanded && 'rotate-90')}
+        />
+      )}
+    </Trigger>
   );
 }
 
@@ -277,33 +330,13 @@ function MessageTimestamp({ timestamp, focusable = false }: { timestamp: number;
 }
 
 function CopyButton({ text, className }: { text: string; className?: string | undefined }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current !== null) {
-        window.clearTimeout(timer.current);
-      }
-    },
-    [],
-  );
+  const { copied, copy } = useChatCopy();
   const label = copied ? '已复制' : '复制消息';
   return (
     <Button
       variant="plain"
       type="button"
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => {
-          setCopied(true);
-          if (timer.current !== null) {
-            window.clearTimeout(timer.current);
-          }
-          timer.current = window.setTimeout(() => {
-            timer.current = null;
-            setCopied(false);
-          }, 1500);
-        });
-      }}
+      onClick={() => void copy(text)}
       aria-label={label}
       tooltip
       className={cn(
@@ -359,21 +392,50 @@ function ReplyAction({
   );
 }
 
-function ReplyQuoteChip({ quote }: { quote: ReplyQuote }) {
+function canRevealMessage(message: ChatMessage) {
+  return (
+    message.kind !== 'harness-switch' &&
+    !message.streaming &&
+    (message.role === 'user' || !!message.markdown || hasTurnDetails(message))
+  );
+}
+
+function ReplyQuoteChip({ quote, available }: { quote: ReplyQuote; available: boolean }) {
   const label = quote.author === 'agent' ? `回复了 ${quote.label ?? '智能体'}` : '回复了你的消息';
   const firstLine = quote.excerpt.split(/\r?\n/).find((line) => line.trim()) ?? '';
-  return (
-    <div
-      className="text-muted-foreground mb-1.5 flex min-w-0 items-center gap-1 text-xs"
-      title={quote.excerpt !== firstLine ? quote.excerpt : undefined}
-    >
+  const title = quote.excerpt !== firstLine ? quote.excerpt : undefined;
+  const className = 'text-muted-foreground mb-1.5 flex max-w-full min-w-0 items-center gap-1 text-xs';
+  const snippet = (
+    <>
       <Reply aria-hidden className="size-3 shrink-0" />
       <span className="shrink-0">{label}</span>
       <span aria-hidden>·</span>
       <span className="min-w-0 truncate" ref={titleOnOverflow(quote.excerpt === firstLine ? firstLine : undefined)}>
         {firstLine}
       </span>
-    </div>
+    </>
+  );
+  const id = quote.messageId;
+  if (!id || !available)
+    return (
+      <div className={className} title={title}>
+        {snippet}
+      </div>
+    );
+  return (
+    <Button
+      type="button"
+      variant="plain"
+      title={title}
+      aria-label={'显示原消息 ' + label + ' ' + firstLine}
+      className={cn(
+        className,
+        'hover:text-chat-foreground focus-visible:ring-ring cursor-pointer rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:outline-none',
+      )}
+      onClick={(event) => requestNativeChatMessageReveal(event.currentTarget, id, { probe: false, focus: event.detail === 0 })}
+    >
+      {snippet}
+    </Button>
   );
 }
 
@@ -406,22 +468,37 @@ function RewindActionButton({ disabledReason, onClick }: { disabledReason: strin
 
 const UserMessageRow = memo(function UserMessageRow({
   message,
+  tabId,
+  quoteAvailable,
+  temporary,
+  onLeaveEnd,
+  onClearTemporary,
   rewindDisabledReason,
   onRewind,
 }: {
   message: ChatMessage;
+  tabId: string;
+  quoteAvailable: boolean;
+  temporary: boolean;
+  onLeaveEnd: () => void;
+  onClearTemporary: () => void;
   rewindDisabledReason: string | null;
   onRewind: (messageId: string) => void;
 }) {
   const extension = useChatExtension();
   const markdown = message.markdown;
   const { display, skillName } = useMemo(() => formatUserMessageForDisplay(markdown), [markdown]);
-  const foldable = useMemo(() => shouldFoldUserMessage(display), [display]);
-  const [expanded, setExpanded] = useState(false);
+  const { bodyId, bodyRef, toggleRef, limit, searchLimit, open, toggle } = usePromptFold(
+    tabId,
+    message.id,
+    display,
+    temporary,
+    onLeaveEnd,
+  );
   const [viewing, setViewing] = useState<ViewerImage | null>(null);
   return (
     <div
-      data-native-chat-message-id={markdown ? message.id : undefined}
+      data-native-chat-message-id={message.id}
       data-native-chat-message-author="user"
       data-native-chat-rail-prompt={message.id}
       data-native-chat-rewind-item={message.id}
@@ -429,7 +506,7 @@ const UserMessageRow = memo(function UserMessageRow({
     >
       <div
         data-native-chat-user-bubble=""
-        data-native-chat-user-folded={foldable && !expanded ? 'true' : undefined}
+        data-native-chat-user-folded={limit && !open ? 'true' : undefined}
         className="border-chat-user-border bg-chat-user-surface text-chat-foreground-strong max-w-[80%] min-w-0 rounded-lg border px-3 py-2 text-sm select-text"
       >
         {message.images && message.images.length > 0 ? (
@@ -463,7 +540,7 @@ const UserMessageRow = memo(function UserMessageRow({
             )}
           </div>
         ) : null}
-        {message.replyQuote ? <ReplyQuoteChip quote={message.replyQuote} /> : null}
+        {message.replyQuote ? <ReplyQuoteChip quote={message.replyQuote} available={quoteAvailable} /> : null}
         {skillName ? (
           <div className="text-chat-foreground-faint mb-1.5 flex items-center gap-1.5 text-xs">
             <span className="bg-chat-canvas border-border/70 rounded px-1.5 py-0.5 font-mono text-[11px]">
@@ -473,29 +550,40 @@ const UserMessageRow = memo(function UserMessageRow({
         ) : null}
         {display ? (
           <div className="relative">
-            <div className={foldable ? 'native-chat-user-fold' : undefined} data-open={foldable ? expanded : undefined}>
-              <div className="min-h-0 overflow-hidden">
-                <ChatMarkdown content={display} workspacePath={message.sourceWorkspacePath} className="text-sm" />
-              </div>
+            <div
+              ref={bodyRef}
+              id={bodyId}
+              className="peer/prompt min-w-0 overflow-clip"
+              data-open={open}
+              data-native-chat-prompt-limit={searchLimit}
+              style={{ maxHeight: open ? undefined : limit }}
+            >
+              <ChatMarkdown content={display} workspacePath={message.sourceWorkspacePath} className="text-sm" />
             </div>
-            {foldable && !expanded ? (
+            {limit && !open ? (
               <div
                 aria-hidden="true"
-                className="from-chat-user-surface via-chat-user-surface/85 pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t to-transparent"
+                className="from-chat-user-surface via-chat-user-surface/65 pointer-events-none absolute inset-x-0 bottom-0 h-[1.5lh] bg-gradient-to-t to-transparent peer-focus-within/prompt:opacity-0"
               />
             ) : null}
           </div>
         ) : null}
-        {foldable ? (
-          <div className="mt-1.5 flex justify-start">
+        {limit ? (
+          <div data-native-chat-find-skip="" className="mt-1.5 flex justify-start">
             <Button
               variant="plain"
               type="button"
-              data-native-chat-user-message-fold-toggle={expanded ? 'collapse' : 'expand'}
-              onClick={() => setExpanded((value) => !value)}
-              className="text-chat-foreground-faint hover:text-chat-foreground focus-visible:ring-ring rounded-md px-1 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              ref={toggleRef}
+              aria-expanded={open}
+              aria-controls={bodyId}
+              data-native-chat-user-message-fold-toggle={open ? 'collapse' : 'expand'}
+              onClick={() => {
+                if (temporary) onClearTemporary();
+                toggle();
+              }}
+              className="text-chat-foreground-faint hover:text-chat-foreground focus-visible:ring-ring scroll-mt-16 rounded-md px-1 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
             >
-              {expanded ? '折叠消息' : '显示完整消息'}
+              {open ? '折叠消息' : '显示完整消息'}
             </Button>
           </div>
         ) : null}
@@ -554,16 +642,6 @@ function formatToolLineLabel(line: ToolLine): string {
   return mapped ?? line.label;
 }
 
-function latestToolCallDetail(lines: readonly ToolLine[]): string | null {
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    const detail = lines[i]?.detail?.trim();
-    if (detail) {
-      return detail;
-    }
-  }
-  return null;
-}
-
 function TranscriptDisclosure({ open, children }: { open: boolean; children: ReactNode }) {
   const [seen, setSeen] = useState(open);
   const [entered, setEntered] = useState(open);
@@ -575,8 +653,8 @@ function TranscriptDisclosure({ open, children }: { open: boolean; children: Rea
   }, [open, entered]);
   const visible = open && entered;
   return (
-    <div className="native-chat-disclosure" data-open={visible} inert={!open}>
-      <div className="min-h-0 min-w-0 overflow-hidden">{open || seen ? children : null}</div>
+    <div className="native-chat-disclosure" data-open={visible} inert={!visible}>
+      <div className="min-h-0 min-w-0 overflow-clip">{open || seen ? children : null}</div>
     </div>
   );
 }
@@ -669,58 +747,99 @@ function collectToolRunViewedImages(lines: readonly ToolLine[]): ViewedImageItem
   return items;
 }
 
+type FailureLanding = { block: number; line: number; keyboard: boolean };
+
 function ToolLineDetails({
+  landing,
+  onLeaveEnd,
   line,
   defaultOpen = false,
   workspacePath,
 }: {
+  landing: FailureLanding | undefined;
+  onLeaveEnd: () => void;
   line: ToolLine;
   defaultOpen?: boolean;
   workspacePath: string;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [viewing, setViewing] = useState<ViewerImage | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const outcome = toolOutcome(line);
+  const failed = outcome === 'failed';
   const Icon = TOOL_ICONS[line.kind];
   const label = formatToolLineLabel(line);
   const isCommand = line.kind === 'run';
   const rawCommand = line.command ?? (isCommand ? line.detail : undefined);
   const commandSummary = isCommand && rawCommand ? firstRealCommandLine(rawCommand) : undefined;
-  const displayTarget = commandSummary || line.detail;
+  const displayTarget = commandSummary || line.detail || (!isCommand ? line.filePath : undefined);
   const showFullCommand = Boolean(
     line.command && (line.command.includes('\n') || line.command !== commandSummary || line.command.length > 100),
   );
   const highlightedCommand = useCodeHighlight(open && showFullCommand ? (line.command ?? '') : '', 'bash');
   const expandable = Boolean(showFullCommand || line.output || line.images?.length);
-  const Trigger = expandable ? Button : 'div';
+  const [lastLanding, setLastLanding] = useState<FailureLanding>();
+  if (landing && landing !== lastLanding && expandable && failed) {
+    setLastLanding(landing);
+    setOpen(true);
+  }
+  const separateLink = !!(displayTarget && line.filePath && !isCommand);
+  const rowButton = expandable && !separateLink;
+  const Trigger = rowButton ? Button : 'div';
+  const toggle = () => {
+    onLeaveEnd();
+    setOpen((value) => !value);
+  };
+  useLayoutEffect(() => {
+    const header = row.current?.firstElementChild;
+    if (!landing || !failed || !(header instanceof HTMLElement)) return;
+    header.dataset['nativeChatToolLanded'] = '';
+    if (landing.keyboard) (header.querySelector('button') ?? header).focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      header.scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' });
+    });
+    const timer = window.setTimeout(() => delete header.dataset['nativeChatToolLanded'], 1500);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      delete header.dataset['nativeChatToolLanded'];
+    };
+  }, [landing, expandable, failed]);
+  const chevron = (
+    <ChevronRight
+      aria-hidden
+      className={cn(
+        'text-chat-foreground-faint group-hover/tool-line:text-chat-foreground ms-auto size-3.5 shrink-0 transition-transform motion-reduce:transition-none',
+        open && 'rotate-90',
+      )}
+    />
+  );
   const commandTitle = rawCommand ? commandPreview(rawCommand) : line.detail;
   const targetClass = cn(
     'min-w-0 truncate transition-colors',
-    line.isError ? 'text-destructive font-medium' : 'text-chat-foreground group-hover/tool-line:text-chat-foreground-strong',
+    failed ? 'text-destructive font-medium' : 'text-chat-foreground group-hover/tool-line:text-chat-foreground-strong',
     expandedWrapClass(open, isCommand, showFullCommand),
   );
   return (
-    <div>
+    <div ref={row}>
       <Trigger
-        {...(expandable
+        {...(rowButton
           ? {
               type: 'button' as const,
               variant: 'plain' as const,
               'aria-expanded': open,
-              onClick: () => setOpen((value) => !value),
+              onClick: toggle,
             }
-          : {})}
+          : { tabIndex: -1 })}
         title={!open && commandTitle !== displayTarget ? commandTitle : undefined}
         className={cn(
           'group/tool-line group/timeline-row focus-visible:ring-ring flex min-h-6 w-full min-w-0 items-center gap-1 rounded-md text-left font-sans text-[length:var(--chat-font-size)] focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-          expandable ? 'cursor-pointer' : 'cursor-default',
+          'data-native-chat-tool-landed:bg-destructive/10',
+          rowButton ? 'cursor-pointer' : 'cursor-default',
         )}
       >
-        <Icon aria-hidden className={cn('size-3.5 shrink-0', line.isError ? 'text-destructive' : 'text-chat-foreground-faint')} />
-        {line.isError ? (
-          <span data-native-chat-tool-line-failed="" className="sr-only">
-            工具调用失败{' '}
-          </span>
-        ) : null}
+        <Icon aria-hidden className={cn('size-3.5 shrink-0', failed ? 'text-destructive' : 'text-chat-foreground-faint')} />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
           {isCommand && displayTarget ? (
             <span className="sr-only">{label} </span>
@@ -728,9 +847,7 @@ function ToolLineDetails({
             <span
               className={cn(
                 'shrink-0 text-sm transition-colors',
-                line.isError
-                  ? 'text-destructive font-medium'
-                  : 'text-chat-foreground-faint group-hover/tool-line:text-chat-foreground',
+                failed ? 'text-destructive font-medium' : 'text-chat-foreground-faint group-hover/tool-line:text-chat-foreground',
               )}
             >
               {label}
@@ -752,20 +869,31 @@ function ToolLineDetails({
             )
           ) : null}
         </span>
-        {line.lifecycle === 'interrupted' ? (
+        {failed && (
+          <span data-native-chat-tool-line-failed="" className="text-destructive shrink-0 text-xs font-semibold">
+            失败
+          </span>
+        )}
+        {outcome === 'interrupted' ? (
           <span data-native-chat-tool-line-interrupted="" className="text-chat-foreground-faint shrink-0 text-xs">
             已中断
           </span>
         ) : null}
-        {expandable ? (
-          <ChevronRight
-            aria-hidden
-            className={cn(
-              'text-chat-foreground-faint group-hover/tool-line:text-chat-foreground ms-auto size-3.5 shrink-0 transition-transform motion-reduce:transition-none',
-              open && 'rotate-90',
-            )}
-          />
-        ) : null}
+        {expandable &&
+          (separateLink ? (
+            <Button
+              type="button"
+              variant="plain"
+              aria-label={'工具详情 ' + displayTarget}
+              aria-expanded={open}
+              onClick={toggle}
+              className="hover:bg-accent focus-visible:ring-ring flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md pr-1 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+            >
+              {chevron}
+            </Button>
+          ) : (
+            chevron
+          ))}
       </Trigger>
       {expandable ? (
         <TranscriptDisclosure open={open}>
@@ -787,7 +915,7 @@ function ToolLineDetails({
                 data-native-chat-code-content=""
                 className={cn(
                   'bg-chat-code-surface text-chat-code scrollbar-sleek m-0 max-h-64 overflow-auto rounded-md p-2 font-mono break-words whitespace-pre-wrap',
-                  line.isError ? 'text-destructive' : 'text-chat-foreground',
+                  failed ? 'text-destructive' : 'text-chat-foreground',
                 )}
               >
                 {line.output}
@@ -821,7 +949,7 @@ function expandedWrapClass(open: boolean, isCommand: boolean, showFullCommand: b
   return open && isCommand && !showFullCommand ? 'whitespace-normal break-words' : '';
 }
 
-function DiffCardView({ file }: { file: ToolDiffFile }) {
+function DiffCardView({ file, onLeaveEnd }: { file: ToolDiffFile; onLeaveEnd: () => void }) {
   const [open, setOpen] = useState(false);
   const hasLines = Boolean(file.lines && file.lines.length > 0);
   const verb = file.changeKind === 'added' ? '新增' : file.changeKind === 'deleted' ? '删除' : '编辑';
@@ -835,7 +963,12 @@ function DiffCardView({ file }: { file: ToolDiffFile }) {
         <Button
           variant="plain"
           type="button"
-          onClick={() => hasLines && setOpen((v) => !v)}
+          onClick={() => {
+            if (hasLines) {
+              onLeaveEnd();
+              setOpen((v) => !v);
+            }
+          }}
           aria-expanded={hasLines ? open : undefined}
           className={cn(
             'group/timeline-row focus-visible:ring-ring flex min-h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left font-sans text-sm focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
@@ -867,7 +1000,7 @@ function DiffCardView({ file }: { file: ToolDiffFile }) {
             <ChevronRight
               aria-hidden
               className={cn(
-                'text-chat-foreground-faint size-3.5 shrink-0 transition-transform duration-150',
+                'text-chat-foreground-faint size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none',
                 open && 'rotate-90',
               )}
             />
@@ -904,117 +1037,46 @@ function DiffCardView({ file }: { file: ToolDiffFile }) {
 }
 
 function ToolRunView({
+  navigate,
+  landing,
+  onLeaveEnd,
   run,
   live,
   sourceWorkspacePath,
 }: {
+  navigate: ReactNode;
+  landing: FailureLanding | undefined;
+  onLeaveEnd: () => void;
   run: ToolRun;
   live: boolean;
   sourceWorkspacePath?: string | undefined;
 }) {
   const { shell } = useShellFields('workspace');
   const workspacePath = sourceWorkspacePath ?? shell.workspace.path;
-  const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<ViewerImage | null>(null);
   const diffs = run.diffs ?? [];
   const totalAdded = diffs.reduce((acc, d) => acc + d.added, 0);
   const totalRemoved = diffs.reduce((acc, d) => acc + d.removed, 0);
-  const summary = formatToolRunSummary(run, live);
-  const latestDetail = live ? latestToolCallDetail(run.lines) : null;
-  const hasLines = run.lines.length > 0;
-  const failedCount = run.lines.reduce((count, line) => count + (line.isError === true ? 1 : 0), 0);
-  const interruptedCount = run.lines.reduce((count, line) => count + (line.lifecycle === 'interrupted' ? 1 : 0), 0);
-  const loneCommand = useMemo(() => {
-    if (live || run.lines.length !== 1) return null;
-    const only = run.lines[0];
-    if (!only || only.kind !== 'run') return null;
-    const raw = only.command || only.detail || '';
-    const text = firstRealCommandLine(raw);
-    if (!text) return null;
-    const preview = commandPreview(raw);
-    return { text, detail: preview !== text ? preview : undefined };
-  }, [live, run.lines]);
   const viewedImages = useMemo(() => collectToolRunViewedImages(run.lines), [run.lines]);
 
   return (
     <div className="min-w-0">
-      <div className="flex w-full min-w-0 items-center gap-1">
-        <Button
-          variant="plain"
-          type="button"
-          onClick={() => hasLines && setOpen((value) => !value)}
-          aria-expanded={hasLines ? open : undefined}
-          title={open ? undefined : loneCommand?.detail}
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div
           data-native-chat-tool-run-state={live ? 'live' : 'settled'}
-          aria-live="polite"
-          className={cn(
-            'group/tool-run focus-visible:ring-ring flex min-h-6 w-full min-w-0 flex-1 items-baseline gap-1.5 rounded-md py-0.5 text-left text-sm leading-relaxed focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset',
-            hasLines ? 'cursor-pointer' : 'cursor-default',
-          )}
+          className="text-chat-foreground-faint min-w-0 truncate text-sm"
         >
-          {loneCommand ? <SquareTerminal aria-hidden className="text-chat-foreground-faint size-3.5 shrink-0" /> : null}
-          <span
-            dir={loneCommand ? 'auto' : undefined}
-            ref={titleOnOverflow(loneCommand?.detail ? undefined : loneCommand?.text)}
-            className={cn(
-              'min-w-0 truncate text-sm leading-relaxed transition-colors',
-              live
-                ? 'text-chat-foreground animate-pulse motion-reduce:animate-none'
-                : 'text-chat-foreground-faint group-hover/tool-run:text-chat-foreground',
-              (live || !loneCommand) && failedCount === 0 && 'shrink-0',
-            )}
-          >
-            {loneCommand ? loneCommand.text : summary}
-          </span>
-          {failedCount > 0 ? (
-            <span
-              data-native-chat-tool-run-failures={failedCount}
-              aria-label={`${failedCount} 个工具调用失败`}
-              className="text-destructive shrink-0 font-sans text-xs font-semibold tabular-nums"
-            >
-              <span aria-hidden className="text-chat-foreground-faint font-normal">
-                ·
-              </span>{' '}
-              {failedCount} 个失败
+          {formatToolRunSummary(run, live)}
+          {diffs.length > 0 && (
+            <span className="ml-1 inline-flex items-center gap-1 font-mono text-xs tabular-nums">
+              <span>· {diffs.length} 个文件</span>
+              {totalAdded > 0 && <span className="text-chat-diff-added">+{totalAdded}</span>}
+              {totalRemoved > 0 && <span className="text-chat-diff-removed">-{totalRemoved}</span>}
             </span>
-          ) : null}
-          {interruptedCount > 0 ? (
-            <span
-              data-native-chat-tool-run-interrupted={interruptedCount}
-              aria-label={`已中断的工具调用：${interruptedCount}`}
-              className="text-chat-foreground-faint group-hover/tool-run:text-chat-foreground shrink-0 font-sans text-xs tabular-nums transition-colors"
-            >
-              · {interruptedCount} 个中断
-            </span>
-          ) : null}
-          {latestDetail ? (
-            <span
-              className="text-chat-foreground-faint min-w-0 flex-1 truncate font-mono text-xs"
-              ref={titleOnOverflow(latestDetail)}
-            >
-              {latestDetail}
-            </span>
-          ) : null}
-          {diffs.length > 0 ? (
-            <span className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums">
-              <span className="text-chat-foreground-faint">· {diffs.length} 个文件</span>
-              {totalAdded > 0 ? <span className="text-chat-diff-added">+{totalAdded}</span> : null}
-              {totalRemoved > 0 ? <span className="text-chat-diff-removed">-{totalRemoved}</span> : null}
-            </span>
-          ) : null}
-          {hasLines ? (
-            <ChevronRight
-              aria-hidden
-              className={cn(
-                'text-chat-foreground-faint size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none',
-                open && 'rotate-90',
-                live && !open && 'opacity-0 group-hover/tool-run:opacity-100',
-              )}
-            />
-          ) : null}
-        </Button>
+          )}
+        </div>
+        {navigate}
       </div>
-      {/* Orca parity (NativeChatToolRun.tsx): images viewed by read calls show without opening the run. */}
       {viewedImages.length > 0 ? (
         <div data-native-chat-tool-viewed-images="" className="mt-1 flex flex-wrap gap-1.5">
           {viewedImages.map((item) => (
@@ -1022,24 +1084,23 @@ function ToolRunView({
           ))}
         </div>
       ) : null}
-      {hasLines ? (
-        <TranscriptDisclosure open={open}>
-          <ul
-            data-native-chat-tool-run-members=""
-            className="border-chat-code-border relative mt-1 ml-2 space-y-0.5 border-l pl-3"
-          >
-            {run.lines.map((line, index) => (
-              <li key={line.callId ? `call:${line.callId}` : `${line.kind}:${line.label}:${index}`}>
-                <ToolLineDetails line={line} workspacePath={workspacePath} defaultOpen={Boolean(loneCommand && index === 0)} />
-              </li>
-            ))}
-          </ul>
-        </TranscriptDisclosure>
-      ) : null}
+      <ul data-native-chat-tool-run-members="" className="border-chat-code-border relative mt-1 ml-2 space-y-0.5 border-l pl-3">
+        {run.lines.map((line, index) => (
+          <li key={line.callId ? `call:${line.callId}` : `${line.kind}:${line.label}:${index}`}>
+            <ToolLineDetails
+              line={line}
+              landing={landing?.line === index ? landing : undefined}
+              onLeaveEnd={onLeaveEnd}
+              workspacePath={workspacePath}
+              defaultOpen={!live && run.lines.length === 1 && line.kind === 'run'}
+            />
+          </li>
+        ))}
+      </ul>
       {diffs.length > 0 ? (
         <div data-native-chat-turn-diff-rollup="" className="mt-1 space-y-0.5">
           {diffs.map((file, idx) => (
-            <DiffCardView key={`${file.path}:${idx}`} file={file} />
+            <DiffCardView key={`${file.path}:${idx}`} file={file} onLeaveEnd={onLeaveEnd} />
           ))}
         </div>
       ) : null}
@@ -1048,42 +1109,74 @@ function ToolRunView({
   );
 }
 
-function scrollMessageToTop(node: HTMLElement | null): void {
-  const scroller = node?.closest<HTMLElement>('[data-native-chat-scroll]');
-  if (!node || !scroller) return;
-  const top = scroller.scrollTop + node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 24;
-  scroller.scrollTo({ top, behavior: 'smooth' });
-}
-
-function ReasoningRow({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
-  const [open, setOpen] = useState(false);
-  if (!reasoning.trim()) return null;
-  return (
-    <div className="text-chat-foreground-faint min-w-0 text-sm">
-      <Button
-        variant="plain"
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="group/timeline-row focus-visible:ring-ring flex min-h-6 w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
-      >
-        <Brain className="text-chat-foreground-faint size-3.5 shrink-0" aria-hidden />
-        <span className="text-chat-foreground-faint group-hover/timeline-row:text-chat-foreground min-w-0 truncate text-sm leading-relaxed transition-colors">
-          推理
+function TurnDetails({ message, onLeaveEnd }: { message: ChatMessage; onLeaveEnd: () => void }) {
+  const blocks = turnDetails(message);
+  const [landing, setLanding] = useState<FailureLanding>();
+  const failures = blocks.flatMap((block, index) =>
+    block.kind === 'tool-run'
+      ? block.run.lines.flatMap((line, i) => (toolOutcome(line) === 'failed' ? [{ block: index, line: i }] : []))
+      : [],
+  );
+  const current = failures.findIndex(({ block, line }) => landing?.block === block && landing.line === line);
+  const navigate = failures.length > 0 && (
+    <Button
+      type="button"
+      variant="plain"
+      data-native-chat-find-skip=""
+      className="text-chat-foreground-faint hover:text-chat-foreground hover:bg-accent focus-visible:ring-ring ms-auto flex min-h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs tabular-nums focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+      onClick={(event) => {
+        onLeaveEnd();
+        const next = failures[(current + 1) % failures.length]!;
+        setLanding({ ...next, keyboard: event.detail === 0 });
+      }}
+    >
+      定位失败
+      {failures.length > 1 && (
+        <span>
+          {Math.max(1, current + 1)}/{failures.length}
         </span>
-        <ChevronRight
-          aria-hidden
-          className={cn('text-chat-foreground-faint size-3.5 shrink-0 transition-transform duration-150', open && 'rotate-90')}
+      )}
+    </Button>
+  );
+  const reasoning = (text: string, index: number) => (
+    <div
+      key={index}
+      data-native-chat-reasoning-inline=""
+      data-native-chat-message-tone="faint"
+      className="text-chat-foreground-faint min-w-0 text-sm"
+    >
+      <div className="flex items-center gap-1.5">
+        <Brain className="size-3.5 shrink-0" aria-hidden />
+        推理
+      </div>
+      <div className="scrollbar-sleek mt-1 max-h-80 overflow-y-auto pl-5">
+        <ChatMarkdown
+          content={text}
+          streaming={!!message.streaming}
+          workspacePath={message.sourceWorkspacePath}
+          className="text-chat-foreground-faint text-sm"
         />
-      </Button>
-      <TranscriptDisclosure open={open}>
-        <div
-          data-native-chat-message-tone="faint"
-          className="scrollbar-sleek text-chat-foreground-faint mt-1 max-h-80 overflow-y-auto pl-5.5 text-sm"
-        >
-          <ChatMarkdown content={reasoning} streaming={streaming} className="text-chat-foreground-faint text-sm" />
-        </div>
-      </TranscriptDisclosure>
+      </div>
+    </div>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-2 pt-2">
+      {blocks[0]?.kind !== 'tool-run' && navigate}
+      {blocks.map((block, index) =>
+        block.kind === 'reasoning' ? (
+          reasoning(block.text, index)
+        ) : (
+          <ToolRunView
+            key={index}
+            run={block.run}
+            live={!!message.streaming}
+            sourceWorkspacePath={message.sourceWorkspacePath}
+            navigate={index === 0 ? navigate : null}
+            landing={landing?.block === index ? landing : undefined}
+            onLeaveEnd={onLeaveEnd}
+          />
+        ),
+      )}
     </div>
   );
 }
@@ -1174,29 +1267,15 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
   const paced = useNativeChatPacedText(message.id, message.markdown, streaming, rootRef, settledPlan);
   const extension = useChatExtension();
   const hasMarkdown = message.markdown.length > 0;
-  const hasBlocks = !!message.blocks?.some((block) => block.kind !== 'text');
-  const hasReasoning = Boolean(message.reasoning?.trim());
-  const hasTurnDetails = hasReasoning || Boolean(message.toolRun) || hasBlocks;
+  const expandable = hasTurnDetails(message);
   const [turnExpanded, setTurnExpanded] = useState(false);
-  const answerIndex = message.blocks?.reduce((last, block, index) => (block.kind === 'text' ? index : last), -1);
-  const isConnecting = streaming && message.streamingPhase === 'connecting' && !hasMarkdown && !hasReasoning;
-  const turnStatusText = turnStatus(message);
-  const jumpToPrompt = () => {
-    onLeaveEnd();
-    const scroller = rootRef.current?.closest<HTMLElement>('[data-native-chat-scroll]');
-    const target =
-      userMessageId && scroller
-        ? scroller.querySelector<HTMLElement>(`[data-native-chat-message-id="${CSS.escape(userMessageId)}"]`)
-        : null;
-    scrollMessageToTop(target ?? rootRef.current);
-  };
   const actions =
-    !streaming && (hasMarkdown || message.toolRun) ? (
+    !streaming && (hasMarkdown || expandable) ? (
       <div
         data-native-chat-find-skip=""
         data-native-chat-reply-actions=""
         className={cn(
-          'mt-2 -ml-1.25 flex h-5 w-fit items-center gap-1 select-none',
+          '-ml-1.25 flex h-5 w-fit items-center gap-1 select-none',
           !latest &&
             'can-hover:pointer-events-none can-hover:opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 [.group:has(:focus-visible)_&]:pointer-events-auto [.group:has(:focus-visible)_&]:opacity-100',
         )}
@@ -1226,145 +1305,80 @@ const AssistantMessageRow = memo(function AssistantMessageRow({
         ) : (
           <ForkActionButton messageId={message.id} disabled={!canFork} />
         )}
-        <Button
-          variant="plain"
-          type="button"
-          onClick={jumpToPrompt}
-          tooltip
-          aria-label="跳转至对应用户消息"
-          className="text-chat-hint hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <ArrowUp className="size-3.5" />
-        </Button>
+        {userMessageId && (
+          <Button
+            variant="plain"
+            type="button"
+            onClick={(event) =>
+              requestNativeChatMessageReveal(event.currentTarget, userMessageId, { probe: false, focus: event.detail === 0 })
+            }
+            tooltip
+            aria-label="跳转至对应用户消息"
+            className="text-chat-hint hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+          >
+            <ArrowUp className="size-3.5" />
+          </Button>
+        )}
         <MessageTimestamp timestamp={message.timestamp} />
       </div>
     ) : null;
   return (
     <div
       ref={rootRef}
-      data-native-chat-message-id={!streaming && (hasMarkdown || hasTurnDetails) ? message.id : undefined}
+      data-native-chat-message-id={canRevealMessage(message) ? message.id : undefined}
       data-native-chat-message-author="agent"
       className="group text-chat-foreground relative max-w-full text-sm leading-relaxed select-text"
     >
-      <div className={cn('flex flex-col gap-2', turnStatusText && !hasTurnDetails && 'gap-4')}>
-        {isConnecting ? (
-          <SendingStatusLine agent={message.agent} />
-        ) : streaming ? (
-          <WorkingStatus startedAt={message.timestamp} />
-        ) : turnStatusText ? (
-          hasTurnDetails ? (
-            <Button
-              variant="plain"
-              type="button"
-              data-native-chat-turn-status="settled"
-              aria-expanded={turnExpanded}
-              onClick={() => setTurnExpanded((value) => !value)}
-              className="group/timeline-row text-chat-foreground-faint hover:text-chat-foreground focus-visible:ring-ring flex min-h-6 w-fit items-center gap-1 rounded-md text-sm tabular-nums transition-colors focus-visible:ring-2 focus-visible:outline-none"
-            >
-              <span>{turnStatusText}</span>
-              <ChevronRight
-                aria-hidden
-                className={cn(
-                  'size-3.5 shrink-0 opacity-60 transition-all duration-150 group-hover/timeline-row:opacity-100',
-                  turnExpanded && 'rotate-90 opacity-100',
-                )}
-              />
-            </Button>
-          ) : (
-            <div
-              data-native-chat-turn-status="settled"
-              className="text-chat-foreground-faint flex min-h-6 items-center gap-1 text-sm tabular-nums"
-            >
-              <span>{turnStatusText}</span>
-            </div>
-          )
-        ) : null}
-        {hasBlocks && !streaming ? (
-          <>
-            {message.blocks!.map((block, idx) => {
-              if (turnStatusText && !turnExpanded && idx !== answerIndex) return null;
-              if (block.kind === 'reasoning') {
-                return (
-                  <div
-                    key={`blk-r-${idx}`}
-                    data-native-chat-reasoning-inline=""
-                    data-native-chat-message-tone="faint"
-                    className="text-chat-foreground-faint text-sm leading-relaxed"
-                  >
-                    <ChatMarkdown
-                      content={block.text}
-                      workspacePath={message.sourceWorkspacePath}
-                      className="text-chat-foreground-faint text-sm"
-                    />
-                  </div>
-                );
-              }
-              if (block.kind === 'tool-run') {
-                return (
-                  <ToolRunView
-                    key={`blk-t-${idx}`}
-                    run={block.run}
-                    live={false}
-                    sourceWorkspacePath={message.sourceWorkspacePath}
-                  />
-                );
-              }
-              return (
-                <div key={`blk-m-${idx}`}>
-                  <ChatMarkdown
-                    content={block.text}
-                    workspacePath={message.sourceWorkspacePath}
-                    quoteSource
-                    className="text-sm"
-                  />
-                </div>
-              );
-            })}
-            {actions}
-          </>
-        ) : (
-          <>
-            {hasReasoning || message.toolRun ? (
-              <TranscriptDisclosure open={streaming || turnExpanded || !turnStatusText}>
-                <div className="flex flex-col gap-2">
-                  {hasReasoning ? <ReasoningRow reasoning={message.reasoning ?? ''} streaming={streaming} /> : null}
-                  {message.toolRun ? (
-                    <ToolRunView run={message.toolRun} live={streaming} sourceWorkspacePath={message.sourceWorkspacePath} />
-                  ) : null}
-                </div>
-              </TranscriptDisclosure>
-            ) : null}
-            <div>
-              {hasMarkdown
-                ? (extension?.body?.(message) ?? (
-                    <ChatMarkdown
-                      content={paced.text}
-                      streaming={streaming || paced.revealing}
-                      fadeFrom={paced.fadeFrom}
-                      fadeHold={paced.fadeHold}
-                      fadeAnimates={paced.fadeAnimates}
-                      workspacePath={message.sourceWorkspacePath}
-                      quoteSource
-                      className="text-sm"
-                    />
-                  ))
-                : null}
-              {settledPlan && <ConversationPlan id={message.id} />}
-              {message.id.startsWith('orchestration:') && message.id.endsWith(':workflow') && (
-                <ConversationWorkflow id={message.id.slice('orchestration:'.length, -':workflow'.length)} />
-              )}
-              {extension?.message(message)}
+      <div className="flex min-w-0 flex-col gap-[8px]">
+        <div className="@container/turn min-w-0 empty:hidden">
+          <TurnStatusLine
+            message={message}
+            expandable={expandable}
+            expanded={turnExpanded}
+            onToggle={() => {
+              onLeaveEnd();
+              setTurnExpanded((value) => !value);
+            }}
+          />
+          {expandable && (
+            <TranscriptDisclosure open={turnExpanded}>
+              <TurnDetails message={message} onLeaveEnd={onLeaveEnd} />
+            </TranscriptDisclosure>
+          )}
+        </div>
+        <div data-native-chat-turn-body="" className="min-w-0">
+          {hasMarkdown
+            ? (extension?.body?.(message) ?? (
+                <ChatMarkdown
+                  content={paced.text}
+                  streaming={streaming || paced.revealing}
+                  fadeFrom={paced.fadeFrom}
+                  fadeHold={paced.fadeHold}
+                  fadeAnimates={paced.fadeAnimates}
+                  workspacePath={message.sourceWorkspacePath}
+                  quoteSource
+                  className="text-sm"
+                />
+              ))
+            : null}
+          {settledPlan && <ConversationPlan id={message.id} />}
+          {message.id.startsWith('orchestration:') && message.id.endsWith(':workflow') && (
+            <ConversationWorkflow id={message.id.slice('orchestration:'.length, -':workflow'.length)} />
+          )}
+          {extension?.message(message)}
+          {(streaming || actions) && (
+            <div data-native-chat-action-slot="" className="h-[28px] pt-[8px]">
               {actions}
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
 });
 
 function JumpToLatest({ visible, unread, onJump }: { visible: boolean; unread: boolean; onJump: () => void }) {
-  const name = unread ? '有新消息 · 跳到最新消息' : '跳到最新消息';
+  const name = unread ? '有新消息 · 回到最新' : '回到最新';
   return (
     <Button
       variant="plain"
@@ -1553,6 +1567,9 @@ export default function TranscriptContent({
   const messages = useTranscriptMessages(findOpen || showJump, state.messages);
   // Stream patches replace only the current reply. IDs and prompt order change on a pane snapshot.
   const rowKeys = useMemo(() => state.messages.map((message) => message.id), [state.messages]);
+  const revealable = useMemo(() => new Set(state.messages.filter(canRevealMessage).map((item) => item.id)), [state.messages]);
+  const [temporaryPrompt, setTemporaryPrompt] = useState<string | null>(null);
+  const clearTemporary = useCallback(() => setTemporaryPrompt(null), []);
   const reveals = useNativeChatReplyReveals(state.tabId, rowKeys);
   const latestSignature = useMemo(() => {
     const last = messages.at(-1);
@@ -1666,7 +1683,7 @@ export default function TranscriptContent({
     followingRef.current = true;
     setShowJump(false);
     setHasUnread(false);
-    scrollToBottom('smooth');
+    scrollToBottom(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   };
 
   const messagesRef = useRef(messages);
@@ -1684,7 +1701,7 @@ export default function TranscriptContent({
           : null;
       if (!detail?.messageId || detail.found) return;
       const message = messagesRef.current.find((item) => item.id === detail.messageId);
-      if (!message || message.kind === 'harness-switch' || message.streaming) return;
+      if (!message || !canRevealMessage(message)) return;
       detail.found = message.id;
       if (!detail.probe) {
         followingRef.current = false;
@@ -1726,6 +1743,11 @@ export default function TranscriptContent({
         <UserMessageRow
           key={message.id}
           message={message}
+          tabId={state.tabId}
+          quoteAvailable={!!message.replyQuote?.messageId && revealable.has(message.replyQuote.messageId)}
+          temporary={findOpen && !!findQuery.trim() && temporaryPrompt === message.id}
+          onLeaveEnd={detachFromEnd}
+          onClearTemporary={clearTemporary}
           rewindDisabledReason={state.isWorking || state.isStopping || state.loadingHistory ? '聊天空闲时可用' : null}
           onRewind={requestRewind}
         />
@@ -1734,7 +1756,7 @@ export default function TranscriptContent({
     let userMessageId: string | null = null;
     for (let j = idx - 1; j >= 0; j -= 1) {
       const candidate = messages[j];
-      if (candidate && candidate.role === 'user' && candidate.kind !== 'harness-switch') {
+      if (candidate?.role === 'user' && revealable.has(candidate.id)) {
         userMessageId = candidate.id;
         break;
       }
@@ -1757,25 +1779,38 @@ export default function TranscriptContent({
         {state.configWarnings.map((text) => (
           <CodexWarning key={text} text={text} />
         ))}
-        {messages.length > 64 ? (
-          <TranscriptWindow
-            rowKeys={rowKeys}
-            messages={messages}
-            scrollRef={scrollRef}
-            navigation={navigation}
-            following={followingRef}
-            initial={initial}
-            finding={findOpen && !!findQuery.trim()}
-            render={renderMessage}
-          />
-        ) : (
-          messages.map(renderMessage)
-        )}
+        <FindAnchor
+          finding={findOpen && !!findQuery.trim()}
+          scrollRef={scrollRef}
+          navigation={navigation}
+          following={followingRef}
+        >
+          {messages.length > 64 ? (
+            <TranscriptWindow
+              rowKeys={rowKeys}
+              messages={messages}
+              scrollRef={scrollRef}
+              navigation={navigation}
+              initial={initial}
+              temporaryPrompt={findOpen && findQuery.trim() ? temporaryPrompt : null}
+              render={renderMessage}
+            />
+          ) : (
+            messages.map(renderMessage)
+          )}
+        </FindAnchor>
         {failures.map((failure, index) => (
           <TurnNotice key={`failure-${index}`} message={failure.message} detail={failure.detail} />
         ))}
         {state.isWorking && !liveAssistant && liveStartedAt !== undefined ? (
-          <WorkingStatus key="working" startedAt={liveStartedAt} />
+          <div
+            data-native-chat-turn-status="active"
+            className="text-chat-foreground-faint flex min-h-[24px] items-center gap-1.5 text-sm tabular-nums"
+          >
+            <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
+            正在回复
+            <TurnClock startedAt={liveStartedAt} />
+          </div>
         ) : null}
       </div>
     </div>
@@ -1844,6 +1879,8 @@ export default function TranscriptContent({
           transcriptRef={transcriptRef}
           scrollRef={scrollRef}
           detach={detachFromEnd}
+          temporaryPrompt={temporaryPrompt}
+          setTemporaryPrompt={setTemporaryPrompt}
         />
       ) : null}
     </>

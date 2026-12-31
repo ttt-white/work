@@ -24,13 +24,7 @@ const LANDED_MS = 1500;
 const LANDING_FRAMES = 60;
 const landedTimers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 
-function markNativeChatRevealedMessage(
-  root: Element,
-  messageId: string,
-  focus: boolean,
-  request: number,
-  frame = 0,
-): void {
+function markNativeChatRevealedMessage(root: Element, messageId: string, focus: boolean, request: number, frame = 0): void {
   if (latestReveal.get(root) !== request) {
     return;
   }
@@ -41,7 +35,15 @@ function markNativeChatRevealedMessage(
     }
     return;
   }
-  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const behavior = reduced ? 'instant' : 'smooth';
+  const scroll = row.closest<HTMLElement>('[data-native-chat-scroll]');
+  if (scroll && row.offsetHeight > scroll.clientHeight) {
+    // Put the beginning of a long answer below the top inset, including its landing ring.
+    scroll.scrollBy({ top: row.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 24, behavior });
+  } else {
+    row.scrollIntoView({ block: 'center', behavior });
+  }
   row.setAttribute('data-native-chat-reply-landed', '');
   // Keyboard users land on the message; a mouse click keeps the caret in the message box.
   if (focus) {

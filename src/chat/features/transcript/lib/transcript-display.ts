@@ -1,4 +1,4 @@
-import type { ChatMessage, ToolRun } from '../../../types.ts';
+import type { ChatMessage, ToolLine, ToolRun, TranscriptBlock } from '../../../types.ts';
 
 export function formatTime(timestamp: number): string {
   const date = new Date(timestamp);
@@ -35,8 +35,6 @@ export function formatDuration(seconds: number): string {
   return `${hours} 小时 ${minutes % 60} 分 ${rest} 秒`;
 }
 
-const NATIVE_CHAT_USER_MESSAGE_MAX_UNFOLDED_LINES = 8;
-const NATIVE_CHAT_USER_MESSAGE_MAX_UNFOLDED_LENGTH = 600;
 const SKILL_BLOCK_PATTERN = /<skill\s+[^>]*name=["']([^"']+)["'][^>]*>([\s\S]*?)<\/skill>/i;
 
 export function formatUserMessageForDisplay(markdown: string): { display: string; skillName: string | null } {
@@ -56,20 +54,6 @@ export function formatUserMessageForDisplay(markdown: string): { display: string
     display: parts.join('\n\n') || markdown,
     skillName,
   };
-}
-
-export function shouldFoldUserMessage(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  if (trimmed.length > NATIVE_CHAT_USER_MESSAGE_MAX_UNFOLDED_LENGTH) return true;
-  let lines = 1;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    if (trimmed.charCodeAt(i) === 10) {
-      lines += 1;
-      if (lines > NATIVE_CHAT_USER_MESSAGE_MAX_UNFOLDED_LINES) return true;
-    }
-  }
-  return false;
 }
 
 const SEARCH_TOOL_NAMES = new Set(['grep', 'rg', 'ripgrep', 'search', 'glob', 'find', 'find_files', 'ls', 'list_dir']);
@@ -153,14 +137,91 @@ export function firstRealCommandLine(script: string): string {
   return later.length > 0 ? `${compact} …` : compact;
 }
 
-export function turnStatus(message:ChatMessage){
-  const worked = message.workedSeconds;
-  const workedLabel = worked !== undefined ? formatDuration(worked) : null;
-  return workedLabel
-    ? message.failed
-      ? `${workedLabel} 后失败`
-      : message.stopped
-        ? `${workedLabel} 后中断`
-        : `工作了 ${workedLabel}`
-    : null;
+function isTurnDetail(block: TranscriptBlock): block is Exclude<TranscriptBlock, { kind: 'text' }> {
+  return block.kind === 'tool-run'
+    ? block.run.lines.length > 0 || !!block.run.diffs?.length
+    : block.kind === 'reasoning' && !!block.text.trim();
+}
+
+export function hasTurnDetails(message: ChatMessage) {
+  return !!(
+    message.toolRun?.lines.length ||
+    message.toolRun?.diffs?.length ||
+    message.reasoning?.trim() ||
+    message.blocks?.some(isTurnDetail)
+  );
+}
+
+/** Ordered calls and diffs can be missing independently. Fall back once for each. */
+export function turnDetails(message: ChatMessage) {
+  const blocks = message.blocks?.filter(isTurnDetail) ?? [];
+  if (!blocks.length && message.reasoning?.trim()) blocks.push({ kind: 'reasoning', text: message.reasoning });
+  const aggregate = message.toolRun;
+  if (!aggregate?.lines.length && !aggregate?.diffs?.length) return blocks;
+  let last = -1;
+  let lines = aggregate.lines;
+  let diffs = aggregate.diffs;
+  blocks.forEach((block, i) => {
+    if (block.kind !== 'tool-run') return;
+    last = i;
+    if (block.run.lines.length) lines = [];
+    if (block.run.diffs?.length) diffs = undefined;
+  });
+  const block = blocks[last];
+  if (block?.kind !== 'tool-run') {
+    blocks.push({ kind: 'tool-run', run: aggregate });
+  } else if (lines.length || diffs?.length) {
+    const run = { ...block.run };
+    if (lines.length) run.lines = lines;
+    if (diffs?.length) run.diffs = diffs;
+    blocks[last] = { kind: 'tool-run', run };
+  }
+  return blocks;
+}
+
+export function toolOutcome(line: ToolLine) {
+  if (line.lifecycle === 'interrupted') return 'interrupted';
+  if (line.lifecycle === 'failed' || line.isError) return 'failed';
+  return line.lifecycle;
+}
+
+function turnTools(message: ChatMessage) {
+  if (!message.blocks?.length) return message.toolRun?.lines ?? [];
+  return turnDetails(message).flatMap((block) => (block.kind === 'tool-run' ? block.run.lines : []));
+}
+
+export function turnActivity(message: ChatMessage, agent: string) {
+  const lines = turnTools(message);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const tool = lines[i];
+    if (!tool || toolOutcome(tool) !== 'running') continue;
+    const file = (tool.filePath || tool.detail)?.trim().split(/[\\/]/).at(-1) || '文件';
+    if (tool.kind === 'edit') return '正在编辑 ' + file;
+    if (tool.kind === 'read') return '正在读取 ' + file;
+    if (tool.kind === 'run') return '正在运行命令';
+    return '正在搜索';
+  }
+  if (message.streamingPhase === 'connecting' && !message.markdown && !message.reasoning && !lines.length)
+    return '正在连接 ' + agent + '…';
+  return !message.markdown ? '正在思考' : '正在回复';
+}
+
+export function turnStatus(message: ChatMessage) {
+  const lines = turnTools(message);
+  const failed = lines.filter((line) => toolOutcome(line) === 'failed').length;
+  const interrupted = lines.filter((line) => toolOutcome(line) === 'interrupted').length;
+  const outcome = message.failed ? '已失败' : message.stopped || interrupted ? '已中断' : '已完成';
+  const duration = message.workedSeconds === undefined ? '' : ' · ' + formatDuration(message.workedSeconds);
+  const count = lines.length && !failed && !interrupted ? ` · ${lines.length} 次工具调用` : '';
+  const status =
+    message.streaming || !(message.failed || message.stopped || duration || hasTurnDetails(message))
+      ? ''
+      : outcome + duration + count;
+  return {
+    status,
+    failed,
+    interrupted,
+    failureLabel: failed ? ` · ${failed} 个工具失败` : '',
+    interruptedLabel: interrupted ? ` · ${interrupted} 个工具中断` : '',
+  };
 }

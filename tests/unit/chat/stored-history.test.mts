@@ -30,10 +30,11 @@ test('损坏的附件、引用、推理、工具和技能信息不会妨碍显�
       {
         ...after,
         id: '3',
+        markdown: '最后一行',
         toolRun: run,
         blocks: [
           { kind: 'tool-run', run },
-          { kind: 'text', text: '最后一行' },
+          { kind: 'text', text: '已被最终回复替换的流式片段' },
         ],
       },
     ],
@@ -42,6 +43,8 @@ test('损坏的附件、引用、推理、工具和技能信息不会妨碍显�
   assert.deepEqual(messages[0], { ...before, images: [file], pickedSkills: [] });
   assert.deepEqual(messages[1], { ...after, stopped: true });
   assert.deepEqual(messages[2]?.toolRun, run);
+  // 保留原始块供详情使用，搜索只索引当前显示的正文。
+  assert.deepEqual(messages[2]?.blocks?.[1], { kind: 'text', text: '已被最终回复替换的流式片段' });
   assert.deepEqual(
     messages.map(searchRow).flatMap((row) => row.markdown),
     ['之前的消息', '有效回答', '最后一行'],

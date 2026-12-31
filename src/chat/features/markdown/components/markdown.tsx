@@ -2,16 +2,7 @@ import { inlineImage } from '@/chat/features/editor/lib/preview-bytes';
 import { conversationImage, useConversationFolder } from '@/chat/features/files/lib/conversation-files';
 import { Button } from '@/chat/ui/button';
 import { documentLink } from '@/chat/features/markdown/lib/markdown-source';
-import {
-  createContext,
-  isValidElement,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react';
+import { createContext, isValidElement, useContext, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import { defaultUrlTransform, type Components, type ExtraProps, type UrlTransform } from 'react-markdown';
 import { AppService } from '@/mygo';
@@ -37,23 +28,14 @@ import { markdownFileTarget } from '@/chat/features/markdown/lib/markdown-file-t
 export { isLocalRasterImagePath } from '@/chat/features/markdown/lib/markdown-linked-images';
 import { cn } from '@/lib/class-names';
 
-const IS_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
-const CODE_CLIPBOARD_LINE_ENDING_MAX_LENGTH = 256 * 1024;
-
-/** Windows clipboard wants CRLF for copied code, matching Orca's clipboard line endings. */
-function toCodeClipboardText(text: string): string {
-  if (!IS_WINDOWS || text.length > CODE_CLIPBOARD_LINE_ENDING_MAX_LENGTH) return text;
-  return text.replace(/\r?\n/g, '\r\n');
-}
+import { toCodeClipboardText, useChatCopy } from '@/chat/features/transcript/lib/use-chat-copy';
 
 /** Existing words stay opaque when a reply first starts growing. */
 function useWordFadeArmed(fading: boolean): boolean {
   const [armed, setArmed] = useState(false);
+  if (!fading && armed) setArmed(false);
   useEffect(() => {
-    if (!fading) {
-      setArmed(false);
-      return;
-    }
+    if (!fading) return;
     const frame = requestAnimationFrame(() => setArmed(true));
     return () => cancelAnimationFrame(frame);
   }, [fading]);
@@ -105,30 +87,12 @@ function extractText(children: ReactNode): string {
 }
 
 // @protected-copy: preserve code controls used by approval prompts.
-const Measuring = createContext(false);
 export function CodeBlock({ language, children }: { language?: string | undefined; children?: ReactNode }) {
   const code = extractText(children).replace(/\n$/, '');
   const [wrapped, setWrapped] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const measuring = useContext(Measuring);
-  const highlighted = useCodeHighlight(code, measuring ? undefined : language);
-  const timer = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current !== null) window.clearTimeout(timer.current);
-    },
-    [],
-  );
-  const copy = () => {
-    void navigator.clipboard?.writeText(toCodeClipboardText(code)).then(() => {
-      setCopied(true);
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => {
-        timer.current = null;
-        setCopied(false);
-      }, 1500);
-    });
-  };
+  const { copied, copy: copyText } = useChatCopy();
+  const highlighted = useCodeHighlight(code, language);
+  const copy = () => void copyText(toCodeClipboardText(code));
   return (
     <div
       dir="ltr"
@@ -390,10 +354,7 @@ const CHAT_COMPONENTS: Components = {
       </div>
     );
   },
-  img(props) {
-    const measuring = useContext(Measuring);
-    return measuring ? <span className="text-xs">{props.alt}</span> : <ChatMarkdownImage {...props} />;
-  },
+  img: ChatMarkdownImage,
   pre({ children }) {
     if (isValidElement<{ className?: string; children?: ReactNode }>(children)) {
       const className = children.props.className ?? '';
@@ -452,7 +413,6 @@ export function FileMarkdown({
 }
 
 export function ChatMarkdown({
-  measuring = false,
   content,
   className,
   streaming = false,
@@ -462,7 +422,6 @@ export function ChatMarkdown({
   quoteSource = false,
   workspacePath,
 }: {
-  measuring?: boolean;
   content: string;
   className?: string | undefined;
   streaming?: boolean | undefined;
@@ -482,46 +441,42 @@ export function ChatMarkdown({
   }
   void hadWordFade;
   return (
-    <Measuring.Provider value={measuring}>
-      <MarkdownWorkspace.Provider value={workspacePath}>
-        <div
-          className={cn('native-chat-markdown text-sm leading-relaxed', className)}
-          data-word-fade={wordFadeArmed ? '' : undefined}
-          data-block-fade={wordFadeArmed && streaming ? '' : undefined}
-          data-native-chat-quote-source={quoteSource ? '' : undefined}
-        >
-          {blocks.map((block, index) => {
-            // Only blocks reaching into the fade window or a held selection fade; earlier ones
-            // stay memoized and plain.
-            const blockEnd = block.start + block.text.length;
-            const held = fadeHold !== undefined && fadeHold.from < blockEnd && fadeHold.to > block.start;
-            // A held block the window has passed keeps one value, so its memo holds.
-            const blockFadeFrom =
-              fadeFrom !== undefined && (fadeFrom < blockEnd || held)
-                ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
-                : undefined;
-            const displayed = repaired && index === blocks.length - 1 ? repaired : block;
-            return (
-              <MemoizedMarkdown
-                key={block.start}
-                block={displayed.tree ? displayed : undefined}
-                remarkPlugins={quoteSource && isMyGo() ? IMAGE_REMARK_PLUGINS : REMARK_PLUGINS}
-                rehypePlugins={EMPTY_REHYPE_PLUGINS}
-                fadeFrom={blockFadeFrom}
-                fadeSettled={!held && index < blocks.length - 1}
-                fadeBase={block.start}
-                {...(held && fadeHold
-                  ? { fadeHoldFrom: fadeHold.from - block.start, fadeHoldTo: fadeHold.to - block.start }
-                  : {})}
-                components={CHAT_COMPONENTS}
-                urlTransform={chatUrlTransform}
-              >
-                {markdownBlockContent(displayed)}
-              </MemoizedMarkdown>
-            );
-          })}
-        </div>
-      </MarkdownWorkspace.Provider>
-    </Measuring.Provider>
+    <MarkdownWorkspace.Provider value={workspacePath}>
+      <div
+        className={cn('native-chat-markdown text-sm leading-relaxed', className)}
+        data-word-fade={wordFadeArmed ? '' : undefined}
+        data-block-fade={wordFadeArmed && streaming ? '' : undefined}
+        data-native-chat-quote-source={quoteSource ? '' : undefined}
+      >
+        {blocks.map((block, index) => {
+          // Only blocks reaching into the fade window or a held selection fade; earlier ones
+          // stay memoized and plain.
+          const blockEnd = block.start + block.text.length;
+          const held = fadeHold !== undefined && fadeHold.from < blockEnd && fadeHold.to > block.start;
+          // A held block the window has passed keeps one value, so its memo holds.
+          const blockFadeFrom =
+            fadeFrom !== undefined && (fadeFrom < blockEnd || held)
+              ? Math.min(block.text.length, Math.max(0, fadeFrom - block.start))
+              : undefined;
+          const displayed = repaired && index === blocks.length - 1 ? repaired : block;
+          return (
+            <MemoizedMarkdown
+              key={block.start}
+              block={displayed.tree ? displayed : undefined}
+              remarkPlugins={quoteSource && isMyGo() ? IMAGE_REMARK_PLUGINS : REMARK_PLUGINS}
+              rehypePlugins={EMPTY_REHYPE_PLUGINS}
+              fadeFrom={blockFadeFrom}
+              fadeSettled={!held && index < blocks.length - 1}
+              fadeBase={block.start}
+              {...(held && fadeHold ? { fadeHoldFrom: fadeHold.from - block.start, fadeHoldTo: fadeHold.to - block.start } : {})}
+              components={CHAT_COMPONENTS}
+              urlTransform={chatUrlTransform}
+            >
+              {markdownBlockContent(displayed)}
+            </MemoizedMarkdown>
+          );
+        })}
+      </div>
+    </MarkdownWorkspace.Provider>
   );
 }

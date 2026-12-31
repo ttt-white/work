@@ -1,5 +1,5 @@
-import {fold,foldedQuery} from './transcript-fold.ts';
-const SKIP = '.sr-only, [hidden], [data-native-chat-find-skip]';
+import { fold, foldedQuery } from './transcript-fold.ts';
+const SKIP = '.sr-only, [hidden], .native-chat-disclosure[inert], [data-native-chat-find-skip]';
 const JOIN = 'code, [data-word-group]';
 
 function appendRanges(nodes: Text[], query: string, ranges: Range[]) {
@@ -38,8 +38,12 @@ export function transcriptFindRanges(column: HTMLElement, input: string): Range[
   const walker = column.ownerDocument.createTreeWalker(column, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
-      return parent && !parent.closest(SKIP) && parent.checkVisibility?.({ visibilityProperty: true }) !== false &&
-        (node.textContent?.trim() || parent.closest(JOIN)) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      return parent &&
+        !parent.closest(SKIP) &&
+        parent.checkVisibility?.({ visibilityProperty: true }) !== false &&
+        (node.textContent?.trim() || parent.closest(JOIN))
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_REJECT;
     },
   });
   const ranges: Range[] = [];
@@ -71,7 +75,10 @@ export function paintTranscriptFind(key: symbol, matches?: Range[], active?: Ran
     for (const range of group.matches) all.add(range);
     if (group.active) selected.add(group.active);
   }
-  for (const [name, highlight] of [['native-chat-find-match', all], ['native-chat-find-active-match', selected]] as const) {
+  for (const [name, highlight] of [
+    ['native-chat-find-match', all],
+    ['native-chat-find-active-match', selected],
+  ] as const) {
     if (highlight.size) CSS.highlights.set(name, highlight);
     else CSS.highlights.delete(name);
   }

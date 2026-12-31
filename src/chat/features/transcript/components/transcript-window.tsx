@@ -50,13 +50,15 @@ function restorePosition({ scrollRef, navigation }: Viewport, { id, offset }: Re
     ? scroll.scrollTop + row.getBoundingClientRect().top - scroll.getBoundingClientRect().top
     : navigation.current?.top(id);
   if (top === undefined) return false;
-  scroll.scrollTop = top + offset;
+  // A temporary search expansion can be many viewports taller than its preview.
+  // Restoring an offset past the new row would land several turns away.
+  scroll.scrollTop = row && offset >= row.getBoundingClientRect().height ? top - 24 : top + offset;
   return true;
 }
 
 // Preserve the reading anchor if the find bar changes the viewport.
 type AnchorProps = Viewport & { finding: boolean; children: ReactNode };
-class FindAnchor extends Component<AnchorProps, Record<string, never>, ReadingPosition | null> {
+export class FindAnchor extends Component<AnchorProps, Record<string, never>, ReadingPosition | null> {
   override getSnapshotBeforeUpdate(previous: AnchorProps) {
     return previous.finding !== this.props.finding ? capturePosition(this.props) : null;
   }
@@ -98,32 +100,35 @@ export function TranscriptWindow({
   rowKeys,
   scrollRef,
   navigation,
-  following,
   initial,
-  finding,
+  temporaryPrompt,
   render,
-}: Viewport & {
+}: Omit<Viewport, 'following'> & {
   messages: readonly ChatMessage[];
   rowKeys: readonly string[];
   initial: ReadingPosition | null;
-  finding: boolean;
+  temporaryPrompt: string | null;
   render: (message: ChatMessage, index: number) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(40);
+  const pendingCenter = useRef<number | undefined>(undefined);
   const [focused, setFocused] = useState<string>();
   const indexes = useMemo(() => new Map(rowKeys.map((id, i) => [id, i])), [rowKeys]);
+  // The expanded row must stay mounted while the virtualizer measures its new
+  // height. A match near the end may already be beyond the old overscan range.
   const active = focused ? indexes.get(focused) : undefined;
+  const matched = temporaryPrompt ? indexes.get(temporaryPrompt) : undefined;
   const rangeExtractor = useCallback(
     (range: Range) => {
       const visible = defaultRangeExtractor(range);
-      if (active !== undefined && !visible.includes(active)) {
-        if (active < range.startIndex) visible.unshift(active);
-        else visible.push(active);
+      if (active === undefined && matched === undefined) return visible;
+      for (const index of [active, matched]) {
+        if (index !== undefined && !visible.includes(index)) visible.push(index);
       }
-      return visible;
+      return visible.sort((a, b) => a - b);
     },
-    [active],
+    [active, matched],
   );
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: messages.length,
@@ -137,6 +142,9 @@ export function TranscriptWindow({
     },
     overscan: 6,
     useAnimationFrameWithResizeObserver: true,
+    // A row may fold and re-open between ResizeObserver delivery and its frame.
+    // The queued entry can then be stale and shift an already positioned match.
+    measureElement: (element) => element.offsetHeight,
     gap: 16,
     scrollMargin: margin,
     scrollPaddingStart: 24,
@@ -163,12 +171,20 @@ export function TranscriptWindow({
     observer.observe(container.parentElement ?? container);
     return () => observer.disconnect();
   }, [scrollRef]);
+  useLayoutEffect(() => {
+    if (matched === undefined) return;
+    // Commit the new size before find scrolls to a range past the old row end.
+    // Waiting for the next ResizeObserver frame would compensate the same delta twice.
+    const row = root.current?.querySelector<HTMLElement>('[data-index="' + matched + '"]');
+    if (row) virtual.resizeItem(matched, row.offsetHeight);
+  }, [matched, virtual]);
   useImperativeHandle(
     navigation,
     () => ({
       reveal(id, edge) {
         const index = indexes.get(id);
         if (index === undefined) return false;
+        pendingCenter.current = edge === 'center' ? index : undefined;
         virtual.scrollToIndex(index, { align: edge });
         return true;
       },
@@ -180,40 +196,45 @@ export function TranscriptWindow({
     [indexes, virtual],
   );
   const rows = virtual.getVirtualItems();
+  useLayoutEffect(() => {
+    // Find and reply jumps only need the row mounted. Once their target exists,
+    // a later virtualizer correction to the row center would undo the exact jump.
+    if (pendingCenter.current === undefined || !rows.some((row) => row.index === pendingCenter.current)) return;
+    pendingCenter.current = undefined;
+    virtual.cancelScroll();
+  }, [rows, virtual]);
   const total = virtual.getTotalSize();
   return (
-    <FindAnchor finding={finding} scrollRef={scrollRef} navigation={navigation} following={following}>
-      <div
-        ref={root}
-        data-native-chat-window=""
-        style={{ minHeight: total }}
-        className="relative w-full"
-        onFocusCapture={(event) =>
-          setFocused(event.target.closest<HTMLElement>('[data-native-chat-row-key]')?.dataset['nativeChatRowKey'])
-        }
-        onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
-        }}
-      >
-        {rows.map((row, position) => {
-          const previous = rows[position - 1]?.end ?? margin;
-          const message = messages[row.index]!;
-          return (
-            <Fragment key={message.id}>
-              <div aria-hidden style={{ height: Math.max(0, row.start - previous) }} />
-              <div
-                ref={virtual.measureElement}
-                data-index={row.index}
-                data-native-chat-row-key={message.id}
-                className="flow-root w-full"
-              >
-                {render(message, row.index)}
-              </div>
-            </Fragment>
-          );
-        })}
-        <div aria-hidden style={{ height: Math.max(0, total - ((rows.at(-1)?.end ?? margin) - margin)) }} />
-      </div>
-    </FindAnchor>
+    <div
+      ref={root}
+      data-native-chat-window=""
+      style={{ minHeight: total }}
+      className="relative w-full"
+      onFocusCapture={(event) =>
+        setFocused(event.target.closest<HTMLElement>('[data-native-chat-row-key]')?.dataset['nativeChatRowKey'])
+      }
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
+      }}
+    >
+      {rows.map((row, position) => {
+        const previous = rows[position - 1]?.end ?? margin;
+        const message = messages[row.index]!;
+        return (
+          <Fragment key={message.id}>
+            <div aria-hidden style={{ height: Math.max(0, row.start - previous) }} />
+            <div
+              ref={virtual.measureElement}
+              data-index={row.index}
+              data-native-chat-row-key={message.id}
+              className="flow-root w-full"
+            >
+              {render(message, row.index)}
+            </div>
+          </Fragment>
+        );
+      })}
+      <div aria-hidden style={{ height: Math.max(0, total - ((rows.at(-1)?.end ?? margin) - margin)) }} />
+    </div>
   );
 }

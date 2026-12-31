@@ -26,10 +26,11 @@ import {
   X,
 } from 'lucide-react';
 
-import { ContextMenu, copyTextToClipboard, type ContextMenuItem, type ContextMenuState } from '@/chat/shared/components/context-menu';
+import { ContextMenu, type ContextMenuItem, type ContextMenuState } from '@/chat/shared/components/context-menu';
 import { agentLabel } from '@/chat/features/agents/lib/option-copy';
 import { formatNativeChatQuote } from '@/chat/features/composer/lib/quote';
 import { useKeyboardBindings } from '@/chat/shared/lib/use-keyboard-bindings';
+import { copyChatText, toCodeClipboardText } from '../lib/use-chat-copy';
 import { useChat, useShellActions } from '@/chat/store';
 import type { ChatMessage } from '@/chat/types';
 import { Button } from '@/chat/ui/button';
@@ -136,7 +137,6 @@ function EmptyState() {
 }
 
 const IS_MAC_PLATFORM = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
-const CODE_CLIPBOARD_LINE_ENDING_MAX_LENGTH = 256 * 1024;
 
 function opensNativeEditableMenu(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -162,14 +162,6 @@ function menuPointMissesSelection(x: number, y: number): boolean {
   return !selection.getRangeAt(0).isPointInRange(caret.offsetNode, caret.offset);
 }
 
-function toCodeClipboardText(text: string): string {
-  return typeof navigator !== 'undefined' &&
-    /Windows/i.test(navigator.userAgent) &&
-    text.length <= CODE_CLIPBOARD_LINE_ENDING_MAX_LENGTH
-    ? text.replace(/\r?\n/g, '\r\n')
-    : text;
-}
-
 export function Transcript() {
   const extension = useChatExtension();
   const {
@@ -177,6 +169,7 @@ export function Transcript() {
   } = useKeyboardBindings();
   const { state, actions } = useChat();
   const shellActions = useShellActions();
+  const copyTextToClipboard = (text: string) => void copyChatText(text, shellActions.notifyToast);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const transcriptRef = useRef<HTMLDivElement>(null);

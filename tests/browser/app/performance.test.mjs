@@ -27,7 +27,7 @@ async function history(t, size, disableWorker = false) {
       messages[5].reasoning = '未展开的秘密';
       messages[Math.floor(size / 2)].markdown = '“WayPoint”';
       messages[size - 1].markdown = '**WAYPOINT**';
-      messages[6].markdown = '可见内容\n\n'.repeat(15) + '不应查到的隐藏尾部';
+      messages[6].markdown = '可见内容\n\n'.repeat(15) + '折叠提问末尾';
       if (size >= 100) {
         for (let i = 20; i < 44; i += 2)
           messages[i].markdown = (i % 4 === 0 ? '可见候选\n\n' : '') + '描述\n\n'.repeat(16) + '隐藏候选 可见候选';
@@ -93,7 +93,7 @@ for (const fallback of [false, true])
     await field.fill('"waypoint"');
     await status('1/1');
     await active('m500');
-    for (const term of ['未展开的秘密', 'hidden.example', '不应查到的隐藏尾部']) {
+    for (const term of ['未展开的秘密', 'hidden.example']) {
       await field.fill('waypoint');
       await page.waitForFunction(() =>
         document.querySelector('[data-native-chat-find-bar] [aria-live]')?.textContent.endsWith('/3'),
@@ -101,6 +101,15 @@ for (const fallback of [false, true])
       await field.fill(term);
       await status('无结果');
     }
+    await field.fill('折叠提问末尾');
+    await status('1/1');
+    await active('m6');
+    await page.locator('[data-native-chat-row-key="m6"] [data-native-chat-user-message-fold-toggle="collapse"]').waitFor();
+    await field.fill('waypoint');
+    await page.waitForFunction(() =>
+      document.querySelector('[data-native-chat-find-bar] [aria-live]')?.textContent.endsWith('/3'),
+    );
+    await page.locator('[data-native-chat-user-message-fold-toggle="collapse"]').waitFor({ state: 'detached' });
     const top = () => page.locator('[data-native-chat-scroll]').evaluate((el) => el.scrollTop);
     const before = await top();
     await field.press('Escape');
@@ -109,19 +118,28 @@ for (const fallback of [false, true])
     assert.ok(await editor.evaluate((el) => el === document.activeElement));
   });
 
-test('folded prompts are measured in batches and clipped tails are excluded', async (t) => {
+test('find indexes folded prompts and opens only the active hidden match', async (t) => {
   const { page, field, status, active } = await history(t, 1000);
   await field.fill('可见候选');
-  await status('7/7');
+  await status('19/19');
   await active('m61');
   await field.press('Enter');
-  await status('1/7');
+  await status('1/19');
   await active('m20');
   await field.press('Enter');
-  await status('2/7');
-  await active('m24');
+  await status('2/19');
+  await active('m20');
+  const expanded = page.locator('[data-native-chat-user-message-fold-toggle="collapse"]');
+  await expanded.waitFor();
+  assert.equal(await expanded.count(), 1);
+  await field.press('Enter');
+  await status('3/19');
+  await active('m22');
+  assert.equal(await expanded.count(), 1);
   await field.fill('隐藏候选');
-  await status('无结果');
+  await page.waitForFunction(() =>
+    document.querySelector('[data-native-chat-find-bar] [aria-live]')?.textContent.endsWith('/12'),
+  );
   await field.fill('可见候选');
   await field.fill('waypoint');
   await page.waitForFunction(() => document.querySelector('[data-native-chat-find-bar] [aria-live]')?.textContent.endsWith('/3'));
