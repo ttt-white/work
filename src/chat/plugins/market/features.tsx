@@ -159,7 +159,7 @@ export function PluginFeatures({
           const mode = panelFrame(item, page);
           description =
             mode === 'native'
-              ? '独立原生程序 · 首次打开需授权'
+              ? '独立原生程序 · 打开即可使用'
               : mode === 'declarative'
                 ? '声明式 · 内置组件'
                 : mode === 'react'

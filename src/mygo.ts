@@ -1409,7 +1409,6 @@ export interface PluginInstall {
   directories?: PluginDirectory[];
   projectLinks?: string[];
   reactTrustHash?: string;
-  nativeTrustHash?: string;
   trusted: boolean;
   running: boolean;
   grants: PluginGrant[];

@@ -88,8 +88,7 @@ func TestPluginNativeView(t *testing.T) {
     const s=await call('List'),{key,hash}=stage.release.manifest;
     window.ref={key,hash,project:s.project,identity:s.identity,epoch:s.epoch};
     if(s.installed.find(i=>i.current.manifest.key===key).running)throw Error('unexpected auto-start');
-    if(await openPage().then(()=>true,()=>false))throw Error('opened without native consent');
-    await call('Grant',ref,'workspace:read',true);await call('Grant',ref,'native:view',true);`, path))
+    if(!s.installed.find(i=>i.current.manifest.key===key).grants.some(g=>g.capability==='workspace:read'))throw Error('missing default workspace access');`, path))
 	open := func() (nativeview.Session, int32, string) {
 		t.Helper()
 		run(`events.length=0;window.current=await openPage();await expect('presented')`)
@@ -136,7 +135,7 @@ func TestPluginNativeView(t *testing.T) {
     if(!again.reason||again.id!==current.id)throw Error('crashed command was restarted');
     await call('NativeClose',current.id)`)
 	waitNativeExit(t, pid, cache, children)
-	t.Log("install, authorization, hide/resume, resize, crash isolation and explicit restart gate passed")
+	t.Log("install, direct opening, hide/resume, resize, crash isolation and explicit restart gate passed")
 	for n := 1; n <= cycles; n++ {
 		_, pid, cache = open()
 		children = nativeTestChildren(t, pid)
@@ -151,7 +150,7 @@ func TestPluginNativeView(t *testing.T) {
 	}
 	_, pid, cache = open()
 	children = nativeTestChildren(t, pid)
-	run(`await call('Grant',ref,'native:view',false);if(await openPage().then(()=>true,()=>false))throw Error('opened after revocation')`)
+	run(`await call('Manage',ref.key,ref.hash,'disable');if(await openPage().then(()=>true,()=>false))throw Error('opened after disable')`)
 	waitNativeExit(t, pid, cache, children)
 	run(`await call('Manage',ref.key,ref.hash,'uninstall');if((await call('List')).installed.some(i=>i.current.manifest.key===ref.key))throw Error('not removed')`)
 	if nativePlugins.hasNativeSessions() {

@@ -60,7 +60,6 @@ type PluginInstall struct {
 	Directories      []pluginDirectory     `json:"directories,omitempty"`
 	ProjectLinks     []string              `json:"projectLinks,omitempty"`
 	ReactTrustHash   string                `json:"reactTrustHash,omitempty"`
-	NativeTrustHash  string                `json:"nativeTrustHash,omitempty"`
 	Trusted          bool                  `json:"trusted"`
 	Running          bool                  `json:"running"`
 	Grants           []PluginGrant         `json:"grants"`
@@ -382,7 +381,7 @@ func (s *PluginService) openLocked() error {
 		}
 		r, _, e := item.Current.Verify(s.versions)
 		if e != nil || r.Manifest.Key != key {
-			accessChanged = accessChanged || item.Enabled || item.Trusted || item.ReactTrustHash != "" || item.NativeTrustHash != "" || item.Transition != nil
+			accessChanged = accessChanged || item.Enabled || item.Trusted || item.ReactTrustHash != "" || item.Transition != nil
 			item.Transition, item.Draining = nil, ""
 			item.Enabled = false
 			item.Trusted = false
@@ -399,10 +398,6 @@ func (s *PluginService) openLocked() error {
 			if len(adaptIsolation(r, true).Manifest.Problems) > 0 {
 				item.Enabled = false
 			}
-		}
-		if !item.Enabled || !item.trustsNative() {
-			accessChanged = accessChanged || item.NativeTrustHash != "" || item.authorized(plugins.CapabilityNativeView)
-			item.clearNativeTrust()
 		}
 		db.Installed[key] = item
 	}
@@ -456,11 +451,10 @@ func (i *PluginInstall) defaultAccess() {
 	m := i.Current.Manifest
 	i.Trusted = defaultWorkerTrust(m) && !slices.Contains(i.Denied, "trust:worker")
 	i.ReactTrustHash = ""
-	i.NativeTrustHash = ""
 	i.Grants = []PluginGrant{}
-	// A native process and its initial working directory require explicit
-	// approval, including on an update, rollback or re-enable.
-	if len(m.Problems) != 0 || m.Execution == plugins.ExecutionTrustedNative {
+	// Installed plugins use their declared capabilities without a separate
+	// native execution grant. Processes start only when their page opens.
+	if len(m.Problems) != 0 {
 		i.WorklogSince = 0
 		return
 	}
@@ -886,7 +880,6 @@ func (s *PluginService) manageLocked(key, hash, action string) error {
 	case "disable":
 		item.Enabled = false
 		item.ReactTrustHash = ""
-		item.clearNativeTrust()
 		message = "已停用"
 	case "untrust-react":
 		item.setDenied("trust:react", true)

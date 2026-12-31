@@ -99,11 +99,10 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability string, al
 		db.Installed[ref.Key] = i
 		return s.commitLocked(db, ref.Key, message, !allow)
 	}
-	native := capability == plugins.CapabilityNativeView && i.Current.Manifest.Execution == plugins.ExecutionTrustedNative
-	if (!native && !pluginGlobalCapability(capability)) || !i.has(capability) {
+	if !pluginGlobalCapability(capability) || !i.has(capability) {
 		return errors.New("不能永久授予此权限")
 	}
-	if allow && i.authorized(capability) && (!native || i.trustsNative()) {
+	if allow && i.authorized(capability) {
 		return nil
 	}
 	previous := len(i.Grants)
@@ -116,14 +115,6 @@ func (s *PluginService) grantLocked(id int, ref PluginRef, capability string, al
 	if allow {
 		i.Grants = append(i.Grants, PluginGrant{Capability: capability})
 		message = "已统一授权 Work 已加入及以后加入的全部项目 "
-	}
-	if native {
-		i.NativeTrustHash = ""
-		message = "已撤销此版本的原生执行权限 "
-		if allow {
-			i.NativeTrustHash = ref.Hash
-			message = "已授权此版本的原生程序在本机运行 "
-		}
 	}
 	db := s.nextLocked()
 	db.Installed[ref.Key] = i

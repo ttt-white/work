@@ -17,7 +17,7 @@ import (
 )
 
 // Exercise the actual production desktop chunks. Only installation uses a Go
-// binding directly; navigation, authorization and closure go through Work UI.
+// binding directly; navigation, direct opening and closure go through Work UI.
 func TestPluginNativePage(t *testing.T) {
 	dist, plugin := os.Getenv("WORK_PLUGIN_DIST"), os.Getenv("WORK_NATIVE_PLUGIN_DIST")
 	if dist == "" || plugin == "" {
@@ -73,7 +73,6 @@ if (self === top) {
   };
   const list = async () => (await mygo.call('PluginService.List')).installed.find(i => i.current.manifest.key===window.key);
   const rail = () => $('[data-app-rail-item="panel:'+window.key+'/'+window.panel+'"]');
-  const consent = '[data-plugin-review="native"]';
   const close = () => $('[aria-label="关闭 '+window.titleName+'"]');
   `+script+`})()`)
 		if err != nil {
@@ -107,23 +106,17 @@ if (self === top) {
     if(!packageIcon.startsWith('data:image/png;base64,') || decoded.naturalWidth<16 || image().getBoundingClientRect().width<14)
       throw Error('Rail did not display package artwork');
   }
-  const before=performance.now();
-  rail().click();
-  await until(() => button(consent,'信任并运行'));
   const initial=await list();
-  if(initial.running || initial.nativeTrustHash || initial.grants.length) throw Error('Unexpected default authorization');
-  return {installed:key,title:window.titleName,packageIcon:!!window.packageIcon,consentMilliseconds:performance.now()-before};`)
-	run(`
+  if(initial.running) throw Error('Install auto-started native code');
   const start=performance.now();
-  $(consent+' [role=checkbox]').click();
-  await until(() => $(consent+' [aria-checked=true]'));
-  button(consent,'信任并运行').click();
+  rail().click();
   await until(() => framesShown.length > 0);
+  if($('[data-plugin-review="native"]')) throw Error('Unexpected native authorization screen');
   const shown=performance.now()-start;
   const app=await list();
-  if(!app.grants.some(g=>g.capability==='workspace:read')) throw Error('Missing workspace grant');
+  if(!app.grants.some(g=>g.capability==='workspace:read')) throw Error('Missing default workspace access');
   const box=$('[data-native-plugin-view]').getBoundingClientRect();
-  if(!app.running || app.nativeTrustHash!==window.hash || box.width < 500 || box.height < 200 || $('#plugin-page iframe')) throw Error('Missing native content area');
+  if(!app.running || box.width < 500 || box.height < 200 || $('#plugin-page iframe')) throw Error('Missing native content area');
   $('[data-app-rail-item=workspaces]').click();
   await until(() => !$('#plugin-page'));
   if(!(await list()).running) throw Error('Leaving the page stopped the child');
@@ -204,13 +197,16 @@ if (self === top) {
   if(window.packageIcon) await until(() => matchesIcon('[data-plugin-details] header'));
   // Radix Tabs commits a primary mouse down, not an isolated synthetic click.
   button('[data-plugin-details]','权限').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));
-  await until(() => button('[data-plugin-details]','撤销原生运行授权'));
-  button('[data-plugin-details]','撤销原生运行授权').click();
-  await until(async () => !(await list()).nativeTrustHash);
+  await until(() => $('[data-plugin-details]').textContent.includes('打开页面时运行'));
+  if(button('[data-plugin-details]','撤销原生运行授权')) throw Error('Unexpected native grant action');
+  await mygo.call('PluginService.Manage',key,window.hash,'disable');
+  if((await list()).running) throw Error('Disable left native code running');
+  await mygo.call('PluginService.Manage',key,window.hash,'enable');
+  await until(rail);
   rail().click();
-  await until(() => button(consent,'信任并运行'));
-  if((await list()).running || issues.length) throw Error('Revocation or renderer error: '+JSON.stringify(issues));
+  await until(() => new Set(framesShown).size===3);
+  if(issues.length) throw Error('Renderer error: '+JSON.stringify(issues));
   await mygo.call('PluginService.Manage',key,window.hash,'uninstall');
   await until(() => !rail());
-  return 'confirmed close, revoked trust, verified fresh consent and uninstalled';`)
+  return 'confirmed close, disabled, reopened without authorization and uninstalled';`)
 }

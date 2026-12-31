@@ -84,15 +84,6 @@ export function hasReactUI(manifest: Manifest) {
 export function trustsReact(install: PluginInstall) {
   return !!install.reactTrustHash && install.reactTrustHash === install.current.manifest.hash;
 }
-export function trustsNative(install: PluginInstall) {
-  const { manifest } = install.current;
-  return (
-    manifest.execution === 'trusted-native' &&
-    !!install.nativeTrustHash &&
-    install.nativeTrustHash === manifest.hash &&
-    hasAuthorization(install, 'native:view')
-  );
-}
 export const versionKey = (m: Manifest) => m.key + '@' + m.hash;
 export const contributionKey = (m: Manifest, c: Contribution) => m.key + '/' + c.id;
 // A digest identifies the bytes, not the publisher or the update channel.

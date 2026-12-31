@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -55,18 +54,6 @@ type pluginNativeView struct {
 	revision                       atomic.Uint64
 	retired                        atomic.Bool
 	notifications                  *rate.Limiter
-}
-
-func (i PluginInstall) trustsNative() bool {
-	m := i.Current.Manifest
-	return m.Execution == plugins.ExecutionTrustedNative && i.NativeTrustHash != "" && i.NativeTrustHash == m.Hash && i.authorized(plugins.CapabilityNativeView)
-}
-
-func (i *PluginInstall) clearNativeTrust() {
-	i.NativeTrustHash = ""
-	if slices.Contains(i.Grants, PluginGrant{Capability: plugins.CapabilityNativeView}) {
-		i.Grants = slices.DeleteFunc(slices.Clone(i.Grants), func(g PluginGrant) bool { return g.Capability == plugins.CapabilityNativeView })
-	}
 }
 
 func (s *PluginService) hasNativeSessions() bool {
@@ -119,7 +106,7 @@ func (s *PluginService) stopNativeLocked(match func(*pluginNativeView) bool) {
 			delete(s.nativeViews, id)
 			v.retired.Store(true)
 			if v.view != nil && !s.closed {
-				// A permission may have been revoked in another window. The
+				// The plugin may have been disabled in another window. The
 				// originating page must not be left with a dead session handle.
 				v.signal(v.scope, "closed", "原生插件会话已关闭")
 			}
@@ -177,8 +164,8 @@ func (s *PluginService) nativeAccessLocked(id int, ref PluginRef, panel string) 
 		return scope, i, err
 	}
 	c, err := i.Current.Manifest.FindAsset("leftSidebar", panel)
-	if err != nil || c.Frame != plugins.FrameNative || !i.trustsNative() {
-		return scope, i, errors.New("请先授权此版本的原生程序在本机运行")
+	if err != nil || c.Frame != plugins.FrameNative || i.Current.Manifest.Execution != plugins.ExecutionTrustedNative || !i.has(plugins.CapabilityNativeView) {
+		return scope, i, errors.New("插件未声明可用的原生页面")
 	}
 	if !i.featureEnabled("leftSidebar", panel) {
 		return scope, i, errPluginFeatureDisabled
@@ -421,7 +408,7 @@ func (s *PluginService) nativeEvent(v *pluginNativeView, e nativeview.Event) {
 		i := s.db.Installed[v.key]
 		s.mu.Unlock()
 		var p struct{ Title, Body string }
-		if i.trustsNative() && i.has("notifications:show") && len(e.Message) <= 32<<10 && json.Unmarshal([]byte(e.Message), &p) == nil {
+		if i.Current.Manifest.Execution == plugins.ExecutionTrustedNative && i.has("notifications:show") && len(e.Message) <= 32<<10 && json.Unmarshal([]byte(e.Message), &p) == nil {
 			_, _ = showPluginNotification(s.ctx, i, workerText(p.Title, 253), workerText(p.Body, 1021))
 		}
 		return

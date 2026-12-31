@@ -46,7 +46,7 @@ func nativePluginFixture(t *testing.T, content string) plugins.Source {
 	return plugins.Source{Kind: "folder", Path: root}
 }
 
-func TestNativePluginIconBeforeTrust(t *testing.T) {
+func TestNativePluginIconBeforeOpen(t *testing.T) {
 	s := pluginTestService(t)
 	src := nativePluginFixture(t, "sample")
 	manifest := filepath.Join(src.Path, "work-plugin.json")
@@ -90,30 +90,39 @@ func TestNativePluginIconBeforeTrust(t *testing.T) {
 	if _, err := s.asset(m.Key, strings.Repeat("0", 64), "panelIcon", "demo"); err == nil {
 		t.Fatal("accepted stale digest")
 	}
-	if i := s.db.Installed[m.Key]; i.trustsNative() || len(i.Grants) != 0 || s.hasNativeSessions() {
-		t.Fatal("artwork changed runtime authorization")
+	if i := s.db.Installed[m.Key]; !i.authorized("workspace:read") || s.hasNativeSessions() {
+		t.Fatal("artwork started native runtime")
 	}
 }
 
-func TestNativePluginTrust(t *testing.T) {
+func TestNativePluginDirectAccess(t *testing.T) {
 	s := pluginTestService(t)
 	first := pluginInstallSource(t, s, nativePluginFixture(t, "original"))
 	ref := pluginTestRef(s, 3, first.Manifest.Key)
-	if i := s.db.Installed[ref.Key]; i.trustsNative() || i.Trusted || i.trustsReact() || len(i.Grants) != 0 || s.app.hasRunningWork() {
-		t.Fatal("install started or trusted native code")
+	if i := s.db.Installed[ref.Key]; i.Trusted || i.trustsReact() || !i.authorized("workspace:read") || s.app.hasRunningWork() {
+		t.Fatal("install started native code or inherited unrelated trust")
 	}
-	if _, _, err := s.nativeAccessLocked(3, ref, "demo"); err == nil {
-		t.Fatal("unapproved access")
+	if _, _, err := s.nativeAccessLocked(3, ref, "demo"); err != nil {
+		t.Fatal("page requires an execution grant", err)
 	}
-	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, true); err != nil {
+	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, true); err == nil {
+		t.Fatal("native execution must not use the grant API")
+	}
+	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, false); err == nil {
+		t.Fatal("native execution revocation must not use the grant API")
+	}
+	if err := s.grantLocked(3, ref, "workspace:read", false); err != nil {
 		t.Fatal(err)
+	}
+	if _, i, err := s.nativeAccessLocked(3, ref, "demo"); err != nil || i.authorized("workspace:read") {
+		t.Fatal("workspace refusal blocked native page access", err)
 	}
 	s.loaded = false
 	if err := s.openLocked(); err != nil {
 		t.Fatal(err)
 	}
 	if _, i, err := s.nativeAccessLocked(3, ref, "demo"); err != nil || i.authorized("workspace:read") {
-		t.Fatal("native trust and workspace grants were not independent", err)
+		t.Fatal("direct page access or workspace refusal was not preserved on reload", err)
 	}
 	if _, err := s.methodsLocked(3, ref, "leftSidebar", "demo", "native-frame-test"); err == nil {
 		t.Fatal("native page attached as web frame")
@@ -134,19 +143,16 @@ func TestNativePluginTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := pluginInstallSource(t, s, first.Source)
-	if first.Manifest.Hash == second.Manifest.Hash || s.hasNativeSessions() || s.db.Installed[ref.Key].trustsNative() {
-		t.Fatal("update inherited old process or trust")
+	if s.db.Installed[ref.Key].authorized("workspace:read") {
+		t.Fatal("update restored workspace access")
 	}
-	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, true); err == nil {
-		t.Fatal("stale approval accepted")
+	if first.Manifest.Hash == second.Manifest.Hash || s.hasNativeSessions() {
+		t.Fatal("update inherited old process")
+	}
+	if _, _, err := s.nativeAccessLocked(3, ref, "demo"); err == nil {
+		t.Fatal("stale package access accepted")
 	}
 	if err := s.manageLocked(ref.Key, second.Manifest.Hash, "rollback"); err != nil {
-		t.Fatal(err)
-	}
-	if s.db.Installed[ref.Key].trustsNative() {
-		t.Fatal("rollback restored trust")
-	}
-	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, true); err != nil {
 		t.Fatal(err)
 	}
 	v, i, _, err := s.reserveNativeLocked(3, nil, ref, "demo", "page")
@@ -172,9 +178,6 @@ func TestNativePluginLifecycle(t *testing.T) {
 	s := pluginTestService(t)
 	r := pluginInstallSource(t, s, nativePluginFixture(t, "fixture"))
 	ref := pluginTestRef(s, 3, r.Manifest.Key)
-	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, true); err != nil {
-		t.Fatal(err)
-	}
 	reserve := func(window int, ref PluginRef, instance string) *pluginNativeView {
 		t.Helper()
 		v, _, _, err := s.reserveNativeLocked(window, nil, ref, "demo", instance)
@@ -229,7 +232,17 @@ func TestNativePluginLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	reserve(3, ref, "main")
-	if err := s.grantLocked(3, ref, plugins.CapabilityNativeView, false); err != nil || len(s.nativeViews) != 0 || s.db.Installed[ref.Key].trustsNative() {
-		t.Fatal("revocation did not stop runtime", err)
+	if err := s.manageLocked(ref.Key, ref.Hash, "disable"); err != nil || len(s.nativeViews) != 0 {
+		t.Fatal("disable did not stop runtime", err)
 	}
+	if _, _, err := s.nativeAccessLocked(3, ref, "demo"); err == nil {
+		t.Fatal("disabled plugin opened")
+	}
+	if err := s.manageLocked(ref.Key, ref.Hash, "enable"); err != nil {
+		t.Fatal(err)
+	}
+	if s.hasNativeSessions() {
+		t.Fatal("enable auto-started native code")
+	}
+	reserve(3, ref, "main")
 }

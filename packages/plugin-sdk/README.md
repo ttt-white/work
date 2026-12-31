@@ -615,6 +615,6 @@ Worker 固定注册 `work.mcp.<服务ID>.<工具名>`。TypeScript 可使用 `MC
 
 要在左侧菜单和已安装插件的列表、详情中显示自带图标，在面板声明中设置 `"icon": "icon.png"`，并把 16 至 512 像素的正方形 PNG 放在 `src/icon.png`（最大 128 KiB）。宿主只读取当前安装包中已校验的图片，无需运行插件。也可以选择内置图标名。
 
-macOS Apple 芯片专用。使用 [native/sdk.ts](native/sdk.ts) 的 `NativePlugin` 和 `NativeManifest` 声明两个文件。程序由插件自己编译、签名，放入 `src/runtime/darwin-arm64/`，资源放入 `src/resources/`。在插件的构建脚本中从 `work-plugin/native/build.mjs` 导入 `buildNative`，传入项目绝对路径，生成平铺的 `dist/`。原生入口不用 React、Node Worker 或网页开发模板。安装不会启动程序。首次打开左侧菜单时授权，包内容变化后重新授权。原生进程拥有本机用户的文件和系统访问权限，宿主不提供操作系统沙箱。
+macOS Apple 芯片专用。使用 [native/sdk.ts](native/sdk.ts) 的 `NativePlugin` 和 `NativeManifest` 声明两个文件。程序由插件自己编译、签名，放入 `src/runtime/darwin-arm64/`，资源放入 `src/resources/`。在插件的构建脚本中从 `work-plugin/native/build.mjs` 导入 `buildNative`，传入项目绝对路径，生成平铺的 `dist/`。原生入口不用 React、Node Worker 或网页开发模板。安装不会启动程序。打开左侧菜单时直接启动，无需单独的宿主运行授权。更新会清理旧实例，并在重新打开页面时校验和运行新包。原生进程拥有本机用户的文件和系统访问权限，宿主不提供操作系统沙箱。
 
 宿主以 `--work-native-v0 <服务名>` 启动进程。标准输入输出专用于 [二进制控制协议](native/Wire.swift)，日志写标准错误。尺寸、鼠标和光标使用左上原点的逻辑点，按比例换成实际像素。使用 [transport.h](native/include/transport.h) 与 [transport.c](native/transport.c) 打开服务，GPU 完成写入后发送 BGRA IOSurface 和尺寸代次。等待相应的 `release` 再复用帧。隐藏时停止提交，恢复时重绘。收到 `close` 或管道 EOF 要清理子进程并退出。正常结束前返回 `ended`。只在收到 `requestAccessibility` 时返回可见文本。宿主对 `notification` 单独检查通知权限。

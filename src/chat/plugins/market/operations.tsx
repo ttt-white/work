@@ -33,7 +33,7 @@ function InstallFrom({ ops }: { ops: Props['ops'] }) {
       <DialogHeader>
         <DialogTitle className="pr-6 text-base leading-snug font-semibold wrap-anywhere">安装插件</DialogTitle>
         <DialogDescription className="text-muted-foreground text-[13px] leading-5 wrap-anywhere">
-          安装后默认启用，可运行的 Worker 自动启动。原生页面首次打开时单独授权。
+          安装后默认启用，可运行的 Worker 自动启动。原生程序在打开页面时启动。
         </DialogDescription>
       </DialogHeader>
       <form

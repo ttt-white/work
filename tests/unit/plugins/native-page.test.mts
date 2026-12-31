@@ -1,20 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PluginNativeRect, PluginNativeSession, PluginSnapshot } from '../../../src/mygo.ts';
-import {
-  featureItems,
-  leftSidebarPanels,
-  pendingPluginGrants,
-  rightSidebarPanels,
-  trustsNative,
-} from '../../../src/chat/plugins/model.ts';
+import { featureItems, leftSidebarPanels, pendingPluginGrants, rightSidebarPanels } from '../../../src/chat/plugins/model.ts';
 import { intersection } from '../../../src/chat/plugins/panels/native-geometry.ts';
 import { nativeSession } from '../../../src/chat/plugins/panels/native-session.ts';
 
 const scope = { key: 'local.example', hash: 'version1', identity: 'project1', project: '/one', epoch: '1' };
 const rect = { x: 60, y: 40, width: 600, height: 400, occlusions: [] };
 
-test('原生页面只提供左侧入口，统一授权、Worker 信任和旧包哈希均不能启动它', () => {
+test('原生页面只提供左侧入口，无需额外原生运行授权', () => {
   const manifest = {
     key: scope.key,
     hash: scope.hash,
@@ -34,13 +28,6 @@ test('原生页面只提供左侧入口，统一授权、Worker 信任和旧包�
   assert.equal(rightSidebarPanels(snapshot).length, 0);
   assert.equal(leftSidebarPanels(snapshot).length, 1);
   assert.deepEqual(pendingPluginGrants(install), ['workspace:read']);
-  assert.equal(trustsNative(install), false);
-  install.nativeTrustHash = scope.hash;
-  assert.equal(trustsNative(install), false);
-  install.grants.push({ capability: 'native:view' });
-  assert.equal(trustsNative(install), true);
-  manifest.hash = 'version2';
-  assert.equal(trustsNative(install), false);
 });
 
 test('浮层只裁切内容区内的交叠区域，贴边工具栏不遮住画面', () => {

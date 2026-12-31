@@ -108,10 +108,7 @@ func TestTerminalPerformance(t *testing.T) {
 		eval(`const stage=await call('Inspect',{kind:'folder',path:` + string(path) + `},'','');
  const m=stage.release.manifest;await call('Install',stage.id,true);
  const page=()=>q('[data-app-rail-item="panel:'+m.key+'/terminal"]');await until(page);page().click();
- await until(()=>q('[data-plugin-review=native]'));
- q('[data-plugin-review=native] [role=checkbox]').click();
- await until(()=>q('[data-plugin-review=native] [aria-checked=true]'));
- [...document.querySelectorAll('[data-plugin-review=native] button')].find(b=>b.textContent.trim()==='信任并运行').click();
+ if(q('[data-plugin-review=native]')) throw Error('Unexpected native authorization screen');
  await until(()=>q('[data-native-plugin-view]'));return true;`)
 		waitNative(t, 12*time.Second, func() bool {
 			nativePlugins.mu.Lock()
