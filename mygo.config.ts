@@ -33,6 +33,8 @@ export default defineConfig(({ command }) => ({
   // The native updater reads icon.png from the deployed resources.
   resourcesExclude: [
     '*/icon.go',
+    // The menu bar template is embedded in the Go binary by resources/icon.go.
+    'tray.png',
     ...(command === 'build' && !embed ? [] : ['*/frontend.zip']),
     // Optional testing runtimes are distributed separately from the application.
     '**/work-testing',
