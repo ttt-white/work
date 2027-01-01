@@ -17,12 +17,12 @@ import { PluginStatus } from './card-chips';
 import { PluginMark } from './market-artwork';
 import type { PluginListEntry as Entry } from './market';
 import { themeChoice } from '../appearance/theme-choice';
-import type { Run } from './details';
+import type { RunMarketOperation } from './market-operation';
 export type CatalogCardHandlers = {
   openEntry: (key: string, logs?: boolean) => void;
   inspect: (release: Release, oneClick?: boolean) => void;
   confirm: (entry: Entry, mode: 'rollback' | 'uninstall') => void;
-  run: Run;
+  run: RunMarketOperation;
   copy: (value: string, success: string) => void;
   failedKey: string;
   failure: string;

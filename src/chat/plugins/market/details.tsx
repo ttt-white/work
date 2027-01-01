@@ -33,7 +33,6 @@ import {
   trustsReact,
 } from '../model';
 
-export type Run = (work: () => Promise<unknown>) => void;
 export function Permissions({ manifest: m }: { manifest: Manifest }) {
   return (
     <div className="flex flex-col gap-2 text-xs">

@@ -2705,6 +2705,117 @@ test('小窗遵守隐藏插件偏好，隐藏后仍可从设置打开，导航�
   await page.locator('[data-plugins-page]').waitFor({ state: 'detached' });
 });
 
+test('安装检查期间切换菜单后继续安装，返回共享忙碌状态且完成时不改变当前菜单', async (t) => {
+  const { page, rail, byName } = await open(t, { bundles: [sample] });
+  await page.evaluate(() => {
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (method, args, opts) => {
+      const result = await call(method, args, opts);
+      if (method === 'PluginService.Inspect')
+        await new Promise((resolve) => {
+          window.resumeInspect = resolve;
+        });
+      return result;
+    };
+  });
+  await rail.click();
+  await byName('安装 示例扩展').click();
+  await page.waitForFunction(() => !!window.resumeInspect);
+  const workspaces = page.locator('[data-app-rail-item=workspaces]');
+  await workspaces.click();
+  await page.locator('[data-plugins-page]').waitFor({ state: 'detached' });
+  await rail.click();
+  const install = byName('安装 示例扩展');
+  assert.equal(await install.isDisabled(), true);
+  assert.match(await install.innerText(), /正在安装/);
+  await install.evaluate((button) => button.click());
+  assert.equal(await page.evaluate(() => window.calls.filter(([method]) => method === 'PluginService.Inspect').length), 1);
+  await workspaces.click();
+  await page.evaluate(() => window.resumeInspect());
+  await page.waitForFunction(() => window.pluginState.installed.some((i) => i.current.manifest.key === 'local.sample'));
+  assert.equal(await workspaces.getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('[data-plugins-page]').count(), 0);
+  assert.equal(
+    await page.evaluate(() => window.calls.some(([method, , ok]) => method === 'PluginService.Install' && !ok)),
+    false,
+  );
+  await rail.click();
+  await page.locator('[data-plugin-key="local.sample"]').getByRole('switch', { name: '禁用 示例扩展' }).waitFor();
+});
+
+test('离开插件菜单后安装失败仍可查看错误并重试', async (t) => {
+  const { page, rail, byName } = await open(t, { bundles: [sample] });
+  await page.evaluate(() => {
+    window.installError = '模拟磁盘写入失败';
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (method, args, opts) => {
+      if (method === 'PluginService.Install' && args[1] && !window.resumeInstall)
+        await new Promise((resolve) => {
+          window.resumeInstall = resolve;
+        });
+      return call(method, args, opts);
+    };
+  });
+  await rail.click();
+  await byName('安装 示例扩展').click();
+  await page.waitForFunction(() => !!window.resumeInstall);
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  await page.evaluate(() => window.resumeInstall());
+  await page.waitForFunction(() => window.calls.some(([method, , ok]) => method === 'PluginService.Install' && ok));
+  await rail.click();
+  await page.getByText('模拟磁盘写入失败', { exact: true }).first().waitFor();
+  await page.evaluate(() => (window.installError = ''));
+  await byName('安装 示例扩展').click();
+  await page.locator('[data-plugin-key="local.sample"]').getByRole('switch', { name: '禁用 示例扩展' }).waitFor();
+});
+
+for (const invalidation of ['服务断开', '项目切换']) {
+  test('离开插件菜单后' + invalidation + '仍会丢弃失效的安装检查', async (t) => {
+    const { page, rail, byName } = await open(t, { bundles: [sample] });
+    await page.evaluate(() => {
+      const call = window.mygo.callWith;
+      window.mygo.callWith = async (method, args, opts) => {
+        const result = await call(method, args, opts);
+        if (method === 'PluginService.Inspect')
+          await new Promise((resolve) => {
+            window.resumeInspect = resolve;
+          });
+        return result;
+      };
+    });
+    await rail.click();
+    await byName('安装 示例扩展').click();
+    await page.waitForFunction(() => !!window.resumeInspect);
+    await page.locator('[data-app-rail-item=workspaces]').click();
+    await page.locator('[data-plugins-page]').waitFor({ state: 'detached' });
+    if (invalidation === '服务断开') {
+      await page.evaluate(() => {
+        window.pluginListError = '连接中断';
+        window.emitPlugin('plugins-changed', true);
+      });
+      // Let the failed refresh reach subscribers before restoring the same scope.
+      await rail.click();
+      await page.getByText('暂时只读').waitFor();
+      await page.locator('[data-app-rail-item=workspaces]').click();
+      await page.evaluate(() => {
+        window.pluginListError = '';
+        window.emitPlugin('plugins-changed', true);
+      });
+    } else {
+      await openWorkspace(page, 'beta');
+      await page.waitForFunction(() => window.pluginState.project === '/beta');
+    }
+    await page.evaluate(() => window.resumeInspect());
+    await page.waitForFunction(() => window.calls.some(([method, , ok]) => method === 'PluginService.Install' && ok === false));
+    assert.equal(
+      await page.evaluate(() => window.calls.some(([method, , ok]) => method === 'PluginService.Install' && ok)),
+      false,
+    );
+    await rail.click();
+    assert.equal(await byName('安装 示例扩展').isEnabled(), true);
+  });
+}
+
 test('离线只读期间丢弃在途安装，重连后不会自动提交', async (t) => {
   const { page, rail, byName } = await open(t, { bundles: [sample] });
   await page.evaluate(() => {
@@ -3756,6 +3867,49 @@ test('全部更新直接显示进度且无需审核，失败保留旧版并继�
   await byName('回滚').click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   assert.deepEqual(await versions(), ['1.0.0', '2.0.0']);
+});
+
+test('全部更新切换菜单后继续处理后续插件，设置与侧栏共享更新进度', async (t) => {
+  const other = structuredClone(sample);
+  other.manifest.key = 'local.other';
+  other.manifest.name = '第二个示例';
+  const { page, rail, byName } = await open(t, { packages: [sample, other], withTask: false });
+  await page.evaluate(() => {
+    for (const entry of window.pluginState.installed) {
+      entry.update = structuredClone(entry.current);
+      entry.update.manifest.version = '2.0.0';
+      entry.update.manifest.hash += '-v2';
+    }
+    window.bulkInspections = [];
+    const call = window.mygo.callWith;
+    window.mygo.callWith = async (method, args, opts) => {
+      const result = await call(method, args, opts);
+      if (method === 'PluginService.Inspect') await new Promise((resolve) => window.bulkInspections.push(resolve));
+      return result;
+    };
+    window.emitPlugin('plugins-changed', true);
+  });
+  await rail.click();
+  await byName('全部更新').click();
+  await page.waitForFunction(() => window.bulkInspections.length === 1);
+  await page.locator('[data-app-rail-item=account]').click();
+  await page.locator('[data-settings-nav=plugins]').click();
+  const settings = page.locator('[data-settings-section=plugins]');
+  assert.equal(await settings.getByRole('button', { name: '正在更新 1/2' }).isDisabled(), true);
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  await page.evaluate(() => window.bulkInspections[0]());
+  await page.waitForFunction(() => window.bulkInspections.length === 2);
+  await rail.click();
+  assert.equal(await byName('正在更新 2/2').isDisabled(), true);
+  await page.locator('[data-app-rail-item=workspaces]').click();
+  await page.evaluate(() => window.bulkInspections[1]());
+  await page.waitForFunction(() => window.pluginState.installed.every((i) => i.current.manifest.version === '2.0.0'));
+  await rail.click();
+  await byName('全部更新').waitFor({ state: 'detached' });
+  assert.equal(
+    await page.evaluate(() => window.calls.filter(([method, , ok]) => method === 'PluginService.Install' && ok).length),
+    2,
+  );
 });
 
 test('全部更新检查期间服务断开会丢弃未提交的更新，恢复后不会自动安装', async (t) => {

@@ -116,16 +116,17 @@ func (s *AppService) setupWindowCloseFor(platform string) {
 			s.showBackgroundWindows()
 		}
 	})
-	if platform == "windows" || platform == "linux" {
-		tray, err := mygo.NewTray(mygo.TrayOptions{ID: "work", Icon: resources.Icon, ToolTip: appName, Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "打开 " + appName, Click: func(*mygo.MenuItem, *mygo.Window) { s.showBackgroundWindows() }},
-			mygo.Separator(),
-			{Label: "退出 " + appName, Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-		})})
+	if platform == "darwin" || platform == "windows" || platform == "linux" {
+		icon := resources.Icon
+		if platform == "darwin" {
+			icon = resources.TrayIcon
+		}
+		tray, err := mygo.NewTray(mygo.TrayOptions{ID: "work", Icon: icon, IconIsTemplate: platform == "darwin", ToolTip: appName, Menu: s.trayMenu()})
 		if err != nil {
 			log.Print("无法创建 Work 托盘：", err)
 		} else {
 			s.windowClose.tray = tray
+			tray.OnMenuWillOpen(func() { tray.SetMenu(s.trayMenu()) })
 		}
 	}
 }

@@ -190,7 +190,7 @@ export function PluginSDKDialog({ ops, snapshot }: Props) {
           <Button
             size="sm"
             disabled={busy}
-            onClick={() => run(() => check(source('development', '', '', absoluteFilePath(folder, 'src'))))}
+            onClick={() => run((operation) => check(operation, source('development', '', '', absoluteFilePath(folder, 'src'))))}
           >
             加载插件
           </Button>

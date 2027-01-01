@@ -5,6 +5,7 @@ import { pluginError, refreshPlugins } from '../client';
 import { themeChoice } from '../appearance/theme-choice';
 import type { PluginListEntry as Entry } from './market';
 import type { CatalogCardHandlers } from './cards';
+import { clearMarketOperationError, runMarketOperation, useMarketOperation, type MarketOperation } from './market-operation';
 
 type Mode = 'git' | 'local-path' | 'sources' | 'development' | 'sdk' | 'uninstall' | 'rollback';
 export function useMarketOperations(
@@ -16,20 +17,10 @@ export function useMarketOperations(
   const actions = useShellActions();
   const [mode, setMode] = useState<Mode | null>(null);
   const [target, select] = useState<Entry>();
-  const [failedKey, setFailedKey] = useState('');
-  const staged = useRef('');
   const session = useRef(0);
-  const [updateProgress, setUpdateProgress] = useState<{ current: number; total: number } | null>(null);
-  const [error, fail] = useState('');
-  const [busyKey, mark] = useState<string | null>(null);
-  const pending = useRef(false);
-  function discard() {
-    const id = staged.current;
-    staged.current = '';
-    if (id) void PluginService.install(id, false).catch(() => {});
-  }
-  // A read-only copy can keep the list and its scroll position. An approval
-  // or an inspection in progress must never resume after a disconnect.
+  const { busyKey, error, failedKey, updateProgress } = useMarketOperation();
+  // Navigation only detaches view callbacks. The shared operation separately
+  // invalidates inspections when the service disconnects or its scope changes.
   const closePrevious = useEffectEvent(() => {
     if (mode) show(null);
   });
@@ -38,35 +29,17 @@ export function useMarketOperations(
     closePrevious();
     return () => {
       session.current = active + 1;
-      discard();
     };
   }, [snapshot?.project, snapshot?.identity, snapshot?.epoch]);
   function show(next: Mode | null) {
-    fail('');
-    setFailedKey('');
+    clearMarketOperationError();
     setMode(next);
     if (!next) {
-      discard();
       select(undefined);
     }
   }
-  function run(work: () => Promise<unknown>, key = '') {
-    if (!snapshot || pending.current) return;
-    pending.current = true;
-    mark(key);
-    fail('');
-    setFailedKey('');
-    void Promise.resolve()
-      .then(work)
-      .then(() => refreshPlugins())
-      .catch((e) => {
-        setFailedKey(key);
-        fail(pluginError(e));
-      })
-      .finally(() => {
-        pending.current = false;
-        mark(null);
-      });
+  function run(work: (operation: MarketOperation) => Promise<unknown>, key = '') {
+    runMarketOperation(snapshot, work, key);
   }
   async function applyAppearance({ manifest }: Release) {
     const mode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
@@ -86,26 +59,25 @@ export function useMarketOperations(
       actions.notifyToast('未能切换外观 · ' + pluginError(e));
     }
   }
-  async function check(src: Source, key = '', hash = '', oneClick = false) {
+  async function check(operation: MarketOperation, src: Source, key = '', hash = '', oneClick = false) {
+    if (!operation.isCurrent()) return;
     const started = session.current;
     const next = await PluginService.inspect(src, key, hash);
-    staged.current = next.id;
-    if (started !== session.current) {
-      discard();
-      return;
+    let staged = next.id;
+    try {
+      if (!operation.isCurrent()) return;
+      const m = next.release.manifest;
+      if (m.problems.length) throw new Error(m.problems.join('；'));
+      staged = '';
+      await PluginService.install(next.id, true);
+      if (!operation.isCurrent()) return;
+      if (!next.replaces && m.execution === 'data') await applyAppearance(next.release);
+      if (!operation.isCurrent() || started !== session.current) return;
+      show(null);
+      if (!next.replaces && !oneClick) installed(m.key);
+    } finally {
+      if (staged) await PluginService.install(staged, false).catch(() => {});
     }
-    const m = next.release.manifest;
-    if (m.problems.length) {
-      discard();
-      throw new Error(m.problems.join('；'));
-    }
-    staged.current = '';
-    await PluginService.install(next.id, true);
-    if (started !== session.current) return;
-    if (!next.replaces && m.execution === 'data') await applyAppearance(next.release);
-    if (started !== session.current) return;
-    show(null);
-    if (!next.replaces && !oneClick) installed(m.key);
   }
   const handlers: CatalogCardHandlers = {
     openEntry,
@@ -118,7 +90,8 @@ export function useMarketOperations(
     busyKey: busyKey ?? '',
     checking: !!snapshot?.checking,
     active: snapshot?.selected ?? {},
-    inspect: (r, oneClick) => run(() => check(r.source, r.manifest.key, r.manifest.hash, oneClick), r.manifest.key),
+    inspect: (r, oneClick) =>
+      run((operation) => check(operation, r.source, r.manifest.key, r.manifest.hash, oneClick), r.manifest.key),
     confirm: (entry, mode) => {
       select(entry);
       show(mode);
@@ -131,59 +104,51 @@ export function useMarketOperations(
   };
   function updateAll(entries: Entry[]) {
     const updates = entries.flatMap((e) => e.installed?.update ?? []);
-    if (!snapshot || pending.current || !updates.length) return;
-    const started = session.current;
-    run(async () => {
+    if (!snapshot || !updates.length) return;
+    run(async (operation) => {
       const failures: string[] = [];
       let firstFailure = '';
-      try {
-        for (const [index, release] of updates.entries()) {
-          if (started !== session.current) return;
-          const m = release.manifest;
-          mark(m.key);
-          setUpdateProgress({ current: index + 1, total: updates.length });
-          try {
-            const next = await PluginService.inspect(release.source, m.key, m.hash);
-            staged.current = next.id;
-            if (started !== session.current) {
-              discard();
-              return;
-            }
-            if (!next.replaces || next.release.manifest.problems.length)
-              throw new Error(next.release.manifest.problems.join('；') || '插件已移除，请刷新后重试');
-            staged.current = '';
-            await PluginService.install(next.id, true);
-          } catch (e) {
-            const id = staged.current;
-            staged.current = '';
-            if (id) await PluginService.install(id, false).catch(() => {});
-            if (started !== session.current) return;
-            firstFailure ||= m.key;
-            failures.push(m.name + '：' + pluginError(e));
-          }
-          const current = await refreshPlugins();
-          if (
-            !current ||
-            current.project !== snapshot.project ||
-            current.identity !== snapshot.identity ||
-            current.epoch !== snapshot.epoch
-          )
-            return;
+      for (const [index, release] of updates.entries()) {
+        if (!operation.isCurrent()) return;
+        const m = release.manifest;
+        operation.update({ busyKey: m.key, updateProgress: { current: index + 1, total: updates.length } });
+        let staged = '';
+        try {
+          const next = await PluginService.inspect(release.source, m.key, m.hash);
+          staged = next.id;
+          if (!operation.isCurrent()) return;
+          if (!next.replaces || next.release.manifest.problems.length)
+            throw new Error(next.release.manifest.problems.join('；') || '插件已移除，请刷新后重试');
+          staged = '';
+          await PluginService.install(next.id, true);
+        } catch (e) {
+          if (!operation.isCurrent()) return;
+          firstFailure ||= m.key;
+          failures.push(m.name + '：' + pluginError(e));
+        } finally {
+          if (staged) await PluginService.install(staged, false).catch(() => {});
         }
-        if (started === session.current && failures.length) {
-          setFailedKey(firstFailure);
-          fail(failures.join('；'));
-        }
-      } finally {
-        setUpdateProgress(null);
+        const current = await refreshPlugins();
+        if (
+          !current ||
+          current.project !== snapshot.project ||
+          current.identity !== snapshot.identity ||
+          current.epoch !== snapshot.epoch
+        )
+          return;
+      }
+      if (failures.length) {
+        operation.update({ failedKey: firstFailure, error: failures.join('；') });
       }
     });
   }
   function manage() {
     if (!target || (mode !== 'uninstall' && mode !== 'rollback')) return;
     const m = target.row.release.manifest;
+    const started = session.current;
     run(async () => {
       await PluginService.manage(m.key, m.hash, mode);
+      if (started !== session.current) return;
       show(null);
       if (mode === 'uninstall') removed(m.key);
     }, m.key);

@@ -266,3 +266,30 @@ func TestWorkCatalogSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestTrayManifestRequiresApplicationWorkerCommands(t *testing.T) {
+	const raw = `{"manifestVersion":0,"pluginApi":0,"id":"tray","name":"Tray","version":"1.0.0","execution":"trusted-worker","main":"worker.mjs","engines":{"work":">=0.1.0"},"service":{"scope":"application","protocol":0},"contributes":{"commands":[{"id":"listen.start","title":"Start"}],"trayItems":[{"id":"start","title":"Start","command":"listen.start","defaultEnabled":false}]}}`
+	for _, tc := range []struct {
+		name, raw string
+		valid     bool
+	}{
+		{"valid", raw, true},
+		{"ordinary worker", strings.Replace(raw, `"service":{"scope":"application","protocol":0},`, "", 1), false},
+		{"missing command", strings.Replace(raw, `"command":"listen.start"`, `"command":"other.start"`, 1), false},
+		{"host action", strings.Replace(raw, `"id":"listen.start","title":"Start"`, `"id":"listen.start","title":"Start","action":"view.tasks"`, 1), false},
+		{"invalid default", strings.Replace(raw, `"defaultEnabled":false`, `"defaultEnabled":null`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, e := Parse(&Tree{Files: map[string][]byte{"work-plugin.json": []byte(tc.raw), "worker.mjs": []byte("export function activate(){}")}}, "local")
+			if (e == nil) != tc.valid {
+				t.Fatal(m, e)
+			}
+			if e == nil {
+				c, _ := m.Find("trayItems", "start")
+				if c.DefaultEnabled == nil || *c.DefaultEnabled {
+					t.Fatal(c)
+				}
+			}
+		})
+	}
+}

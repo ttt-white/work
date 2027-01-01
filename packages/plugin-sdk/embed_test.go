@@ -57,9 +57,13 @@ func unpack(t *testing.T) string {
 		t.Fatal(err)
 	}
 	kit := filepath.Join(tmp, "work-plugin")
-	var pkg struct{ Name, Version string }
-	meta, err := os.ReadFile(filepath.Join(kit, "package.json"))
-	if err != nil || json.Unmarshal(meta, &pkg) != nil || pkg.Version != protocol.Engine() || name != pkg.Name+"-"+pkg.Version+".zip" {
+	var pkg, source struct{ Name, Version string }
+	meta, err := os.ReadFile("package.json")
+	if err != nil || json.Unmarshal(meta, &source) != nil || source.Version == "" {
+		t.Fatal("invalid source package.json", err)
+	}
+	meta, err = os.ReadFile(filepath.Join(kit, "package.json"))
+	if err != nil || json.Unmarshal(meta, &pkg) != nil || pkg != source || name != pkg.Name+"-"+pkg.Version+".zip" {
 		t.Fatal("archive name should track package.json", name, err)
 	}
 	return kit

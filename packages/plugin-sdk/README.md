@@ -618,3 +618,25 @@ Worker 固定注册 `work.mcp.<服务ID>.<工具名>`。TypeScript 可使用 `MC
 macOS Apple 芯片专用。使用 [native/sdk.ts](native/sdk.ts) 的 `NativePlugin` 和 `NativeManifest` 声明两个文件。程序由插件自己编译、签名，放入 `src/runtime/darwin-arm64/`，资源放入 `src/resources/`。在插件的构建脚本中从 `work-plugin/native/build.mjs` 导入 `buildNative`，传入项目绝对路径，生成平铺的 `dist/`。原生入口不用 React、Node Worker 或网页开发模板。安装不会启动程序。打开左侧菜单时直接启动，无需单独的宿主运行授权。更新会清理旧实例，并在重新打开页面时校验和运行新包。原生进程拥有本机用户的文件和系统访问权限，宿主不提供操作系统沙箱。
 
 宿主以 `--work-native-v0 <服务名>` 启动进程。标准输入输出专用于 [二进制控制协议](native/Wire.swift)，日志写标准错误。尺寸、鼠标和光标使用左上原点的逻辑点，按比例换成实际像素。使用 [transport.h](native/include/transport.h) 与 [transport.c](native/transport.c) 打开服务，GPU 完成写入后发送 BGRA IOSurface 和尺寸代次。等待相应的 `release` 再复用帧。隐藏时停止提交，恢复时重绘。收到 `close` 或管道 EOF 要清理子进程并退出。正常结束前返回 `ended`。只在收到 `requestAccessibility` 时返回可见文本。宿主对 `notification` 单独检查通知权限。
+
+## 菜单栏与托盘扩展
+
+应用级可信 Worker（`service: { scope: "application", protocol: 0 }`）可通过 `contributes.trayItems` 声明菜单：
+
+```json
+{
+  "commands": [{ "id": "listen.start", "title": "启动监听" }],
+  "trayItems": [{ "id": "listen-start", "title": "启动监听", "command": "listen.start", "defaultEnabled": true }]
+}
+```
+
+以上两组条目均放在 `contributes` 下；命令还须在 `activate` 中使用 `work.commands.register` 注册。
+macOS 使用 Work 菜单栏图标，Windows/Linux 使用同一套托盘菜单；每个插件独立显示为子菜单。
+在 Worker 中先检查 `work.host.has('tray.update')`，再调用
+`work.host.call('tray.update', { id: 'listen-start', title: '未监听 · 启动监听', enabled: true, visible: true, checked: false, tooltip: '当前账号' })`。
+该接口只合并已声明条目的指定字段，不能添加条目、修改命令或绕过逐项开关。标题限 128 字符，提示限 256 字符。
+宿主点击时复核安装版本、功能开关、可见性、Worker 身份和注册命令，同一 Worker 的菜单命令执行期间禁止重复点击。
+Worker 停止或异常后清除动态状态并禁用菜单；停用或卸载插件后移除菜单。命令错误写入插件日志，并在子菜单中反馈。
+
+菜单状态应由后台服务主动推送，避免打开菜单时读取消息全集或执行慢查询。启动和停止使用独立固定命令，过渡期间禁用操作。
+应用服务应实现 `service.onDrain` 取消在途操作并等待子进程退出，使用 `service.status` 报告尚未完成的工作。

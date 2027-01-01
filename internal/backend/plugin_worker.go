@@ -47,6 +47,10 @@ type workerPacket struct {
 	Params, Value                                        json.RawMessage
 }
 type pluginWorker struct {
+	tray          map[string]PluginTrayUpdate // guarded by owner.mu
+	trayBusy      bool
+	trayError     string
+	commands      map[string]bool
 	ready         chan struct{}
 	activationErr error
 	serviceEvents map[string]bool
@@ -325,6 +329,7 @@ func (s *PluginService) stopLocked(key string) {
 		w.cancel()
 		s.logLocked(key, "Worker 已停止")
 	}
+	s.refreshTrayLocked()
 }
 func (s *PluginService) StopWorker(ctx context.Context, key, hash string) error {
 	if _, err := s.caller(ctx); err != nil {
@@ -499,10 +504,20 @@ func (s *PluginService) activateWorker(w *pluginWorker, ref PluginRef, i PluginI
 	serviceInfo := s.serviceInfo(current.Manifest)
 	s.mu.Unlock()
 	granted := slices.DeleteFunc(slices.Clone(current.Manifest.Capabilities), func(c string) bool { return strings.HasSuffix(c, ":read") && !latest.granted(w.scope, c) })
-	_, err = w.call(w.ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest), "service": serviceInfo}, pluginActivationTimeout(current.Manifest))
+	registered, err := w.call(w.ctx, "activate", map[string]any{"entry": current.Manifest.Main, "capabilities": granted, "methods": availableMethods("worker", latest), "service": serviceInfo}, pluginActivationTimeout(current.Manifest))
 	if err != nil {
 		return err
 	}
+	var commands []string
+	if json.Unmarshal(registered, &commands) != nil {
+		return errors.New("Worker 命令注册结果无效")
+	}
+	s.mu.Lock()
+	w.commands = map[string]bool{}
+	for _, id := range commands {
+		w.commands[id] = true
+	}
+	s.mu.Unlock()
 	if w.application {
 		var ready struct {
 			Protocol *int

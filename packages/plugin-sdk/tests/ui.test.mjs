@@ -562,6 +562,36 @@ test('应用服务校验版本、执行模式、握手协议和迁移声明', (t
   assert.equal(r.status, 0, r.stderr);
 });
 
+test('菜单栏条目需要应用服务和本插件的 Worker 命令', (t) => {
+  const { dir, build } = sandbox(t);
+  const file = join(dir, 'src/work-plugin.json');
+  const original = JSON.parse(readFileSync(file, 'utf8'));
+  const item = { id: 'listen-start', title: '启动监听', command: 'listen.start', defaultEnabled: true };
+  const base = {
+    ...original,
+    execution: 'trusted-worker',
+    main: 'worker.mjs',
+    service: { scope: 'application', protocol: 0 },
+    contributes: { ...original.contributes, commands: [{ id: 'listen.start', title: '启动监听' }], trayItems: [item] },
+  };
+  writeFileSync(join(dir, 'src/worker.mjs'), 'export function activate(){}');
+  for (const bad of [
+    { ...base, service: undefined },
+    { ...base, contributes: { ...base.contributes, commands: [] } },
+    { ...base, contributes: { ...base.contributes, commands: [{ id: 'listen.start', action: 'view.tasks' }] } },
+    { ...base, contributes: { ...base.contributes, trayItems: [item, item] } },
+    { ...base, contributes: { ...base.contributes, trayItems: [{ ...item, title: 'bad\nline' }] } },
+  ]) {
+    writeFileSync(file, JSON.stringify(bad));
+    const result = build();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /菜单栏/);
+  }
+  writeFileSync(file, JSON.stringify(base));
+  const result = build();
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('MCP 构建校验显式可信应用服务、面板引用与输入声明', (t) => {
   const { dir, build } = sandbox(t);
   const file = join(dir, 'src/work-plugin.json');

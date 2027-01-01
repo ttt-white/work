@@ -217,3 +217,9 @@ flowchart LR
 - `vmRecipes`（最低 `declarative`）：示例 `{"schemaVersion":1,"provider":"multipass","image":"24.04","cpus":2,"memoryGiB":3,"diskGiB":10}`。镜像限 Ubuntu 22.04 或 24.04，1–8 核、1–16 GiB 内存、5–64 GiB 磁盘，不能提供脚本、挂载或自定义镜像。确保本机 PATH 含 Multipass，在「查看配方」核对配置后手动创建并启动，可刷新状态、停止或重新启动。实例由 Multipass 保留；更新配方参数会使用新的实例，卸载不删除已有实例。
 
 开发时加载 `src/`，正常流程是在插件根目录执行 `pnpm build`，成功后交付 `dist/<id>/`。继续查看[使用指南](work-plugin.md)、[SDK 开发指南](../../packages/plugin-sdk/README.md)、[接口类型](../../packages/plugin-sdk/src/sdk.ts)、[MCP 示例](../../packages/plugin-sdk/examples/mcp/README.md)和[网页测试运行包配置](../../internal/backend/assets/data/testing-runtime.json)。
+
+## 菜单栏与托盘扩展
+
+应用级可信 Worker 可以声明 `contributes.trayItems`，并通过 Worker 专用的 `tray.update` 动态更新菜单。macOS 在菜单栏显示 Work 图标，Windows/Linux 复用同一套托盘菜单；各插件功能按插件名称分组，并沿用信任与逐项开关。后台停止时入口禁用，停用或卸载插件时移除菜单。
+
+声明格式、类型、能力检测和排空约定见 [SDK 菜单栏与托盘扩展](../../packages/plugin-sdk/README.md#菜单栏与托盘扩展)。

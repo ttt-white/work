@@ -66,7 +66,7 @@ export function CommandInput({
               'bg-muted/30',
               variant === 'default' && 'border-border min-h-8 border-b',
               variant === 'menu' && 'border-menu-separator min-h-8 border-b bg-transparent',
-              variant === 'pill' && 'bg-muted/70 min-h-8 rounded-md border border-transparent',
+              variant === 'pill' && 'min-h-8 bg-transparent p-0',
               variant === 'picker' && 'border-border min-h-8 border-b',
               variant === 'palette' &&
                 'border-border/60 min-h-16 gap-2 border-b bg-transparent p-3 max-[480px]:gap-1.5 max-[480px]:p-2',
@@ -78,9 +78,17 @@ export function CommandInput({
         data-slot="command-search-field"
         className={cn(
           'focus-within:bg-background focus-within:inset-ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 focus-within:inset-ring-2',
+          variant === 'pill' && 'bg-muted/70 min-h-8 border border-transparent px-2.5',
           variant === 'palette' &&
             'border-input/80 bg-muted/35 min-h-10 rounded-lg border px-3 focus-within:border-transparent max-[480px]:px-2',
         )}
+        onPointerDown={(event) => {
+          if (variant !== 'pill' || event.button !== 0 || !(event.target instanceof Element)) return;
+          const control = event.target.closest('input, button, a, [role="button"], [tabindex]');
+          if (control && event.currentTarget.contains(control)) return;
+          event.preventDefault();
+          event.currentTarget.querySelector<HTMLInputElement>('[cmdk-input]')?.focus({ preventScroll: true });
+        }}
       >
         <SearchIcon
           className={cn(

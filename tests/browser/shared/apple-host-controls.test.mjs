@@ -125,7 +125,7 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
       assert.ok(bounds.left >= 0 && bounds.right <= 360 && bounds.inputWidth > 0 && bounds.inputRight < bounds.actionLeft);
     }
   });
-  test(name + ' 搜索栏焦点内缩且与右侧操作独立，窄窗放大文字保留圆角和命中范围', async (t) => {
+  test(name + ' 搜索栏焦点贴合字段且与右侧操作独立，窄窗放大文字保留圆角和命中范围', async (t) => {
     const page = await open(t, engine, { viewport: { width: 360, height: 800 } });
     for (const dark of [false, true]) {
       await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), dark);
@@ -150,7 +150,14 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
         });
         assert.notEqual(focused.shadow, 'none');
         assert.equal(focused.wrapperShadow, 'none');
-        assert.ok(focused.radius >= 4 && focused.insetX >= 4 && focused.insetY >= 2, JSON.stringify(focused));
+        assert.ok(focused.radius >= 4, JSON.stringify(focused));
+        if (variant === 'pill') {
+          assert.equal(focused.insetX, 0, '圆角搜索字段与其可见背景应从同一边界开始');
+          assert.equal(focused.insetY, 0, '圆角搜索字段不应在背景内再次缩进');
+          assert.equal(await wrapper.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+        } else {
+          assert.ok(focused.insetX >= 4 && focused.insetY >= 2, JSON.stringify(focused));
+        }
         assert.equal(await refresh.evaluate((el) => !!el.closest('[data-slot=command-search-field]')), false);
         // Safari uses Option-Tab to include buttons with its default keyboard navigation setting.
         await page.keyboard.press(name === 'webkit' ? 'Alt+Tab' : 'Tab');
@@ -163,6 +170,13 @@ for (const [name, engine] of Object.entries({ webkit, chromium })) {
         }, variant);
         assert.equal(await field.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
         assert.equal(await wrapper.evaluate((el) => getComputedStyle(el).boxShadow), 'none');
+        if (variant === 'pill') {
+          await field.locator('svg').click();
+          assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+          await refresh.focus();
+          await field.click({ position: { x: 2, y: 2 } });
+          assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+        }
       }
     }
     await page.evaluate(() => {

@@ -406,3 +406,9 @@ React 页面通过 `work.host.call('work.openTaskPane', { task })` 打开任务�
 2. 每条摘要包含 `sessionRef`、`id`、`agent`、`title`、`projectPath` 及最多 4 条消息，每条最多 200 个字符。没有日志文件路径。将 `sessionRef` 原样交回发起请求的面板。
 3. 用户选中某条摘要后，同一 React 面板调用 `await work.host.call('work.openSession', { sessionRef })`。Work 查找并显示原会话；成功只返回 `{ opened: true }`。不能提交本机路径，也不能用标题或会话 ID 替代引用。
 4. [引用](../../internal/backend/plugin_sessions.go)只属于当前面板最近一次查询的列表，有效期为 15 分钟。原记录变更、被删除、切换项目、关闭面板、撤权或过期后，提示用户刷新列表，重新选择；重新授权也不能让旧引用复活。
+
+## 菜单栏与托盘扩展
+
+应用级可信 Worker 可以声明 `contributes.trayItems`，并通过 Worker 专用的 `tray.update` 动态更新菜单。macOS 在菜单栏显示 Work 图标，Windows/Linux 复用同一套托盘菜单；各插件功能按插件名称分组，并沿用信任与逐项开关。后台停止时入口禁用，停用或卸载插件时移除菜单。
+
+声明格式、类型、能力检测和排空约定见 [SDK 菜单栏与托盘扩展](../../packages/plugin-sdk/README.md#菜单栏与托盘扩展)。

@@ -151,6 +151,17 @@ function manifest(files) {
         throw new Error(name + ' 中 ' + kind + ' 的 defaultEnabled 无效，请仅在可独立开关的功能上填写 true 或 false');
     }
   }
+  const trayItems = value.contributes?.trayItems ?? [];
+  if (trayItems.length && (value.execution !== 'trusted-worker' || value.service?.scope !== 'application'))
+    throw Error('菜单栏条目需要应用级可信 Worker');
+  const trayIDs = new Set();
+  const trayCommands = [...(value.contributes?.commands ?? []), ...(value.commands ?? [])];
+  for (const item of trayItems) {
+    const command = trayCommands.find((command) => command?.id === item?.command);
+    if (!validID(item?.id) || !title(item.title) || trayIDs.has(item.id) || !command || command.action)
+      throw Error('菜单栏条目必须提供有效标识、标题，并引用本插件声明的 Worker 命令');
+    trayIDs.add(item.id);
+  }
   return value;
 }
 

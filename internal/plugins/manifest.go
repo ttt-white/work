@@ -186,7 +186,7 @@ var (
 	commandPattern   = regexp.MustCompile(`^[A-Za-z0-9]+([._-][A-Za-z0-9]+)*$`)
 	extensionPattern = regexp.MustCompile(`^\.[A-Za-z0-9+_-][A-Za-z0-9+_.-]*$`)
 	profiles         = map[string]int{"data": 0, "declarative": 1, "sandboxed-ui": 2, "trusted-ui": 2, "trusted-worker": 3, ExecutionTrustedNative: 2}
-	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "previewProviders": 2, "settings": 2, "events": 3, "hooks": 3}
+	levels           = map[string]int{"themes": 0, "terminalThemes": 0, "iconThemes": 0, "fonts": 0, "syntaxes": 0, "newFiles": 0, "languagePacks": 0, "commands": 1, "keybindings": 1, "statusBarItems": 1, "vmRecipes": 1, "panels": 2, "customEditors": 2, "previewProviders": 2, "settings": 2, "events": 3, "hooks": 3, "trayItems": 3}
 	SupportedActions = []string{"worktree.history.back", "worktree.history.forward", "sidebar.left.toggle", "workspace.openBoard", "view.tasks", "sidebar.right.toggle", "sidebar.explorer.toggle", "sidebar.search.toggle", "sidebar.sourceControl.toggle"}
 )
 
@@ -470,6 +470,12 @@ func Parse(t *Tree, owner string) (Manifest, error) {
 		add(&m.Kinds, "leftSidebar")
 	}
 	for _, c := range m.Items {
+		if c.Kind == "trayItems" {
+			command, err := m.Find("commands", c.Command)
+			if err != nil || command.Action != "" {
+				return m, errors.New("菜单栏条目必须引用本插件声明的 Worker 命令")
+			}
+		}
 		if c.Command != "" && !commands[c.Command] {
 			return m, fmt.Errorf("找不到命令 %s", c.Command)
 		}
@@ -593,6 +599,10 @@ func (m *Manifest) contribution(t *Tree, kind string, raw json.RawMessage) (Cont
 		c.ID = c.Family
 		if err := validateFont(t, c); err != nil {
 			return c, err
+		}
+	case "trayItems":
+		if m.Execution != "trusted-worker" || m.Service == nil || !validID(c.ID) || !validTitle(c.Title) || c.Command == "" {
+			return c, errors.New("菜单栏条目需要应用级可信 Worker、有效标识、标题和命令")
 		}
 	case "statusBarItems":
 		if !validID(c.ID) || len(c.Text) > 256 {

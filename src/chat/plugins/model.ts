@@ -30,6 +30,7 @@ export const pluginKinds: Record<string, string> = {
   keybindings: '快捷键',
   settings: '设置',
   statusBarItems: '状态栏',
+  trayItems: '菜单栏／托盘',
   events: '事件',
   hooks: 'Hooks',
   worker: '原生 Worker',

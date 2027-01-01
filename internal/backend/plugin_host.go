@@ -34,7 +34,7 @@ var pluginHostCapabilities = map[string]string{
 	"storage.compareAndSet": "storage:own",
 	"agents.list":           "agent:read", "storage.get": "storage:own", "storage.set": "storage:own", "storage.delete": "storage:own", "storage.keys": "storage:own",
 	"settings.get": "settings:own", "settings.set": "settings:own", "notifications.show": "notifications:show",
-	"chat.provider": "", "plugin.request": "", "statusBar.update": "", "events.subscribe": "", "editor.readTypography": "",
+	"chat.provider": "", "plugin.request": "", "statusBar.update": "", "tray.update": "", "events.subscribe": "", "editor.readTypography": "",
 	"commands.run": "workspace:write", "editor.open": "workspace:write", "agent.launch": "agent:launch", "terminal.create": "terminal:send",
 	"automation.create": "automation:write", "automation.update": "automation:write", "automation.delete": "automation:write",
 }
@@ -72,7 +72,7 @@ func availableMethods(surface string, i PluginInstall) []string {
 		}
 	}
 	for k, cap := range pluginHostCapabilities {
-		if (strings.HasPrefix(k, "service.") || strings.HasPrefix(k, "execution.") || strings.HasPrefix(k, "plugins.")) && i.Current.Manifest.Service == nil {
+		if (k == "tray.update" || strings.HasPrefix(k, "service.") || strings.HasPrefix(k, "execution.") || strings.HasPrefix(k, "plugins.")) && i.Current.Manifest.Service == nil {
 			continue
 		}
 		if k == "execution.sessions" && !canListPluginSessions(i) {
@@ -84,7 +84,7 @@ func availableMethods(surface string, i PluginInstall) []string {
 		if cap == worklogCapability && (!isPanelSurface(surface) || i.WorklogSince <= 0 || i.Current.Manifest.Execution != "sandboxed-ui") {
 			continue
 		}
-		onlyWorker := strings.HasPrefix(k, "service.") || strings.HasPrefix(k, "execution.") || strings.HasPrefix(k, "plugins.") || k == "storage.compareAndSet" || k == "statusBar.update" || k == "workspace.list" || k == "project.list" || workerAction(k)
+		onlyWorker := strings.HasPrefix(k, "service.") || strings.HasPrefix(k, "execution.") || strings.HasPrefix(k, "plugins.") || k == "storage.compareAndSet" || k == "statusBar.update" || k == "tray.update" || k == "workspace.list" || k == "project.list" || workerAction(k)
 		if k == "chat.provider" && (!isPanelSurface(surface) || !i.Trusted || i.Current.Manifest.Execution != "trusted-worker") || surface == "worker" && (k == "plugin.request" || k == "events.subscribe") || surface != "worker" && onlyWorker || k == "plugin.request" && i.Current.Manifest.Main == "" || cap != "" && !i.has(cap) {
 			continue
 		}
@@ -301,6 +301,11 @@ func (s *PluginService) host(ctx context.Context, scope pluginScope, key, hash, 
 			return nil, errors.New("编辑器样式尚未就绪")
 		}
 		return v, nil
+	}
+	if method == "tray.update" && caller != nil {
+		v, e := w.updateTrayLocked(params)
+		s.mu.Unlock()
+		return v, e
 	}
 	if method == "statusBar.update" && caller != nil {
 		v, e := w.updateStatusLocked(params)

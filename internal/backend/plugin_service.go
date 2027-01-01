@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -121,6 +122,8 @@ type pluginStaging struct {
 	expires  time.Time
 }
 type PluginService struct {
+	traySnapshot             atomic.Pointer[pluginTraySnapshot]
+	trayDirty                chan struct{}
 	backgroundWorkers        map[*pluginWorker]bool
 	actionReviews            map[string]actionReview
 	webTimed                 map[string]webOwner
@@ -203,6 +206,9 @@ func (s *PluginService) start() {
 	if _, err := os.Stat(filepath.Join(s.root, "registry.json")); s.root != "" && err == nil {
 		_ = s.openLocked()
 	}
+	s.trayDirty = make(chan struct{}, 1)
+	s.refreshTrayLocked()
+	s.wg.Go(s.watchTray)
 	s.wg.Go(s.restoreApplicationServices)
 	s.wg.Go(s.watchJournal)
 	s.wg.Go(s.watch)
@@ -245,6 +251,25 @@ func (s *PluginService) closeWindow(id int) {
 func (s *PluginService) shutdown() {
 	s.mu.Lock()
 	s.closed = true
+	s.refreshTrayLocked()
+	// Application services own child processes. Give them the same bounded
+	// drain on normal exit before cancelling the Worker process context.
+	var services []*pluginWorker
+	for _, w := range s.workers {
+		if w.application && w.running() && !w.drained {
+			w.draining = true
+			services = append(services, w)
+		}
+	}
+	s.mu.Unlock()
+	var draining sync.WaitGroup
+	for _, w := range services {
+		draining.Go(func() {
+			_, _ = w.call(context.Background(), "service.drain", map[string]string{"reason": "quit"}, 10*time.Second)
+		})
+	}
+	draining.Wait()
+	s.mu.Lock()
 	s.stopNativeLocked(func(*pluginNativeView) bool { return true })
 	s.journal.configure(nil)
 	s.stopEditorsLocked(func(pluginPending) bool { return true })
@@ -490,6 +515,7 @@ func (s *PluginService) persistLocked(db pluginState) error {
 	return nil
 }
 func (s *PluginService) notifyLocked() {
+	s.refreshTrayLocked()
 	if s.changed != nil && !s.closed {
 		s.changed()
 	}

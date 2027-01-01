@@ -325,8 +325,28 @@ export interface PanelAPI extends PluginAPI {
   };
 }
 
+/** 应用级 Worker 声明的菜单栏／托盘入口。command 引用本插件的 Worker 命令。 */
+export type TrayContribution = {
+  id: string;
+  title: string;
+  command: string;
+  defaultEnabled?: boolean;
+};
+export type TrayUpdate = {
+  id: string;
+  title?: string;
+  tooltip?: string;
+  enabled?: boolean;
+  visible?: boolean;
+  checked?: boolean;
+};
+
 /** 只有明确启用 trusted-worker 并通过信任确认的插件才会收到这个对象。 */
 export interface WorkerAPI extends PluginAPI {
+  readonly host: PluginAPI['host'] & {
+    /** 仅应用级可信 Worker 可更新已声明条目；能力与逐项开关仍由宿主控制。 */
+    call(method: 'tray.update', params: TrayUpdate): Promise<{ ok: true }>;
+  };
   /** application service, kept alive across projects and windows. */
   readonly service?: {
     readonly scope: 'application';

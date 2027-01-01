@@ -40,12 +40,12 @@ function InstallFrom({ ops }: { ops: Props['ops'] }) {
         className="contents"
         onSubmit={(e) => {
           e.preventDefault();
-          run(async () => {
-            if (tab === 'git') return check(gitInstallSource(url));
+          run(async (operation) => {
+            if (tab === 'git') return check(operation, gitInstallSource(url));
             const local = path.trim() || (await PluginService.chooseFolder());
             if (local) {
               setPath(local);
-              await check(source('folder', '', '', local));
+              await check(operation, source('folder', '', '', local));
             }
           });
         }}
@@ -297,11 +297,11 @@ function Development({ ops, snapshot }: Props) {
           className="flex min-w-0 items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            run(async () => {
+            run(async (operation) => {
               const folder = path.trim() || (await PluginService.chooseFolder());
               if (folder) {
                 setPath(folder);
-                await check(source('development', '', '', folder));
+                await check(operation, source('development', '', '', folder));
               }
             });
           }}

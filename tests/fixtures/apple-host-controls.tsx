@@ -112,7 +112,7 @@ function Fixture() {
         </CommandList>
       </Command>
       {(['default', 'switcher', 'pill', 'picker'] as const).map((variant) => (
-        <Command key={variant} data-search-example={variant} className="h-auto w-72 max-w-full">
+        <Command key={variant} data-search-example={variant} className="h-auto w-72 max-w-full shrink-0">
           <CommandInput
             variant={variant}
             aria-label={variant + ' 搜索'}

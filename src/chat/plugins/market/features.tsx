@@ -9,6 +9,7 @@ import {
   Palette,
   PanelRight,
   PanelsTopLeft,
+  ListTree,
   Puzzle,
   Server,
   Shapes,
@@ -45,6 +46,7 @@ const glyphs: Record<string, typeof Puzzle> = {
   languagePacks: Languages,
   vmRecipes: Server,
   keybindings: Keyboard,
+  trayItems: ListTree,
 };
 
 type Action = { label: string; run: () => void; active?: boolean; disabled?: boolean };
